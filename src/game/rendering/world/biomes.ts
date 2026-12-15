@@ -324,31 +324,20 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   }
 
   const wallHitR = 0.55
-  // Old box walls: south ±5 gate + east/west gaps at plaza (z≈40, ~6u). North solid.
+  // Clear openings match old box walls: south ~10u (±5), sides ~6u at z=40. No flank pillars.
   const sideGateHalf = 3
   const sideGateZ = 40
-
-  const flankPillars = (ax: number, az: number, alongX: boolean) => {
-    if (alongX) {
-      placeCastle('cwall_pillar', ax - gateHalf, az, 0, 0, S)
-      placeCastle('cwall_pillar', ax + gateHalf, az, 0, 0, S)
-      ctx.addObstacle(ax - gateHalf, az, 0.7)
-      ctx.addObstacle(ax + gateHalf, az, 0.7)
-    } else {
-      placeCastle('cwall_pillar', ax, az - sideGateHalf, Math.PI / 2, 0, S)
-      placeCastle('cwall_pillar', ax, az + sideGateHalf, Math.PI / 2, 0, S)
-      ctx.addObstacle(ax, az - sideGateHalf, 0.7)
-      ctx.addObstacle(ax, az + sideGateHalf, 0.7)
-    }
-  }
+  const halfCell = S * 0.5
+  // Skip any cell whose mesh would intrude into the clear opening
+  const inSouthGate = (x: number) => Math.abs(x) < gateHalf + halfCell
+  const inSideGate = (z: number) => Math.abs(z - sideGateZ) < sideGateHalf + halfCell
 
   // South curtain — main gate
   along(xmin, xmax, S).forEach((x) => {
-    if (Math.abs(x) < gateHalf) return
+    if (inSouthGate(x)) return
     placeCastle('cwall', x, zmin, 0)
     ctx.addObstacle(x, zmin, wallHitR)
   })
-  flankPillars(0, zmin, true)
 
   // North curtain — solid
   along(xmin, xmax, S).forEach((x) => {
@@ -356,20 +345,17 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     ctx.addObstacle(x, zmax, wallHitR)
   })
 
-  // West / East — plaza side exits (old split segments)
+  // West / East — plaza side exits
   along(zmin, zmax, S).forEach((z) => {
-    if (Math.abs(z - sideGateZ) < sideGateHalf) return
+    if (inSideGate(z)) return
     placeCastle('cwall', xmin, z, Math.PI / 2)
     ctx.addObstacle(xmin, z, wallHitR)
   })
-  flankPillars(xmin, sideGateZ, false)
-
   along(zmin, zmax, S).forEach((z) => {
-    if (Math.abs(z - sideGateZ) < sideGateHalf) return
+    if (inSideGate(z)) return
     placeCastle('cwall', xmax, z, -Math.PI / 2)
     ctx.addObstacle(xmax, z, wallHitR)
   })
-  flankPillars(xmax, sideGateZ, false)
   // Center plaza fountain
   const fGroup = new THREE.Group()
   const fount = ctx.cloneAsset('fountain', DESIGN.fountainScale)
@@ -494,10 +480,8 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   buildTudorHouse(ctx, -12.0, 30.8, Math.PI * 0.5, true, DESIGN.houseScale * 0.92)
   buildTudorHouse(ctx, 12.0, 30.8, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92)
 
-  // Gate hedges only (keep plaza open)
+  // North-yard hedges only (keep all three gates clear)
   ;[
-    [-4.8, 25.2],
-    [4.8, 25.2],
     [-4.8, 54.5],
     [4.8, 54.5],
   ].forEach(([x, z]) => {
@@ -524,12 +508,14 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     ctx.addObstacle(24, 52, 2.5)
   }
 
-  // Side-gate lanterns
+  // Gate-flank lanterns (outside clear openings)
   ;[
-    [-3.8, 25.0],
-    [3.8, 25.0],
-    [-16.2, 40],
-    [16.2, 40],
+    [-6.6, 25.0],
+    [6.6, 25.0],
+    [-16.2, 36.2],
+    [-16.2, 43.8],
+    [16.2, 36.2],
+    [16.2, 43.8],
   ].forEach(([x, z]) => {
     const lantern = ctx.cloneAsset('lantern', 1.5)
     if (lantern) {
