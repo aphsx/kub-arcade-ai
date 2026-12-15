@@ -1,4 +1,4 @@
-# Verdant Realms (KUB)
+# KUB Arcade AI
 
 Web game scaffold for **AI Arcade on KUB Chain**.
 

@@ -12,7 +12,7 @@ const connectors = [
           projectId,
           showQrModal: true,
           metadata: {
-            name: 'Verdant Realms Frontier',
+            name: 'KUB Arcade AI',
             description: 'AI Arcade game on KUB Chain',
             url: typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173',
             icons: [],

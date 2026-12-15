@@ -2,7 +2,7 @@
 export function GameCanvas() {
   return (
     <iframe
-      title="Verdant Realms Frontier"
+      title="KUB Arcade AI"
       src="/game.html"
       className="game-frame"
       allow="autoplay; fullscreen"
