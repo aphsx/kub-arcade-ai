@@ -5,6 +5,7 @@ import { useCallback, useState } from 'react'
 import { parseEther, parseUnits, type Address, type Hash } from 'viem'
 import { useConnection, usePublicClient, useWalletClient } from 'wagmi'
 import type { SerializedOnChainListing } from '@/app/api/market/listings/route'
+import type { SerializedMarketTx } from '@/app/api/market/txs/route'
 import { ACTIVE_KUB_CHAIN, IS_KUB_MAINNET, getKubScanTxUrl } from '@/config/chains'
 import {
   BOSS_SEAL_USDT_RAW,
@@ -96,10 +97,25 @@ export function useVerdantContracts() {
     },
   })
 
+  // 3. All On-Chain Marketplace Transactions (ItemListed, ItemSold, ListingCancelled, BossSealPurchased)
+  const txsQuery = useQuery({
+    queryKey: ['verdant-market-txs', ACTIVE_KUB_CHAIN.id, GAME_CONTRACTS.MARKETPLACE],
+    enabled: contractsReady,
+    staleTime: 6_000,
+    refetchInterval: 15_000,
+    queryFn: async (): Promise<SerializedMarketTx[]> => {
+      const res = await fetch('/api/market/txs', { cache: 'no-store' })
+      if (!res.ok) return []
+      const data = (await res.json()) as { txs?: SerializedMarketTx[] }
+      return data.txs || []
+    },
+  })
+
   const refreshAll = useCallback(async () => {
     await Promise.allSettled([
       queryClient.invalidateQueries({ queryKey: ['verdant-my-relics'] }),
       queryClient.invalidateQueries({ queryKey: ['verdant-market-listings'] }),
+      queryClient.invalidateQueries({ queryKey: ['verdant-market-txs'] }),
     ])
   }, [queryClient])
 
@@ -539,6 +555,8 @@ export function useVerdantContracts() {
     isRelicsLoading: myRelicsQuery.isFetching,
     listings: listingsQuery.data ?? [],
     isListingsLoading: listingsQuery.isFetching,
+    txs: txsQuery.data ?? [],
+    isTxsLoading: txsQuery.isFetching,
     busyLabel,
     errorMessage,
     lastTx,

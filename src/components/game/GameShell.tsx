@@ -235,6 +235,8 @@ export function GameShell() {
               myRelics: verdantContracts.myRelics,
               listings: verdantContracts.listings,
               isListingsLoading: verdantContracts.isListingsLoading,
+              txs: verdantContracts.txs,
+              isTxsLoading: verdantContracts.isTxsLoading,
               busyLabel: verdantContracts.busyLabel,
               errorMessage: verdantContracts.errorMessage,
               lastTx: verdantContracts.lastTx,

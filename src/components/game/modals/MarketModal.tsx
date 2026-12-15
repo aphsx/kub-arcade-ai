@@ -1,9 +1,10 @@
 'use client'
 
-import { ArrowRightLeft, ExternalLink, RefreshCw, Scale } from 'lucide-react'
+import { ArrowRightLeft, Check, Copy, ExternalLink, RefreshCw, Scale } from 'lucide-react'
 import { useState } from 'react'
 import { formatEther, formatUnits } from 'viem'
 import type { SerializedOnChainListing } from '@/app/api/market/listings/route'
+import type { SerializedMarketTx } from '@/app/api/market/txs/route'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { USDT_DECIMALS } from '@/config/contracts'
 import { formatKubPrice, shortAddress } from '@/config/economy'
@@ -48,6 +49,8 @@ interface MarketOnChainContracts {
   myRelics: OwnedOnChainRelic[]
   listings: SerializedOnChainListing[]
   isListingsLoading: boolean
+  txs: SerializedMarketTx[]
+  isTxsLoading: boolean
   busyLabel: string | null
   errorMessage: string | null
   lastTx: LastTxRecord | null
@@ -96,7 +99,7 @@ interface MarketModalProps {
   onFulfillBuyOrder: (orderId: string) => void
 }
 
-type ChainTab = 'browse' | 'sell_bag' | 'my_nfts'
+type ChainTab = 'browse' | 'sell_bag' | 'txs'
 
 const POUCH_SELL_DEFS: Array<{
   matKey: MaterialKey
@@ -152,6 +155,7 @@ export function MarketModal({
 }: MarketModalProps) {
   const [tab, setTab] = useState<ChainTab>('browse')
   const [query, setQuery] = useState('')
+  const [copiedTx, setCopiedTx] = useState<string | null>(null)
   const [swapOpen, setSwapOpen] = useState(false)
   const [swapKub, setSwapKub] = useState('0.01')
   const [nftPrices, setNftPrices] = useState<Record<string, string>>({})
@@ -264,18 +268,22 @@ export function MarketModal({
                 : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
             }`}
           >
-            ตั้งขายจากกระเป๋า ({tradableGrid.length + availablePouch.length})
+            ตั้งขาย (
+            {tradableGrid.length +
+              availablePouch.length +
+              (onChainMarket?.myRelics.length ?? 0)}
+            )
           </button>
           <button
             type="button"
-            onClick={() => setTab('my_nfts')}
+            onClick={() => setTab('txs')}
             className={`px-2.5 py-1 text-[10.5px] font-bold rounded-sm border shrink-0 ${
-              tab === 'my_nfts'
-                ? 'border-[#7dd3fc] bg-[#122230] text-[#bae6fd]'
+              tab === 'txs'
+                ? 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
                 : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
             }`}
           >
-            NFT ของฉัน ({onChainMarket?.myRelics.length ?? 0})
+            ประวัติ Tx ({onChainMarket?.txs.length ?? 0})
           </button>
         </div>
         {onChainMarket && (
@@ -460,9 +468,12 @@ export function MarketModal({
                   เชื่อม KUB Wallet
                 </button>
               </div>
-            ) : tradableGrid.length === 0 && availablePouch.length === 0 ? (
+            ) : tradableGrid.length === 0 &&
+              availablePouch.length === 0 &&
+              onChainMarket.myRelics.length === 0 ? (
               <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
-                ยังไม่มีไอเทมหรือแร่ในกระเป๋า — ออกฟาร์มมอน/ขุดแร่ หรือคราฟต์ที่โรงตีเหล็ก [C] แล้วกลับมาตั้งขายได้เลย
+                ยังไม่มีไอเทมหรือแร่ในกระเป๋า — ออกฟาร์มมอน/ขุดแร่ หรือคราฟต์ที่โรงตีเหล็ก [C]
+                แล้วกลับมาตั้งขายได้เลย
               </div>
             ) : (
               <div className="space-y-1.5">
@@ -589,76 +600,185 @@ export function MarketModal({
                     </div>
                   )
                 })}
+
+                {onChainMarket.myRelics.length > 0 && (
+                  <div className="pt-2 border-t border-[#b89862]/20 space-y-1.5">
+                    <div className="text-[9.5px] font-display uppercase tracking-wider text-[#7dd3fc] font-bold">
+                      NFT บนเชนที่ยังไม่ได้ตั้งขาย ({onChainMarket.myRelics.length})
+                    </div>
+                    {onChainMarket.myRelics.map((r) => {
+                      const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
+                      const pVal = nftPrices[r.tokenId] ?? '0.0001'
+                      const cVal = nftCurrencies[r.tokenId] ?? 'KUB'
+                      return (
+                        <div
+                          key={r.tokenId}
+                          className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
+                          style={{ borderLeft: `2px solid ${st.hex}` }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
+                              #{r.tokenId} {r.name}
+                              {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
+                            </div>
+                            <div className="font-mono-code text-[9px] text-[#8f8576]">
+                              ATK {r.atk}
+                              {r.def > 0 ? ` · DEF ${r.def}` : ''} · ตั้งขายซ้ำได้เลย
+                            </div>
+                          </div>
+                          <input
+                            type="number"
+                            min="0.0000001"
+                            step="any"
+                            value={pVal}
+                            onChange={(e) =>
+                              setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
+                            }
+                            aria-label={`ราคาตั้งขาย #${r.tokenId}`}
+                            className={`${field} w-20 text-right text-[#7ee2b4]`}
+                          />
+                          <select
+                            value={cVal}
+                            onChange={(e) =>
+                              setNftCurrencies((prev) => ({
+                                ...prev,
+                                [r.tokenId]: e.target.value as 'KUB' | 'USDT',
+                              }))
+                            }
+                            aria-label={`สกุลเงิน #${r.tokenId}`}
+                            className={`${field} px-1`}
+                          >
+                            <option value="KUB">KUB</option>
+                            {isMainnet && <option value="USDT">USDT</option>}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={Boolean(onChainMarket.busyLabel)}
+                            onClick={async () => {
+                              const rec = await onChainMarket.onListNft(r.tokenId, pVal, cVal)
+                              if (rec) setTab('browse')
+                            }}
+                            className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
+                          >
+                            ตั้งขาย
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
         ) : (
           <div className="space-y-1.5">
-            {!onChainMarket.isConnectedOnChain ? (
+            <div className="text-[10px] text-[#b8ab96]">
+              รายการธุรกรรมทั้งหมดที่เกิดขึ้นจริงบน Smart Contract ตลาดกลาง (KUB Mainnet 96) — กดคัดลอก Tx Hash หรือเปิดดูบน KubScan ได้ทุกบรรทัด
+            </div>
+            {(onChainMarket.txs ?? []).length === 0 ? (
               <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
-                เชื่อม KUB Wallet เพื่อดู ERC-721 NFT ที่อยู่ในกระเป๋าคุณ
-              </div>
-            ) : onChainMarket.myRelics.length === 0 ? (
-              <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
-                ยังไม่มี ERC-721 NFT ในกระเป๋า — Mint จาก Forge [C] หรือซื้อจากตลาดเพื่อสะสมและขายต่อได้เลย
+                {onChainMarket.isTxsLoading
+                  ? 'กำลังดึงประวัติ Tx จาก KUB Blockchain…'
+                  : 'ยังไม่มีประวัติธุรกรรมในช่วงบล็อกล่าสุด'}
               </div>
             ) : (
-              onChainMarket.myRelics.map((r) => {
-                const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
-                const pVal = nftPrices[r.tokenId] ?? '0.0001'
-                const cVal = nftCurrencies[r.tokenId] ?? 'KUB'
-                return (
-                  <div
-                    key={r.tokenId}
-                    className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
-                    style={{ borderLeft: `2px solid ${st.hex}` }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
-                        #{r.tokenId} {r.name}
-                        {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
+              <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
+                {onChainMarket.txs.map((tx, idx) => {
+                  const badgeStyle =
+                    tx.kind === 'SOLD'
+                      ? 'bg-[#12261e] text-[#7ee2b4] border-[#2ea875]/50'
+                      : tx.kind === 'LISTED'
+                        ? 'bg-[#2a2217] text-[#f2d69b] border-[#e4c68b]/50'
+                        : tx.kind === 'BOSS_SEAL'
+                          ? 'bg-[#122230] text-[#7dd3fc] border-[#38bdf8]/50'
+                          : 'bg-[#291414] text-[#fca5a5] border-[#b92b27]/50'
+                  const kindLabel =
+                    tx.kind === 'SOLD'
+                      ? 'ซื้อสำเร็จ'
+                      : tx.kind === 'LISTED'
+                        ? 'ตั้งขาย'
+                        : tx.kind === 'BOSS_SEAL'
+                          ? 'Boss Seal'
+                          : 'ยกเลิก'
+                  const priceLabel = tx.price
+                    ? tx.currency === 'USDT'
+                      ? `${formatKubPrice(Number(formatUnits(BigInt(tx.price), USDT_DECIMALS)), 'USDT')} USDT`
+                      : `${formatKubPrice(Number(formatEther(BigInt(tx.price))), 'KUB')} KUB`
+                    : null
+
+                  return (
+                    <div
+                      key={`${tx.txHash}-${idx}`}
+                      className="px-2.5 py-2 bg-[#181511] hover:bg-[#1e1a14] space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border shrink-0 ${badgeStyle}`}
+                          >
+                            {kindLabel}
+                          </span>
+                          {tx.tokenId && (
+                            <span className="font-mono-code text-[10.5px] font-bold text-[#f3ead8]">
+                              NFT #{tx.tokenId}
+                            </span>
+                          )}
+                          <span className="font-mono-code text-[9px] text-[#7c7264]">
+                            Block #{tx.blockNumber}
+                          </span>
+                        </div>
+                        {priceLabel && (
+                          <span
+                            className={`font-mono-code text-[10.5px] font-bold shrink-0 ${
+                              tx.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
+                            }`}
+                          >
+                            {priceLabel}
+                          </span>
+                        )}
                       </div>
-                      <div className="font-mono-code text-[9px] text-[#8f8576]">
-                        ATK {r.atk}
-                        {r.def > 0 ? ` · DEF ${r.def}` : ''}
+
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[9.5px] font-mono-code text-[#9e9384]">
+                        <span className="truncate">
+                          {tx.seller ? `ผู้ขาย ${shortAddress(tx.seller)}` : ''}
+                          {tx.seller && tx.buyer ? ' → ' : ''}
+                          {tx.buyer ? `ผู้ซื้อ ${shortAddress(tx.buyer)}` : ''}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(tx.txHash)
+                              setCopiedTx(tx.txHash)
+                              window.setTimeout(() => setCopiedTx(null), 1500)
+                            }}
+                            className="inline-flex items-center gap-1 text-[#d9cebc] hover:text-white cursor-pointer"
+                            title={`คัดลอก Tx Hash: ${tx.txHash}`}
+                          >
+                            {copiedTx === tx.txHash ? (
+                              <Check className="h-2.5 w-2.5 text-[#7ee2b4]" />
+                            ) : (
+                              <Copy className="h-2.5 w-2.5" />
+                            )}
+                            <span>
+                              {tx.txHash.slice(0, 10)}…{tx.txHash.slice(-6)}
+                            </span>
+                          </button>
+                          <a
+                            href={tx.explorerUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[#7ee2b4] hover:underline"
+                          >
+                            <span>KubScan</span>
+                            <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        </div>
                       </div>
                     </div>
-                    <input
-                      type="number"
-                      min="0.0000001"
-                      step="any"
-                      value={pVal}
-                      onChange={(e) =>
-                        setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
-                      }
-                      aria-label={`ราคาตั้งขาย #${r.tokenId}`}
-                      className={`${field} w-20 text-right text-[#7ee2b4]`}
-                    />
-                    <select
-                      value={cVal}
-                      onChange={(e) =>
-                        setNftCurrencies((prev) => ({
-                          ...prev,
-                          [r.tokenId]: e.target.value as 'KUB' | 'USDT',
-                        }))
-                      }
-                      aria-label={`สกุลเงิน #${r.tokenId}`}
-                      className={`${field} px-1`}
-                    >
-                      <option value="KUB">KUB</option>
-                      {isMainnet && <option value="USDT">USDT</option>}
-                    </select>
-                    <button
-                      type="button"
-                      disabled={Boolean(onChainMarket.busyLabel)}
-                      onClick={() => void onChainMarket.onListNft(r.tokenId, pVal, cVal)}
-                      className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
-                    >
-                      ตั้งขาย
-                    </button>
-                  </div>
-                )
-              })
+                  )
+                })}
+              </div>
             )}
           </div>
         )}
