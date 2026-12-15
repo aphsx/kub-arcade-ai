@@ -1380,8 +1380,12 @@
     const g = new THREE.Group();
     const stone = b.style === 'stone';
     const L = BRIDGE_L, W = BRIDGE_W;
-    const deckMat = new THREE.MeshStandardMaterial({ color: stone ? 0x5f666e : 0x8b5a2b, roughness: 0.9, flatShading: true });
-    const railMat = new THREE.MeshStandardMaterial({ color: stone ? 0x4c5259 : 0x6b4423, roughness: 0.9, flatShading: true });
+    const deckMat = stone
+      ? new THREE.MeshStandardMaterial({ map: texStone, color: 0x9aa3ad, roughness: 0.9 })   // same stone as the town walls
+      : new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9, flatShading: true });
+    const railMat = stone
+      ? new THREE.MeshStandardMaterial({ map: texStone, color: 0x7f8891, roughness: 0.9 })
+      : new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9, flatShading: true });
     const archY = t => 0.16 + 0.3 * (1 - 4 * t * t);          // t: -0.5..0.5 along the span
     const tilt = t => -Math.atan(-2.4 * t / L);                 // follow the arch slope
     const box = (w, h, d, mat, x, y, z, rx, ry = 0) => {
@@ -1588,12 +1592,12 @@
   function waterGeo(rows, cols, at) {
     const pos = [], col = [], uv = [], nrm = [], idx = [];
     // Picked as sRGB; vertex colours are linear, so convert or they wash out to teal
-    const deep = new THREE.Color(0x1b5e8c).convertSRGBToLinear(), shallow = new THREE.Color(0x58b4c8).convertSRGBToLinear(), c = new THREE.Color();
+    const deep = new THREE.Color(0x1d5c9c).convertSRGBToLinear(), shallow = new THREE.Color(0x5aaed6).convertSRGBToLinear(), c = new THREE.Color();
     for (let i = 0; i < rows; i++) {
       for (let j = 0; j < cols; j++) {
         const [x, z, d, u, v] = at(i, j);
         pos.push(x, 0, z); nrm.push(0, 1, 0); uv.push(u, v);
-        c.copy(shallow).lerp(deep, smooth(0.1, 0.9, d));
+        c.copy(shallow).lerp(deep, smooth(0, 0.4, d));   // narrow light rim, deep body
         col.push(c.r, c.g, c.b, smooth(0, 0.14, d));   // crisp shoreline, short fade
         if (i < rows - 1 && j < cols - 1) { const a = i * cols + j; idx.push(a, a + cols, a + 1, a + cols, a + cols + 1, a + 1); }
       }
@@ -1640,7 +1644,7 @@
 
   function growWilds() {
     // 1) Water pools sit in "wet" hollows of their own noise, never in a grid
-    const RINGS = [0, 0.5, 0.78, 0.92, 1];   // fraction of the radius, centre -> shore
+    const RINGS = [0, 0.25, 0.45, 0.6, 0.72, 0.82, 0.9, 0.96, 1];   // fraction of the radius, centre -> shore
     for (let gx = -WORLD_HALF; gx < WORLD_HALF; gx += 7) {
       for (let gz = -WORLD_HALF; gz < WORLD_HALF; gz += 7) {
         const x = gx + srand() * 7, z = gz + srand() * 7, r = srange(2.2, 4.0);
@@ -4069,7 +4073,6 @@
     buildIroncragMines();
     buildWyvernSanctum();
     growWilds();
-    window.__dbg = { scene, renderer, camera }; // TEMP-DEBUG
     buildPlayerMesh();
     populateFrontierEnemies();
     if (window.lucide) lucide.createIcons();
