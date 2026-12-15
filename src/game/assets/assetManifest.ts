@@ -46,6 +46,24 @@ export const ASSET_URLS = {
   watermill: '/models/town/watermill.glb',
   hedge: '/models/town/hedge-large.glb',
   pillar: '/models/town/pillar-stone.glb',
+  // Kenney Castle Kit (curtain walls / towers / gate)
+  cwall: '/models/castle/wall.glb',
+  cwall_half: '/models/castle/wall-half.glb',
+  cwall_corner: '/models/castle/wall-corner.glb',
+  cwall_door: '/models/castle/wall-doorway.glb',
+  cwall_narrow: '/models/castle/wall-narrow.glb',
+  cwall_ngate: '/models/castle/wall-narrow-gate.glb',
+  cwall_pillar: '/models/castle/wall-pillar.glb',
+  cgate: '/models/castle/gate.glb',
+  cmetal_gate: '/models/castle/metal-gate.glb',
+  ctower_base: '/models/castle/tower-square-base.glb',
+  ctower_mid: '/models/castle/tower-square-mid.glb',
+  ctower_mid_win: '/models/castle/tower-square-mid-windows.glb',
+  ctower_roof: '/models/castle/tower-square-top-roof-high.glb',
+  ctower: '/models/castle/tower-square.glb',
+  cflag: '/models/castle/flag.glb',
+  cflag_banner: '/models/castle/flag-banner-short.glb',
+  cstairs: '/models/castle/stairs-stone.glb',
 } as const
 
 export type PropAssetKey = keyof typeof ASSET_URLS

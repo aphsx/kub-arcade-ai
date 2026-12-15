@@ -307,6 +307,8 @@ export interface AnimController {
   ) => boolean
 }
 
+export type EnemyAiState = 'patrol' | 'chase' | 'attack' | 'return'
+
 export interface EnemyEntity {
   id: string
   type: EnemyType
@@ -322,7 +324,17 @@ export interface EnemyEntity {
   xp: number
   gold: number
   r: number
+  /** Melee / hit engagement radius */
   range: number
+  /** Spot player distance */
+  vision: number
+  /** Max chase distance from home before returning */
+  leash: number
+  patrolR: number
+  aiState: EnemyAiState
+  patrolTx: number
+  patrolTz: number
+  think: number
   atkCd: number
   specialCd: number
   mesh: THREE.Group
@@ -357,12 +369,26 @@ export interface ParticleEntity {
   life: number
 }
 
+export type WorldPoiKind = 'landmark' | 'interact'
+
+/** Proximity world POI — not a permanent floating nameplate. */
 export interface WorldLabelEntry {
   id: string
-  text: string
+  kind: WorldPoiKind
+  title: string
+  /** Verb shown in the close-range prompt, e.g. "เปิดร้าน" */
+  action: string
+  /** Key shown on the prompt; E activates nearest interact */
+  hotkey: string
   pos: THREE.Vector3
-  onClick: (() => void) | null
+  /** Full prompt / activate range (XZ) */
+  radius: number
+  /** Soft marker / landmark fade-in range (XZ) */
+  softRadius: number
+  onInteract: (() => void) | null
   el?: HTMLButtonElement
+  /** Runtime: hysteresis so prompts don't flicker */
+  showLevel?: 0 | 1 | 2
 }
 
 export interface FeedEntry {

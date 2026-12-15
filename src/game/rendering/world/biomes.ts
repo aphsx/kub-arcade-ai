@@ -28,7 +28,6 @@ export const TREE_FALL_KEYS: PropAssetKey[] = ['tree_oak_fall', 'tree_detailed_f
 
 export const DESIGN = {
   town: { cx: 0, cz: 40, halfW: 15, halfD: 14 },
-  plazaR: 5.2,
   civicDist: 9.2,
   houseScale: 3.3,
   stallScale: 2.35,
@@ -49,7 +48,16 @@ export interface WorldBuilderContext {
   animatedProps: AnimatedProp[]
   cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null
   addObstacle: (x: number, z: number, r: number) => void
-  registerWorldLabel: (text: string, pos: THREE.Vector3, onClick: (() => void) | null) => void
+  registerWorldLabel: (opts: {
+    kind: 'landmark' | 'interact'
+    title: string
+    action?: string
+    hotkey?: string
+    pos: THREE.Vector3
+    radius?: number
+    softRadius?: number
+    onInteract?: (() => void) | null
+  }) => void
   spawnResourceNode: (kind: ResourceKind, x: number, z: number, isEvent?: boolean) => void
   spawnTreasureChest: (x: number, z: number, goldAmount: number, isEvent?: boolean) => void
   openModal: (modal: ModalId) => void
@@ -209,7 +217,6 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
   baseMesh.receiveShadow = true
   ctx.scene.add(baseMesh)
 
-  // Town keeps cobble — frontier biomes use soft dirt clearings (paintGround), not hard slabs
   const townFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(34, 32),
     new THREE.MeshStandardMaterial({ map: ctx.textures.cobble, roughness: 0.85 }),
@@ -244,98 +251,130 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     color: 0x9aa3ad,
     roughness: 0.88,
   })
-  const roofMat = new THREE.MeshStandardMaterial({
-    color: 0x1d4ed8,
-    roughness: 0.75,
-    flatShading: true,
-  })
   const { cx, cz } = DESIGN.town
 
-  const corners = [
-    { x: -17, z: 24 },
-    { x: 17, z: 24 },
-    { x: -17, z: 56 },
-    { x: 17, z: 56 },
-  ]
-  corners.forEach((c, ti) => {
-    const tower = new THREE.Group()
-    const ts = 2.0
-    for (let i = 0; i < 3; i++) {
-      const block = ctx.cloneAsset('wall_block', ts) || ctx.cloneAsset('wall_corner', ts)
-      if (block) {
-        block.position.y = i * ts
-        tower.add(block)
-      }
-    }
-    const cap = ctx.cloneAsset('roof_hi_point', ts) || ctx.cloneAsset('roof_point', ts)
-    if (cap) {
-      cap.position.y = 3 * ts
-      tower.add(cap)
-    } else {
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 5.8, 8), wallMat)
-      body.position.y = 2.9
-      tower.add(body)
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.4, 8), roofMat)
-      cone.position.y = 7.0
-      tower.add(cone)
-    }
-    const ban = ctx.cloneAsset('banner', 1.7)
-    if (ban) {
-      ban.position.set(0.9, 6.2, 0)
-      tower.add(ban)
-      ctx.animatedProps.push({ mesh: ban, kind: 'sway', phase: ti })
-    }
-    tower.position.set(c.x, 0, c.z)
-    ctx.scene.add(tower)
-    ctx.addObstacle(c.x, c.z, 2.0)
-  })
+  // Castle Kit curtain — footprint matches old box walls (±17 / z24–56),
+  // south gate open ≈ ±5 (old segments left a ~10u gap), height ≈ 2.5.
+  const S = 1.9
+  const xmin = -17
+  const xmax = 17
+  const zmin = 24
+  const zmax = 56
+  const gateHalf = 5
 
-  const wallSegs = [
-    { x: -10.5, z: 24, w: 11, d: 1.15 },
-    { x: 10.5, z: 24, w: 11, d: 1.15 },
-    { x: 0, z: 56, w: 32, d: 1.15 },
-    { x: -17, z: 31, w: 1.15, d: 12 },
-    { x: -17, z: 49, w: 1.15, d: 12 },
-    { x: 17, z: 31, w: 1.15, d: 12 },
-    { x: 17, z: 49, w: 1.15, d: 12 },
-  ]
-  wallSegs.forEach((s) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, 2.5, s.d), wallMat)
-    m.position.set(s.x, 1.25, s.z)
-    m.castShadow = true
-    m.receiveShadow = true
+  const placeCastle = (
+    key: PropAssetKey,
+    x: number,
+    z: number,
+    rotY: number,
+    y = 0,
+    scale = S,
+  ): THREE.Object3D | null => {
+    const m = ctx.cloneAsset(key, scale)
+    if (!m) return null
+    m.position.set(x, y, z)
+    m.rotation.y = rotY
     ctx.scene.add(m)
-  })
+    return m
+  }
 
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(DESIGN.plazaR - 0.35, DESIGN.plazaR + 0.35, 48),
-    new THREE.MeshStandardMaterial({ map: ctx.textures.stone, color: 0xb8c0c8, roughness: 0.9 }),
-  )
-  ring.rotation.x = -Math.PI / 2
-  ring.position.set(cx, 0.05, cz)
-  ctx.scene.add(ring)
+  const stackTower = (x: number, z: number, ti: number, faceY: number) => {
+    const g = new THREE.Group()
+    const base = ctx.cloneAsset('ctower_base', S)
+    if (base) g.add(base)
+    else {
+      const fallback = new THREE.Mesh(new THREE.BoxGeometry(S, S * 1.3, S), wallMat)
+      fallback.position.y = S * 0.65
+      g.add(fallback)
+    }
+    const mid = ctx.cloneAsset(ti % 2 === 0 ? 'ctower_mid_win' : 'ctower_mid', S)
+    if (mid) {
+      mid.position.y = S
+      g.add(mid)
+    }
+    const roof = ctx.cloneAsset('ctower_roof', S)
+    if (roof) {
+      roof.position.y = S * 2
+      g.add(roof)
+    }
+    const flag = ctx.cloneAsset('cflag', S * 0.85) || ctx.cloneAsset('banner', 1.6)
+    if (flag) {
+      flag.position.set(0, S * 3.2, 0)
+      flag.rotation.y = faceY
+      g.add(flag)
+      ctx.animatedProps.push({ mesh: flag, kind: 'sway', phase: ti * 1.3 })
+    }
+    g.position.set(x, 0, z)
+    g.rotation.y = faceY
+    ctx.scene.add(g)
+    ctx.addObstacle(x, z, 2.0)
+  }
 
-  const streetMat = new THREE.MeshStandardMaterial({
-    map: ctx.textures.dirt,
-    color: 0xc4b59a,
-    roughness: 0.95,
-  })
   ;[
-    { x: 0, z: 40, w: 4.2, h: 28 },
-    { x: 0, z: 40, w: 26, h: 4.2 },
-  ].forEach((s) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), streetMat)
-    m.rotation.x = -Math.PI / 2
-    m.position.set(s.x, 0.045, s.z)
-    ctx.scene.add(m)
+    { x: xmin, z: zmin, face: 0 },
+    { x: xmax, z: zmin, face: -Math.PI / 2 },
+    { x: xmin, z: zmax, face: Math.PI / 2 },
+    { x: xmax, z: zmax, face: Math.PI },
+  ].forEach((c, ti) => stackTower(c.x, c.z, ti, c.face))
+
+  const along = (from: number, to: number, step: number): number[] => {
+    const out: number[] = []
+    for (let v = from + step; v < to - 0.01; v += step) out.push(Math.round(v * 100) / 100)
+    return out
+  }
+
+  const wallHitR = 0.55
+  // Old box walls: south ±5 gate + east/west gaps at plaza (z≈40, ~6u). North solid.
+  const sideGateHalf = 3
+  const sideGateZ = 40
+
+  const flankPillars = (ax: number, az: number, alongX: boolean) => {
+    if (alongX) {
+      placeCastle('cwall_pillar', ax - gateHalf, az, 0, 0, S)
+      placeCastle('cwall_pillar', ax + gateHalf, az, 0, 0, S)
+      ctx.addObstacle(ax - gateHalf, az, 0.7)
+      ctx.addObstacle(ax + gateHalf, az, 0.7)
+    } else {
+      placeCastle('cwall_pillar', ax, az - sideGateHalf, Math.PI / 2, 0, S)
+      placeCastle('cwall_pillar', ax, az + sideGateHalf, Math.PI / 2, 0, S)
+      ctx.addObstacle(ax, az - sideGateHalf, 0.7)
+      ctx.addObstacle(ax, az + sideGateHalf, 0.7)
+    }
+  }
+
+  // South curtain — main gate
+  along(xmin, xmax, S).forEach((x) => {
+    if (Math.abs(x) < gateHalf) return
+    placeCastle('cwall', x, zmin, 0)
+    ctx.addObstacle(x, zmin, wallHitR)
+  })
+  flankPillars(0, zmin, true)
+
+  // North curtain — solid
+  along(xmin, xmax, S).forEach((x) => {
+    placeCastle('cwall', x, zmax, Math.PI)
+    ctx.addObstacle(x, zmax, wallHitR)
   })
 
-  // Healing Fountain
+  // West / East — plaza side exits (old split segments)
+  along(zmin, zmax, S).forEach((z) => {
+    if (Math.abs(z - sideGateZ) < sideGateHalf) return
+    placeCastle('cwall', xmin, z, Math.PI / 2)
+    ctx.addObstacle(xmin, z, wallHitR)
+  })
+  flankPillars(xmin, sideGateZ, false)
+
+  along(zmin, zmax, S).forEach((z) => {
+    if (Math.abs(z - sideGateZ) < sideGateHalf) return
+    placeCastle('cwall', xmax, z, -Math.PI / 2)
+    ctx.addObstacle(xmax, z, wallHitR)
+  })
+  flankPillars(xmax, sideGateZ, false)
+  // Center plaza fountain
   const fGroup = new THREE.Group()
   const fount = ctx.cloneAsset('fountain', DESIGN.fountainScale)
-  if (fount) {
-    fGroup.add(fount)
-  } else {
+  if (fount) fGroup.add(fount)
+  else {
     const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.7, 16), wallMat)
     basin.position.y = 0.35
     fGroup.add(basin)
@@ -343,9 +382,28 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   fGroup.position.set(cx, 0, cz)
   ctx.scene.add(fGroup)
   ctx.addObstacle(cx, cz, 2.2)
-  ctx.registerWorldLabel('Healing Fountain', new THREE.Vector3(cx, 3.6, cz), null)
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'น้ำพุรักษา',
+    pos: new THREE.Vector3(cx, 3.2, cz),
+    softRadius: 10,
+  })
 
-  // Quest Board
+  // Four lanterns around plaza (cardinal)
+  ;[
+    [0, 35.2],
+    [0, 44.8],
+    [-4.8, 40],
+    [4.8, 40],
+  ].forEach(([lx, lz]) => {
+    const lantern = ctx.cloneAsset('lantern', 1.55)
+    if (lantern) {
+      lantern.position.set(lx, 0, lz)
+      ctx.scene.add(lantern)
+    }
+  })
+
+  // Quest board — south of fountain, facing gate
   const qbG = new THREE.Group()
   const postL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.2), ctx.trunkMat)
   postL.position.set(-1.0, 1.15, 0)
@@ -359,14 +417,17 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   )
   board.position.set(0, 1.7, 0)
   qbG.add(board)
-  qbG.position.set(0, 0, 32)
+  qbG.position.set(0, 0, 33.2)
   ctx.scene.add(qbG)
-  ctx.addObstacle(0, 32, 1.0)
-  ctx.registerWorldLabel('Frontier Atlas & Quests [Q]', new THREE.Vector3(0, 3.0, 32), () =>
-    ctx.openModal('atlas'),
-  )
+  ctx.addObstacle(0, 33.2, 1.0)
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'กระดานเควส',
+    pos: new THREE.Vector3(0, 2.8, 33.2),
+    softRadius: 8,
+  })
 
-  // Blacksmith Forge (west)
+  // Forge — west civic
   const forgeG = new THREE.Group()
   const fs = DESIGN.forgeScale
   placeTownPiece(ctx, forgeG, 'wall_wood_door', 0, 0, 0, -Math.PI / 2, fs)
@@ -385,49 +446,55 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   forgeG.rotation.y = Math.PI / 2
   ctx.scene.add(forgeG)
   ctx.addObstacle(-DESIGN.civicDist, 40, 2.4)
-  ctx.registerWorldLabel('🔨 โรงตีเหล็ก [C]', new THREE.Vector3(-DESIGN.civicDist, 4.2, 40), () =>
-    ctx.openModal('forge'),
-  )
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'โรงตีเหล็ก',
+    pos: new THREE.Vector3(-DESIGN.civicDist, 3.4, 40),
+    softRadius: 9,
+  })
 
-  // KUB Grand Exchange (east)
+  // Market stalls — east civic, facing plaza
   const mktG = new THREE.Group()
   const stallN = ctx.cloneAsset('stall_g', DESIGN.stallScale)
   const stallS = ctx.cloneAsset('stall_r', DESIGN.stallScale)
   const stallMid = ctx.cloneAsset('stall', DESIGN.stallScale * 0.95)
   if (stallN) {
-    stallN.position.set(0.2, 0, -2.1)
+    stallN.position.set(0, 0, -2.05)
     stallN.rotation.y = -Math.PI / 2
     mktG.add(stallN)
   }
   if (stallMid) {
-    stallMid.position.set(0.2, 0, 0)
+    stallMid.position.set(0, 0, 0)
     stallMid.rotation.y = -Math.PI / 2
     mktG.add(stallMid)
   }
   if (stallS) {
-    stallS.position.set(0.2, 0, 2.1)
+    stallS.position.set(0, 0, 2.05)
     stallS.rotation.y = -Math.PI / 2
     mktG.add(stallS)
   }
-  const lantern = ctx.cloneAsset('lantern', 1.7)
-  if (lantern) {
-    lantern.position.set(-1.5, 0, 0)
-    mktG.add(lantern)
+  const mktLantern = ctx.cloneAsset('lantern', 1.6)
+  if (mktLantern) {
+    mktLantern.position.set(-1.5, 0, 0)
+    mktG.add(mktLantern)
   }
   mktG.position.set(DESIGN.civicDist, 0, 40)
   ctx.scene.add(mktG)
   ctx.addObstacle(DESIGN.civicDist, 40, 2.6)
-  ctx.registerWorldLabel('KUB Grand Exchange [B]', new THREE.Vector3(DESIGN.civicDist, 4.2, 40), () =>
-    ctx.openModal('market'),
-  )
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'ร้านค้า',
+    pos: new THREE.Vector3(DESIGN.civicDist, 3.4, 40),
+    softRadius: 9,
+  })
 
-  // Residential houses
-  buildTudorHouse(ctx, -10.5, 51.2, Math.PI, false, DESIGN.houseScale)
-  buildTudorHouse(ctx, 10.5, 51.2, Math.PI, true, DESIGN.houseScale)
-  buildTudorHouse(ctx, -12.2, 30.5, Math.PI * 0.5, true, DESIGN.houseScale * 0.92)
-  buildTudorHouse(ctx, 12.2, 30.5, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92)
+  // Houses — NW / NE / SW / SE yards
+  buildTudorHouse(ctx, -11.5, 50.5, Math.PI, false, DESIGN.houseScale)
+  buildTudorHouse(ctx, 11.5, 50.5, Math.PI, true, DESIGN.houseScale)
+  buildTudorHouse(ctx, -12.0, 30.8, Math.PI * 0.5, true, DESIGN.houseScale * 0.92)
+  buildTudorHouse(ctx, 12.0, 30.8, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92)
 
-  // Gate hedges
+  // Gate hedges only (keep plaza open)
   ;[
     [-4.8, 25.2],
     [4.8, 25.2],
@@ -441,14 +508,35 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     }
   })
 
-  // SE Windmill
+  // Corner yard props — cart near market, windmill outside NE
+  const cart = ctx.cloneAsset('cart', 1.75)
+  if (cart) {
+    cart.position.set(6.5, 0, 46.5)
+    cart.rotation.y = 0.85
+    ctx.scene.add(cart)
+    ctx.addObstacle(6.5, 46.5, 1.1)
+  }
   const wm = ctx.cloneAsset('windmill', 2.9)
   if (wm) {
-    wm.position.set(26, 0, 58)
+    wm.position.set(24, 0, 52)
     wm.rotation.y = -0.55
     ctx.scene.add(wm)
-    ctx.addObstacle(26, 58, 2.5)
+    ctx.addObstacle(24, 52, 2.5)
   }
+
+  // Side-gate lanterns
+  ;[
+    [-3.8, 25.0],
+    [3.8, 25.0],
+    [-16.2, 40],
+    [16.2, 40],
+  ].forEach(([x, z]) => {
+    const lantern = ctx.cloneAsset('lantern', 1.5)
+    if (lantern) {
+      lantern.position.set(x, 0, z)
+      ctx.scene.add(lantern)
+    }
+  })
 }
 
 /** Small authored pond with shore dressing (same language as wilds pools). */
@@ -726,7 +814,12 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
     [-46, 22],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('rune', nx, nz))
   ctx.spawnTreasureChest(cx - 1.2, cz - 5.8, 75, false)
-  ctx.registerWorldLabel('Whispering Ruins', new THREE.Vector3(cx, 4.2, cz + 0.5), null)
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'Whispering Ruins',
+    pos: new THREE.Vector3(cx, 4.0, cz + 0.5),
+    softRadius: 16,
+  })
 }
 
 export function buildIroncragMines(ctx: WorldBuilderContext): void {
@@ -858,9 +951,14 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   altar.position.set(-14, 0, -45)
   ctx.scene.add(altar)
   ctx.addObstacle(-14, -45, 1.5)
-  ctx.registerWorldLabel(
-    'Wyvern Altar · Summon Boss',
-    new THREE.Vector3(-14, 3.8, -45),
-    () => ctx.trySummonBoss(),
-  )
+  ctx.registerWorldLabel({
+    kind: 'interact',
+    title: 'แท่น Wyvern',
+    action: 'เรียกบอส',
+    hotkey: 'E',
+    pos: new THREE.Vector3(-14, 3.4, -45),
+    radius: 5,
+    softRadius: 11,
+    onInteract: () => ctx.trySummonBoss(),
+  })
 }

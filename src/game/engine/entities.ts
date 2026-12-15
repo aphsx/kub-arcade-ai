@@ -11,13 +11,85 @@ import type {
 
 export const ENEMY_CONFIGS: Record<
   EnemyType,
-  { name: string; hp: number; dmg: number; speed: number; xp: number; gold: number; r: number; range: number }
+  {
+    name: string
+    hp: number
+    dmg: number
+    speed: number
+    xp: number
+    gold: number
+    r: number
+    range: number
+    vision: number
+    leash: number
+    patrolR: number
+  }
 > = {
-  goblin: { name: 'Goblin Scout', hp: 65, dmg: 9, speed: 5.0, xp: 32, gold: 18, r: 0.9, range: 18 },
-  chieftain: { name: 'Goblin Chieftain', hp: 220, dmg: 16, speed: 4.5, xp: 95, gold: 55, r: 1.35, range: 20 },
-  moss_golem: { name: 'Moss Golem', hp: 155, dmg: 15, speed: 3.6, xp: 68, gold: 34, r: 1.35, range: 19 },
-  stone_golem: { name: 'Ironcrag Golem', hp: 250, dmg: 22, speed: 3.4, xp: 105, gold: 52, r: 1.45, range: 20 },
-  wyvern: { name: 'ELDER WYVERN', hp: 1050, dmg: 30, speed: 5.6, xp: 420, gold: 220, r: 2.6, range: 36 },
+  goblin: {
+    name: 'Goblin Scout',
+    hp: 65,
+    dmg: 9,
+    speed: 5.0,
+    xp: 32,
+    gold: 18,
+    r: 0.9,
+    range: 2.15,
+    vision: 12.5,
+    leash: 22,
+    patrolR: 3.6,
+  },
+  chieftain: {
+    name: 'Goblin Chieftain',
+    hp: 220,
+    dmg: 16,
+    speed: 4.5,
+    xp: 95,
+    gold: 55,
+    r: 1.35,
+    range: 2.55,
+    vision: 14.5,
+    leash: 26,
+    patrolR: 4.2,
+  },
+  moss_golem: {
+    name: 'Moss Golem',
+    hp: 155,
+    dmg: 15,
+    speed: 3.6,
+    xp: 68,
+    gold: 34,
+    r: 1.35,
+    range: 2.45,
+    vision: 13.5,
+    leash: 20,
+    patrolR: 4.0,
+  },
+  stone_golem: {
+    name: 'Ironcrag Golem',
+    hp: 250,
+    dmg: 22,
+    speed: 3.4,
+    xp: 105,
+    gold: 52,
+    r: 1.45,
+    range: 2.65,
+    vision: 14,
+    leash: 22,
+    patrolR: 3.8,
+  },
+  wyvern: {
+    name: 'ELDER WYVERN',
+    hp: 1050,
+    dmg: 30,
+    speed: 5.6,
+    xp: 420,
+    gold: 220,
+    r: 2.6,
+    range: 3.4,
+    vision: 28,
+    leash: 42,
+    patrolR: 7.5,
+  },
 }
 
 export function createResourceNodeEntity(
@@ -281,14 +353,16 @@ export function createEnemyEntity(
   const mesh = createEnemyMesh(type, assets)
   mesh.position.set(x, 0, z)
   scene.add(mesh)
+  const hx = homeX ?? x
+  const hz = homeZ ?? z
   return {
     id: makeUid('mob'),
     type,
     name: cfg.name,
     x,
     z,
-    homeX: homeX ?? x,
-    homeZ: homeZ ?? z,
+    homeX: hx,
+    homeZ: hz,
     hp: cfg.hp,
     maxHp: cfg.hp,
     dmg: cfg.dmg,
@@ -297,6 +371,13 @@ export function createEnemyEntity(
     gold: cfg.gold,
     r: cfg.r,
     range: cfg.range,
+    vision: cfg.vision,
+    leash: cfg.leash,
+    patrolR: cfg.patrolR,
+    aiState: 'patrol',
+    patrolTx: x,
+    patrolTz: z,
+    think: 0.4 + Math.random() * 1.2,
     atkCd: 0.8,
     specialCd: 3.5,
     mesh,
