@@ -1669,13 +1669,13 @@
       function getWeaponCombatProfile() {
         const model = getEquippedWeaponModel();
         if (model === 'bow') {
-          return { mode: 'ranged', attack: 'shoot_bow', attackLock: 0.34, idle: 'idle_bow', rangedFallback: false };
+          return { mode: 'ranged', attack: 'shoot_bow', attackLock: 0.34, idle: 'idle_bow' };
         }
         if (model === 'staff') {
-          return { mode: 'ranged', attack: 'shoot_magic', attackLock: 0.44, idle: 'idle', rangedFallback: false };
+          return { mode: 'ranged', attack: 'shoot_magic', attackLock: 0.44, idle: 'idle' };
         }
         if (model === 'axe') {
-          return { mode: 'melee', attack: 'melee_axe', attackLock: 0.52, idle: 'idle_2h', rangedFallback: true };
+          return { mode: 'melee', attack: 'melee_axe', attackLock: 0.52, idle: 'idle_2h' };
         }
         if (model === 'blade') {
           const w = (state.equipment && state.equipment.weapon) || state.equipped;
@@ -1684,18 +1684,15 @@
             mode: 'melee',
             attack: isDagger ? 'melee_stab' : 'melee_blade',
             attackLock: isDagger ? 0.34 : 0.42,
-            idle: 'idle',
-            rangedFallback: true
+            idle: 'idle'
           };
         }
-        return { mode: 'melee', attack: 'melee_unarmed', attackLock: 0.36, idle: 'idle', rangedFallback: false };
+        return { mode: 'melee', attack: 'melee_unarmed', attackLock: 0.36, idle: 'idle' };
       }
 
       function getProjectileStyleForWeapon(weaponModel, cls) {
         if (weaponModel === 'bow') return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' };
         if (weaponModel === 'staff') return { color: 0xc084fc, speed: 27, size: 0.44, shape: 'orb' };
-        if (weaponModel === 'axe') return { color: 0xf97316, speed: 22, size: 0.58, shape: 'axe' };
-        if (weaponModel === 'blade') return { color: 0x60a5fa, speed: 24, size: 0.55, shape: 'slash' };
         return (cls && cls.projectileStyle) || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' };
       }
 
@@ -3061,24 +3058,18 @@
 
       function fireArrow() {
         const combat = getWeaponCombatProfile();
+
+        // Blade / axe / fists: always swing — never spawn projectile "shots"
+        if (combat.mode === 'melee') {
+          meleeStrike(combat);
+          return;
+        }
+
+        // Bow / staff only
         const weaponModel = getEquippedWeaponModel();
         const w = (state.equipment && state.equipment.weapon) || state.equipped;
         const cls = (CAT && CAT.CLASSES[state.classId]) || null;
         const pStyle = getProjectileStyleForWeapon(weaponModel, cls);
-        const front = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
-
-        // Melee weapons (blade/axe/fists): swing when in range; optional ranged wave when far
-        if (combat.mode === 'melee') {
-          if (front || !combat.rangedFallback) {
-            meleeStrike(combat);
-            return;
-          }
-          setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock });
-          spawnWeaponProjectiles(pStyle, w);
-          return;
-        }
-
-        // Ranged weapons (bow/staff): always use that weapon's attack anim — never force sword melee
         setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock });
         spawnWeaponProjectiles(pStyle, w);
       }
