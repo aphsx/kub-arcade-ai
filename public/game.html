@@ -916,7 +916,8 @@
     invuln: 0,
     eventTimer: 32,
     activeEvent: null, // { zoneId, x, z, timeLeft, beamMesh, nodes: [] }
-    bossActive: null
+    bossActive: null,
+    dying: false
   };
 
   function uid() { return 'id_' + Math.random().toString(36).slice(2, 9); }
@@ -1211,16 +1212,22 @@
     return m;
   }
 
-  // Kenney Mini Characters (CC0) — full GLTF with clips
+  // KayKit Adventurers / Skeletons (CC0) — mesh GLBs + shared Medium rig clips
   const CHAR_URLS = {
-    player: '/models/chars/character-raider.glb',
-    goblin: '/models/chars/character-zombie.glb',
-    chieftain: '/models/chars/character-knight.glb',
-    golem: '/models/chars/character-robot.glb',
-    bow: '/models/chars/weapon-bow.glb',
-    sword: '/models/chars/weapon-sword.glb'
+    player: '/models/kaykit/Ranger.glb',
+    goblin: '/models/kaykit/Skeleton_Minion.glb',
+    chieftain: '/models/kaykit/Skeleton_Warrior.glb',
+    golem: '/models/kaykit/Skeleton_Mage.glb',
+    bow: '/models/kaykit/bow_withString.gltf',
+    sword: '/models/kaykit/Skeleton_Blade.gltf',
+    animMove: '/models/kaykit/Rig_Medium_MovementBasic.glb',
+    animGeneral: '/models/kaykit/Rig_Medium_General.glb',
+    animMelee: '/models/kaykit/Rig_Medium_CombatMelee.glb',
+    animRanged: '/models/kaykit/Rig_Medium_CombatRanged.glb'
   };
   const charGLTFs = {}; // key -> { scene, animations }
+  // bow GLB is already ~1m long — keep near 1.0 (10× was gigantic)
+  const CHAR_SCALE = { player: 1.05, goblin: 1.0, chieftain: 1.15, golem: 1.25, bow: 1.15, sword: 1.0 };
 
   function prepareCharScene(root) {
     root.traverse((o) => {
@@ -1245,6 +1252,117 @@
     return { root, animations: data.animations };
   }
 
+  /** Map clip tracks onto a target skeleton by sanitized bone name (KayKit Medium rig). */
+  function retargetClipToRoot(clip, targetRoot) {
+    if (!clip || !targetRoot) return null;
+    try {
+      const bySanitized = Object.create(null);
+      targetRoot.traverse((o) => {
+        const key = String(o.name || '').replace(/\./g, '');
+        if (key && !bySanitized[key]) bySanitized[key] = o.name;
+      });
+      const tracks = [];
+      for (let i = 0; i < clip.tracks.length; i++) {
+        const src = clip.tracks[i];
+        const dot = src.name.lastIndexOf('.');
+        if (dot < 0) continue;
+        const nodePath = src.name.slice(0, dot);
+        const prop = src.name.slice(dot + 1);
+        const leaf = nodePath.split('/').pop().split('|').pop().replace(/\./g, '');
+        const realName = bySanitized[leaf];
+        if (!realName) continue;
+        const track = src.clone
+          ? src.clone()
+          : new src.constructor(src.name, Array.from(src.times), Array.from(src.values));
+        track.name = realName + '.' + prop;
+        tracks.push(track);
+      }
+      if (!tracks.length) return null;
+      return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+    } catch (err) {
+      console.warn('retargetClipToRoot failed', clip && clip.name, err);
+      return null;
+    }
+  }
+
+  /** KayKit packs — map gameplay aliases → clip names across Movement/General/Combat. */
+  function getSharedAnimClips() {
+    const clips = [];
+    ['animMove', 'animGeneral', 'animMelee', 'animRanged'].forEach((k) => {
+      const d = charGLTFs[k];
+      if (d && d.animations) clips.push(...d.animations);
+    });
+    const by = Object.create(null);
+    clips.forEach((c) => { by[c.name] = c; });
+    const pick = (...names) => {
+      for (let i = 0; i < names.length; i++) if (by[names[i]]) return by[names[i]];
+      return null;
+    };
+    return {
+      idle: pick('Idle_A', 'Idle_B', 'Ranged_Bow_Idle', 'Melee_Unarmed_Idle'),
+      walk: pick('Walking_A', 'Walking_B', 'Walking_C'),
+      sprint: pick('Running_A', 'Running_B'),
+      dash: pick('Jump_Full_Short', 'Jump_Start', 'Jump_Full_Long'),
+      shoot: pick('Ranged_Bow_Release', 'Ranged_Bow_Release_Up', 'Ranged_2H_Shoot', 'Ranged_1H_Shoot'),
+      aim: pick('Ranged_Bow_Aiming_Idle', 'Ranged_Bow_Draw', 'Ranged_2H_Aiming', 'Ranged_1H_Aiming'),
+      melee: pick('Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Stab', 'Melee_2H_Attack_Slice'),
+      hit: pick('Hit_A', 'Hit_B', 'Melee_Block_Hit'),
+      death: pick('Death_A', 'Death_B'),
+      interact: pick('Interact', 'Use_Item', 'PickUp')
+    };
+  }
+
+  function bindSharedAnims(mixer, targetRoot) {
+    const shared = getSharedAnimClips();
+    const actions = {};
+    Object.entries(shared).forEach(([alias, clip]) => {
+      if (!clip) return;
+      const adapted = retargetClipToRoot(clip, targetRoot) || clip;
+      const action = mixer.clipAction(adapted);
+      action.enabled = true;
+      action.clampWhenFinished = false;
+      actions[alias] = action;
+    });
+    return actions;
+  }
+
+  function makeAnimController(mixer, actions) {
+    let stateName = '';
+    let lock = 0;
+    return {
+      actions,
+      mixer,
+      tick(dt) { if (lock > 0) lock = Math.max(0, lock - dt); },
+      locked() { return lock > 0; },
+      current() { return stateName; },
+      play(name, opts = {}) {
+        const action = actions[name];
+        if (!action) return false;
+        const force = !!opts.force;
+        const loop = opts.loop !== false;
+        const lockFor = opts.lock || 0;
+        if (!force && lock > 0) return false;
+        if (!force && stateName === name && loop) return false;
+        const prev = actions[stateName];
+        if (prev && prev !== action) prev.fadeOut(0.08);
+        action.reset();
+        action.setEffectiveTimeScale(opts.speed || 1);
+        action.setEffectiveWeight(1);
+        if (loop) {
+          action.setLoop(THREE.LoopRepeat, Infinity);
+          action.clampWhenFinished = false;
+        } else {
+          action.setLoop(THREE.LoopOnce, 1);
+          action.clampWhenFinished = true;
+        }
+        action.fadeIn(0.08).play();
+        stateName = name;
+        if (lockFor > 0) lock = lockFor;
+        return true;
+      }
+    };
+  }
+
   async function preloadChars() {
     const tip = document.getElementById('asset-load-tip');
     const entries = Object.entries(CHAR_URLS);
@@ -1257,7 +1375,7 @@
         prepareCharScene(gltf.scene);
         charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] };
       } catch (err) {
-        console.warn('Char asset failed', key, err);
+        console.warn('Char asset failed', key, url, err);
         charGLTFs[key] = null;
       }
       done += 1;
@@ -2124,21 +2242,15 @@
   let playerLegL = null, playerLegR = null;
   let playerMixer = null;
   let playerActions = {};
-  let playerAnimState = '';
+  let playerAnim = null;
   let playerAnimIdleDelay = 0;
 
-  function setPlayerAnim(name) {
-    if (!playerActions[name] || playerAnimState === name) return;
-    // Avoid idle↔walk spam on rapid key taps (causes visible bob / “camera shake”)
-    if (name === 'idle' && (playerAnimState === 'walk' || playerAnimState === 'sprint')) {
-      if (playerAnimIdleDelay < 0.14) return;
+  function setPlayerAnim(name, opts) {
+    if (!playerAnim) return;
+    if (name === 'idle' && (playerAnim.current() === 'walk' || playerAnim.current() === 'sprint')) {
+      if (playerAnimIdleDelay < 0.14 && !(opts && opts.force)) return;
     }
-    const next = playerActions[name];
-    const prev = playerActions[playerAnimState];
-    if (prev) prev.fadeOut(0.08);
-    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.08).play();
-    playerAnimState = name;
-    playerAnimIdleDelay = 0;
+    if (playerAnim.play(name, opts)) playerAnimIdleDelay = 0;
   }
 
   function snapCamFollow() {
@@ -2151,29 +2263,49 @@
     playerLegL = playerLegR = playerCapeMesh = null;
     playerMixer = null;
     playerActions = {};
-    playerAnimState = '';
+    playerAnim = null;
 
     const packed = cloneChar('player');
     if (packed) {
       const model = packed.root;
-      model.scale.setScalar(2.4);
+      model.scale.setScalar(CHAR_SCALE.player);
       playerGroup.add(model);
 
       const bowPack = cloneChar('bow');
       if (bowPack) {
+        // Prefer the mesh itself — avoid wrapping empty scene scale surprises
         playerBowMesh = bowPack.root;
-        playerBowMesh.scale.setScalar(2.4);
-        playerBowMesh.position.set(0.55, 0.95, 0.4);
-        playerBowMesh.rotation.set(0, 0.2, -0.15);
-        playerGroup.add(playerBowMesh);
+        let bowMesh = null;
+        playerBowMesh.traverse((o) => { if (!bowMesh && o.isMesh) bowMesh = o; });
+        if (bowMesh && bowMesh !== playerBowMesh) {
+          // re-parent mesh into a clean local group
+          const wrap = new THREE.Group();
+          bowMesh.parent.remove(bowMesh);
+          wrap.add(bowMesh);
+          playerBowMesh = wrap;
+        }
+        playerBowMesh.scale.setScalar(CHAR_SCALE.bow);
+        let handSlot = null;
+        model.traverse((o) => {
+          if (handSlot) return;
+          if (o.name === 'handslot.r' || o.name === 'handslotr') handSlot = o;
+        });
+        if (handSlot) {
+          // bow long-axis is +Z in the KayKit file
+          playerBowMesh.position.set(0.02, 0.02, 0.05);
+          playerBowMesh.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+          handSlot.add(playerBowMesh);
+        } else {
+          playerBowMesh.position.set(0.35, 1.0, 0.2);
+          playerBowMesh.rotation.set(0, 0.4, -0.15);
+          playerGroup.add(playerBowMesh);
+        }
       }
 
       playerMixer = new THREE.AnimationMixer(model);
-      packed.animations.forEach((clip) => {
-        playerActions[clip.name] = playerMixer.clipAction(clip);
-      });
-      if (playerActions.idle) setPlayerAnim('idle');
-      else if (playerActions.static) setPlayerAnim('static');
+      playerActions = bindSharedAnims(playerMixer, model);
+      playerAnim = makeAnimController(playerMixer, playerActions);
+      setPlayerAnim('idle', { force: true });
     } else {
       // Fallback primitives if chars failed to load
       const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
@@ -2236,8 +2368,7 @@
       const packed = cloneChar(charKey);
       if (packed) {
         const model = packed.root;
-        const scale = type === 'chieftain' ? 2.9 : (type.includes('golem') ? 3.1 : 2.25);
-        model.scale.setScalar(scale);
+        model.scale.setScalar(CHAR_SCALE[charKey] || 1);
         if (type === 'goblin' || type === 'moss_golem') {
           model.traverse((o) => {
             if (!o.isMesh || !o.material) return;
@@ -2255,20 +2386,28 @@
           });
         }
         g.add(model);
-        if (packed.animations && packed.animations.length) {
-          const mixer = new THREE.AnimationMixer(model);
-          const idle = THREE.AnimationClip.findByName(packed.animations, 'idle')
-            || THREE.AnimationClip.findByName(packed.animations, 'static')
-            || packed.animations[0];
-          if (idle) mixer.clipAction(idle).play();
-          g.userData.mixer = mixer;
-        }
+        const mixer = new THREE.AnimationMixer(model);
+        const actions = bindSharedAnims(mixer, model);
+        g.userData.mixer = mixer;
+        g.userData.anim = makeAnimController(mixer, actions);
+        g.userData.anim.play('idle', { force: true });
         if (type === 'chieftain') {
           const sword = cloneChar('sword');
           if (sword) {
-            sword.root.scale.setScalar(2.6);
-            sword.root.position.set(0.55, 0.9, 0.25);
-            g.add(sword.root);
+            let handSlot = null;
+            model.traverse((o) => {
+              if (handSlot) return;
+              if (o.name === 'handslot.r' || o.name === 'handslotr') handSlot = o;
+            });
+            sword.root.scale.setScalar(CHAR_SCALE.sword);
+            if (handSlot) {
+              sword.root.position.set(0, 0, 0);
+              sword.root.rotation.set(0, 0, Math.PI / 2);
+              handSlot.add(sword.root);
+            } else {
+              sword.root.position.set(0.45, 1.0, 0.2);
+              g.add(sword.root);
+            }
           }
         }
       }
@@ -2442,16 +2581,80 @@
     setTimeout(() => { div.style.opacity = '0'; div.style.transition = 'opacity 0.35s'; setTimeout(() => div.remove(), 350); }, 5500);
   }
 
+  // Facing: character aims with mouse (rotation.y). Attacks only hurt targets in front.
+  const MELEE_RANGE = 2.45;
+  const MELEE_DOT = 0.45;   // ~63° half-angle — must look roughly at target
+  const SHOOT_HIT_DOT = 0.15; // arrows only register if still roughly toward foe
+
+  function getFacingDir() {
+    const yaw = playerGroup.rotation.y;
+    return { x: Math.sin(yaw), z: Math.cos(yaw) };
+  }
+
+  function facingDotToward(x, z) {
+    const dx = x - playerGroup.position.x;
+    const dz = z - playerGroup.position.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.0001) return 1;
+    const f = getFacingDir();
+    return (f.x * dx + f.z * dz) / len;
+  }
+
+  function nearestLivingEnemy(maxDist, minDot = -1) {
+    let best = null, bestD = maxDist;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.dead) continue;
+      const d = Math.hypot(playerGroup.position.x - e.x, playerGroup.position.z - e.z);
+      if (d >= bestD) continue;
+      if (minDot > -1 && facingDotToward(e.x, e.z) < minDot) continue;
+      bestD = d;
+      best = e;
+    }
+    return best;
+  }
+
+  function applyHitToEnemy(e, mul = 1) {
+    const isCrit = Math.random() < getPlayerCrit();
+    const dmg = Math.round(getPlayerAtk() * mul * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16));
+    e.hp -= dmg;
+    spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 8 : 4);
+    spawnFloatingText(e.x, 2.3, e.z, isCrit ? `💥 ${dmg}!` : `${dmg}`, isCrit ? 'text-amber-300 text-sm' : 'text-white');
+    playSfx(isCrit ? 'crit' : 'hit');
+    const bar = e.mesh.getObjectByName('hpFill');
+    if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp);
+    if (e.mesh.userData.anim && e.hp > 0) e.mesh.userData.anim.play('hit', { force: true, loop: false, lock: 0.28 });
+    if (e.hp <= 0) handleEnemyKill(e);
+    else if (e.type === 'wyvern') updateHUD();
+  }
+
+  function meleeStrike() {
+    // Only the foe in front of the swing — never snap-turn to hit behind
+    const e = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
+    setPlayerAnim('melee', { force: true, loop: false, lock: 0.42 });
+    playSfx('shoot');
+    if (e) applyHitToEnemy(e, 1.15);
+  }
+
   function fireArrow() {
+    // Close + facing target → melee. Close but facing away → still shoot where you aim.
+    const front = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
+    if (front) {
+      meleeStrike();
+      return;
+    }
+
+    setPlayerAnim('shoot', { force: true, loop: false, lock: 0.32 });
     const dx = aimPoint.x - playerGroup.position.x;
     const dz = aimPoint.z - playerGroup.position.z;
     const baseAngle = Math.atan2(dx, dz);
-    const count = state.equipped.multishot || 1;
+    const gear = state.equipped;
+    const count = (gear && gear.multishot) || 1;
     const spread = count > 1 ? 0.14 : 0;
 
     for (let i = 0; i < count; i++) {
       const ang = baseAngle + (i - (count - 1) / 2) * spread;
-      const color = state.equipped.rarity === 'mythic' ? 0xf59e0b : state.equipped.rarity === 'epic' ? 0x38bdf8 : 0xfef08a;
+      const color = gear && gear.rarity === 'mythic' ? 0xf59e0b : gear && gear.rarity === 'epic' ? 0x38bdf8 : 0xfef08a;
       const arrow = new THREE.Mesh(
         new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
         new THREE.MeshBasicMaterial({ color })
@@ -2464,7 +2667,10 @@
         mesh: arrow,
         vx: Math.sin(ang) * 34,
         vz: Math.cos(ang) * 34,
-        life: 0.95
+        life: 0.95,
+        // facing gate: ignore hits on targets far outside shot direction
+        ax: Math.sin(ang),
+        az: Math.cos(ang)
       });
     }
     playSfx('shoot');
@@ -2492,10 +2698,13 @@
   }
 
   function handleEnemyKill(e) {
+    if (e.dead) return;
+    e.dead = true;
     spawnParticles(e.x, 1.2, e.z, 0xef4444, 14);
     state.gold += e.gold;
     gainXp(e.xp);
     spawnFloatingText(e.x, 2.2, e.z, `+${e.gold} G  +${e.xp} XP`, 'text-amber-300');
+    if (e.mesh.userData.anim) e.mesh.userData.anim.play('death', { force: true, loop: false, lock: 1.0 });
 
     // Strict Scarcity Drop Logic
     if (e.type === 'goblin' || e.type === 'chieftain') {
@@ -2532,13 +2741,12 @@
       }
     }
 
-    // Remove & schedule respawn for normal mobs
-    scene.remove(e.mesh);
-    const idx = enemies.indexOf(e);
-    if (idx >= 0) enemies.splice(idx, 1);
+    // Keep in list briefly so death clip keeps updating, then despawn
+    e.despawnIn = 0.9;
     if (e.type !== 'wyvern') {
       setTimeout(() => {
-        if (enemies.length < 18) spawnEnemy(e.type, e.homeX + (Math.random() - 0.5) * 4, e.homeZ + (Math.random() - 0.5) * 4, e.homeX, e.homeZ);
+        const alive = enemies.filter((x) => !x.dead).length;
+        if (alive < 18) spawnEnemy(e.type, e.homeX + (Math.random() - 0.5) * 4, e.homeZ + (Math.random() - 0.5) * 4, e.homeX, e.homeZ);
       }, 11000);
     }
     updateHUD();
@@ -3574,10 +3782,11 @@
   }
 
   function triggerDash() {
-    if (state.dashCd > 0 || state.paused || !state.started) return;
+    if (state.dashCd > 0 || state.paused || !state.started || state.dying) return;
     state.dashCd = state.dashMaxCd;
     state.dashTime = 0.18;
     state.invuln = 0.35;
+    setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 });
     playSfx('dash');
     spawnParticles(playerGroup.position.x, 0.8, playerGroup.position.z, 0xfef08a, 8);
   }
@@ -3776,33 +3985,26 @@
       if (state.invuln > 0) state.invuln = Math.max(0, state.invuln - dt);
       document.getElementById('hud-dash-fill').style.height = `${(1 - state.dashCd / state.dashMaxCd) * 100}%`;
 
-      if (mx !== 0 || mz !== 0) {
+      if (!state.dying && (mx !== 0 || mz !== 0)) {
         const len = Math.hypot(mx, mz);
         const spd = getPlayerSpeed() * (state.dashTime > 0 ? 2.6 : 1);
         playerGroup.position.x += (mx / len) * spd * dt;
         playerGroup.position.z += (mz / len) * spd * dt;
         resolveCollisions(playerGroup.position, 0.65);
         playerAnimIdleDelay = 0;
-
-        if (playerMixer) setPlayerAnim(state.dashTime > 0 ? 'sprint' : 'walk');
-        else if (playerLegL && playerLegR) {
+        setPlayerAnim(state.dashTime > 0 ? 'sprint' : 'walk');
+        if (!playerAnim && playerLegL && playerLegR) {
           playerLegL.rotation.x = Math.sin(tSec * 12) * 0.55;
           playerLegR.rotation.x = -Math.sin(tSec * 12) * 0.55;
         }
-      } else {
+      } else if (!state.dying) {
         playerAnimIdleDelay += dt;
-        if (playerMixer) setPlayerAnim('idle');
-        else if (playerLegL && playerLegR) {
+        setPlayerAnim('idle');
+        if (!playerAnim && playerLegL && playerLegR) {
           playerLegL.rotation.x *= 0.85;
           playerLegR.rotation.x *= 0.85;
         }
       }
-      if (playerMixer) playerMixer.update(dt);
-      for (let i = 0; i < enemies.length; i++) {
-        const em = enemies[i].mesh && enemies[i].mesh.userData.mixer;
-        if (em) em.update(dt);
-      }
-
       // 2. Manual Mouse Aim (character faces mouse cursor on 3D ground plane, NO ground reticle)
       raycaster.setFromCamera(mouseNDC, camera);
       if (raycaster.ray.intersectPlane(groundPlane, aimPoint)) {
@@ -3831,7 +4033,7 @@
 
       // 4. Firing (Auto-Fire ON outside Safe Zone, or click anywhere outside Safe Zone)
       state.fireCd = Math.max(0, state.fireCd - dt);
-      const wantsFire = (state.autoFire && curZone.id !== 0) || (mouseDown && curZone.id !== 0);
+      const wantsFire = !state.dying && ((state.autoFire && curZone.id !== 0) || (mouseDown && curZone.id !== 0));
       if (wantsFire && state.fireCd <= 0) {
         fireArrow();
         state.fireCd = Math.max(0.18, 0.36 - (state.stats.agi - 1) * 0.015);
@@ -3879,20 +4081,18 @@
 
         for (let j = enemies.length - 1; j >= 0; j--) {
           const e = enemies[j];
+          if (e.dead) continue;
           const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z);
-          if (d < e.r + 0.55) {
-            const isCrit = Math.random() < getPlayerCrit();
-            const dmg = Math.round(getPlayerAtk() * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16));
-            e.hp -= dmg;
-            spawnParticles(p.mesh.position.x, 1.3, p.mesh.position.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 8 : 4);
-            spawnFloatingText(e.x, 2.3, e.z, isCrit ? `💥 ${dmg}!` : `${dmg}`, isCrit ? 'text-amber-300 text-sm' : 'text-white');
-            playSfx(isCrit ? 'crit' : 'hit');
-            const bar = e.mesh.getObjectByName('hpFill');
-            if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp);
-            if (e.hp <= 0) handleEnemyKill(e);
-            else if (e.type === 'wyvern') updateHUD();
-            hit = true; break;
+          if (d >= e.r + 0.55) continue;
+          // Shot must be aimed toward this foe (no rear/side snipes from bad facing)
+          if (p.ax != null) {
+            const tox = e.x - playerGroup.position.x;
+            const toz = e.z - playerGroup.position.z;
+            const len = Math.hypot(tox, toz) || 1;
+            if ((p.ax * tox + p.az * toz) / len < SHOOT_HIT_DOT) continue;
           }
+          applyHitToEnemy(e, 1);
+          hit = true; break;
         }
 
         if (!hit) {
@@ -3918,9 +4118,11 @@
       // 8. Enemies AI & Boss Telegraphed AoE
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
+        if (e.dead) continue;
         const dx = playerGroup.position.x - e.x;
         const dz = playerGroup.position.z - e.z;
         const dist = Math.hypot(dx, dz);
+        const eAnim = e.mesh.userData.anim;
 
         if (e.type === 'wyvern') {
           const wL = e.mesh.getObjectByName('wingL');
@@ -3949,13 +4151,19 @@
             e.x += (dx / dist) * e.speed * dt;
             e.z += (dz / dist) * e.speed * dt;
             e.mesh.position.set(e.x, 0, e.z);
+            if (eAnim) eAnim.play(e.speed > 4.5 ? 'sprint' : 'walk');
           } else {
             e.atkCd -= dt;
             if (e.atkCd <= 0) {
               e.atkCd = 1.15;
+              if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.4 });
               damagePlayer(e.dmg);
+            } else if (eAnim && !eAnim.locked()) {
+              eAnim.play('idle');
             }
           }
+        } else if (eAnim && !eAnim.locked()) {
+          eAnim.play('idle');
         }
       }
 
@@ -3984,6 +4192,25 @@
         state.eventTimer -= dt;
         if (state.eventTimer <= 0) triggerMythrilMeteorEvent();
       }
+    }
+
+    // Character clips always tick (idle on title screen too)
+    if (playerAnim) playerAnim.tick(dt);
+    if (playerMixer) playerMixer.update(dt);
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const e = enemies[i];
+      if (e.dead) {
+        e.despawnIn = (e.despawnIn || 0) - dt;
+        if (e.mesh && e.mesh.userData.anim) e.mesh.userData.anim.tick(dt);
+        if (e.mesh && e.mesh.userData.mixer) e.mesh.userData.mixer.update(dt);
+        if (e.despawnIn <= 0) {
+          if (e.mesh && e.mesh.parent) scene.remove(e.mesh);
+          enemies.splice(i, 1);
+        }
+        continue;
+      }
+      if (e.mesh && e.mesh.userData.anim) e.mesh.userData.anim.tick(dt);
+      if (e.mesh && e.mesh.userData.mixer) e.mesh.userData.mixer.update(dt);
     }
 
     // Particles
@@ -4036,20 +4263,28 @@
   }
 
   function damagePlayer(amount) {
-    if (state.invuln > 0) return;
+    if (state.invuln > 0 || state.dying) return;
     state.hp = Math.max(0, state.hp - amount);
     state.invuln = 0.25;
     playSfx('hurt');
+    setPlayerAnim('hit', { force: true, loop: false, lock: 0.28 });
     const vig = document.getElementById('hurt-vignette');
     vig.style.opacity = '1';
     setTimeout(() => { vig.style.opacity = '0'; }, 160);
     spawnFloatingText(playerGroup.position.x, 2.3, playerGroup.position.z, `-${amount}`, 'text-rose-400');
 
     if (state.hp <= 0) {
-      state.hp = state.maxHp;
-      playerGroup.position.set(0, 0, 42);
-      snapCamFollow();
+      state.dying = true;
+      setPlayerAnim('death', { force: true, loop: false, lock: 1.35 });
       pushFeed('💀 พ่ายแพ้! ฟื้นคืนชีพที่น้ำพุเมือง Sunhaven (ไอเทมไม่หาย)', 'text-rose-300 font-bold');
+      setTimeout(() => {
+        state.hp = state.maxHp;
+        state.dying = false;
+        playerGroup.position.set(0, 0, 42);
+        snapCamFollow();
+        setPlayerAnim('idle', { force: true });
+        updateHUD();
+      }, 1300);
     }
     updateHUD();
   }
