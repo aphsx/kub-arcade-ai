@@ -101,6 +101,9 @@ export const BRIDGES: BridgeSpec[] = [
 
 /** Soft dirt clearings for ground paint + forest exclusion (cx, cz, radius). */
 export const CLEARINGS: Array<[number, number, number]> = [
+  // Sunhaven — soft dirt verge around cobble (roads themselves are cobble patches)
+  [0, 40, 3.2],
+  [0, 26, 2.8],
   // Emerald Meadow
   [46, 40, 11],
   [46, 18, 10],

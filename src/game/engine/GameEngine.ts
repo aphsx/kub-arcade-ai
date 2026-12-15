@@ -401,7 +401,7 @@ export class GameEngine {
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
       addObstacle: (x, z, r) => this.worldObstacles.push({ x, z, r }),
-      registerWorldLabel: (text, pos, onClick) => this.registerWorldLabel(text, pos, onClick),
+      registerWorldLabel: (opts) => this.registerWorldLabel(opts),
       spawnResourceNode: (kind, x, z, isEvent) => {
         this.spawnResourceNode(kind, x, z, isEvent)
       },
@@ -426,32 +426,79 @@ export class GameEngine {
     )
   }
 
-  private registerWorldLabel(
-    text: string,
-    pos: THREE.Vector3,
-    onClick: (() => void) | null,
-  ): void {
+  private registerWorldLabel(opts: {
+    kind: 'landmark' | 'interact'
+    title: string
+    action?: string
+    hotkey?: string
+    pos: THREE.Vector3
+    radius?: number
+    softRadius?: number
+    onInteract?: (() => void) | null
+  }): void {
+    const kind = opts.kind
+    const radius = opts.radius ?? (kind === 'interact' ? 4.5 : 0)
+    const softRadius = opts.softRadius ?? (kind === 'interact' ? 9 : 14)
+    const hotkey = (opts.hotkey || 'E').toUpperCase()
+    const action = opts.action || opts.title
+    const onInteract = opts.onInteract ?? null
+
     const el = document.createElement('button')
     el.type = 'button'
-    el.className = 'world-label'
-    el.textContent = text
+    el.className = `world-poi world-poi--${kind}`
     el.style.display = 'none'
-    if (onClick) {
+    el.setAttribute('aria-label', opts.title)
+    if (onInteract) {
       el.addEventListener('click', (e) => {
         e.stopPropagation()
-        onClick()
+        onInteract()
       })
+    } else {
+      el.tabIndex = -1
+      el.style.pointerEvents = 'none'
     }
     if (this.domRefs.worldUiLayer) {
       this.domRefs.worldUiLayer.appendChild(el)
     }
     this.worldLabels.push({
       id: makeUid('lbl'),
-      text,
-      pos: pos.clone(),
-      onClick,
+      kind,
+      title: opts.title,
+      action,
+      hotkey,
+      pos: opts.pos.clone(),
+      radius,
+      softRadius,
+      onInteract,
       el,
+      showLevel: 0,
     })
+  }
+
+  /** Nearest interactable POI within activate radius, or null. */
+  private nearestInteractPoi(): WorldLabelEntry | null {
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    let best: WorldLabelEntry | null = null
+    let bestD = Infinity
+    for (const l of this.worldLabels) {
+      if (l.kind !== 'interact' || !l.onInteract) continue
+      const dx = l.pos.x - px
+      const dz = l.pos.z - pz
+      const d = Math.hypot(dx, dz)
+      if (d <= l.radius && d < bestD) {
+        best = l
+        bestD = d
+      }
+    }
+    return best
+  }
+
+  private tryInteractNearestPoi(): boolean {
+    const poi = this.nearestInteractPoi()
+    if (!poi?.onInteract) return false
+    poi.onInteract()
+    return true
   }
 
   private spawnResourceNode(
@@ -1228,7 +1275,11 @@ export class GameEngine {
     const eAnim = e.mesh.userData.anim as AnimController | undefined
     if (eAnim && e.hp > 0) eAnim.play('hit', { force: true, loop: false, lock: 0.28 })
     if (e.hp <= 0) this.handleEnemyKill(e)
-    else if (e.type === 'wyvern') this.emit()
+    else {
+      // Hit pulls aggro even outside vision
+      if (e.aiState === 'patrol' || e.aiState === 'return') e.aiState = 'chase'
+      if (e.type === 'wyvern') this.emit()
+    }
   }
 
   private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
@@ -1639,6 +1690,8 @@ export class GameEngine {
         e.preventDefault()
         this.triggerDash()
       }
+    } else if (k === 'e') {
+      if (!this.activeModal) this.tryInteractNearestPoi()
     } else if (k === 'c') {
       this.openModal(this.activeModal === 'forge' ? null : 'forge')
     } else if (k === 'i') {
@@ -1888,13 +1941,15 @@ export class GameEngine {
         }
       }
 
-      // Enemy AI & Boss AoE
+      // Enemy AI — vision / chase / leash return / idle patrol
       for (const e of this.enemies) {
         if (e.dead) continue
         const dx = this.playerGroup.position.x - e.x
         const dz = this.playerGroup.position.z - e.z
         const dist = Math.hypot(dx, dz)
+        const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
         const eAnim = e.mesh.userData.anim as AnimController | undefined
+        const inSafe = curZone.id === 0
 
         if (e.type === 'wyvern') {
           const wL = e.mesh.getObjectByName('wingL')
@@ -1904,7 +1959,7 @@ export class GameEngine {
             wR.rotation.z = -Math.sin(tSec * 6) * 0.45
           }
           e.specialCd -= dt
-          if (e.specialCd <= 0 && dist < 28) {
+          if (e.specialCd <= 0 && e.aiState === 'chase' && dist < e.vision) {
             e.specialCd = 4.2
             const ring = new THREE.Mesh(
               new THREE.RingGeometry(0.4, 4.2, 24),
@@ -1930,13 +1985,46 @@ export class GameEngine {
           }
         }
 
-        if (dist < e.range && curZone.id !== 0) {
+        // State transitions
+        if (inSafe) {
+          if (e.aiState === 'chase' || e.aiState === 'attack' || homeDist > 1.4) e.aiState = 'return'
+          else e.aiState = 'patrol'
+        } else if (e.aiState === 'chase' || e.aiState === 'attack') {
+          if (dist > e.vision * 1.45 || homeDist > e.leash) e.aiState = 'return'
+          else if (dist <= e.range) e.aiState = 'attack'
+          else e.aiState = 'chase'
+        } else if (e.aiState === 'return') {
+          if (homeDist < 1.25) {
+            e.aiState = 'patrol'
+            e.think = 0.2
+          } else if (!inSafe && dist < e.vision * 0.75 && homeDist < e.leash * 0.85) {
+            e.aiState = 'chase'
+          }
+        } else if (dist < e.vision) {
+          e.aiState = dist <= e.range ? 'attack' : 'chase'
+        }
+
+        const moveToward = (tx: number, tz: number, spdMul: number, run: boolean) => {
+          const mx = tx - e.x
+          const mz = tz - e.z
+          const md = Math.hypot(mx, mz) || 1
+          e.x += (mx / md) * e.speed * spdMul * dt
+          e.z += (mz / md) * e.speed * spdMul * dt
+          e.mesh.position.set(e.x, 0, e.z)
+          e.mesh.rotation.y = Math.atan2(mx, mz)
+          if (eAnim && !eAnim.locked()) {
+            eAnim.play(run || e.speed > 4.5 ? 'sprint' : 'walk', {
+              speed: run ? 1.15 : 0.9,
+            })
+          }
+        }
+
+        if (e.aiState === 'chase') {
+          moveToward(this.playerGroup.position.x, this.playerGroup.position.z, 1, true)
+        } else if (e.aiState === 'attack') {
           e.mesh.rotation.y = Math.atan2(dx, dz)
           if (dist > e.r + 0.85) {
-            e.x += (dx / dist) * e.speed * dt
-            e.z += (dz / dist) * e.speed * dt
-            e.mesh.position.set(e.x, 0, e.z)
-            if (eAnim) eAnim.play(e.speed > 4.5 ? 'sprint' : 'walk')
+            moveToward(this.playerGroup.position.x, this.playerGroup.position.z, 0.85, false)
           } else {
             e.atkCd -= dt
             if (e.atkCd <= 0) {
@@ -1947,8 +2035,25 @@ export class GameEngine {
               eAnim.play('idle')
             }
           }
-        } else if (eAnim && !eAnim.locked()) {
-          eAnim.play('idle')
+        } else if (e.aiState === 'return') {
+          moveToward(e.homeX, e.homeZ, 0.72, false)
+        } else {
+          // Patrol: wander near home, face travel dir
+          e.think -= dt
+          if (e.think <= 0) {
+            const ang = Math.random() * Math.PI * 2
+            const rad = e.patrolR * (0.35 + Math.random() * 0.65)
+            e.patrolTx = e.homeX + Math.cos(ang) * rad
+            e.patrolTz = e.homeZ + Math.sin(ang) * rad
+            e.think = 1.6 + Math.random() * 2.8
+          }
+          const pd = Math.hypot(e.patrolTx - e.x, e.patrolTz - e.z)
+          if (pd > 0.45) {
+            moveToward(e.patrolTx, e.patrolTz, 0.42, false)
+          } else if (eAnim && !eAnim.locked()) {
+            eAnim.play(e.type === 'wyvern' ? 'idle' : 'idle')
+            e.mesh.rotation.y += dt * 0.7
+          }
         }
       }
 
@@ -2042,21 +2147,93 @@ export class GameEngine {
     )
     this.camera.lookAt(this.camFollow.x, lookY, this.camFollow.z)
 
-    // Project 3D Landmark Labels
+    // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    let nearestInteract: WorldLabelEntry | null = null
+    let nearestInteractD = Infinity
+    for (const l of this.worldLabels) {
+      if (l.kind !== 'interact') continue
+      const d = Math.hypot(l.pos.x - px, l.pos.z - pz)
+      if (d <= l.radius && d < nearestInteractD) {
+        nearestInteract = l
+        nearestInteractD = d
+      }
+    }
+
     for (const l of this.worldLabels) {
       if (!l.el) continue
+      const d = Math.hypot(l.pos.x - px, l.pos.z - pz)
+      const leavePad = 1.4
+      let want: 0 | 1 | 2 = 0
+      if (l.kind === 'landmark') {
+        if (d <= l.softRadius) want = 2
+        else if ((l.showLevel || 0) > 0 && d <= l.softRadius + leavePad) want = 2
+      } else {
+        if (d <= l.radius) want = nearestInteract === l ? 2 : 1
+        else if (d <= l.softRadius) want = 1
+        else if ((l.showLevel || 0) > 0 && d <= l.softRadius + leavePad) want = 1
+      }
+
       const v = l.pos.clone().project(this.camera)
-      const visible =
+      const onScreen =
         this.state.started &&
         !this.state.paused &&
+        !this.activeModal &&
+        want > 0 &&
         v.z < 1 &&
-        Math.abs(v.x) < 1.05 &&
-        Math.abs(v.y) < 1.05
-      l.el.style.display = visible ? 'block' : 'none'
-      if (visible) {
-        l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`
-        l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
+        Math.abs(v.x) < 1.15 &&
+        Math.abs(v.y) < 1.15
+
+      if (!onScreen) {
+        if (l.showLevel !== 0) {
+          l.showLevel = 0
+          l.el.style.display = 'none'
+        }
+        continue
       }
+
+      if (l.showLevel !== want) {
+        l.showLevel = want
+        const isPrompt = want === 2
+        const isMarker = want === 1
+        l.el.className = `world-poi world-poi--${l.kind}${isMarker ? ' world-poi--marker' : ''}${
+          isPrompt ? ' world-poi--prompt' : ''
+        }`
+        if (l.kind === 'landmark') {
+          l.el.replaceChildren()
+          const title = document.createElement('span')
+          title.className = 'world-poi__title'
+          title.textContent = l.title
+          l.el.appendChild(title)
+        } else if (isMarker) {
+          l.el.replaceChildren()
+          const dot = document.createElement('span')
+          dot.className = 'world-poi__dot'
+          dot.setAttribute('aria-hidden', 'true')
+          l.el.appendChild(dot)
+        } else {
+          l.el.replaceChildren()
+          const key = document.createElement('span')
+          key.className = 'world-poi__key'
+          key.textContent = l.hotkey
+          const copy = document.createElement('span')
+          copy.className = 'world-poi__copy'
+          const title = document.createElement('span')
+          title.className = 'world-poi__title'
+          title.textContent = l.title
+          const action = document.createElement('span')
+          action.className = 'world-poi__action'
+          action.textContent = l.action
+          copy.append(title, action)
+          l.el.append(key, copy)
+        }
+        l.el.style.display = 'flex'
+        l.el.style.opacity = isMarker ? '0.72' : '1'
+      }
+
+      l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`
+      l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
     }
 
     if (this.state.started && this.domRefs.minimapCanvas) {

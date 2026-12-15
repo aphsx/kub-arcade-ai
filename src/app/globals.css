@@ -407,29 +407,110 @@ dialog.rpg-dialog::backdrop {
   transform: translate(-50%, -50%);
 }
 
-.world-label {
+/* Proximity POI prompts — hidden until the player walks near */
+.world-poi {
   position: fixed;
-  pointer-events: auto;
   z-index: 12;
-  transform: translate(-50%, -100%);
-  background: rgba(18, 15, 12, 0.9);
-  border: 1px solid rgba(184, 152, 98, 0.48);
-  color: #f0e6d2;
-  padding: 3px 9px;
-  border-radius: 2px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  transform: translate(-50%, -110%);
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
-  cursor: pointer;
-  transition: border-color 0.14s ease, transform 0.14s ease, background 0.14s ease;
+  pointer-events: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: #f0e6d2;
+  font: inherit;
+  transition: opacity 0.12s ease, transform 0.12s ease;
 }
 
-.world-label:hover {
-  border-color: #e4c68b;
-  background: rgba(30, 24, 18, 0.96);
-  transform: translate(-50%, -108%);
+.world-poi--interact.world-poi--prompt {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(16, 13, 10, 0.88);
+  border: 1px solid rgba(184, 152, 98, 0.42);
+  padding: 5px 10px 5px 6px;
+  border-radius: 3px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+.world-poi--interact.world-poi--prompt:hover {
+  border-color: rgba(228, 198, 139, 0.75);
+  background: rgba(26, 21, 16, 0.94);
+}
+
+.world-poi--landmark.world-poi--prompt {
+  pointer-events: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.world-poi--landmark .world-poi__title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(240, 230, 210, 0.88);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 12px rgba(0, 0, 0, 0.55);
+}
+
+.world-poi--marker {
+  transform: translate(-50%, -50%);
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.world-poi__dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  background: rgba(228, 198, 139, 0.85);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+  transform: rotate(45deg);
+}
+
+.world-poi__key {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 2px;
+  background: rgba(240, 230, 210, 0.12);
+  border: 1px solid rgba(184, 152, 98, 0.55);
+  color: #e4c68b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.world-poi__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  line-height: 1.15;
+}
+
+.world-poi__title {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f0e6d2;
+}
+
+.world-poi__action {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(184, 152, 98, 0.92);
 }
 
 /* Parchment Cartographic Map Surface */
