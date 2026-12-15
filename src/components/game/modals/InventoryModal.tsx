@@ -560,7 +560,7 @@ export function InventoryModal({
       title="Pack"
       subtitle="ลากจัดของ · [R] หมุน"
       icon={<Backpack className="h-3.5 w-3.5 text-[#8ecae6]" />}
-      maxWidthClass="max-w-3xl"
+      maxWidthClass="max-w-4xl"
       heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >

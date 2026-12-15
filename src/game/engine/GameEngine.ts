@@ -14,7 +14,7 @@ import { createProceduralTextures, type ProceduralTextures } from '@/game/assets
 import { CLASSES, createItemInstance, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import { getZoneAt, ZONES } from '@/game/data/zones'
+import { FRONTIER_ENEMY_SPAWNS, getZoneAt, ZONES } from '@/game/data/zones'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import {
@@ -490,18 +490,9 @@ export class GameEngine {
   }
 
   private populateFrontierEnemies(): void {
-    this.spawnEnemy('goblin', 38, 44)
-    this.spawnEnemy('goblin', 46, 38)
-    this.spawnEnemy('goblin', 40, 32)
-    this.spawnEnemy('goblin', 38, 18)
-    this.spawnEnemy('goblin', 46, 14)
-    this.spawnEnemy('chieftain', 45, 42)
-    this.spawnEnemy('moss_golem', -36, 22)
-    this.spawnEnemy('moss_golem', -48, 20)
-    this.spawnEnemy('moss_golem', -40, 10)
-    this.spawnEnemy('stone_golem', 34, -28)
-    this.spawnEnemy('stone_golem', 48, -34)
-    this.spawnEnemy('stone_golem', 44, -20)
+    for (const s of FRONTIER_ENEMY_SPAWNS) {
+      this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
+    }
   }
 
   private getEquippedWeaponModel(): WeaponModelKey | null {

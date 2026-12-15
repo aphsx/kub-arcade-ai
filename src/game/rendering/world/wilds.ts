@@ -215,9 +215,17 @@ function paintGround(
 
       let w = noise.fbm(jx * 0.11 + 700, jz * 0.11 + 700) - 0.25 * f
       const rd = roadDist(jx, jz)
-      if (rd < 3) w += 0.2 * Math.exp(-rd / 0.9) * noise.vnoise(jx * 0.6, jz * 0.6)
+      // Soft dirt trails (no rectangular road meshes) — same language as goblin clearings
+      if (rd < 3.4) {
+        const trail =
+          Math.exp(-rd / 1.15) * (0.72 + noise.vnoise(jx * 0.55, jz * 0.55) * 0.55)
+        w += 0.62 * trail
+      }
       for (const [cx, cz, r] of CLEARINGS) {
-        w += 0.3 * smoothstep(r * 0.75, r * 0.2, Math.hypot(jx - cx, jz - cz))
+        const d = Math.hypot(jx - cx, jz - cz)
+        // Wobbly edge so clearings don't read as hard circles
+        const edge = r * (0.88 + noise.vnoise(jx * 0.35 + 9, jz * 0.35 + 9) * 0.22)
+        w += 0.38 * smoothstep(edge, edge * 0.28, d)
       }
       for (const p of pools) {
         w += 0.4 * smoothstep(p.r + 2.2, p.r, Math.hypot(jx - p.x, jz - p.z))
@@ -226,8 +234,12 @@ function paintGround(
       if (re < 3.2) {
         w += 0.5 * smoothstep(3.2, 0.2, re) * (0.6 + noise.vnoise(jx * 0.4, jz * 0.4) * 0.8)
       }
-      if (w > 0.68) {
-        blob(mctx, jx, jz, 1.0 + (w - 0.68) * 6, '255,255,255', Math.min(1, (w - 0.68) * 6))
+      // Boss ash tint under the dirt mask weight near sanctum
+      const bossD = Math.hypot(jx + 14, jz + 45)
+      if (bossD < 18) w += 0.18 * smoothstep(18, 6, bossD)
+
+      if (w > 0.58) {
+        blob(mctx, jx, jz, 1.05 + (w - 0.58) * 5.5, '255,255,255', Math.min(1, (w - 0.58) * 5.2))
       }
     }
   }
@@ -253,6 +265,11 @@ function paintGround(
       blob(octx, p.x + p.nx * sd * hw, p.z + p.nz * sd * hw, 1.5, '70,56,36', 0.22)
     }
   }
+
+  // Soft ash soil in Wyvern Sanctum (replaces hard volcanic disc)
+  blob(octx, -14, -45, 17, '48,34,30', 0.42)
+  blob(octx, -10, -40, 9, '56,38,32', 0.28)
+  blob(octx, -18, -48, 8, '42,30,28', 0.26)
 
   const tex = new THREE.CanvasTexture(out)
   tex.colorSpace = THREE.SRGBColorSpace

@@ -301,7 +301,7 @@ export function MarketModal({
       title="ร้านค้า"
       subtitle={subtitleText}
       icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
-      maxWidthClass="max-w-[26rem]"
+      maxWidthClass="max-w-xl"
       heightClass="h-[min(68vh,calc(100dvh-1.5rem))]"
     >
       {/* Compact KUBLERX KUB -> USDT Swap Strip (Mainnet 96) */}
