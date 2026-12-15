@@ -1342,6 +1342,49 @@ export class GameEngine {
     this.emit()
   }
 
+  /** Remove a grid item once it has been minted & escrowed on VerdantMarketplace on-chain. */
+  public consumeGridItemAfterOnChainList(itemUid: string, txLabel: string): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx >= 0) {
+      this.state.gridItems.splice(idx, 1)
+    }
+    this.persistWalletProfile()
+    this.audio.play('coin')
+    this.pushFeed(`⛓️ ${txLabel} (ขึ้น Blockchain แล้ว)`, 'text-[#7ee2b4] font-semibold')
+    this.emit()
+  }
+
+  /** Deliver a purchased on-chain ERC-721 relic directly into the player's in-game backpack. */
+  public receiveBoughtOnChainRelic(relic: {
+    name: string
+    rarity: ItemInstance['rarity']
+    atk: number
+    def: number
+    critBps: number
+    multishot: number
+    plusLevel: number
+  }): void {
+    const inst = createItemInstance('wpn_runeblade', {
+      name: relic.name,
+      rarity: relic.rarity,
+      baseAtk: relic.atk || 0,
+      baseDef: relic.def || 0,
+      baseCrit: relic.critBps ? relic.critBps / 10000 : 0,
+      multishot: relic.multishot > 1 ? relic.multishot : 1,
+      plus: relic.plusLevel || 0,
+      tradable: true,
+      origin: 'market',
+    })
+    if (inst) {
+      applyIconUrlToItem(inst)
+      addItemToGrid(this.state.gridItems, inst)
+    }
+    this.persistWalletProfile()
+    this.audio.play('levelup')
+    this.pushFeed(`⛓️ ได้รับ ${relic.name} จาก KUB Blockchain เข้ากระเป๋าแล้ว!`, 'text-[#7ee2b4] font-semibold')
+    this.emit()
+  }
+
   public cancelListing(listingId: string): void {
     const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
     if (idx < 0) return

@@ -62,6 +62,11 @@ interface MarketOnChainContracts {
     priceInput: string,
     currency: 'KUB' | 'USDT',
   ) => Promise<LastTxRecord | null>
+  onMintAndListItem: (
+    item: ItemInstance,
+    priceInput: string,
+    currency: 'KUB' | 'USDT',
+  ) => Promise<LastTxRecord | null>
   onBuyNft: (listing: SerializedOnChainListing) => Promise<LastTxRecord | null>
   onCancelNftListing: (listingId: string) => Promise<LastTxRecord | null>
   onBuyBossSealUsdt: () => Promise<LastTxRecord | null>
@@ -337,14 +342,14 @@ export function MarketModal({
   onCancelBuyOrder,
   onFulfillBuyOrder,
 }: MarketModalProps) {
-  const [mode, setMode] = useState<'p2p' | 'onchain'>(
-    onChainMarket?.contractsReady ? 'onchain' : 'p2p',
-  )
+  const [mode, setMode] = useState<'onchain' | 'p2p'>('onchain')
   const [swapOpen, setSwapOpen] = useState(false)
   const [swapKub, setSwapKub] = useState('0.01')
   const [buyingId, setBuyingId] = useState<string | null>(null)
   const [nftPrices, setNftPrices] = useState<Record<string, string>>({})
   const [nftCurrencies, setNftCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
+  const [bagPrices, setBagPrices] = useState<Record<string, string>>({})
+  const [bagCurrencies, setBagCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
 
   const tradableTemplates = useMemo(
     () =>
@@ -641,6 +646,80 @@ export function MarketModal({
                               </button>
                             )}
                           </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Sell ANY Tradable Backpack Item Directly On-Chain (Mint ERC-721 + List on VerdantMarketplace) */}
+              <div className="space-y-1.5 pt-1 border-t border-[#b89862]/20">
+                <div className="text-[9.5px] font-display uppercase tracking-wider text-[#f2d69b] font-bold">
+                  ขายไอเทมจากกระเป๋าขึ้น Blockchain ({tradableGrid.length} ชิ้น · เพื่อนเห็นข้ามเครื่องทันที)
+                </div>
+                {!onChainMarket.isConnectedOnChain ? (
+                  <div className="rpg-slot p-2.5 text-[10.5px] text-[#8f8576]">
+                    เชื่อม KUB Wallet (Mainnet 96) เพื่อนำไอเทมทุกชิ้นในกระเป๋าขึ้นขายบน Blockchain
+                  </div>
+                ) : tradableGrid.length === 0 ? (
+                  <div className="rpg-slot p-2.5 text-[10.5px] text-[#8f8576]">
+                    ยังไม่มีไอเทม Tradable ในกระเป๋า — ออกฟาร์มมอนหรือคราฟต์ที่ Forge [C] แล้วมาตั้งขายได้เลย
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {tradableGrid.map((it) => {
+                      const st = RARITY_STYLE[it.rarity] || RARITY_STYLE.common
+                      const pVal = bagPrices[it.uid] ?? '0.0001'
+                      const cVal = bagCurrencies[it.uid] ?? 'KUB'
+                      return (
+                        <div
+                          key={it.uid}
+                          className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
+                          style={{ borderLeft: `2px solid ${st.hex}` }}
+                        >
+                          <Thumb item={it} hex={st.hex} border={st.border} bg={st.bg} />
+                          <div className="min-w-0 flex-1">
+                            <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
+                              {itemLabel(it)}
+                            </div>
+                            <div className="text-[9px] text-[#8f8576]">
+                              Mint NFT + ตั้งขายบนเชน (ต่ำสุด 0.0000001)
+                            </div>
+                          </div>
+                          <input
+                            type="number"
+                            min="0.0000001"
+                            step="any"
+                            value={pVal}
+                            onChange={(e) =>
+                              setBagPrices((prev) => ({ ...prev, [it.uid]: e.target.value }))
+                            }
+                            aria-label={`ราคาขาย ${it.name}`}
+                            className={`${field} w-20 text-right text-[#7ee2b4]`}
+                          />
+                          <select
+                            value={cVal}
+                            onChange={(e) =>
+                              setBagCurrencies((prev) => ({
+                                ...prev,
+                                [it.uid]: e.target.value as 'KUB' | 'USDT',
+                              }))
+                            }
+                            aria-label={`สกุลเงิน ${it.name}`}
+                            className={`${field} px-1`}
+                          >
+                            <option value="KUB">KUB</option>
+                            {isMainnet && <option value="USDT">USDT</option>}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={Boolean(onChainMarket.busyLabel)}
+                            onClick={() => void onChainMarket.onMintAndListItem(it, pVal, cVal)}
+                            className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
+                          >
+                            {onChainMarket.busyLabel ? '…' : 'ขายบนเชน'}
+                          </button>
                         </div>
                       )
                     })}

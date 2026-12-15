@@ -239,7 +239,24 @@ export function GameShell() {
               lastTx: verdantContracts.lastTx,
               onRefresh: verdantContracts.refreshAll,
               onListNft: verdantContracts.listNft,
-              onBuyNft: verdantContracts.buyNft,
+              onMintAndListItem: async (item, priceInput, currency) => {
+                const rec = await verdantContracts.mintAndListInventoryItem(
+                  item,
+                  priceInput,
+                  currency,
+                )
+                if (rec) {
+                  engineRef.current?.consumeGridItemAfterOnChainList(item.uid, rec.label)
+                }
+                return rec
+              },
+              onBuyNft: async (listing) => {
+                const rec = await verdantContracts.buyNft(listing)
+                if (rec) {
+                  engineRef.current?.receiveBoughtOnChainRelic(listing.relic)
+                }
+                return rec
+              },
               onCancelNftListing: verdantContracts.cancelNftListing,
               onBuyBossSealUsdt: verdantContracts.buyBossSealWithUsdt,
             }}

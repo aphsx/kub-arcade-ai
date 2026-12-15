@@ -1,4 +1,3 @@
-import { DEFAULT_MARKET_RECIPIENT, suggestKubPrice } from '@/config/economy'
 import type {
   BuyOrder,
   ClassDefinition,
@@ -1183,93 +1182,12 @@ export function createItemInstance(
   }
 }
 
-/**
- * 12 Genesis Season-1 items (2 Common, 2 Uncommon, 4 Rare, 3 Epic, 1 Mythic)
- * pre-seeded onto the KUB Market. Remaining 88 items live in the farmable Season Vault (100 total).
- */
+/** No mockup listings — all marketplace listings come from real on-chain KUB Mainnet contracts. */
 export function createInitialMarketListings(): MarketListing[] {
-  const now = Date.now()
-  const specs: Array<{
-    seller: string
-    sellerClass: ClassId
-    tpl: string
-    price: number
-    currency: 'KUB' | 'USDT'
-    overrides: Partial<ItemInstance>
-  }> = [
-    // Micro-priced so anyone can test real KUB Mainnet & USDT trades with tiny balances
-    { seller: 'Alchemist_May', sellerClass: 'mage', tpl: 'cons_hp_potion', price: 0.00001, currency: 'KUB', overrides: { qty: 2 } },
-    { seller: 'Nok_Trader', sellerClass: 'ranger', tpl: 'cloak_traveler', price: 0.00002, currency: 'KUB', overrides: {} },
-    { seller: 'Caravan_Boss', sellerClass: 'rogue', tpl: 'good_spice', price: 0.00005, currency: 'KUB', overrides: {} },
-    { seller: 'Freya_Archer', sellerClass: 'ranger', tpl: 'wpn_elven_bow', price: 0.0001, currency: 'KUB', overrides: { plus: 1 } },
-    { seller: 'Velvet_Vex', sellerClass: 'rogue', tpl: 'cloak_crimson_royal', price: 0.0002, currency: 'KUB', overrides: {} },
-    { seller: 'Sora_Emerald', sellerClass: 'ranger', tpl: 'body_emerald_mail', price: 0.0003, currency: 'KUB', overrides: {} },
-    { seller: 'Kaito_Blade', sellerClass: 'knight', tpl: 'wpn_runeblade', price: 0.0005, currency: 'KUB', overrides: { plus: 1 } },
-    { seller: 'Thorgar_Axe', sellerClass: 'barbarian', tpl: 'wpn_berserker_axe', price: 0.01, currency: 'USDT', overrides: { plus: 1 } },
-    { seller: 'Bastion_Ken', sellerClass: 'knight', tpl: 'off_aegis_shield', price: 0.0008, currency: 'KUB', overrides: {} },
-    { seller: 'Paladin_Nok', sellerClass: 'knight', tpl: 'head_mythril_crown', price: 0.001, currency: 'KUB', overrides: { plus: 1 } },
-    { seller: 'KubWhale_96', sellerClass: 'mage', tpl: 'acc_kub_signet', price: 0.02, currency: 'USDT', overrides: {} },
-    { seller: 'Citadel_Vault', sellerClass: 'knight', tpl: 'mat_core', price: 0.005, currency: 'KUB', overrides: { qty: 1 } },
-  ]
-
-  const listings: MarketListing[] = []
-  specs.forEach((s, idx) => {
-    const item = createItemInstance(s.tpl, {
-      ...s.overrides,
-      tradable: true,
-      origin: 'market',
-    })
-    if (!item) return
-    listings.push({
-      id: makeUid('gen'),
-      seller: s.seller,
-      sellerAddress: DEFAULT_MARKET_RECIPIENT,
-      sellerClass: s.sellerClass,
-      price: s.price,
-      currency: s.currency,
-      suggest: suggestKubPrice(item.suggestPrice, item.qty, item.plus),
-      isMine: false,
-      listedAt: now - (idx + 1) * 180_000,
-      item,
-      name: item.name,
-    })
-  })
-
-  return listings
+  return []
 }
 
-/** Seeded example P2P Buy Orders (ตั้งรับซื้อ) at micro-prices in KUB & USDT. */
+/** No mockup buy orders — only real player orders appear. */
 export function createInitialBuyOrders(): BuyOrder[] {
-  const now = Date.now()
-  const specs: Array<{
-    buyer: string
-    tpl: string
-    qty: number
-    priceKub: number
-    currency: 'KUB' | 'USDT'
-  }> = [
-    { buyer: 'KubWhale_96', tpl: 'mat_mythril', qty: 1, priceKub: 0.0005, currency: 'KUB' },
-    { buyer: 'ForgeMaster_BKK', tpl: 'mat_core', qty: 1, priceKub: 0.01, currency: 'USDT' },
-    { buyer: 'Freya_Archer', tpl: 'wpn_elven_bow', qty: 1, priceKub: 0.0001, currency: 'KUB' },
-    { buyer: 'Alchemist_May', tpl: 'cons_hp_potion', qty: 1, priceKub: 0.00001, currency: 'KUB' },
-  ]
-  const orders: BuyOrder[] = []
-  specs.forEach((s, idx) => {
-    const tpl = ITEM_TEMPLATES[s.tpl]
-    if (!tpl) return
-    orders.push({
-      id: makeUid('bid'),
-      buyer: s.buyer,
-      buyerAddress: DEFAULT_MARKET_RECIPIENT,
-      templateId: tpl.templateId,
-      itemName: tpl.name,
-      rarity: tpl.rarity,
-      qty: s.qty,
-      priceKub: s.priceKub,
-      currency: s.currency,
-      isMine: false,
-      createdAt: now - (idx + 1) * 120_000,
-    })
-  })
-  return orders
+  return []
 }

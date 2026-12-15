@@ -16,7 +16,7 @@ import {
   VERDANT_MARKETPLACE_ABI,
   VERDANT_RELIC_NFT_ABI,
 } from '@/config/contracts'
-import type { ForgeRecipe, Rarity } from '@/game/types'
+import type { ForgeRecipe, ItemInstance, Rarity } from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import { ensureUsdtAllowance, formatWeb3Error, writeKubLegacyContract } from '@/lib/kubTx'
 
@@ -401,6 +401,136 @@ export function useVerdantContracts() {
     }
   }, [address, publicClient, walletClient, isConnectedOnChain, recordTx, refreshAll])
 
+  /**
+   * Mint ANY tradable backpack item as a real ERC-721 NFT on KUB Chain and list it
+   * immediately on VerdantMarketplace in KUB or Bridged USDT (visible to all players across devices).
+   */
+  const mintAndListInventoryItem = useCallback(
+    async (
+      item: ItemInstance,
+      priceInput: string,
+      currency: 'KUB' | 'USDT',
+    ): Promise<LastTxRecord | null> => {
+      if (!GAME_CONTRACTS.RELIC_NFT || !GAME_CONTRACTS.MARKETPLACE) {
+        setErrorMessage('Marketplace contracts not deployed yet.')
+        return null
+      }
+      if (!address || !publicClient || !walletClient || !isConnectedOnChain) {
+        setErrorMessage(`Connect your wallet on ${ACTIVE_KUB_CHAIN.name} first.`)
+        return null
+      }
+      if (currency === 'USDT' && !IS_KUB_MAINNET) {
+        setErrorMessage('USDT listings are enabled on KUB Mainnet (96) only.')
+        return null
+      }
+
+      let rawPrice: bigint
+      try {
+        rawPrice =
+          currency === 'USDT'
+            ? parseUnits(priceInput.trim(), USDT_DECIMALS)
+            : parseEther(priceInput.trim())
+      } catch {
+        setErrorMessage('Enter a valid price (e.g. 0.0001).')
+        return null
+      }
+      if (rawPrice <= 0n) {
+        setErrorMessage('Price must be greater than 0.')
+        return null
+      }
+
+      setErrorMessage(null)
+      try {
+        // 1. Mint item as ERC-721 NFT on VerdantRelicNFT
+        const tplHash =
+          Array.from(item.templateId).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 60000, 200) ||
+          201
+        const rarityIdx = RARITY_TO_INDEX[item.rarity] ?? 0
+        const atk = Math.max(0, Math.min(65000, Math.round(item.baseAtk || 0)))
+        const def = Math.max(0, Math.min(65000, Math.round(item.baseDef || 0)))
+        const critBps = Math.max(0, Math.min(10000, Math.round((item.baseCrit || 0) * 10000)))
+        const multishot = Math.max(1, Math.min(10, Math.round(item.multishot || 1)))
+        const cleanName = `${item.name}${item.plus ? ` +${item.plus}` : ''}${
+          item.qty > 1 ? ` x${item.qty}` : ''
+        }`.slice(0, 60)
+
+        setBusyLabel(`1/2 Minting ${cleanName} NFT…`)
+        await writeKubLegacyContract({
+          publicClient,
+          walletClient,
+          account: address as Address,
+          address: GAME_CONTRACTS.RELIC_NFT,
+          abi: VERDANT_RELIC_NFT_ABI,
+          functionName: 'forgeMint',
+          args: [
+            tplHash,
+            rarityIdx,
+            atk,
+            def,
+            critBps,
+            multishot,
+            Boolean(item.plus && item.plus > 0),
+            false,
+            cleanName,
+          ],
+        })
+
+        // Fetch newly minted tokenId owned by player (highest tokenId in tokensOfOwner)
+        const [ownedIds] = await publicClient.readContract({
+          address: GAME_CONTRACTS.RELIC_NFT,
+          abi: VERDANT_RELIC_NFT_ABI,
+          functionName: 'tokensOfOwner',
+          args: [address],
+        })
+        const tokenId = ownedIds.length > 0 ? ownedIds[ownedIds.length - 1] : null
+        if (!tokenId) {
+          throw new Error('Minted NFT not found yet — refresh and list from Owned NFTs.')
+        }
+
+        // 2. Ensure Marketplace approval (1-time)
+        const approved = await publicClient.readContract({
+          address: GAME_CONTRACTS.RELIC_NFT,
+          abi: VERDANT_RELIC_NFT_ABI,
+          functionName: 'isApprovedForAll',
+          args: [address, GAME_CONTRACTS.MARKETPLACE],
+        })
+        if (!approved) {
+          setBusyLabel('Approving Marketplace (1-time)…')
+          await writeKubLegacyContract({
+            publicClient,
+            walletClient,
+            account: address as Address,
+            address: GAME_CONTRACTS.RELIC_NFT,
+            abi: VERDANT_RELIC_NFT_ABI,
+            functionName: 'setApprovalForAll',
+            args: [GAME_CONTRACTS.MARKETPLACE, true],
+          })
+        }
+
+        // 3. List NFT on VerdantMarketplace
+        setBusyLabel(`2/2 Listing #${tokenId.toString()} for ${priceInput} ${currency}…`)
+        const { hash } = await writeKubLegacyContract({
+          publicClient,
+          walletClient,
+          account: address as Address,
+          address: GAME_CONTRACTS.MARKETPLACE,
+          abi: VERDANT_MARKETPLACE_ABI,
+          functionName: 'listItem',
+          args: [tokenId, rawPrice, currency === 'USDT' ? 1 : 0],
+        })
+        const rec = recordTx(hash, `Listed ${cleanName} (${priceInput} ${currency})`)
+        void refreshAll()
+        return rec
+      } catch (err) {
+        setErrorMessage(formatWeb3Error(err))
+        return null
+      } finally {
+        setBusyLabel(null)
+      }
+    },
+    [address, publicClient, walletClient, isConnectedOnChain, recordTx, refreshAll],
+  )
+
   return {
     contractsReady,
     isConnectedOnChain,
@@ -416,6 +546,7 @@ export function useVerdantContracts() {
     forgeMintNft,
     enhanceNft,
     listNft,
+    mintAndListInventoryItem,
     buyNft,
     cancelNftListing,
     buyBossSealWithUsdt,
