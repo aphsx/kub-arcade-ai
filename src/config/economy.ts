@@ -1,5 +1,13 @@
-import { isAddress, parseEther, type Address } from 'viem'
-import type { BuyOrder, ItemInstance, MarketListing, PlayerMaterials, Rarity } from '@/game/types'
+import { isAddress, parseEther, parseUnits, type Address } from 'viem'
+import { USDT_DECIMALS } from '@/config/contracts'
+import type {
+  BuyOrder,
+  ItemInstance,
+  MarketCurrency,
+  MarketListing,
+  PlayerMaterials,
+  Rarity,
+} from '@/game/types'
 
 /**
  * Verdant Realms — Wallet Identity & P2P Free Market Economy
@@ -36,11 +44,14 @@ export function shortAddress(addr: string | null | undefined): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`
 }
 
-/** Reference price hint only — players can set any KUB price (>= 0.0001). */
+export const MIN_KUB_PRICE = 0.0000001 as const
+export const MIN_USDT_PRICE = 0.000001 as const
+
+/** Reference micro-price hint only — players can set any price down to 0.0000001 KUB / 0.000001 USDT. */
 export function suggestKubPrice(rawSuggest: number, qty = 1, plus = 0): number {
-  const base = Math.max(0.05, Number((rawSuggest || 20) * 0.0025))
+  const base = Math.max(0.00001, Number((rawSuggest || 20) * 0.000002))
   const scaled = base * Math.max(1, qty) * (1 + plus * 0.25)
-  return Math.round(scaled * 100) / 100
+  return Number(scaled.toFixed(7))
 }
 
 /** NPC Salvage value in Gold (in-game only, never KUB). */
@@ -55,15 +66,29 @@ export function npcSalvageGold(rarity: Rarity, plus = 0, qty = 1): number {
   return Math.round((base[rarity] || 15) * (1 + plus * 0.25) * Math.max(1, qty))
 }
 
-export function formatKubPrice(kub: number): string {
-  if (!Number.isFinite(kub) || kub <= 0) return '0.00'
-  if (kub < 0.01) return kub.toFixed(4)
-  return kub.toFixed(2)
+/** Exact micro-price formatting (never rounds 0.0000001 to 0.00). */
+export function formatKubPrice(amount: number, currency: MarketCurrency = 'KUB'): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '0'
+  const maxDec = currency === 'USDT' ? USDT_DECIMALS : 8
+  if (amount >= 1) return amount.toFixed(2).replace(/\.?0+$/, '') || '0'
+  return amount.toFixed(maxDec).replace(/\.?0+$/, '') || '0'
+}
+
+export function sanitizeMarketPrice(raw: number, currency: MarketCurrency = 'KUB'): number {
+  const min = currency === 'USDT' ? MIN_USDT_PRICE : MIN_KUB_PRICE
+  const dec = currency === 'USDT' ? USDT_DECIMALS : 8
+  if (!Number.isFinite(raw) || raw < min) return min
+  return Number(raw.toFixed(dec))
 }
 
 export function kubPriceToWei(kub: number): bigint {
-  const safe = Math.max(0.0001, Number.isFinite(kub) ? kub : 0.01)
-  return parseEther(safe.toFixed(4))
+  const safe = sanitizeMarketPrice(kub, 'KUB')
+  return parseEther(safe.toFixed(10))
+}
+
+export function usdtPriceToRaw(usdt: number): bigint {
+  const safe = sanitizeMarketPrice(usdt, 'USDT')
+  return parseUnits(safe.toFixed(USDT_DECIMALS), USDT_DECIMALS)
 }
 
 // ---------------------------------------------------------------------------

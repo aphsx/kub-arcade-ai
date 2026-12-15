@@ -28,6 +28,7 @@ export type StatKey = 'str' | 'agi' | 'luk'
 export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
+export type MarketCurrency = 'KUB' | 'USDT'
 export type ItemOrigin = 'starter' | 'farm' | 'craft' | 'market' | 'soulbound'
 
 export interface EquipmentSlotMeta {
@@ -189,8 +190,9 @@ export interface MarketListing {
   seller: string
   sellerAddress?: string
   sellerClass?: string
-  /** Real KUB price set freely by seller (e.g. 0.25 = 0.25 KUB). */
+  /** Price set freely by seller (supports micro-prices down to 0.0000001 KUB / 0.000001 USDT). */
   price: number
+  currency?: MarketCurrency
   suggest: number
   isMine: boolean
   listedAt?: number
@@ -199,7 +201,7 @@ export interface MarketListing {
   name?: string
 }
 
-/** P2P Buy Order (ตั้งรับซื้อ): buyer declares item + KUB price they're willing to pay. */
+/** P2P Buy Order (ตั้งรับซื้อ): buyer declares item + KUB/USDT price they're willing to pay. */
 export interface BuyOrder {
   id: string
   buyer: string
@@ -208,8 +210,9 @@ export interface BuyOrder {
   itemName: string
   rarity: Rarity
   qty: number
-  /** Total KUB price offered by buyer. */
+  /** Total price offered by buyer. */
   priceKub: number
+  currency?: MarketCurrency
   isMine?: boolean
   createdAt: number
 }
@@ -220,6 +223,7 @@ export interface MarketHistoryEntry {
   name: string
   counterparty: string
   amount: number
+  currency?: MarketCurrency
   time: string
   txHash?: string
 }

@@ -194,9 +194,24 @@ export function ConnectWallet() {
                     ))}
                   </div>
                 ) : (
-                  <div className="rpg-slot p-4 text-xs text-[#a89b86]">
-                    No browser wallet extension detected. Install MetaMask / Rabby / OKX Wallet, or
-                    configure WalletConnect for the KUB Wallet mobile app.
+                  <div className="rpg-slot p-4 text-xs text-[#a89b86] space-y-2 leading-relaxed">
+                    <div className="font-bold text-[#fca5a5]">
+                      ไม่พบ Browser Wallet Extension ในเบราว์เซอร์นี้
+                    </div>
+                    <div>
+                      เปิดเว็บนี้ในเบราว์เซอร์ที่ติดตั้ง{' '}
+                      <a
+                        href="https://metamask.io/download/"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-[#7dd3fc]"
+                      >
+                        MetaMask
+                      </a>{' '}
+                      / Rabby / OKX Wallet (ถ้าเปิดใน Cursor Preview หรือ Incognito จะไม่มี extension)
+                      หรือเพิ่ม WalletConnect Project ID ด้านล่างเพื่อสแกน QR ด้วย{' '}
+                      <b className="text-[#7ee2b4]">KUB Wallet</b> บนมือถือ
+                    </div>
                   </div>
                 )}
 

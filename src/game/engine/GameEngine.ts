@@ -35,6 +35,7 @@ import {
   npcSalvageGold,
   readSharedMarket,
   readWalletSave,
+  sanitizeMarketPrice,
   shortAddress,
   suggestKubPrice,
   writeSharedMarket,
@@ -68,6 +69,7 @@ import type {
   GameUISnapshot,
   ItemInstance,
   MapLayerFlags,
+  MarketCurrency,
   MarketFilter,
   MarketListing,
   MarketTab,
@@ -1145,18 +1147,20 @@ export class GameEngine {
     this.persistMarketBook()
     this.persistWalletProfile()
     const itemName = listing.item.name
+    const cur = listing.currency || 'KUB'
     this.state.marketHistory.unshift({
       id: makeUid('hist'),
       type: 'BUY',
       name: itemName,
       counterparty: listing.seller,
       amount: -listing.price,
+      currency: cur,
       time: new Date().toLocaleTimeString(),
       txHash,
     })
     this.audio.play('coin')
     this.pushFeed(
-      `⛓️ ซื้อ ${itemName} สำเร็จ (-${kubPaidLabel} KUB จริง) — สวมใส่หรือขายต่อได้ทันที`,
+      `⛓️ ซื้อ ${itemName} สำเร็จ (-${kubPaidLabel} ${cur}) — สวมใส่หรือขายต่อได้ทันที`,
       'text-[#7ee2b4] font-semibold',
     )
     this.emit()
@@ -1183,9 +1187,13 @@ export class GameEngine {
     return { ok: true, listing }
   }
 
-  public listGridItem(itemUid: string, rawPriceKub: number): void {
+  public listGridItem(
+    itemUid: string,
+    rawPrice: number,
+    currency: MarketCurrency = 'KUB',
+  ): void {
     if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอน KUB เข้ากระเป๋าคุณได้', 'text-[#e5989b]')
+      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอนเงินเข้ากระเป๋าคุณได้', 'text-[#e5989b]')
       return
     }
     const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
@@ -1193,16 +1201,15 @@ export class GameEngine {
     const it = this.state.gridItems[idx]
 
     if (!it.tradable) {
-      this.pushFeed('ไอเทม Starter / Soulbound ขายบนตลาด KUB ไม่ได้ (ย่อยเป็น Gold ได้)', 'text-[#e5989b]')
+      this.pushFeed('ไอเทม Starter / Soulbound ขายบนตลาดไม่ได้ (ย่อยเป็น Gold ได้)', 'text-[#e5989b]')
       return
     }
 
     const [removed] = this.state.gridItems.splice(idx, 1)
     const suggest = suggestKubPrice(removed.suggestPrice, removed.qty, removed.plus)
-    const price = Math.max(
-      0.0001,
-      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : suggest) * 10000) /
-        10000,
+    const price = sanitizeMarketPrice(
+      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : suggest,
+      currency,
     )
     const displayName = `${removed.name}${removed.plus ? ` +${removed.plus}` : ''}${removed.qty > 1 ? ` ×${removed.qty}` : ''}`
     this.state.marketListings.unshift({
@@ -1213,6 +1220,7 @@ export class GameEngine {
       item: removed,
       name: displayName,
       price,
+      currency,
       suggest,
       isMine: true,
       createdAt: Date.now(),
@@ -1223,7 +1231,7 @@ export class GameEngine {
     this.advanceQuest('marketListed', 1)
     this.audio.play('coin')
     this.pushFeed(
-      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price)} KUB บนตลาด P2P แล้ว (เงินเข้ากระเป๋า ${shortAddress(this.state.walletAddress)})`,
+      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price, currency)} ${currency} แล้ว (เงินเข้ากระเป๋า ${shortAddress(this.state.walletAddress)})`,
       'text-[#7ee2b4]',
     )
     this.state.marketTab = 'mine'
@@ -1234,21 +1242,21 @@ export class GameEngine {
     matKey: MaterialKey,
     tplId: string,
     rawQty: number,
-    rawPriceKub: number,
-    unitSuggestKub: number,
+    rawPrice: number,
+    unitSuggest: number,
+    currency: MarketCurrency = 'KUB',
   ): void {
     if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอน KUB เข้ากระเป๋าคุณได้', 'text-[#e5989b]')
+      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอนเงินเข้ากระเป๋าคุณได้', 'text-[#e5989b]')
       return
     }
     const have = this.state.mats[matKey] || 0
     if (have <= 0) return
     const qty = Math.max(1, Math.min(have, Math.floor(rawQty) || 1))
-    const fallback = Math.round(unitSuggestKub * qty * 100) / 100
-    const price = Math.max(
-      0.0001,
-      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : fallback) * 10000) /
-        10000,
+    const fallback = unitSuggest * qty
+    const price = sanitizeMarketPrice(
+      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallback,
+      currency,
     )
     this.state.mats[matKey] -= qty
     const inst = createItemInstance(tplId, { qty, tradable: true, origin: 'farm' })
@@ -1263,6 +1271,7 @@ export class GameEngine {
       item: inst,
       name: displayName,
       price,
+      currency,
       suggest: fallback,
       isMine: true,
       createdAt: Date.now(),
@@ -1272,7 +1281,7 @@ export class GameEngine {
     this.advanceQuest('marketListed', 1)
     this.audio.play('coin')
     this.pushFeed(
-      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price)} KUB บนตลาด P2P แล้ว`,
+      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price, currency)} ${currency} บนตลาด P2P แล้ว`,
       'text-[#7ee2b4]',
     )
     this.state.marketTab = 'mine'
@@ -1298,8 +1307,13 @@ export class GameEngine {
     this.emit()
   }
 
-  /** Post a P2P Buy Order (ตั้งรับซื้อ) for any catalog item at any KUB price. */
-  public postBuyOrder(templateId: string, rawQty: number, rawPriceKub: number): void {
+  /** Post a P2P Buy Order (ตั้งรับซื้อ) for any catalog item at any KUB or USDT micro-price. */
+  public postBuyOrder(
+    templateId: string,
+    rawQty: number,
+    rawPrice: number,
+    currency: MarketCurrency = 'KUB',
+  ): void {
     if (!this.state.walletAddress) {
       this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งรับซื้อ เพื่อระบุตัวตนผู้รับซื้อ', 'text-[#e5989b]')
       return
@@ -1307,10 +1321,9 @@ export class GameEngine {
     const tpl = ITEM_TEMPLATES[templateId]
     if (!tpl) return
     const qty = Math.max(1, Math.min(99, Math.floor(rawQty) || 1))
-    const priceKub = Math.max(
-      0.0001,
-      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : 0.05) * 10000) /
-        10000,
+    const priceKub = sanitizeMarketPrice(
+      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 0.00001,
+      currency,
     )
     const order: BuyOrder = {
       id: makeUid('bid'),
@@ -1321,6 +1334,7 @@ export class GameEngine {
       rarity: tpl.rarity,
       qty,
       priceKub,
+      currency,
       isMine: true,
       createdAt: Date.now(),
     }
@@ -1328,7 +1342,7 @@ export class GameEngine {
     this.persistMarketBook()
     this.audio.play('coin')
     this.pushFeed(
-      `ตั้งรับซื้อ ${tpl.name}${qty > 1 ? ` ×${qty}` : ''} ราคา ${formatKubPrice(priceKub)} KUB แล้ว`,
+      `ตั้งรับซื้อ ${tpl.name}${qty > 1 ? ` ×${qty}` : ''} ราคา ${formatKubPrice(priceKub, currency)} ${currency} แล้ว`,
       'text-[#7dd3fc]',
     )
     this.state.marketTab = 'bids'

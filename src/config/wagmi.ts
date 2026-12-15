@@ -42,9 +42,12 @@ function createSafeLocalStorage() {
 }
 
 export function createWagmiConfig() {
+  const appOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'https://kub-arcade-ai.vercel.app'
+
   const connectors = [
     injected({ shimDisconnect: true }),
-    ...(typeof window !== 'undefined' && WALLETCONNECT_PROJECT_ID
+    ...(WALLETCONNECT_PROJECT_ID
       ? [
           walletConnect({
             projectId: WALLETCONNECT_PROJECT_ID,
@@ -53,8 +56,8 @@ export function createWagmiConfig() {
             metadata: {
               name: 'Verdant Realms: Frontier',
               description: '3D Fantasy Open-World ARPG & NFT Marketplace on KUB Chain',
-              url: window.location.origin,
-              icons: [`${window.location.origin}/favicon.svg`],
+              url: appOrigin,
+              icons: [`${appOrigin}/favicon.svg`],
             },
           }),
         ]

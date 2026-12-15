@@ -100,11 +100,12 @@ export function GameShell() {
         engine.notify(check.reason || 'ซื้อไม่ได้')
         return false
       }
-      // Send real KUB directly to the seller's wallet address
+      // Send real KUB or Bridged USDT directly to the seller's wallet address
       const paid = await kubWallet.payMarketBuy(
         check.listing.price,
         check.listing.item.name,
         check.listing.sellerAddress,
+        check.listing.currency || 'KUB',
       )
       if (!paid) return false
       return engine.completeMarketBuyOnChain(listingId, paid.kubPaid, paid.hash)
@@ -216,6 +217,7 @@ export function GameShell() {
               kubBalanceFormatted: kubWallet.kubBalanceFormatted,
               kubBalanceNumber: kubWallet.kubBalanceNumber,
               usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
+              usdtBalanceNumber: kubWallet.usdtBalanceNumber,
               nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
               chainId: kubWallet.chain.id,
               kubUsdtRate: kubWallet.kubUsdtRate,
@@ -245,13 +247,15 @@ export function GameShell() {
             onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
             onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
             onBuyListingOnChain={handleBuyListingOnChain}
-            onListGridItem={(uid, priceKub) => engineRef.current?.listGridItem(uid, priceKub)}
-            onListPouchMaterial={(matKey, tplId, qty, priceKub, suggestKub) =>
-              engineRef.current?.listPouchMaterial(matKey, tplId, qty, priceKub, suggestKub)
+            onListGridItem={(uid, price, currency) =>
+              engineRef.current?.listGridItem(uid, price, currency)
+            }
+            onListPouchMaterial={(matKey, tplId, qty, price, suggest, currency) =>
+              engineRef.current?.listPouchMaterial(matKey, tplId, qty, price, suggest, currency)
             }
             onCancelListing={(id) => engineRef.current?.cancelListing(id)}
-            onPostBuyOrder={(tplId, qty, priceKub) =>
-              engineRef.current?.postBuyOrder(tplId, qty, priceKub)
+            onPostBuyOrder={(tplId, qty, price, currency) =>
+              engineRef.current?.postBuyOrder(tplId, qty, price, currency)
             }
             onCancelBuyOrder={(id) => engineRef.current?.cancelBuyOrder(id)}
             onFulfillBuyOrder={(id) => engineRef.current?.fulfillBuyOrder(id)}

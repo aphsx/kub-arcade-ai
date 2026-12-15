@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   formatEther,
   formatUnits,
@@ -34,7 +34,9 @@ import {
   DEFAULT_MARKET_RECIPIENT,
   formatKubPrice,
   kubPriceToWei,
+  usdtPriceToRaw,
 } from '@/config/economy'
+import type { MarketCurrency } from '@/game/types'
 import {
   formatKub,
   formatUsdt,
@@ -42,6 +44,7 @@ import {
   quoteKubToUsdt,
   sendKubLegacyTransaction,
   swapKubToUsdt,
+  writeKubLegacyContract,
 } from '@/lib/kubTx'
 
 export interface LastTxRecord {
@@ -106,17 +109,39 @@ export function useKubWallet() {
   const shortAddress = address ? `${address.slice(0, 6)}…${address.slice(-4)}` : null
   const explorerAddressUrl = address ? getKubScanAddressUrl(address, ACTIVE_KUB_CHAIN.id) : null
 
+  const [hasWindowEthereum, setHasWindowEthereum] = useState(false)
+
+  useEffect(() => {
+    const check = () => {
+      const w = window as unknown as {
+        ethereum?: unknown
+        bitkeep?: { ethereum?: unknown }
+        okxwallet?: unknown
+      }
+      setHasWindowEthereum(Boolean(w.ethereum || w.bitkeep?.ethereum || w.okxwallet))
+    }
+    check()
+    window.addEventListener('ethereum#initialized', check, { once: true })
+    const t = window.setTimeout(check, 600)
+    return () => {
+      window.removeEventListener('ethereum#initialized', check)
+      window.clearTimeout(t)
+    }
+  }, [])
+
   const availableConnectors = useMemo(() => {
     const hasEip6963 = rawConnectors.some(
       (c) => c.id !== 'injected' && c.id !== 'walletConnect' && c.type !== 'walletConnect',
     )
+
     const filtered = rawConnectors.filter((c) => {
-      // Hide generic "Injected" fallback when specific EIP-6963 wallets are already discovered
-      if (hasEip6963 && c.id === 'injected') return false
+      // Hide generic "Injected" fallback when specific EIP-6963 wallets are discovered,
+      // or when no browser wallet provider is injected yet.
+      if (c.id === 'injected' && (hasEip6963 || !hasWindowEthereum)) return false
       return true
     })
     return filtered.map(categorizeConnector).sort((a, b) => a.priority - b.priority)
-  }, [rawConnectors])
+  }, [rawConnectors, hasWindowEthereum])
 
   const kubBalanceQuery = useBalance({
     address,
@@ -171,7 +196,14 @@ export function useKubWallet() {
         await connectAsync({ connector, chainId: ACTIVE_KUB_CHAIN.id })
         return true
       } catch (err) {
-        setErrorMessage(formatWeb3Error(err))
+        const msg = formatWeb3Error(err)
+        if (/provider not found/i.test(msg)) {
+          setErrorMessage(
+            'ไม่พบกระเป๋าในเบราว์เซอร์นี้ — เปิดใน Chrome ที่มี MetaMask / Rabby / OKX Wallet หรือใส่ NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ใน .env.local เพื่อสแกน QR ด้วย KUB Wallet',
+          )
+        } else {
+          setErrorMessage(msg)
+        }
         return false
       }
     },
@@ -198,44 +230,65 @@ export function useKubWallet() {
   }, [switchChainAsync])
 
   /**
-   * Settle a P2P KUB Market purchase in real KUB directly to the seller's wallet address
-   * (falls back to DEFAULT_MARKET_RECIPIENT for Genesis listings).
+   * Settle a P2P Market purchase directly to the seller's wallet address
+   * in either native KUB (down to 0.0000001 KUB) or Bridged USDT (down to 0.000001 USDT).
    */
   const payMarketBuy = useCallback(
     async (
-      kubPrice: number,
+      price: number,
       itemLabel: string,
       recipientAddress?: string,
+      currency: MarketCurrency = 'KUB',
     ): Promise<(LastTxRecord & { kubPaid: string }) | null> => {
       if (!address || !publicClient || !walletClient) {
         setErrorMessage('Connect a KUB wallet first.')
         return null
       }
-      const kubPaid = formatKubPrice(kubPrice)
-      const value = kubPriceToWei(kubPrice)
+      if (currency === 'USDT' && !IS_KUB_MAINNET) {
+        setErrorMessage('Bridged USDT settlement runs on KUB Mainnet (96) only.')
+        return null
+      }
+      const paidLabel = formatKubPrice(price, currency)
       const to =
         recipientAddress && /^0x[a-fA-F0-9]{40}$/.test(recipientAddress)
           ? (recipientAddress as Address)
           : DEFAULT_MARKET_RECIPIENT
       setErrorMessage(null)
-      setTxBusyLabel(`Buying ${itemLabel} (${kubPaid} KUB)…`)
+      setTxBusyLabel(`Buying ${itemLabel} (${paidLabel} ${currency})…`)
       try {
         const safeName = itemLabel.replace(/[^\w\s-]/g, '').slice(0, 28) || 'item'
-        const memo = `VerdantRealms:P2P:Buy:${safeName}:${kubPaid}KUB`
-        const { hash } = await sendKubLegacyTransaction({
-          publicClient,
-          walletClient,
-          account: address as Address,
-          to,
-          value,
-          data: stringToHex(memo),
-        })
+        let hash: Hash
+        if (currency === 'USDT') {
+          const amountRaw = usdtPriceToRaw(price)
+          const res = await writeKubLegacyContract({
+            publicClient,
+            walletClient,
+            account: address as Address,
+            address: KUB_MAINNET_CONTRACTS.USDT,
+            abi: USDT_ABI,
+            functionName: 'transfer',
+            args: [to, amountRaw],
+          })
+          hash = res.hash
+        } else {
+          const value = kubPriceToWei(price)
+          const memo = `VerdantRealms:P2P:Buy:${safeName}:${paidLabel}KUB`
+          const res = await sendKubLegacyTransaction({
+            publicClient,
+            walletClient,
+            account: address as Address,
+            to,
+            value,
+            data: stringToHex(memo),
+          })
+          hash = res.hash
+        }
         const record: LastTxRecord & { kubPaid: string } = {
           hash,
-          label: `Buy ${safeName} · ${kubPaid} KUB`,
+          label: `Buy ${safeName} · ${paidLabel} ${currency}`,
           explorerUrl: getKubScanTxUrl(hash, ACTIVE_KUB_CHAIN.id),
           timestamp: Date.now(),
-          kubPaid,
+          kubPaid: paidLabel,
         }
         setLastTx(record)
         void refreshBalances()

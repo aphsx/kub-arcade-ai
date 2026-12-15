@@ -1,31 +1,29 @@
 # SCOPE
 
-## Identity & P2P Free Market Economy
+## Full Architecture — Wallet Identity · KUB & USDT P2P Market · Solana Cross-Chain
 
-**Wallet Address = Player Identity. Free Farming. Open P2P Market (Sell Listings + Buy Orders) in Real KUB.**
+### 1. Identity (Wallet = Login)
+- **No separate password/SIWE login** (KUB Wallet is an ERC-1271 smart account — `eth_sendTransaction` only).
+- Connecting a **KUB Mainnet (`96`) wallet** on `StartScreen` is the player's identity (`0x...`): binds per-wallet character save (`level`, `gold`, `mats`, `gridItems`) and Market ownership (`isMine`). Guest mode is view-only.
 
-### 1. Identity (Who is who)
-- Players connect a **KUB Mainnet (`96`) wallet** on `StartScreen` to enter (`Guest` view-only fallback available; trading requires a connected wallet).
-- `walletAddress` (`0x...`) is the player ID: binds character save (`level`, `gold`, `mats`, `gridItems`) and tags ownership (`isMine`) on all Market Sell Listings & Buy Orders.
+### 2. Free Farming & Micro-Pricing (`0.0000001 KUB` / `0.000001 USDT`)
+- **Gold** (in-game only): quests, mobs, Forge enhance/craft, NPC salvage. Never converts to KUB.
+- **Free Farming:** No paywall or drop cap. Mobs, Mythril mines, Wyvern Boss, and Forge crafts produce tradable items. Starter gear is Soulbound.
+- **Micro-pricing:** Sellers & buyers can set any price down to **`0.0000001 KUB`** or **`0.000001 USDT`** so testing on Mainnet costs pennies.
 
-### 2. Free Farming, Zero KUB Printing
-- **Gold** (in-game only): mob kills, quests, weapon enhance, Forge craft, NPC salvage. Never converts to KUB.
-- **Free Farming:** No paywall or artificial Vault cap. Mobs, Mythril mines, Wyvern Boss, and Forge crafts drop/create **Tradable** items normally. Starter gear remains Soulbound.
-- **No KUB printing:** The game never gives out or buys back KUB. All KUB comes strictly from player wallets.
+### 3. Dual Market Modes (`[B]`)
+- **P2P Free Market (live right now, no contract deploy required):**
+  - **Sell Listings (`ซื้อ` / `ตั้งขาย`)** & **Buy Orders (`ตั้งรับ`)** in **KUB** or **Bridged USDT**.
+  - Buying sends real KUB or real Bridged USDT **directly to `sellerAddress`** (legacy tx on Chain `96`; sample listings settle to `0x2fcB…1966`).
+- **On-Chain NFT Contract Market (`VerdantRelicNFT` + `VerdantMarketplace`):**
+  - ERC-721 weapon minting & enhancing in Forge `[C]`, escrow listings in **KUB & USDT**, and **0.05 USDT Boss Summoning Seal**.
+- **KUBLERX Swap:** 1-tx `KUB → Bridged USDT` swap inside Wallet Hub & Market.
 
-### 3. Open P2P Market (`[B]`)
-- **Sell Listings (`ซื้อ` / `ตั้งขาย`):** Players list any tradable item or farmed material at **any KUB price** they choose. Buying sends real native KUB **directly to `sellerAddress`** (`eth_sendTransaction`, legacy tx, Chain `96`; seeded Genesis listings settle to `0x2fcB…1966`).
-- **Buy Orders (`ตั้งรับ`):** Players post Buy Orders for any catalog item at **any KUB price** they're willing to pay; sellers holding the item can fulfill the order.
-- **Cross-tab / multi-wallet sync:** Shared orderbook in `localStorage` + `storage` events (Phase 2 moves orderbook + escrow on-chain).
-
-## Repo status
-
-- Next.js (App Router) + React + TypeScript + Tailwind + wagmi v3 / viem / WalletConnect v2
-- Phase 1 live: KUB Mainnet (`96`) wallet identity, per-wallet save, KUB/USDT balances, KUBLERX `KUB → USDT` swap, open P2P Market (Sell Listings + Buy Orders) with direct wallet-to-wallet real KUB tx
-- Phase 2 pending: On-chain Orderbook/Escrow + KAP-721 item contract
+### 4. Solana Cross-Chain Bonus (`+250 pts`)
+- `SolanaConnect` + `useSolanaPassport` (Phantom / Solflare) — Solana Memo Passport + `solanaBlessed` NFT forging flag.
 
 ## Change log
 
-- 2026-12-15: Simplified to Wallet-as-Identity + Free Farming + Open P2P Free Market (Sell Listings & Buy Orders, direct seller KUB payout); removed Farming Pass / Vault cap
-- 2026-12-15: Phase 1 KUB Chain connection — KUB Mainnet (`96`), Multicall3, legacy tx, KUBLERX swap
-- 2026-12-15: Next.js App Router refactor + KayKit anim controller + initial scaffold
+- 2026-12-15: Merged `origin/thep-dev` (`bad3d9b`: Solana Passport + Verdant NFT/Marketplace contracts + USDT Boss Seal); resolved `MarketModal.tsx` conflict; added micro-pricing (`0.0000001 KUB` / `0.000001 USDT`) & KUB/USDT P2P direct settlement
+- 2026-12-15: Wallet-as-Identity + Free Farming + Open P2P Market (Sell Listings + Buy Orders)
+- 2026-12-15: Phase 1 KUB Chain (`96`) wallet, Multicall3, legacy tx, KUBLERX swap, Next.js App Router refactor
