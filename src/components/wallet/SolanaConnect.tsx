@@ -99,11 +99,11 @@ export function SolanaConnect() {
           {!sol.isConnected ? (
             <div className="rpg-slot p-4 space-y-3">
               <p className="text-xs text-[#d6cbb8] leading-relaxed">
-                Connect <b className="text-[#d8b4fe]">Phantom</b> or{' '}
-                <b className="text-[#d8b4fe]">Solflare</b> to activate the{' '}
-                <b>Solana Traveler Aura</b> — all KUB NFTs you forge receive{' '}
-                <span className="text-[#d8b4fe] font-mono-code">+5 ATK · +5% CRIT</span> and can be
-                notarized on Solana via the SPL Memo Program.
+                Solana <b className="text-[#fca5a5]">ไม่ใช่สกุลเงินซื้อขายในตลาด</b> — ใช้{' '}
+                <b className="text-[#7ee2b4]">KUB / Bridged USDT</b> บน KUB Wallet แทน · เชื่อม{' '}
+                <b className="text-[#d8b4fe]">Phantom / Solflare</b> เฉพาะโบนัส Forge Aura{' '}
+                <span className="text-[#d8b4fe] font-mono-code">+5 ATK · +5% CRIT</span> + proof บน
+                Solscan
               </p>
               <button
                 type="button"

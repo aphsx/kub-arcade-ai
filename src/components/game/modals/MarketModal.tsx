@@ -121,6 +121,41 @@ function itemLabel(item: ItemInstance): string {
   return `${item.name}${item.plus ? ` +${item.plus}` : ''}${item.qty > 1 ? ` ×${item.qty}` : ''}`
 }
 
+function CurrencyPick({
+  value,
+  onChange,
+  allowUsdt,
+}: {
+  value: 'KUB' | 'USDT'
+  onChange: (c: 'KUB' | 'USDT') => void
+  allowUsdt: boolean
+}) {
+  return (
+    <div className="flex shrink-0 overflow-hidden rounded-sm border border-[#b89862]/35">
+      <button
+        type="button"
+        onClick={() => onChange('KUB')}
+        className={`px-1.5 py-1 text-[9.5px] font-bold ${
+          value === 'KUB' ? 'bg-[#12261e] text-[#7ee2b4]' : 'bg-[#0c0a08] text-[#7c7264]'
+        }`}
+      >
+        KUB
+      </button>
+      {allowUsdt && (
+        <button
+          type="button"
+          onClick={() => onChange('USDT')}
+          className={`px-1.5 py-1 text-[9.5px] font-bold border-l border-[#b89862]/35 ${
+            value === 'USDT' ? 'bg-[#122230] text-[#7dd3fc]' : 'bg-[#0c0a08] text-[#7c7264]'
+          }`}
+        >
+          USDT
+        </button>
+      )}
+    </div>
+  )
+}
+
 function Thumb({
   item,
   hex,
@@ -155,10 +190,12 @@ export function MarketModal({
 }: MarketModalProps) {
   const [tab, setTab] = useState<ChainTab>('browse')
   const [query, setQuery] = useState('')
+  const [payFilter, setPayFilter] = useState<'all' | 'KUB' | 'USDT'>('all')
   const [txFilter, setTxFilter] = useState<'all' | SerializedMarketTx['kind']>('all')
   const [copiedTx, setCopiedTx] = useState<string | null>(null)
   const [swapOpen, setSwapOpen] = useState(false)
   const [swapKub, setSwapKub] = useState('0.01')
+  const [helpOpen, setHelpOpen] = useState(false)
   const [nftPrices, setNftPrices] = useState<Record<string, string>>({})
   const [nftCurrencies, setNftCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
   const [bagPrices, setBagPrices] = useState<Record<string, string>>({})
@@ -166,21 +203,26 @@ export function MarketModal({
 
   const walletReady = Boolean(onChainWallet?.isOnActiveChain)
   const isMainnet = Boolean(onChainWallet?.isMainnet)
+  const kubBal = onChainWallet?.kubBalanceNumber ?? 0
+  const usdtBal = onChainWallet?.usdtBalanceNumber ?? 0
 
   const tradableGrid = snapshot.gridItems.filter((it) => it.tradable)
   const availablePouch = POUCH_SELL_DEFS.filter((p) => (snapshot.mats[p.matKey] || 0) > 0)
   const allListings = onChainMarket?.listings ?? []
   const filteredListings = allListings.filter((l) => {
+    if (payFilter !== 'all' && l.currency !== payFilter) return false
     if (!query.trim()) return true
     const q = query.trim().toLowerCase()
     return `${l.relic.name} ${l.seller} #${l.tokenId}`.toLowerCase().includes(q)
   })
+  const kubListingCount = allListings.filter((l) => l.currency === 'KUB').length
+  const usdtListingCount = allListings.filter((l) => l.currency === 'USDT').length
 
   const subtitleText = walletReady
     ? `🆔 ${shortAddress(snapshot.walletAddress)} · ${onChainWallet!.kubBalanceFormatted} ${onChainWallet!.nativeSymbol}${
         isMainnet ? ` · ${onChainWallet!.usdtBalanceFormatted} USDT` : ''
       }`
-    : 'เชื่อม KUB Wallet (Mainnet 96) เพื่อซื้อขายบน Blockchain'
+    : 'เชื่อม KUB Wallet / MetaMask (Mainnet) เพื่อซื้อขาย'
 
   const latestTx = onChainMarket?.lastTx ?? onChainWallet?.lastTx ?? null
 
@@ -194,57 +236,98 @@ export function MarketModal({
       maxWidthClass="max-w-xl"
       heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
     >
-      {/* Compact KUBLERX KUB -> USDT Swap Strip (Mainnet 96) */}
-      {onChainWallet?.isOnActiveChain && isMainnet && (
-        <div className="shrink-0 border-b border-[#38bdf8]/25 bg-[#101821] px-2.5 py-1.5">
-          <div className="flex items-center justify-between gap-2 text-[10px]">
-            <span className="font-mono-code text-[#7dd3fc] truncate">
-              KUBLERX ·{' '}
-              {onChainWallet.kubUsdtRate !== null
-                ? `1 KUB ≈ ${onChainWallet.kubUsdtRate.toFixed(3)} USDT`
-                : 'KUB → USDT'}
+      {/* Payment rules + KUBLERX swap (Mainnet) */}
+      <div className="shrink-0 border-b border-[#b89862]/20 bg-[#12151c] px-2.5 py-1.5 space-y-1.5">
+        <div className="flex items-center justify-between gap-2 text-[10px]">
+          <button
+            type="button"
+            onClick={() => setHelpOpen((v) => !v)}
+            className="text-left text-[#c9bda8] hover:text-[#f2d69b] truncate"
+          >
+            เงินที่ใช้ซื้อขาย: <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
+            <b className="text-[#7dd3fc]">Bridged USDT</b> · ผู้ขายเป็นคนเลือกว่าจะรับสกุลไหน
+          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {isMainnet && onChainWallet?.isOnActiveChain && (
+              <button
+                type="button"
+                onClick={() => setSwapOpen((v) => !v)}
+                className="flex items-center gap-1 rounded-sm border border-[#38bdf8]/35 bg-[#152433] px-2 py-0.5 text-[9.5px] font-semibold text-[#bae6fd]"
+              >
+                <ArrowRightLeft className="h-2.5 w-2.5" />
+                <span>{swapOpen ? 'ซ่อน Swap' : 'แลก KUB→USDT'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setHelpOpen((v) => !v)}
+              className="rounded-sm border border-[#b89862]/30 px-2 py-0.5 text-[9.5px] text-[#cfa969]"
+            >
+              {helpOpen ? 'ซ่อนคู่มือ' : 'คู่มือ'}
+            </button>
+          </div>
+        </div>
+
+        {helpOpen && (
+          <div className="rounded-sm border border-[#b89862]/25 bg-[#0d0b09]/90 px-2.5 py-2 text-[10px] text-[#c9bda8] space-y-1 leading-relaxed">
+            <div>
+              <b className="text-[#7ee2b4]">1) เชื่อมกระเป๋า:</b> ปุ่ม Connect ด้านบน — ใช้{' '}
+              <b>KUB Wallet</b> (สแกน QR / WalletConnect) หรือ MetaMask / Rabby / OKX บน{' '}
+              <b>KUB Mainnet</b> ได้เลย
+            </div>
+            <div>
+              <b className="text-[#f2d69b]">2) ตั้งขาย:</b> เลือกเองว่าจะรับ{' '}
+              <b className="text-[#7ee2b4]">KUB</b> หรือ <b className="text-[#7dd3fc]">USDT</b>{' '}
+              (ปุ่มสกุลเงินตอนตั้งขาย)
+            </div>
+            <div>
+              <b className="text-[#7dd3fc]">3) ซื้อ:</b> จ่ายตามสกุลที่ผู้ขายตั้งไว้ — รายการ KUB
+              จ่าย KUB · รายการ USDT จ่าย USDT (กด Approve USDT ครั้งแรกครั้งเดียว) · ถ้าขาด USDT
+              ใช้ปุ่มแลก KUB→USDT ด้านบน
+            </div>
+            <div>
+              <b className="text-[#d8b4fe]">4) Solana:</b> ไม่ใช้จ่ายของในตลาด — เป็นโบนัส Forge
+              Aura (+ATK/CRIT) + proof บน Solscan ผ่านปุ่ม Solana มุมบน
+            </div>
+          </div>
+        )}
+
+        {swapOpen && onChainWallet?.isOnActiveChain && isMainnet && (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              min="0.0001"
+              step="any"
+              value={swapKub}
+              onChange={(e) => setSwapKub(e.target.value)}
+              aria-label="จำนวน KUB สำหรับแลก USDT"
+              className={`${field} w-20 text-right`}
+            />
+            <span className="font-mono-code text-[10px] text-[#9e9384] flex-1 truncate">
+              KUB →{' '}
+              <strong className="text-[#7dd3fc]">
+                {onChainWallet.kubUsdtRate && Number.parseFloat(swapKub) > 0
+                  ? `~${(Number.parseFloat(swapKub) * onChainWallet.kubUsdtRate).toFixed(4)} USDT`
+                  : 'USDT'}
+              </strong>
+              {onChainWallet.kubUsdtRate !== null && (
+                <span className="text-[#6f675c]">
+                  {' '}
+                  · 1 KUB ≈ {onChainWallet.kubUsdtRate.toFixed(3)}
+                </span>
+              )}
             </span>
             <button
               type="button"
-              onClick={() => setSwapOpen((v) => !v)}
-              className="shrink-0 flex items-center gap-1 rounded-sm border border-[#38bdf8]/35 bg-[#152433] px-2 py-0.5 text-[9.5px] font-semibold text-[#bae6fd] hover:border-[#38bdf8]/70 cursor-pointer"
+              disabled={Boolean(onChainWallet.txBusyLabel)}
+              onClick={() => void onChainWallet.onSwapKubToUsdt(swapKub)}
+              className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold shrink-0 disabled:opacity-50"
             >
-              <ArrowRightLeft className="h-2.5 w-2.5" />
-              <span>{swapOpen ? 'ซ่อน' : 'แลก USDT'}</span>
+              {onChainWallet.txBusyLabel ? 'รอ tx…' : 'Swap'}
             </button>
           </div>
-
-          {swapOpen && (
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <input
-                type="number"
-                min="0.0001"
-                step="any"
-                value={swapKub}
-                onChange={(e) => setSwapKub(e.target.value)}
-                aria-label="จำนวน KUB สำหรับแลก USDT"
-                className={`${field} w-20 text-right`}
-              />
-              <span className="font-mono-code text-[10px] text-[#9e9384] flex-1 truncate">
-                KUB →{' '}
-                <strong className="text-[#7dd3fc]">
-                  {onChainWallet.kubUsdtRate && Number.parseFloat(swapKub) > 0
-                    ? `~${(Number.parseFloat(swapKub) * onChainWallet.kubUsdtRate).toFixed(4)} USDT`
-                    : 'USDT'}
-                </strong>
-              </span>
-              <button
-                type="button"
-                disabled={Boolean(onChainWallet.txBusyLabel)}
-                onClick={() => void onChainWallet.onSwapKubToUsdt(swapKub)}
-                className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold shrink-0 disabled:opacity-50"
-              >
-                {onChainWallet.txBusyLabel ? 'รอ tx…' : 'Swap'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Pure On-Chain Navigation Tabs + Live Refresh */}
       <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#b89862]/20 bg-[#14110e] px-2.5 py-1.5">
@@ -370,6 +453,33 @@ export function MarketModal({
               </div>
             )}
 
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  ['all', `ทั้งหมด (${allListings.length})`],
+                  ['KUB', `รับ KUB (${kubListingCount})`],
+                  ['USDT', `รับ USDT (${usdtListingCount})`],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setPayFilter(id)}
+                  className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
+                    payFilter === id
+                      ? id === 'USDT'
+                        ? 'border-[#38bdf8] bg-[#122230] text-[#7dd3fc]'
+                        : id === 'KUB'
+                          ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
+                          : 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
+                      : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
             <input
               type="text"
               value={query}
@@ -380,7 +490,9 @@ export function MarketModal({
 
             {filteredListings.length === 0 ? (
               <div className="rpg-slot p-5 text-center text-[11px] text-[#8f8576]">
-                ยังไม่มีรายการขายบน Blockchain — ไปที่แท็บ <b>ตั้งขายจากกระเป๋า</b> เพื่อลงขายชิ้นแรกได้เลย
+                {allListings.length === 0
+                  ? 'ยังไม่มีรายการขายบน Blockchain — ไปแท็บตั้งขายเพื่อลงขายชิ้นแรก'
+                  : `ไม่มีรายการในหมวด ${payFilter === 'all' ? 'นี้' : payFilter}`}
               </div>
             ) : (
               <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
@@ -389,10 +501,22 @@ export function MarketModal({
                   const isMine =
                     Boolean(onChainMarket.walletAddress) &&
                     l.seller.toLowerCase() === onChainMarket.walletAddress!.toLowerCase()
-                  const priceDisplay =
+                  const priceNum =
                     l.currency === 'USDT'
-                      ? `${formatKubPrice(Number(formatUnits(BigInt(l.price), USDT_DECIMALS)), 'USDT')} USDT`
-                      : `${formatKubPrice(Number(formatEther(BigInt(l.price))), 'KUB')} KUB`
+                      ? Number(formatUnits(BigInt(l.price), USDT_DECIMALS))
+                      : Number(formatEther(BigInt(l.price)))
+                  const priceDisplay = `${formatKubPrice(priceNum, l.currency)} ${l.currency}`
+                  const bal = l.currency === 'USDT' ? usdtBal : kubBal
+                  const canAfford = walletReady && bal >= priceNum
+                  const buyLabel = !onChainMarket.isConnectedOnChain
+                    ? 'เชื่อม Wallet'
+                    : !canAfford
+                      ? l.currency === 'USDT'
+                        ? 'USDT ไม่พอ'
+                        : 'KUB ไม่พอ'
+                      : l.currency === 'USDT'
+                        ? 'ซื้อด้วย USDT'
+                        : 'ซื้อด้วย KUB'
 
                   return (
                     <div
@@ -408,11 +532,17 @@ export function MarketModal({
                         <div className="font-mono-code text-[9.5px] text-[#9e9384] truncate">
                           ผู้ขาย: {isMine ? 'คุณ' : shortAddress(l.seller)} · ATK {l.relic.atk}
                           {l.relic.def > 0 ? ` · DEF ${l.relic.def}` : ''}
-                          {l.relic.critBps > 0 ? ` · CRT ${(l.relic.critBps / 100).toFixed(0)}%` : ''}
-                          {l.relic.solanaBlessed ? ' · ✨SOL' : ''}
+                          {l.relic.solanaBlessed ? ' · ✨SOL Aura' : ''}
                         </div>
+                        {!isMine && walletReady && !canAfford && (
+                          <div className="text-[9px] text-[#fca5a5]">
+                            ยอดคุณ {l.currency === 'USDT' ? usdtBal.toFixed(4) : kubBal.toFixed(6)}{' '}
+                            {l.currency}
+                            {l.currency === 'USDT' ? ' · ใช้ปุ่มแลก KUB→USDT ด้านบน' : ''}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex flex-col items-end gap-1 shrink-0">
                         <span
                           className={`font-mono-code text-[10.5px] font-bold ${
                             l.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
@@ -432,15 +562,28 @@ export function MarketModal({
                         ) : (
                           <button
                             type="button"
-                            disabled={Boolean(onChainMarket.busyLabel)}
-                            onClick={() =>
-                              onChainMarket.isConnectedOnChain
-                                ? void onChainMarket.onBuyNft(l)
-                                : onChainWallet?.onOpenWallet()
+                            disabled={
+                              Boolean(onChainMarket.busyLabel) ||
+                              (onChainMarket.isConnectedOnChain && !canAfford)
                             }
-                            className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold"
+                            onClick={() => {
+                              if (!onChainMarket.isConnectedOnChain) {
+                                onChainWallet?.onOpenWallet()
+                                return
+                              }
+                              if (!canAfford && l.currency === 'USDT') {
+                                setSwapOpen(true)
+                                return
+                              }
+                              void onChainMarket.onBuyNft(l)
+                            }}
+                            className={`h-6 px-2.5 text-[10px] font-bold ${
+                              canAfford || !onChainMarket.isConnectedOnChain
+                                ? 'rpg-btn-brass'
+                                : 'rpg-btn-iron opacity-60'
+                            }`}
                           >
-                            {onChainMarket.isConnectedOnChain ? 'ซื้อ' : 'Wallet'}
+                            {buyLabel}
                           </button>
                         )}
                       </div>
@@ -453,7 +596,11 @@ export function MarketModal({
         ) : tab === 'sell_bag' ? (
           <div className="space-y-2">
             <div className="text-[10px] text-[#b8ab96] leading-relaxed">
-              ทุกชิ้นจะถูก Mint เป็น ERC-721 NFT และขึ้นขายบน <b>VerdantMarketplace (KUB Mainnet 96)</b> — เพื่อนที่เปิดจากอีกเครื่องจะเห็นและกดซื้อด้วย KUB/USDT จริงได้ทันที (ตั้งราคาต่ำสุด <code className="text-[#7ee2b4]">0.0000001 KUB</code> / <code className="text-[#7dd3fc]">0.000001 USDT</code>)
+              Mint เป็น ERC-721 แล้วตั้งขายบนเชน — <b className="text-[#7ee2b4]">คุณเลือกเอง</b> ว่าจะรับ{' '}
+              <b className="text-[#7ee2b4]">KUB</b> หรือ <b className="text-[#7dd3fc]">USDT</b>{' '}
+              คนซื้อต้องจ่ายตามสกุลที่คุณเลือก · ต่ำสุด{' '}
+              <code className="text-[#7ee2b4]">0.0000001 KUB</code> /{' '}
+              <code className="text-[#7dd3fc]">0.000001 USDT</code>
             </div>
 
             {!onChainMarket.isConnectedOnChain ? (
@@ -506,20 +653,11 @@ export function MarketModal({
                         aria-label={`ราคาขาย ${it.name}`}
                         className={`${field} w-20 text-right text-[#7ee2b4]`}
                       />
-                      <select
+                      <CurrencyPick
                         value={cVal}
-                        onChange={(e) =>
-                          setBagCurrencies((prev) => ({
-                            ...prev,
-                            [it.uid]: e.target.value as 'KUB' | 'USDT',
-                          }))
-                        }
-                        aria-label={`สกุลเงิน ${it.name}`}
-                        className={`${field} px-1`}
-                      >
-                        <option value="KUB">KUB</option>
-                        {isMainnet && <option value="USDT">USDT</option>}
-                      </select>
+                        allowUsdt={isMainnet}
+                        onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [it.uid]: c }))}
+                      />
                       <button
                         type="button"
                         disabled={Boolean(onChainMarket.busyLabel)}
@@ -529,7 +667,7 @@ export function MarketModal({
                         }}
                         className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
                       >
-                        ขายบนเชน
+                        ขายรับ {cVal}
                       </button>
                     </div>
                   )
@@ -566,20 +704,11 @@ export function MarketModal({
                         aria-label={`ราคาขาย ${p.label}`}
                         className={`${field} w-20 text-right text-[#7ee2b4]`}
                       />
-                      <select
+                      <CurrencyPick
                         value={cVal}
-                        onChange={(e) =>
-                          setBagCurrencies((prev) => ({
-                            ...prev,
-                            [key]: e.target.value as 'KUB' | 'USDT',
-                          }))
-                        }
-                        aria-label={`สกุลเงิน ${p.label}`}
-                        className={`${field} px-1`}
-                      >
-                        <option value="KUB">KUB</option>
-                        {isMainnet && <option value="USDT">USDT</option>}
-                      </select>
+                        allowUsdt={isMainnet}
+                        onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [key]: c }))}
+                      />
                       <button
                         type="button"
                         disabled={Boolean(onChainMarket.busyLabel)}
@@ -596,7 +725,7 @@ export function MarketModal({
                         }}
                         className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
                       >
-                        ขายบนเชน
+                        ขายรับ {cVal}
                       </button>
                     </div>
                   )
@@ -638,20 +767,13 @@ export function MarketModal({
                             aria-label={`ราคาตั้งขาย #${r.tokenId}`}
                             className={`${field} w-20 text-right text-[#7ee2b4]`}
                           />
-                          <select
+                          <CurrencyPick
                             value={cVal}
-                            onChange={(e) =>
-                              setNftCurrencies((prev) => ({
-                                ...prev,
-                                [r.tokenId]: e.target.value as 'KUB' | 'USDT',
-                              }))
+                            allowUsdt={isMainnet}
+                            onChange={(c) =>
+                              setNftCurrencies((prev) => ({ ...prev, [r.tokenId]: c }))
                             }
-                            aria-label={`สกุลเงิน #${r.tokenId}`}
-                            className={`${field} px-1`}
-                          >
-                            <option value="KUB">KUB</option>
-                            {isMainnet && <option value="USDT">USDT</option>}
-                          </select>
+                          />
                           <button
                             type="button"
                             disabled={Boolean(onChainMarket.busyLabel)}
@@ -661,7 +783,7 @@ export function MarketModal({
                             }}
                             className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
                           >
-                            ตั้งขาย
+                            ตั้งขายรับ {cVal}
                           </button>
                         </div>
                       )
