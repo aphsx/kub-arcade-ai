@@ -155,6 +155,7 @@ export function MarketModal({
 }: MarketModalProps) {
   const [tab, setTab] = useState<ChainTab>('browse')
   const [query, setQuery] = useState('')
+  const [txFilter, setTxFilter] = useState<'all' | SerializedMarketTx['kind']>('all')
   const [copiedTx, setCopiedTx] = useState<string | null>(null)
   const [swapOpen, setSwapOpen] = useState(false)
   const [swapKub, setSwapKub] = useState('0.01')
@@ -283,7 +284,7 @@ export function MarketModal({
                 : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
             }`}
           >
-            ประวัติ Tx ({onChainMarket?.txs.length ?? 0})
+            กิจกรรมตลาด ({onChainMarket?.txs.length ?? 0})
           </button>
         </div>
         {onChainMarket && (
@@ -671,80 +672,167 @@ export function MarketModal({
             )}
           </div>
         ) : (
-          <div className="space-y-1.5">
-            <div className="text-[10px] text-[#b8ab96]">
-              รายการธุรกรรมทั้งหมดที่เกิดขึ้นจริงบน Smart Contract ตลาดกลาง (KUB Mainnet 96) — กดคัดลอก Tx Hash หรือเปิดดูบน KubScan ได้ทุกบรรทัด
+          <div className="space-y-2">
+            <div className="rpg-slot px-2.5 py-2 text-[10px] text-[#c9bda8] leading-relaxed">
+              <b className="text-[#e9d5ff]">ฟีดสาธารณะ · ทุกคนเห็นเหมือนกัน</b> — ดึง event
+              จริงจาก Smart Contract ตลาดกลาง (ตั้งขาย / ซื้อขาย / ยกเลิก / Boss Seal) ของ{' '}
+              <b className="text-[#7ee2b4]">ผู้เล่นทุกกระเป๋า</b> ไม่ใช่ประวัติส่วนตัว · กดคัดลอก
+              Tx Hash หรือเปิด KubScan ได้ทุกบรรทัด
             </div>
-            {(onChainMarket.txs ?? []).length === 0 ? (
-              <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
-                {onChainMarket.isTxsLoading
-                  ? 'กำลังดึงประวัติ Tx จาก KUB Blockchain…'
-                  : 'ยังไม่มีประวัติธุรกรรมในช่วงบล็อกล่าสุด'}
-              </div>
-            ) : (
-              <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
-                {onChainMarket.txs.map((tx, idx) => {
-                  const badgeStyle =
-                    tx.kind === 'SOLD'
-                      ? 'bg-[#12261e] text-[#7ee2b4] border-[#2ea875]/50'
-                      : tx.kind === 'LISTED'
-                        ? 'bg-[#2a2217] text-[#f2d69b] border-[#e4c68b]/50'
-                        : tx.kind === 'BOSS_SEAL'
-                          ? 'bg-[#122230] text-[#7dd3fc] border-[#38bdf8]/50'
-                          : 'bg-[#291414] text-[#fca5a5] border-[#b92b27]/50'
-                  const kindLabel =
-                    tx.kind === 'SOLD'
-                      ? 'ซื้อสำเร็จ'
-                      : tx.kind === 'LISTED'
-                        ? 'ตั้งขาย'
-                        : tx.kind === 'BOSS_SEAL'
-                          ? 'Boss Seal'
-                          : 'ยกเลิก'
-                  const priceLabel = tx.price
-                    ? tx.currency === 'USDT'
-                      ? `${formatKubPrice(Number(formatUnits(BigInt(tx.price), USDT_DECIMALS)), 'USDT')} USDT`
-                      : `${formatKubPrice(Number(formatEther(BigInt(tx.price))), 'KUB')} KUB`
-                    : null
 
-                  return (
-                    <div
-                      key={`${tx.txHash}-${idx}`}
-                      className="px-2.5 py-2 bg-[#181511] hover:bg-[#1e1a14] space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border shrink-0 ${badgeStyle}`}
-                          >
-                            {kindLabel}
-                          </span>
-                          {tx.tokenId && (
-                            <span className="font-mono-code text-[10.5px] font-bold text-[#f3ead8]">
-                              NFT #{tx.tokenId}
+            <div className="flex flex-wrap gap-1">
+              {(
+                [
+                  ['all', 'ทั้งหมด'],
+                  ['LISTED', 'ตั้งขาย'],
+                  ['SOLD', 'ซื้อขาย'],
+                  ['CANCELLED', 'ยกเลิก'],
+                  ['BOSS_SEAL', 'Boss Seal'],
+                ] as const
+              ).map(([id, label]) => {
+                const count =
+                  id === 'all'
+                    ? onChainMarket.txs.length
+                    : onChainMarket.txs.filter((t) => t.kind === id).length
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setTxFilter(id)}
+                    className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
+                      txFilter === id
+                        ? 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
+                        : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+                    }`}
+                  >
+                    {label} ({count})
+                  </button>
+                )
+              })}
+            </div>
+
+            {(() => {
+              const me = onChainMarket.walletAddress?.toLowerCase() ?? null
+              const rows =
+                txFilter === 'all'
+                  ? onChainMarket.txs
+                  : onChainMarket.txs.filter((t) => t.kind === txFilter)
+              const addrLabel = (addr?: string) => {
+                if (!addr) return null
+                const isMe = Boolean(me && addr.toLowerCase() === me)
+                return (
+                  <span className={isMe ? 'text-[#7ee2b4] font-bold' : 'text-[#d9cebc]'}>
+                    {isMe ? `คุณ (${shortAddress(addr)})` : shortAddress(addr)}
+                  </span>
+                )
+              }
+
+              if (rows.length === 0) {
+                return (
+                  <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
+                    {onChainMarket.isTxsLoading
+                      ? 'กำลังดึงกิจกรรมตลาดจาก KUB Blockchain…'
+                      : 'ยังไม่มีธุรกรรมในหมวดนี้'}
+                  </div>
+                )
+              }
+
+              return (
+                <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
+                  {rows.map((tx, idx) => {
+                    const involvesMe = Boolean(
+                      me &&
+                        ((tx.seller && tx.seller.toLowerCase() === me) ||
+                          (tx.buyer && tx.buyer.toLowerCase() === me)),
+                    )
+                    const badgeStyle =
+                      tx.kind === 'SOLD'
+                        ? 'bg-[#12261e] text-[#7ee2b4] border-[#2ea875]/50'
+                        : tx.kind === 'LISTED'
+                          ? 'bg-[#2a2217] text-[#f2d69b] border-[#e4c68b]/50'
+                          : tx.kind === 'BOSS_SEAL'
+                            ? 'bg-[#122230] text-[#7dd3fc] border-[#38bdf8]/50'
+                            : 'bg-[#291414] text-[#fca5a5] border-[#b92b27]/50'
+                    const kindLabel =
+                      tx.kind === 'SOLD'
+                        ? 'ขายสำเร็จ'
+                        : tx.kind === 'LISTED'
+                          ? 'ตั้งขายสำเร็จ'
+                          : tx.kind === 'BOSS_SEAL'
+                            ? 'ซื้อ Seal สำเร็จ'
+                            : 'ยกเลิกสำเร็จ'
+                    const priceLabel = tx.price
+                      ? tx.currency === 'USDT'
+                        ? `${formatKubPrice(Number(formatUnits(BigInt(tx.price), USDT_DECIMALS)), 'USDT')} USDT`
+                        : `${formatKubPrice(Number(formatEther(BigInt(tx.price))), 'KUB')} KUB`
+                      : null
+
+                    return (
+                      <div
+                        key={`${tx.txHash}-${idx}`}
+                        className={`px-2.5 py-2 space-y-1 ${
+                          involvesMe
+                            ? 'bg-[#12261e]/55 hover:bg-[#152c22]'
+                            : 'bg-[#181511] hover:bg-[#1e1a14]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border border-[#2ea875]/55 bg-[#12261e] text-[#7ee2b4] shrink-0">
+                              <Check className="h-2.5 w-2.5" />
+                              <span>Success</span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border shrink-0 ${badgeStyle}`}
+                            >
+                              {kindLabel}
+                            </span>
+                            {involvesMe && (
+                              <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-sm border border-[#2ea875]/45 bg-[#12261e] text-[#7ee2b4]">
+                                เกี่ยวข้องกับคุณ
+                              </span>
+                            )}
+                            {tx.tokenId && (
+                              <span className="font-mono-code text-[10.5px] font-bold text-[#f3ead8]">
+                                NFT #{tx.tokenId}
+                              </span>
+                            )}
+                            <span className="font-mono-code text-[9px] text-[#7c7264]">
+                              Block #{tx.blockNumber}
+                            </span>
+                          </div>
+                          {priceLabel && (
+                            <span
+                              className={`font-mono-code text-[10.5px] font-bold shrink-0 ${
+                                tx.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
+                              }`}
+                            >
+                              {priceLabel}
                             </span>
                           )}
-                          <span className="font-mono-code text-[9px] text-[#7c7264]">
-                            Block #{tx.blockNumber}
-                          </span>
                         </div>
-                        {priceLabel && (
-                          <span
-                            className={`font-mono-code text-[10.5px] font-bold shrink-0 ${
-                              tx.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
-                            }`}
-                          >
-                            {priceLabel}
-                          </span>
-                        )}
-                      </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[9.5px] font-mono-code text-[#9e9384]">
-                        <span className="truncate">
-                          {tx.seller ? `ผู้ขาย ${shortAddress(tx.seller)}` : ''}
-                          {tx.seller && tx.buyer ? ' → ' : ''}
-                          {tx.buyer ? `ผู้ซื้อ ${shortAddress(tx.buyer)}` : ''}
-                        </span>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="text-[9.5px] font-mono-code truncate">
+                          {tx.kind === 'SOLD' ? (
+                            <>
+                              {addrLabel(tx.seller)}
+                              <span className="text-[#7c7264]"> → ขายให้ → </span>
+                              {addrLabel(tx.buyer)}
+                            </>
+                          ) : tx.kind === 'LISTED' || tx.kind === 'CANCELLED' ? (
+                            <>
+                              <span className="text-[#7c7264]">ผู้เล่น </span>
+                              {addrLabel(tx.seller)}
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-[#7c7264]">ผู้เล่น </span>
+                              {addrLabel(tx.buyer)}
+                            </>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1.5 text-[9.5px] font-mono-code">
                           <button
                             type="button"
                             onClick={() => {
@@ -775,11 +863,11 @@ export function MarketModal({
                           </a>
                         </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+                    )
+                  })}
+                </div>
+              )
+            })()}
           </div>
         )}
       </div>

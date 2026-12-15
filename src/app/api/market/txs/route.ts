@@ -128,14 +128,15 @@ export async function GET() {
       return b._sortLog - a._sortLog
     })
 
-    const txs: SerializedMarketTx[] = rows.slice(0, 100).map(({ _sortBlock, _sortLog, ...rest }) => {
+    // Global public feed — every wallet's marketplace events (not filtered by caller).
+    const txs: SerializedMarketTx[] = rows.slice(0, 150).map(({ _sortBlock, _sortLog, ...rest }) => {
       void _sortBlock
       void _sortLog
       return rest
     })
 
     return NextResponse.json(
-      { configured: true, chainId: ACTIVE_KUB_CHAIN.id, txs },
+      { configured: true, chainId: ACTIVE_KUB_CHAIN.id, scope: 'global', txs },
       { headers: { 'Cache-Control': 'public, s-maxage=5, stale-while-revalidate=10' } },
     )
   } catch (err) {
