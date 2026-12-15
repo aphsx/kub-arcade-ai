@@ -9,6 +9,9 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/GLTFLoader.js"></script>
   <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/utils/SkeletonUtils.js"></script>
+  <script src="/js/kaykit-catalog.js"></script>
+  <script src="/js/preview-3d.js"></script>
+  <script src="/js/tetris-inventory.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -503,35 +506,54 @@
     Loading world assets…
   </div>
 
-  <div id="start-overlay" class="fixed inset-0 z-30 flex flex-col items-center justify-between py-14 px-4 bg-gradient-to-b from-[#0c0a08]/75 via-[#0c0a08]/25 to-[#0c0a08]/90">
-    <div class="h-6"></div>
-
-    <div class="text-center space-y-3 max-w-xl">
-      <div class="font-display text-[11px] tracking-[0.38em] text-[#cfa969] uppercase">KUB Chain Frontier</div>
-      <h1 class="font-display text-4xl sm:text-6xl font-black tracking-[0.12em] text-[#f5e7c9] drop-shadow-[0_4px_24px_rgba(0,0,0,0.92)]">
+  <div id="start-overlay" class="fixed inset-0 z-30 flex flex-col items-center justify-between py-6 sm:py-8 px-4 overflow-y-auto bg-gradient-to-b from-[#0c0a08]/85 via-[#0c0a08]/60 to-[#0c0a08]/95">
+    <div class="text-center space-y-1.5 max-w-2xl">
+      <div class="font-display text-[10px] sm:text-[11px] tracking-[0.38em] text-[#cfa969] uppercase">KUB Chain Frontier · KayKit Adventurers</div>
+      <h1 class="font-display text-3xl sm:text-5xl font-black tracking-[0.12em] text-[#f5e7c9] drop-shadow-[0_4px_24px_rgba(0,0,0,0.92)]">
         VERDANT REALMS
       </h1>
-      <div class="flex items-center justify-center gap-3 pt-1">
-        <span class="h-[1px] w-16 bg-gradient-to-r from-transparent to-[#b89862]"></span>
-        <span class="h-2 w-2 rotate-45 border border-[#d4b47c] bg-[#1b1611]"></span>
-        <span class="h-[1px] w-16 bg-gradient-to-l from-transparent to-[#b89862]"></span>
-      </div>
-      <p class="text-xs sm:text-[13px] text-[#d9cebc] max-w-md mx-auto leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-        ออกสำรวจ 5 ดินแดนชายแดนจากป้อม Sunhaven ล่ามอนสเตอร์ ขุดแร่ Mythril หลอมอาวุธหายาก และค้าขายบนตลาด KUB
+      <p class="text-[11px] sm:text-xs text-[#d9cebc] max-w-lg mx-auto leading-relaxed">
+        เลือกสายอาชีพ Adventurer ของคุณ · จัดกระเป๋า Tetris &amp; สวมใส่อุปกรณ์แบบ Real-Time 3D · ซื้อขายไอเทมและสินค้าบนตลาด KUB
       </p>
     </div>
 
-    <div class="w-full max-w-xs space-y-3 text-center">
-      <div class="rpg-frame p-3.5 space-y-2.5">
-        <label for="player-name-input" class="block text-[10px] font-display uppercase tracking-[0.18em] text-[#a89b86]">Adventurer Name</label>
-        <input id="player-name-input" type="text" maxlength="16" value="Toto_Ranger" placeholder="ชื่อตัวละคร" class="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-2 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
-        <button type="button" id="start-game-btn" class="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase">
-          Enter Frontier
-        </button>
+    <!-- Class Selection + Live 3D Character Preview -->
+    <div class="w-full max-w-4xl my-3 rpg-window p-4 sm:p-5">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+        <!-- Left: 5 KayKit Adventurer Classes -->
+        <div class="md:col-span-5 flex flex-col justify-between space-y-2.5">
+          <div>
+            <div class="text-[10px] font-display uppercase tracking-[0.18em] text-[#cfa969] font-bold mb-2">Select Your Class (5 Adventurers)</div>
+            <div id="class-select-list" class="space-y-1.5"></div>
+          </div>
+          <div class="rpg-slot p-2.5 space-y-2">
+            <label for="player-name-input" class="block text-[9.5px] font-display uppercase tracking-[0.18em] text-[#a89b86]">Adventurer Name</label>
+            <input id="player-name-input" type="text" maxlength="16" value="Toto_Ranger" placeholder="ชื่อตัวละคร" class="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+            <button type="button" id="start-game-btn" class="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase">
+              Enter Frontier
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: Live 3D Turntable + Class Details -->
+        <div class="md:col-span-7 flex flex-col justify-between gap-3 bg-[#120f0c]/80 border border-[#b89862]/25 rounded-sm p-3">
+          <div class="relative flex-1 min-h-[220px] sm:min-h-[260px] rounded-sm overflow-hidden bg-gradient-to-b from-[#1d1812] via-[#13100d] to-[#0b0907] border border-[#b89862]/20">
+            <canvas id="class-preview-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+            <div class="pointer-events-none absolute top-2.5 left-3 flex items-center gap-2">
+              <span id="class-preview-badge" class="font-display text-xs font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-sm bg-[#16120e]/85 border border-[#b89862]/45 text-[#f2d69b]">RANGER</span>
+              <span id="class-preview-role" class="text-[10px] font-mono-code text-[#b8ab96]">Sharpshooter</span>
+            </div>
+            <div class="pointer-events-none absolute bottom-2 right-2.5 text-[9.5px] font-mono-code text-[#9e9384]/85 bg-black/45 px-2 py-0.5 rounded-sm">
+              Drag 360° to Inspect
+            </div>
+          </div>
+          <div id="class-preview-details" class="space-y-2 text-xs"></div>
+        </div>
       </div>
-      <div class="flex items-center justify-center gap-3 text-[10.5px] text-[#b8ab96] font-mono-code">
-        <span>[WASD] เดิน</span> · <span>[SPACE] Dash</span> · <span>[Q] แผนที่</span> · <span>[C] ตีเหล็ก</span> · <span>[B] ตลาด</span>
-      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-[#b8ab96] font-mono-code">
+      <span>[WASD] เดิน</span> · <span>[SPACE] Dash</span> · <span>[I] กระเป๋า Tetris &amp; สวมใส่ 3D</span> · <span>[B] ตลาด KUB</span> · <span>[C] ตีเหล็ก</span> · <span>[Q] แผนที่</span>
     </div>
   </div>
 
@@ -601,16 +623,16 @@
   <!-- ===================================================================== -->
   <!-- CHARACTER & INVENTORY WINDOW [I]                                      -->
   <!-- ===================================================================== -->
-  <div id="inv-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-    <div class="rpg-window fade-up w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#b89862]/30 bg-[#14110e]">
+  <div id="inv-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-4">
+    <div class="rpg-window fade-up w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-[#b89862]/30 bg-[#14110e]">
         <div class="flex items-center gap-3">
           <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
             <i data-lucide="backpack" class="h-4 w-4 text-[#8ecae6]"></i>
           </div>
           <div>
-            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">Character &amp; Pack</h2>
-            <p class="text-[11px] text-[#9e9384]">อุปกรณ์สวมใส่ ค่าสถานะ และไอเทมในกระเป๋า</p>
+            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">Character &amp; Tetris Pack</h2>
+            <p class="text-[11px] text-[#9e9384]">ลากไอเทมจัดลงช่อง Tetris · กด [R] หมุน · ลากสวมใส่ลงช่องอุปกรณ์เพื่อดูตัวละคร 3D แบบ Real-Time</p>
           </div>
         </div>
         <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
@@ -622,16 +644,16 @@
   <!-- ===================================================================== -->
   <!-- KUB GRAND EXCHANGE WINDOW [B]                                         -->
   <!-- ===================================================================== -->
-  <div id="mkt-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
-    <div class="rpg-window fade-up w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
-      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#b89862]/30 bg-[#14110e]">
+  <div id="mkt-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-4">
+    <div class="rpg-window fade-up w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-[#b89862]/30 bg-[#14110e]">
         <div class="flex items-center gap-3">
           <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
             <i data-lucide="scale" class="h-4 w-4 text-[#52c997]"></i>
           </div>
           <div>
             <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">KUB Grand Exchange</h2>
-            <p class="text-[11px] text-[#9e9384]">ตลาดกลางซื้อขายไอเทมหายาก Tradable ระหว่างผู้เล่น · ค่าธรรมเนียม Escrow 2%</p>
+            <p class="text-[11px] text-[#9e9384]">ตลาดกลาง P2P ซื้อขายอาวุธ ชุดเกราะ วัตถุดิบ และสินค้าทุกชนิดระหว่างผู้เล่น · ค่าธรรมเนียม Escrow 2%</p>
           </div>
         </div>
         <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
@@ -639,13 +661,15 @@
 
       <!-- Ledger Tab Bar -->
       <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-[#b89862]/20 bg-[#181511]">
-        <div class="flex gap-1.5">
-          <button type="button" data-mkt-tab="buy" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ตลาดรับซื้อ</button>
-          <button type="button" data-mkt-tab="sell" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ลงขายของฉัน</button>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-mkt-tab="buy" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ตลาดรับซื้อ (<span id="mkt-buy-count">0</span>)</button>
+          <button type="button" data-mkt-tab="sell" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ลงขายไอเทม &amp; สินค้า</button>
           <button type="button" data-mkt-tab="mine" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">รายการตั้งขาย (<span id="mkt-mine-count">0</span>)</button>
+          <button type="button" data-mkt-tab="history" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ประวัติซื้อขาย (<span id="mkt-hist-count">0</span>)</button>
         </div>
-        <div class="font-mono-code text-xs font-bold text-[#7ee2b4]">
-          Balance: <span id="mkt-kub-bal">40.0 KUB</span>
+        <div class="flex items-center gap-3 font-mono-code text-xs">
+          <span class="text-[#9e9384]">Pack: <b id="mkt-pack-cells" class="text-[#e6dccb]">0/48</b></span>
+          <span class="font-bold text-[#7ee2b4]">Balance: <span id="mkt-kub-bal">350.0 KUB</span></span>
         </div>
       </div>
 
@@ -873,40 +897,58 @@
     }
   ];
 
+  const CAT = window.VERDANT_CATALOG;
+  const TETRIS = window.TetrisInventory;
+
   const state = {
     started: false,
     paused: false,
+    classId: 'ranger',
     playerName: 'Toto_Ranger',
     level: 1,
     xp: 0,
     xpNext: 100,
     statPts: 0,
-    stats: { str: 1, agi: 1, luk: 1 },
-    hp: 120,
-    maxHp: 120,
-    gold: 120,
-    kub: 40.0,
+    stats: { str: 2, agi: 4, luk: 2 },
+    baseMaxHp: 115,
+    baseDef: 4,
+    hp: 115,
+    maxHp: 115,
+    gold: 160,
+    kub: 350.0,
     autoFire: true,
     mats: { wood: 2, iron: 2, rune: 0, mythril: 0, seal: 0, core: 0 },
+    equipment: {
+      head: null,
+      cloak: null,
+      weapon: null,
+      body: null,
+      offhand: null,
+      accessory: null
+    },
     equipped: {
       uid: 'starter_bow',
+      templateId: 'wpn_rusty_bow',
       name: 'Rusty Hunting Bow',
+      slot: 'weapon',
+      category: 'weapon',
       rarity: 'common',
       tradable: false,
       baseAtk: 22,
       baseCrit: 0.12,
       plus: 0,
+      visualColor: 0x92400e,
       bowColor: 0x92400e,
+      weaponModel: 'bow',
       multishot: 1
     },
+    gridItems: [],
     inventory: [],
     marketTab: 'buy',
-    marketListings: [
-      { id: 'm1', seller: 'Knight_BKK', name: 'Mythril Ore', kind: 'mat', matKey: 'mythril', rarity: 'rare', price: 11.5, isMine: false, desc: 'แร่หายากจากเหมือง Ironcrag ใช้ตีอาวุธ Epic/Mythic' },
-      { id: 'm2', seller: 'CraftMaster99', name: 'Elven Recurve Bow', kind: 'weapon', rarity: 'uncommon', baseAtk: 40, baseCrit: 0.19, plus: 0, bowColor: 0x10b981, multishot: 1, price: 24.0, isMine: false, desc: 'ATK 40 · CRIT 19% · หลอมจากโบราณสถาน' },
-      { id: 'm3', seller: 'WhaleKUB_TH', name: 'Mythril Stormbow', kind: 'weapon', rarity: 'epic', baseAtk: 58, baseCrit: 0.28, plus: 1, bowColor: 0x38bdf8, multishot: 1, price: 54.0, isMine: false, desc: 'ATK 64 (+1) · CRIT 28% · ยิงศรสายฟ้า' },
-      { id: 'm4', seller: 'DragonSlayer', name: 'Dragonheart Core', kind: 'mat', matKey: 'core', rarity: 'mythic', price: 68.0, isMine: false, desc: 'หัวใจมังกรจาก Elder Wyvern ใช้สร้าง Sunforged Dragonbow' }
-    ],
+    marketFocusUid: null,
+    marketFilter: { query: '', category: 'all', rarity: 'all', sort: 'price_asc' },
+    marketListings: [],
+    marketHistory: [],
     questIndex: 0,
     questCounts: { goblinKills: 0, enhances: 0, runesMined: 0, mythrilMined: 0, marketListed: 0, bossKills: 0 },
     dashCd: 0,
@@ -920,15 +962,94 @@
   };
 
   function uid() { return 'id_' + Math.random().toString(36).slice(2, 9); }
+
+  function syncEquippedWeaponRef() {
+    if (state.equipment.weapon) {
+      state.equipped = state.equipment.weapon;
+    } else {
+      state.equipped = {
+        uid: 'unarmed', name: 'Bare Fists', slot: 'weapon', category: 'weapon',
+        rarity: 'common', tradable: false, baseAtk: 10, baseCrit: 0.05, plus: 0,
+        visualColor: 0x92400e, bowColor: 0x92400e, multishot: 1
+      };
+    }
+  }
+
+  function applyClassSelection(classId, resetPack = true) {
+    const cls = (CAT && CAT.CLASSES[classId]) || (CAT && CAT.CLASSES.ranger);
+    if (!cls) return;
+    state.classId = cls.id;
+    state.stats = { str: cls.baseStats.str, agi: cls.baseStats.agi, luk: cls.baseStats.luk };
+    state.baseMaxHp = cls.baseStats.maxHp;
+    state.baseDef = cls.baseStats.baseDef || 3;
+
+    // Equip starter gear from class template
+    const eq = { head: null, cloak: null, weapon: null, body: null, offhand: null, accessory: null };
+    Object.keys(eq).forEach((slotId) => {
+      const tplId = cls.starterEquipment && cls.starterEquipment[slotId];
+      if (tplId && CAT.ITEM_TEMPLATES[tplId]) {
+        const inst = CAT.createItemInstance(tplId);
+        if (inst) {
+          inst.bowColor = inst.visualColor || 0x92400e;
+          eq[slotId] = inst;
+        }
+      }
+    });
+    state.equipment = eq;
+    syncEquippedWeaponRef();
+
+    if (resetPack) {
+      state.gridItems = [];
+      (cls.starterPack || []).forEach((tplId) => {
+        const inst = CAT.createItemInstance(tplId);
+        if (inst && TETRIS) TETRIS.addItemToGrid(state.gridItems, inst);
+      });
+      state.inventory = state.gridItems;
+    }
+
+    state.maxHp = getPlayerMaxHp();
+    state.hp = state.maxHp;
+  }
+
+  function sumEquipStat(key) {
+    let total = 0;
+    const eq = state.equipment || {};
+    Object.keys(eq).forEach((s) => {
+      const it = eq[s];
+      if (!it) return;
+      total += (it[key] || 0);
+      if (key === 'baseAtk' && s === 'weapon') total += (it.plus || 0) * 6;
+      if (key === 'baseDef' && s !== 'weapon') total += (it.plus || 0) * 2;
+    });
+    return total;
+  }
+
+  function getPlayerMaxHp() {
+    return Math.round(state.baseMaxHp + (state.level - 1) * 20 + sumEquipStat('baseHp'));
+  }
   function getPlayerAtk() {
-    const w = state.equipped;
-    return Math.round(w.baseAtk + w.plus * 6 + (state.stats.str - 1) * 4 + (state.level - 1) * 2);
+    const wAtk = state.equipment.weapon ? sumEquipStat('baseAtk') : 10 + sumEquipStat('baseAtk');
+    return Math.round(wAtk + (state.stats.str - 1) * 4 + (state.level - 1) * 2);
+  }
+  function getPlayerDef() {
+    return Math.round((state.baseDef || 3) + sumEquipStat('baseDef') + Math.floor((state.level - 1) * 0.5));
   }
   function getPlayerCrit() {
-    return Math.min(0.75, state.equipped.baseCrit + (state.stats.luk - 1) * 0.03);
+    const base = state.equipment.weapon ? 0 : 0.05;
+    return Math.min(0.80, base + sumEquipStat('baseCrit') + (state.stats.luk - 1) * 0.025);
   }
   function getPlayerSpeed() {
-    return 11.2 + (state.stats.agi - 1) * 0.55;
+    return Math.max(8.5, 10.6 + (state.stats.agi - 1) * 0.45 + sumEquipStat('baseSpd'));
+  }
+
+  // Initialize default class + rich marketplace listings
+  if (CAT) {
+    applyClassSelection('ranger', true);
+    state.marketListings = CAT.createInitialMarketListings().map((l) => ({
+      ...l,
+      isMine: false,
+      suggest: l.item ? (l.item.suggestPrice || l.price) : l.price
+    }));
   }
 
   // =========================================================================
@@ -1211,16 +1332,27 @@
     return m;
   }
 
-  // Kenney Mini Characters (CC0) — full GLTF with clips
+  // KayKit Adventurers + Skeletons + Shared Medium Rig Animations (CC0)
   const CHAR_URLS = {
-    player: '/models/chars/character-raider.glb',
-    goblin: '/models/chars/character-zombie.glb',
-    chieftain: '/models/chars/character-knight.glb',
-    golem: '/models/chars/character-robot.glb',
-    bow: '/models/chars/weapon-bow.glb',
-    sword: '/models/chars/weapon-sword.glb'
+    knight: '/models/kaykit/Knight.glb',
+    barbarian: '/models/kaykit/Barbarian.glb',
+    mage: '/models/kaykit/Mage.glb',
+    ranger: '/models/kaykit/Ranger.glb',
+    rogue: '/models/kaykit/Rogue.glb',
+    rig_general: '/models/kaykit/Rig_Medium_General.glb',
+    rig_movement: '/models/kaykit/Rig_Medium_MovementBasic.glb',
+    goblin: '/models/kaykit/Skeleton_Minion.glb',
+    chieftain: '/models/kaykit/Skeleton_Warrior.glb',
+    moss_golem: '/models/kaykit/Skeleton_Mage.glb',
+    stone_golem: '/models/kaykit/Skeleton_Rogue.glb',
+    bow: '/models/kaykit/bow_withString.gltf',
+    blade: '/models/kaykit/Skeleton_Blade.gltf',
+    axe: '/models/kaykit/Skeleton_Axe.gltf',
+    staff: '/models/kaykit/Skeleton_Staff.gltf',
+    shield: '/models/kaykit/Skeleton_Shield_Large_A.gltf'
   };
   const charGLTFs = {}; // key -> { scene, animations }
+  let sharedRigAnimations = []; // merged clips from Rig_Medium_General + Rig_Medium_MovementBasic
 
   function prepareCharScene(root) {
     root.traverse((o) => {
@@ -1242,7 +1374,15 @@
       ? THREE.SkeletonUtils.clone(data.scene)
       : data.scene.clone(true);
     prepareCharScene(root);
-    return { root, animations: data.animations };
+    return { root, animations: data.animations.length ? data.animations : sharedRigAnimations };
+  }
+
+  function cloneWeaponModel(key) {
+    const data = charGLTFs[key];
+    if (!data) return null;
+    const root = data.scene.clone(true);
+    prepareCharScene(root);
+    return root;
   }
 
   async function preloadChars() {
@@ -1257,12 +1397,16 @@
         prepareCharScene(gltf.scene);
         charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] };
       } catch (err) {
-        console.warn('Char asset failed', key, err);
+        console.warn('Char asset failed', key, url, err);
         charGLTFs[key] = null;
       }
       done += 1;
-      if (tip) tip.textContent = `Loading characters ${done}/${entries.length}…`;
+      if (tip) tip.textContent = `Loading KayKit adventurers ${done}/${entries.length}…`;
     }));
+    sharedRigAnimations = [
+      ...((charGLTFs.rig_general && charGLTFs.rig_general.animations) || []),
+      ...((charGLTFs.rig_movement && charGLTFs.rig_movement.animations) || [])
+    ];
   }
 
   const worldLabels = [];    // { el, pos: Vector3, onClick }
@@ -2146,34 +2290,47 @@
     camFollowReady = true;
   }
 
+  let playerModelRoot = null;
+  let invPreview3D = null;
+  let classPreview3D = null;
+
   function buildPlayerMesh() {
+    const prevPos = playerGroup.position.lengthSq() > 0.01 ? playerGroup.position.clone() : new THREE.Vector3(0, 0, 42);
     while (playerGroup.children.length) playerGroup.remove(playerGroup.children[0]);
-    playerLegL = playerLegR = playerCapeMesh = null;
+    playerLegL = playerLegR = playerCapeMesh = playerBowMesh = playerModelRoot = null;
     playerMixer = null;
     playerActions = {};
     playerAnimState = '';
 
-    const packed = cloneChar('player');
+    const cls = (CAT && CAT.CLASSES[state.classId]) || { modelKey: 'ranger' };
+    const packed = cloneChar(cls.modelKey || 'ranger');
     if (packed) {
       const model = packed.root;
-      model.scale.setScalar(2.4);
+      // KayKit Adventurers are ~2.2 units tall; scale 1.05 fits Sunhaven world cleanly
+      model.scale.setScalar(1.05);
+      playerModelRoot = model;
       playerGroup.add(model);
 
-      const bowPack = cloneChar('bow');
-      if (bowPack) {
-        playerBowMesh = bowPack.root;
-        playerBowMesh.scale.setScalar(2.4);
-        playerBowMesh.position.set(0.55, 0.95, 0.4);
-        playerBowMesh.rotation.set(0, 0.2, -0.15);
-        playerGroup.add(playerBowMesh);
+      if (CAT) {
+        CAT.applyEquipmentToCharacter(model, state.classId, state.equipment, cloneWeaponModel);
       }
 
       playerMixer = new THREE.AnimationMixer(model);
-      packed.animations.forEach((clip) => {
-        playerActions[clip.name] = playerMixer.clipAction(clip);
-      });
+      const clips = packed.animations || sharedRigAnimations || [];
+      const findClip = (...names) => {
+        for (const n of names) {
+          const found = THREE.AnimationClip.findByName(clips, n);
+          if (found) return found;
+        }
+        return null;
+      };
+      const idleClip = findClip('Idle_A', 'Idle_B', 'idle', 'static');
+      const walkClip = findClip('Walking_A', 'Walking_B', 'walk');
+      const sprintClip = findClip('Running_A', 'Running_B', 'sprint', 'Walking_A');
+      if (idleClip) playerActions.idle = playerMixer.clipAction(idleClip);
+      if (walkClip) playerActions.walk = playerMixer.clipAction(walkClip);
+      if (sprintClip) playerActions.sprint = playerMixer.clipAction(sprintClip);
       if (playerActions.idle) setPlayerAnim('idle');
-      else if (playerActions.static) setPlayerAnim('static');
     } else {
       // Fallback primitives if chars failed to load
       const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
@@ -2187,33 +2344,26 @@
       torso.position.y = 1.25; playerGroup.add(torso);
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), skinMat);
       head.position.y = 2.05; playerGroup.add(head);
-      playerBowMesh = new THREE.Mesh(
-        new THREE.TorusGeometry(0.62, 0.075, 6, 12, Math.PI * 1.05),
-        new THREE.MeshStandardMaterial({ color: state.equipped.bowColor, roughness: 0.45, metalness: 0.3 })
-      );
-      playerBowMesh.position.set(0.48, 1.35, 0.48);
-      playerBowMesh.rotation.y = Math.PI / 2;
-      playerBowMesh.rotation.z = -Math.PI / 2;
-      playerGroup.add(playerBowMesh);
     }
 
-    playerGroup.position.set(0, 0, 42);
-    scene.add(playerGroup);
+    playerGroup.position.copy(prevPos);
+    if (!playerGroup.parent) scene.add(playerGroup);
+  }
+
+  function refreshPlayerAppearance() {
+    syncEquippedWeaponRef();
+    state.maxHp = getPlayerMaxHp();
+    if (state.hp > state.maxHp) state.hp = state.maxHp;
+    if (playerModelRoot && CAT) {
+      CAT.applyEquipmentToCharacter(playerModelRoot, state.classId, state.equipment, cloneWeaponModel);
+    }
+    if (invPreview3D) {
+      invPreview3D.updateEquipment(state.equipment, cloneWeaponModel);
+    }
   }
 
   function updatePlayerBowVisual() {
-    if (!playerBowMesh) return;
-    playerBowMesh.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      mats.forEach((m) => {
-        if (m.color) m.color.setHex(state.equipped.bowColor || 0x92400e);
-        if (m.emissive) {
-          m.emissive.setHex(state.equipped.rarity === 'mythic' ? 0xd97706 : state.equipped.rarity === 'epic' ? 0x0284c7 : 0x000000);
-          m.emissiveIntensity = 0.45;
-        }
-      });
-    });
+    refreshPlayerAppearance();
   }
 
   // --- Enemies ---
@@ -2228,17 +2378,17 @@
     const charKey = ({
       goblin: 'goblin',
       chieftain: 'chieftain',
-      moss_golem: 'golem',
-      stone_golem: 'golem'
+      moss_golem: 'moss_golem',
+      stone_golem: 'stone_golem'
     })[type];
 
     if (charKey) {
       const packed = cloneChar(charKey);
       if (packed) {
         const model = packed.root;
-        const scale = type === 'chieftain' ? 2.9 : (type.includes('golem') ? 3.1 : 2.25);
+        const scale = type === 'chieftain' ? 1.32 : (type.includes('golem') ? 1.38 : 0.96);
         model.scale.setScalar(scale);
-        if (type === 'goblin' || type === 'moss_golem') {
+        if (type === 'moss_golem' || type === 'stone_golem') {
           model.traverse((o) => {
             if (!o.isMesh || !o.material) return;
             const wasArray = Array.isArray(o.material);
@@ -2246,8 +2396,8 @@
             const mapped = src.map((m) => {
               const c = m.clone();
               if (c.color) {
-                if (type === 'goblin') c.color.offsetHSL(0.22, 0.35, -0.05);
-                else c.color.setHex(0x3f625c);
+                if (type === 'moss_golem') c.color.offsetHSL(0.30, 0.25, -0.05);
+                else c.color.setHex(0x94a3b8);
               }
               return c;
             });
@@ -2257,19 +2407,28 @@
         g.add(model);
         if (packed.animations && packed.animations.length) {
           const mixer = new THREE.AnimationMixer(model);
-          const idle = THREE.AnimationClip.findByName(packed.animations, 'idle')
-            || THREE.AnimationClip.findByName(packed.animations, 'static')
+          const idle = THREE.AnimationClip.findByName(packed.animations, 'Idle_A')
+            || THREE.AnimationClip.findByName(packed.animations, 'Walking_A')
             || packed.animations[0];
           if (idle) mixer.clipAction(idle).play();
           g.userData.mixer = mixer;
         }
-        if (type === 'chieftain') {
-          const sword = cloneChar('sword');
-          if (sword) {
-            sword.root.scale.setScalar(2.6);
-            sword.root.position.set(0.55, 0.9, 0.25);
-            g.add(sword.root);
+        // Attach KayKit weapons to skeleton hand slots
+        const rHand = model.getObjectByName('handslot.r');
+        const lHand = model.getObjectByName('handslot.l');
+        if (type === 'chieftain' && rHand) {
+          const w = cloneWeaponModel('axe');
+          if (w) { w.rotation.set(Math.PI / 2, 0, 0); rHand.add(w); }
+          if (lHand) {
+            const sh = cloneWeaponModel('shield');
+            if (sh) { sh.rotation.set(0, Math.PI / 2, 0); lHand.add(sh); }
           }
+        } else if (type === 'moss_golem' && rHand) {
+          const st = cloneWeaponModel('staff');
+          if (st) { st.rotation.set(Math.PI / 2, 0, 0); rHand.add(st); }
+        } else if ((type === 'goblin' || type === 'stone_golem') && rHand) {
+          const bl = cloneWeaponModel('blade');
+          if (bl) { bl.rotation.set(Math.PI / 2, 0, 0); rHand.add(bl); }
         }
       }
     } else if (type === 'wyvern') {
@@ -2446,25 +2605,46 @@
     const dx = aimPoint.x - playerGroup.position.x;
     const dz = aimPoint.z - playerGroup.position.z;
     const baseAngle = Math.atan2(dx, dz);
-    const count = state.equipped.multishot || 1;
-    const spread = count > 1 ? 0.14 : 0;
+    const w = state.equipment.weapon || state.equipped;
+    const cls = (CAT && CAT.CLASSES[state.classId]) || null;
+    const pStyle = (cls && cls.projectileStyle) || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' };
+    const count = (w && w.multishot) || 1;
+    const spread = count > 1 ? 0.16 : 0;
+    const color = (w && w.rarity === 'mythic') ? 0xf59e0b
+      : (w && w.rarity === 'epic') ? 0x38bdf8
+      : (w && w.emissiveColor) || pStyle.color || 0xfef08a;
 
     for (let i = 0; i < count; i++) {
       const ang = baseAngle + (i - (count - 1) / 2) * spread;
-      const color = state.equipped.rarity === 'mythic' ? 0xf59e0b : state.equipped.rarity === 'epic' ? 0x38bdf8 : 0xfef08a;
-      const arrow = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
-        new THREE.MeshBasicMaterial({ color })
-      );
-      arrow.rotation.x = Math.PI / 2;
-      arrow.rotation.z = -ang;
-      arrow.position.set(playerGroup.position.x + Math.sin(ang) * 0.9, 1.35, playerGroup.position.z + Math.cos(ang) * 0.9);
-      scene.add(arrow);
+      let proj;
+      if (pStyle.shape === 'orb') {
+        proj = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
+          new THREE.MeshBasicMaterial({ color })
+        );
+      } else if (pStyle.shape === 'slash' || pStyle.shape === 'axe') {
+        proj = new THREE.Mesh(
+          new THREE.TorusGeometry(0.45 * (pStyle.size || 1), 0.08, 6, 12, Math.PI * 0.85),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        proj.rotation.x = Math.PI / 2;
+        proj.rotation.z = -ang - Math.PI * 0.4;
+      } else {
+        proj = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        proj.rotation.x = Math.PI / 2;
+        proj.rotation.z = -ang;
+      }
+      proj.position.set(playerGroup.position.x + Math.sin(ang) * 0.9, 1.35, playerGroup.position.z + Math.cos(ang) * 0.9);
+      scene.add(proj);
+      const spd = pStyle.speed || 34;
       projectiles.push({
-        mesh: arrow,
-        vx: Math.sin(ang) * 34,
-        vz: Math.cos(ang) * 34,
-        life: 0.95
+        mesh: proj,
+        vx: Math.sin(ang) * spd,
+        vz: Math.cos(ang) * spd,
+        life: pStyle.shape === 'slash' ? 0.55 : 0.95
       });
     }
     playSfx('shoot');
@@ -2524,13 +2704,13 @@
       playSfx('levelup');
       pushFeed(`🔥 โค่น World Boss Elder Wyvern! รับ Dragonheart Core (⛓️ TRADABLE!)`, 'text-amber-300 font-bold');
       if (Math.random() < 0.35) {
-        state.inventory.push({
-          uid: uid(), name: '🔥 Sunforged Dragonbow (MYTHIC)', kind: 'weapon', rarity: 'mythic',
-          tradable: true, baseAtk: 90, baseCrit: 0.40, plus: 0, bowColor: 0xf59e0b, multishot: 2
-        });
-        pushFeed(`🌟 JACKPOT! บอสดรอป Sunforged Dragonbow (MYTHIC • ⛓️ TRADABLE) เข้ากระเป๋า!`, 'text-amber-200 font-bold');
+        const drop = CAT ? CAT.createItemInstance('wpn_dragon_bow', { baseAtk: 90, baseCrit: 0.40 }) : null;
+        if (drop && addItemToPlayerPack(drop).ok) {
+          pushFeed(`🌟 JACKPOT! บอสดรอป Sunforged Dragonbow (MYTHIC • ⛓️ TRADABLE) เข้ากระเป๋า Tetris!`, 'text-amber-200 font-bold');
+        }
       }
     }
+    tryDropLootFromEnemy(e);
 
     // Remove & schedule respawn for normal mobs
     scene.remove(e.mesh);
@@ -2593,11 +2773,45 @@
   let mapDrawerTab = 'region'; // 'region' | 'quests'
   let mapLayers = { resources: true, enemies: true, waypoints: true };
 
+  function addItemToPlayerPack(item, silent = false) {
+    if (!item || !TETRIS) return { ok: false };
+    const res = TETRIS.addItemToGrid(state.gridItems, item);
+    state.inventory = state.gridItems;
+    if (!res.ok && !silent) {
+      pushFeed(`กระเป๋า Tetris เต็ม! ไม่สามารถเก็บ ${item.name} ได้ — กด [I] เพื่อจัดเรียงหรือขายของ`, 'text-[#e5989b]');
+    }
+    return res;
+  }
+
+  function tryDropLootFromEnemy(e) {
+    if (!CAT || !TETRIS) return;
+    const pools = {
+      goblin: ['cons_hp_potion', 'good_spice', 'acc_lucky_charm', 'cloak_traveler'],
+      chieftain: ['wpn_knight_sword', 'off_iron_kite', 'good_silk', 'cons_elixir', 'body_emerald_mail'],
+      moss_golem: ['wpn_arcane_staff', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring'],
+      stone_golem: ['wpn_berserker_axe', 'head_mythril_crown', 'off_aegis_shield', 'good_gem'],
+      wyvern: ['wpn_dragon_bow', 'wpn_sunforged_blade', 'body_dragonscale', 'head_wyvern_crest', 'cloak_wyvern_wings', 'acc_dragon_amulet']
+    };
+    const chance = e.type === 'wyvern' ? 1.0 : e.type === 'chieftain' ? 0.55 : e.type.includes('golem') ? 0.42 : 0.25;
+    if (Math.random() < chance) {
+      const pool = pools[e.type] || pools.goblin;
+      const tplId = pool[Math.floor(Math.random() * pool.length)];
+      const inst = CAT.createItemInstance(tplId);
+      if (inst) {
+        const res = addItemToPlayerPack(inst);
+        if (res.ok) {
+          pushFeed(`🎒 ดรอปไอเทม: ${inst.icon || ''} ${inst.name} เข้ากระเป๋า Tetris!`, 'text-[#8ecae6] font-semibold');
+        }
+      }
+    }
+  }
+
   function openModal(id) {
     ['forge-modal', 'inv-modal', 'mkt-modal', 'quest-modal'].forEach(m => {
       document.getElementById(m).classList.toggle('hidden', m !== id);
     });
     state.paused = true;
+    if (id !== 'inv-modal' && invPreview3D) invPreview3D.stop();
     if (id === 'forge-modal') renderForgeModal();
     if (id === 'inv-modal') renderInvModal();
     if (id === 'mkt-modal') renderMarketModal();
@@ -2610,6 +2824,8 @@
 
   function closeAllModals() {
     ['forge-modal', 'inv-modal', 'mkt-modal', 'quest-modal'].forEach(m => document.getElementById(m).classList.add('hidden'));
+    if (invPreview3D) invPreview3D.stop();
+    if (TETRIS && TETRIS.destroy) TETRIS.destroy();
     state.paused = false;
   }
 
@@ -2681,13 +2897,33 @@
           pushFeed('คราฟต์ Boss Summoning Seal สำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ', 'text-[#fca5a5]');
         } else {
           const bonusAtk = Math.random() < (0.15 + state.stats.luk * 0.04) ? 5 : 0;
-          const item = {
-            uid: uid(), name: bonusAtk ? `${r.name} [Fine]` : r.name, kind: 'weapon', rarity: r.rarity,
-            tradable: r.tradable, baseAtk: r.baseAtk + bonusAtk, baseCrit: r.baseCrit, plus: 0,
-            bowColor: r.bowColor, multishot: r.multishot || 1
+          const tplMap = {
+            craft_elven_bow: 'wpn_elven_bow',
+            craft_mythril_bow: 'wpn_mythril_bow',
+            craft_dragon_bow: 'wpn_dragon_bow'
           };
-          state.inventory.push(item);
-          pushFeed(`หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) เก็บเข้ากระเป๋าแล้ว`, 'text-[#7ee2b4] font-semibold');
+          const item = (CAT && tplMap[r.id])
+            ? CAT.createItemInstance(tplMap[r.id], {
+                name: bonusAtk ? `${r.name} [Fine]` : r.name,
+                baseAtk: r.baseAtk + bonusAtk,
+                baseCrit: r.baseCrit,
+                tradable: r.tradable,
+                visualColor: r.bowColor,
+                bowColor: r.bowColor,
+                multishot: r.multishot || 1
+              })
+            : {
+                uid: uid(), templateId: r.id, name: bonusAtk ? `${r.name} [Fine]` : r.name,
+                slot: 'weapon', category: 'weapon', kind: 'weapon', rarity: r.rarity,
+                w: 2, h: 3, icon: '🏹', weaponModel: 'bow',
+                tradable: r.tradable, baseAtk: r.baseAtk + bonusAtk, baseCrit: r.baseCrit, plus: 0,
+                visualColor: r.bowColor, bowColor: r.bowColor, multishot: r.multishot || 1,
+                suggestPrice: r.rarity === 'mythic' ? 280 : r.rarity === 'epic' ? 140 : 65
+              };
+          const res = addItemToPlayerPack(item);
+          if (res.ok) {
+            pushFeed(`หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) เก็บเข้ากระเป๋า Tetris แล้ว`, 'text-[#7ee2b4] font-semibold');
+          }
         }
         updateHUD();
         renderForgeModal();
@@ -2714,279 +2950,529 @@
     renderForgeModal();
   });
 
+  function mountInvPreviewCanvas(canvasEl) {
+    if (!canvasEl || !window.CharacterPreview3D) return;
+    if (invPreview3D && invPreview3D.canvas !== canvasEl) {
+      invPreview3D.dispose();
+      invPreview3D = null;
+    }
+    if (!invPreview3D) {
+      invPreview3D = new window.CharacterPreview3D(canvasEl, {
+        autoRotate: false,
+        bgAlpha: true,
+        cameraZ: 3.9,
+        cameraY: 1.4,
+        lookY: 1.0,
+        pedestal: true
+      });
+    }
+    const cls = (CAT && CAT.CLASSES[state.classId]) || { modelKey: 'ranger' };
+    invPreview3D.setCharacter(
+      cls.modelKey || state.classId,
+      state.equipment,
+      cloneChar,
+      cloneWeaponModel,
+      sharedRigAnimations
+    );
+    invPreview3D.resize();
+    invPreview3D.start();
+  }
+
   function renderInvModal() {
     const grid = document.getElementById('inv-grid');
-    const eq = state.equipped;
-    const eqSt = RARITY_STYLE[eq.rarity] || RARITY_STYLE.common;
-    const eqTotalAtk = eq.baseAtk + eq.plus * 6;
+    if (!grid || !TETRIS) return;
 
-    const leftPane = `
-      <div class="md:col-span-5 p-4 space-y-4 bg-[#161310]">
-        <!-- Hero Sheet -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="font-display text-xs font-bold tracking-[0.14em] text-[#cfa969] uppercase">${state.playerName}</span>
-            <span class="font-mono-code text-[11px] text-[#e7c986]">LV ${state.level}</span>
-          </div>
-          <div class="grid grid-cols-3 gap-1.5 text-center">
-            ${['str', 'agi', 'luk'].map(k => `
-              <div class="rpg-slot py-2 px-1.5">
-                <div class="font-mono-code text-[9px] uppercase text-[#9e9384]">${k}</div>
-                <div class="font-mono-code text-sm font-bold text-[#f3ead8]">${state.stats[k]}</div>
-                ${state.statPts > 0 ? `<button type="button" data-inv-stat="${k}" class="inv-stat-btn mt-1 rpg-btn-brass px-2 py-0.5 text-[9px] font-bold">+1</button>` : ''}
-              </div>
-            `).join('')}
-          </div>
-        </div>
-
-        <!-- Equipped Slot -->
-        <div class="space-y-1.5">
-          <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#a89b86] font-bold">Equipped Weapon</div>
-          <div class="rpg-slot p-3" style="border-left: 3px solid ${eqSt.hex}">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold ${eqSt.text}">${eq.name}${eq.plus ? ` +${eq.plus}` : ''}</span>
-              <span class="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm border border-[#b89862]/45 text-[#e7c986]">Equipped</span>
-            </div>
-            <div class="font-mono-code text-[11px] text-[#c8bba6] mt-1">
-              Total ATK ${getPlayerAtk()} · CRIT ${Math.round(getPlayerCrit()*100)}% · ${eq.tradable ? 'Tradable' : 'Soulbound'}
-            </div>
-          </div>
-        </div>
-
-        <!-- Pouch Materials -->
-        <div class="space-y-1.5">
-          <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#a89b86] font-bold">Materials Pouch</div>
-          <div class="space-y-1.5 text-[11px]">
-            <div class="rpg-slot px-3 py-2 flex items-center justify-between">
-              <span class="text-[#c8bba6]">Timber / Iron / Rune <span class="text-[#8a7f70] text-[10px]">(Soulbound)</span></span>
-              <span class="font-mono-code text-[#e6dccb]">${state.mats.wood} · ${state.mats.iron} · ${state.mats.rune}</span>
-            </div>
-            <div class="rpg-slot px-3 py-2 flex items-center justify-between" style="border-left: 2px solid #38bdf8">
-              <div>
-                <div class="font-semibold text-[#93c5fd]">Mythril Ore ×${state.mats.mythril}</div>
-                <div class="text-[9.5px] text-[#7ee2b4]">Tradable on KUB Exchange</div>
-              </div>
-              ${state.mats.mythril > 0 ? `<button type="button" id="inv-go-mkt-btn" class="rpg-btn-brass px-2.5 py-1 text-[10px] font-bold">ขาย KUB</button>` : `<span class="font-mono-code text-[10px] text-[#78716c]">0</span>`}
-            </div>
-            <div class="rpg-slot px-3 py-2 flex items-center justify-between" style="border-left: 2px solid #f59e0b">
-              <div>
-                <div class="font-semibold text-[#fcd34d]">Dragonheart Core ×${state.mats.core}</div>
-                <div class="text-[9.5px] text-[#7ee2b4]">Mythic Boss Drop · Tradable</div>
-              </div>
-              ${state.mats.core > 0 ? `<button type="button" id="inv-go-mkt-btn2" class="rpg-btn-brass px-2.5 py-1 text-[10px] font-bold">ขาย KUB</button>` : `<span class="font-mono-code text-[10px] text-[#78716c]">0</span>`}
-            </div>
-          </div>
-        </div>
-      </div>
-    `;
-
-    const invCards = state.inventory.length ? state.inventory.map(item => {
-      const st = RARITY_STYLE[item.rarity] || RARITY_STYLE.common;
-      const itemAtk = item.baseAtk + item.plus * 6;
-      const delta = itemAtk - eqTotalAtk;
-      const deltaBadge = delta > 0
-        ? `<span class="font-mono-code text-[10px] text-[#7ee2b4]">+${delta} ATK</span>`
-        : delta < 0
-          ? `<span class="font-mono-code text-[10px] text-[#e5989b]">${delta} ATK</span>`
-          : `<span class="font-mono-code text-[10px] text-[#9e9384]">= ATK</span>`;
-      return `
-        <div class="rpg-slot p-3 flex flex-col justify-between gap-2.5" style="border-left: 3px solid ${st.hex}">
-          <div>
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs font-bold ${st.text}">${item.name}${item.plus ? ` +${item.plus}` : ''}</span>
-              <span class="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm border ${item.tradable ? 'border-[#2ea875]/50 text-[#7ee2b4]' : 'border-[#78716c]/40 text-[#9e9384]'}">${item.tradable ? 'Tradable' : 'Soulbound'}</span>
-            </div>
-            <div class="flex items-center gap-2 text-[11px] font-mono-code text-[#c8bba6] mt-1">
-              <span>ATK ${itemAtk}</span> · <span>CRIT ${Math.round(item.baseCrit * 100)}%</span> · ${deltaBadge}
-            </div>
-          </div>
-          <div class="flex gap-1.5">
-            <button type="button" data-equip="${item.uid}" class="equip-item-btn flex-1 rpg-btn-iron py-1.5 text-[11px] font-semibold">สวมใส่</button>
-            ${item.tradable ? `<button type="button" data-sell-mkt="${item.uid}" class="quick-mkt-btn flex-1 rpg-btn-brass py-1.5 text-[11px] font-bold">ลงขายตลาด KUB</button>` : ''}
-          </div>
-        </div>
-      `;
-    }).join('') : `<div class="rpg-slot p-6 text-center text-xs text-[#9e9384]">ยังไม่มีอาวุธสำรองในกระเป๋า — หลอมอาวุธใหม่ได้ที่โรงตีเหล็ก [C] หรือซื้อจากตลาด KUB [B]</div>`;
-
-    const rightPane = `
-      <div class="md:col-span-7 p-4 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <span class="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">Backpack Gear (${state.inventory.length})</span>
-          <span class="text-[10px] text-[#9e9384]">เปรียบเทียบค่าพลังกับอาวุธที่ใส่อยู่อัตโนมัติ</span>
-        </div>
-        <div class="space-y-2">${invCards}</div>
-      </div>
-    `;
-
-    grid.innerHTML = leftPane + rightPane;
-
-    grid.querySelectorAll('.inv-stat-btn').forEach(b => {
-      b.addEventListener('click', () => {
+    TETRIS.renderModal(grid, {
+      state: state,
+      rarityStyle: RARITY_STYLE,
+      getStats: () => ({
+        atk: getPlayerAtk(),
+        def: getPlayerDef(),
+        maxHp: getPlayerMaxHp(),
+        crit: getPlayerCrit(),
+        spd: getPlayerSpeed()
+      }),
+      onEquipFromGrid: (itemUid, targetSlot) => {
+        const idx = state.gridItems.findIndex(x => x.uid === itemUid);
+        if (idx < 0) return;
+        const item = state.gridItems[idx];
+        const slot = targetSlot || item.slot;
+        if (!slot || item.slot !== slot) {
+          pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]');
+          return;
+        }
+        const prev = state.equipment[slot];
+        state.gridItems.splice(idx, 1);
+        if (prev) {
+          // Try placing swapped item where the new item was, else anywhere free
+          let placed = false;
+          if (TETRIS.canPlace(state.gridItems, prev, item.gx, item.gy, false)) {
+            prev.gx = item.gx; prev.gy = item.gy; prev.rotated = false;
+            state.gridItems.push(prev);
+            placed = true;
+          } else {
+            const spot = TETRIS.findFreeSpot(state.gridItems, prev);
+            if (spot) {
+              prev.gx = spot.gx; prev.gy = spot.gy; prev.rotated = spot.rotated;
+              state.gridItems.push(prev);
+              placed = true;
+            }
+          }
+          if (!placed) {
+            // Rollback if no space for swapped item
+            state.gridItems.splice(idx, 0, item);
+            pushFeed('กระเป๋า Tetris ไม่มีพื้นที่ว่างพอสลับอุปกรณ์ชิ้นเดิม!', 'text-[#e5989b]');
+            return;
+          }
+        }
+        state.equipment[slot] = item;
+        state.inventory = state.gridItems;
+        refreshPlayerAppearance();
+        playSfx('loot');
+        pushFeed(`สวมใส่ ${item.icon || ''} ${item.name} แล้ว (ATK ${getPlayerAtk()} · DEF ${getPlayerDef()})`, 'text-[#8ecae6]');
+        updateHUD();
+        renderInvModal();
+      },
+      onUnequipToGrid: (slotId, targetGx, targetGy) => {
+        const item = state.equipment[slotId];
+        if (!item) return;
+        let placed = false;
+        if (typeof targetGx === 'number' && typeof targetGy === 'number') {
+          if (TETRIS.canPlace(state.gridItems, item, targetGx, targetGy, false)) {
+            item.gx = targetGx; item.gy = targetGy; item.rotated = false;
+            state.gridItems.push(item);
+            placed = true;
+          } else if (TETRIS.canPlace(state.gridItems, item, targetGx, targetGy, true)) {
+            item.gx = targetGx; item.gy = targetGy; item.rotated = true;
+            state.gridItems.push(item);
+            placed = true;
+          }
+        }
+        if (!placed) {
+          const spot = TETRIS.findFreeSpot(state.gridItems, item);
+          if (!spot) {
+            pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถถอดอุปกรณ์ออกได้', 'text-[#e5989b]');
+            return;
+          }
+          item.gx = spot.gx; item.gy = spot.gy; item.rotated = spot.rotated;
+          state.gridItems.push(item);
+        }
+        state.equipment[slotId] = null;
+        state.inventory = state.gridItems;
+        refreshPlayerAppearance();
+        playSfx('hit');
+        pushFeed(`ถอด ${item.name} เก็บลงกระเป๋าแล้ว`, 'text-[#c8bba6]');
+        updateHUD();
+        renderInvModal();
+      },
+      onMoveGridItem: (itemUid, gx, gy, rotated) => {
+        const item = state.gridItems.find(x => x.uid === itemUid);
+        if (!item) return;
+        if (!TETRIS.canPlace(state.gridItems, item, gx, gy, rotated, itemUid)) return;
+        item.gx = gx;
+        item.gy = gy;
+        item.rotated = !!rotated;
+        renderInvModal();
+      },
+      onAutoPack: () => {
+        TETRIS.autoPackGrid(state.gridItems);
+        playSfx('loot');
+        renderInvModal();
+      },
+      onUseItem: (itemUid) => {
+        const idx = state.gridItems.findIndex(x => x.uid === itemUid);
+        if (idx < 0) return;
+        const item = state.gridItems[idx];
+        if (item.category !== 'consumable') return;
+        const heal = item.healAmount || 60;
+        state.hp = Math.min(state.maxHp, state.hp + heal);
+        if (item.qty > 1) item.qty -= 1;
+        else state.gridItems.splice(idx, 1);
+        state.inventory = state.gridItems;
+        playSfx('levelup');
+        pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]');
+        updateHUD();
+        renderInvModal();
+      },
+      onSellItem: (itemUid) => {
+        state.marketFocusUid = itemUid || null;
+        state.marketTab = 'sell';
+        openModal('mkt-modal');
+      },
+      onDropItem: (itemUid) => {
+        const idx = state.gridItems.findIndex(x => x.uid === itemUid);
+        if (idx < 0) return;
+        const removed = state.gridItems.splice(idx, 1)[0];
+        state.inventory = state.gridItems;
+        pushFeed(`ทิ้งไอเทม ${removed.name} ออกจากกระเป๋าแล้ว`, 'text-[#9e9384]');
+        updateHUD();
+        renderInvModal();
+      },
+      onAllocateStat: (statKey) => {
         if (state.statPts <= 0) return;
         state.statPts -= 1;
-        state.stats[b.dataset.invStat] += 1;
+        state.stats[statKey] += 1;
         playSfx('loot');
         updateHUD();
         renderInvModal();
-      });
+      },
+      onPreviewCanvasReady: (canvasEl) => {
+        mountInvPreviewCanvas(canvasEl);
+      }
     });
-    grid.querySelectorAll('#inv-go-mkt-btn, #inv-go-mkt-btn2').forEach(b => b.addEventListener('click', () => { state.marketTab = 'sell'; openModal('mkt-modal'); }));
-    grid.querySelectorAll('.equip-item-btn').forEach(b => {
-      b.addEventListener('click', () => {
-        const idx = state.inventory.findIndex(x => x.uid === b.dataset.equip);
-        if (idx < 0) return;
-        const old = state.equipped;
-        state.equipped = state.inventory[idx];
-        state.inventory.splice(idx, 1);
-        state.inventory.push(old);
-        updatePlayerBowVisual();
-        playSfx('loot');
-        pushFeed(`สวมใส่ ${state.equipped.name} แล้ว (ATK ${getPlayerAtk()})`, 'text-[#8ecae6]');
-        updateHUD();
-        renderInvModal();
-      });
-    });
-    grid.querySelectorAll('.quick-mkt-btn').forEach(b => {
-      b.addEventListener('click', () => { state.marketTab = 'sell'; openModal('mkt-modal'); });
-    });
+  }
+
+  function formatItemSpecLine(it) {
+    if (!it) return '';
+    const parts = [];
+    if (it.baseAtk) parts.push(`ATK ${it.baseAtk + (it.plus || 0) * 6}`);
+    if (it.baseDef) parts.push(`DEF ${it.baseDef + (it.plus || 0) * 2}`);
+    if (it.baseHp) parts.push(`HP +${it.baseHp}`);
+    if (it.baseCrit) parts.push(`CRIT +${Math.round(it.baseCrit * 100)}%`);
+    if (it.baseSpd) parts.push(`SPD +${it.baseSpd}`);
+    if (it.multishot > 1) parts.push(`Multi ×${it.multishot}`);
+    if (it.healAmount) parts.push(`Heal +${it.healAmount} HP`);
+    if (it.w && it.h) parts.push(`Grid ${it.w}×${it.h}`);
+    return parts.join(' · ') || it.desc || '';
   }
 
   function renderMarketModal() {
     document.getElementById('mkt-kub-bal').textContent = `${state.kub.toFixed(1)} KUB`;
-    document.getElementById('mkt-mine-count').textContent = state.marketListings.filter(l => l.isMine).length;
+    const buyCount = state.marketListings.filter(l => !l.isMine).length;
+    const mineCount = state.marketListings.filter(l => l.isMine).length;
+    const bcEl = document.getElementById('mkt-buy-count');
+    const mcEl = document.getElementById('mkt-mine-count');
+    const hcEl = document.getElementById('mkt-hist-count');
+    const pkEl = document.getElementById('mkt-pack-cells');
+    if (bcEl) bcEl.textContent = buyCount;
+    if (mcEl) mcEl.textContent = mineCount;
+    if (hcEl) hcEl.textContent = state.marketHistory.length;
+    if (pkEl && TETRIS) pkEl.textContent = `${TETRIS.countUsedCells(state.gridItems)}/${TETRIS.GRID_COLS * TETRIS.GRID_ROWS}`;
+
     document.querySelectorAll('.mkt-tab-btn').forEach(btn => {
       const active = btn.dataset.mktTab === state.marketTab;
       btn.className = `mkt-tab-btn px-3 py-1.5 text-xs font-semibold transition ${active ? 'rpg-btn-brass' : 'rpg-btn-iron'}`;
     });
 
     const body = document.getElementById('mkt-body');
+    const RARITY_RANK = { common: 1, uncommon: 2, rare: 3, epic: 4, mythic: 5 };
+
     if (state.marketTab === 'buy') {
-      const list = state.marketListings.filter(l => !l.isMine);
-      if (!list.length) {
-        body.innerHTML = `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีรายการรับซื้อในตลาดขณะนี้</div>`;
-        return;
+      const f = state.marketFilter;
+      const cats = [
+        { id: 'all', label: 'ทั้งหมด' },
+        { id: 'weapon', label: '⚔️ อาวุธ' },
+        { id: 'armor', label: '🛡️ เกราะ & หมวก' },
+        { id: 'offhand', label: '🔰 มือรอง & ผ้าคลุม' },
+        { id: 'accessory', label: '💍 เครื่องประดับ' },
+        { id: 'consumable', label: '🧪 ยา/ของใช้' },
+        { id: 'goods', label: '📦 วัตถุดิบ & สินค้า' }
+      ];
+
+      let list = state.marketListings.filter(l => !l.isMine);
+      if (f.category !== 'all') {
+        list = list.filter(l => {
+          const c = l.item ? l.item.category : (l.kind === 'mat' ? 'goods' : 'weapon');
+          return c === f.category;
+        });
       }
-      body.innerHTML = `
+      if (f.rarity !== 'all') {
+        list = list.filter(l => ((l.item && l.item.rarity) || l.rarity) === f.rarity);
+      }
+      if (f.query.trim()) {
+        const q = f.query.trim().toLowerCase();
+        list = list.filter(l => {
+          const name = ((l.item && l.item.name) || l.name || '').toLowerCase();
+          const seller = (l.seller || '').toLowerCase();
+          const desc = ((l.item && l.item.desc) || l.desc || '').toLowerCase();
+          return name.includes(q) || seller.includes(q) || desc.includes(q);
+        });
+      }
+      list.sort((a, b) => {
+        if (f.sort === 'price_desc') return b.price - a.price;
+        if (f.sort === 'rarity_desc') {
+          const ra = RARITY_RANK[(a.item && a.item.rarity) || a.rarity] || 1;
+          const rb = RARITY_RANK[(b.item && b.item.rarity) || b.rarity] || 1;
+          return rb - ra || a.price - b.price;
+        }
+        return a.price - b.price;
+      });
+
+      const filterBar = `
+        <div class="space-y-2.5 mb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="mkt-search-input" type="text" value="${f.query.replace(/"/g, '&quot;')}" placeholder="ค้นหาไอเทม, สินค้า, ชื่อผู้ขาย..." class="flex-1 min-w-[180px] bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-xs text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+            <select id="mkt-rarity-select" class="bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 text-xs text-[#e6dccb] rounded-sm">
+              <option value="all" ${f.rarity === 'all' ? 'selected' : ''}>ทุกระดับหายาก</option>
+              <option value="common" ${f.rarity === 'common' ? 'selected' : ''}>Common</option>
+              <option value="uncommon" ${f.rarity === 'uncommon' ? 'selected' : ''}>Masterwork</option>
+              <option value="rare" ${f.rarity === 'rare' ? 'selected' : ''}>Rare</option>
+              <option value="epic" ${f.rarity === 'epic' ? 'selected' : ''}>Epic</option>
+              <option value="mythic" ${f.rarity === 'mythic' ? 'selected' : ''}>Mythic</option>
+            </select>
+            <select id="mkt-sort-select" class="bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 text-xs text-[#e6dccb] rounded-sm">
+              <option value="price_asc" ${f.sort === 'price_asc' ? 'selected' : ''}>ราคา: ต่ำ → สูง</option>
+              <option value="price_desc" ${f.sort === 'price_desc' ? 'selected' : ''}>ราคา: สูง → ต่ำ</option>
+              <option value="rarity_desc" ${f.sort === 'rarity_desc' ? 'selected' : ''}>ระดับหายากสูงสุด</option>
+            </select>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${cats.map(c => `
+              <button type="button" data-mkt-cat="${c.id}" class="mkt-cat-btn px-2.5 py-1 text-[11px] font-semibold rounded-sm border transition ${f.category === c.id ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]' : 'border-[#b89862]/25 bg-[#15120e] text-[#a89b86] hover:text-[#f2eadc]'}">${c.label}</button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const tableHtml = list.length ? `
         <div class="border border-[#b89862]/25 rounded-sm overflow-hidden">
           <div class="hidden sm:grid grid-cols-12 gap-2 px-3.5 py-2 bg-[#14110e] border-b border-[#b89862]/20 text-[10px] font-display uppercase tracking-wider text-[#9e9384]">
-            <div class="col-span-6">Item &amp; Specs</div>
+            <div class="col-span-6">Item / Goods &amp; Specs</div>
             <div class="col-span-2">Seller</div>
             <div class="col-span-2 text-right">Price</div>
             <div class="col-span-2 text-right">Action</div>
           </div>
           <div class="divide-y divide-[#b89862]/15">
             ${list.map(l => {
-              const st = RARITY_STYLE[l.rarity] || RARITY_STYLE.rare;
+              const it = l.item;
+              const rar = (it && it.rarity) || l.rarity || 'rare';
+              const st = RARITY_STYLE[rar] || RARITY_STYLE.rare;
+              const icon = (it && it.icon) || '📦';
+              const displayName = it ? `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}` : l.name;
+              const specLine = it ? formatItemSpecLine(it) : (l.desc || '');
+              const canAfford = state.kub >= l.price;
               return `
                 <div class="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 px-3.5 py-2.5 bg-[#181511] hover:bg-[#201c17] transition" style="border-left: 3px solid ${st.hex}">
-                  <div class="sm:col-span-6 min-w-0">
-                    <div class="flex items-center gap-2">
-                      <span class="text-xs font-bold ${st.text} truncate">${l.name}</span>
-                      <span class="font-mono-code text-[9px] uppercase text-[#9e9384]">${st.label}</span>
+                  <div class="sm:col-span-6 min-w-0 flex items-center gap-2.5">
+                    <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${icon}</div>
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-bold ${st.text} truncate">${displayName}</span>
+                        <span class="font-mono-code text-[9px] uppercase px-1 py-0.2 rounded-sm border ${st.border} text-[#c8bba6]">${st.label}</span>
+                      </div>
+                      <div class="text-[10.5px] font-mono-code text-[#a89b86] truncate mt-0.5">${specLine}</div>
                     </div>
-                    <div class="text-[10.5px] text-[#a89b86] truncate mt-0.5">${l.desc}</div>
                   </div>
-                  <div class="sm:col-span-2 font-mono-code text-[11px] text-[#b8ab96]">${l.seller}</div>
+                  <div class="sm:col-span-2">
+                    <div class="font-mono-code text-[11px] text-[#e6dccb] truncate">${l.seller}</div>
+                    ${l.sellerClass ? `<div class="text-[9.5px] uppercase text-[#9e9384]">${l.sellerClass}</div>` : ''}
+                  </div>
                   <div class="sm:col-span-2 sm:text-right font-mono-code text-xs font-bold text-[#7ee2b4]">${l.price.toFixed(1)} KUB</div>
                   <div class="sm:col-span-2 sm:text-right">
-                    <button type="button" data-buy="${l.id}" class="buy-mkt-btn rpg-btn-brass w-full sm:w-auto px-3.5 py-1.5 text-[11px] font-bold">ซื้อทันที</button>
+                    <button type="button" data-buy="${l.id}" class="buy-mkt-btn ${canAfford ? 'rpg-btn-brass' : 'rpg-btn-iron'} w-full sm:w-auto px-3.5 py-1.5 text-[11px] font-bold" ${canAfford ? '' : 'disabled'}>${canAfford ? 'ซื้อทันที' : 'KUB ไม่พอ'}</button>
                   </div>
                 </div>
               `;
             }).join('')}
           </div>
         </div>
-      `;
+      ` : `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ไม่พบไอเทมหรือสินค้าที่ตรงกับตัวกรอง</div>`;
+
+      body.innerHTML = filterBar + tableHtml;
+
+      const sInp = document.getElementById('mkt-search-input');
+      if (sInp) sInp.addEventListener('input', (e) => { state.marketFilter.query = e.target.value; renderMarketModal(); const el = document.getElementById('mkt-search-input'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+      const rSel = document.getElementById('mkt-rarity-select');
+      if (rSel) rSel.addEventListener('change', (e) => { state.marketFilter.rarity = e.target.value; renderMarketModal(); });
+      const oSel = document.getElementById('mkt-sort-select');
+      if (oSel) oSel.addEventListener('change', (e) => { state.marketFilter.sort = e.target.value; renderMarketModal(); });
+      body.querySelectorAll('.mkt-cat-btn').forEach(b => b.addEventListener('click', () => { state.marketFilter.category = b.dataset.mktCat; renderMarketModal(); }));
 
       body.querySelectorAll('.buy-mkt-btn').forEach(b => {
         b.addEventListener('click', () => {
           const idx = state.marketListings.findIndex(x => x.id === b.dataset.buy);
           if (idx < 0) return;
-          const item = state.marketListings[idx];
-          if (state.kub < item.price) { pushFeed('ยอด KUB ไม่พอซื้อรายการนี้', 'text-[#e5989b]'); return; }
-          state.kub -= item.price;
-          if (item.kind === 'mat') state.mats[item.matKey] += 1;
-          else state.inventory.push({ uid: uid(), name: item.name, kind: 'weapon', rarity: item.rarity, tradable: true, baseAtk: item.baseAtk, baseCrit: item.baseCrit, plus: item.plus || 0, bowColor: item.bowColor || 0x38bdf8, multishot: item.multishot || 1 });
+          const listing = state.marketListings[idx];
+          if (state.kub < listing.price) { pushFeed('ยอด KUB ไม่พอซื้อรายการนี้', 'text-[#e5989b]'); return; }
+
+          // Place into Tetris pack (and also increment pouch mat count if it has a matKey)
+          if (listing.item) {
+            const copy = { ...listing.item, uid: uid(), tradable: true };
+            const res = addItemToPlayerPack(copy, true);
+            if (!res.ok) {
+              pushFeed(`กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`, 'text-[#e5989b]');
+              return;
+            }
+            if (copy.matKey && state.mats[copy.matKey] !== undefined) {
+              state.mats[copy.matKey] += (copy.qty || 1);
+            }
+          } else if (listing.kind === 'mat' && listing.matKey) {
+            state.mats[listing.matKey] = (state.mats[listing.matKey] || 0) + 1;
+          }
+
+          state.kub -= listing.price;
           state.marketListings.splice(idx, 1);
+          const itemName = listing.item ? listing.item.name : listing.name;
+          state.marketHistory.unshift({
+            type: 'BUY',
+            name: itemName,
+            counterparty: listing.seller,
+            amount: -listing.price,
+            time: new Date().toLocaleTimeString()
+          });
           playSfx('coin');
-          pushFeed(`ซื้อ ${item.name} สำเร็จ (-${item.price.toFixed(1)} KUB)`, 'text-[#7ee2b4] font-semibold');
+          pushFeed(`ซื้อ ${itemName} เข้ากระเป๋า Tetris สำเร็จ (-${listing.price.toFixed(1)} KUB)`, 'text-[#7ee2b4] font-semibold');
           updateHUD(); renderMarketModal();
         });
       });
     } else if (state.marketTab === 'sell') {
       const sellables = [];
-      if (state.mats.mythril > 0) sellables.push({ kind: 'mat', matKey: 'mythril', name: 'Mythril Ore (1 ก้อน)', rarity: 'rare', suggest: 12.0, desc: 'แร่หายากจากเหมือง Ironcrag' });
-      if (state.mats.core > 0) sellables.push({ kind: 'mat', matKey: 'core', name: 'Dragonheart Core (1 ชิ้น)', rarity: 'mythic', suggest: 65.0, desc: 'วัตถุดิบจาก World Boss' });
-      state.inventory.filter(x => x.tradable).forEach(w => {
-        sellables.push({ kind: 'weapon', uid: w.uid, name: `${w.name}${w.plus ? ` +${w.plus}` : ''}`, rarity: w.rarity, suggest: w.rarity === 'mythic' ? 95.0 : w.rarity === 'epic' ? 52.0 : 25.0, desc: `ATK ${w.baseAtk + w.plus * 6} · CRIT ${Math.round(w.baseCrit * 100)}%`, weapon: w });
+      // 1. All items in Tetris Pack (equipment, consumables, trade goods)
+      state.gridItems.forEach((it) => {
+        const suggest = Math.max(5, Math.round((it.suggestPrice || 20) * (it.qty || 1) * (1 + (it.plus || 0) * 0.2)));
+        sellables.push({
+          source: 'grid',
+          uid: it.uid,
+          item: it,
+          name: `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}`,
+          rarity: it.rarity || 'common',
+          icon: it.icon || '📦',
+          suggest,
+          desc: formatItemSpecLine(it),
+          focused: state.marketFocusUid === it.uid
+        });
+      });
+      // 2. Pouch Materials (Wood, Iron, Rune, Mythril, Core)
+      const pouchDefs = [
+        { matKey: 'wood', tpl: 'mat_wood', label: 'Sunhaven Timber', suggest: 6 },
+        { matKey: 'iron', tpl: 'mat_iron', label: 'Iron Ingot', suggest: 10 },
+        { matKey: 'rune', tpl: 'mat_rune', label: 'Arcane Runestone', suggest: 18 },
+        { matKey: 'mythril', tpl: 'mat_mythril', label: 'Mythril Ore', suggest: 48 },
+        { matKey: 'core', tpl: 'mat_core', label: 'Dragonheart Core', suggest: 380 }
+      ];
+      pouchDefs.forEach(p => {
+        if ((state.mats[p.matKey] || 0) > 0) {
+          const tpl = CAT && CAT.ITEM_TEMPLATES[p.tpl];
+          sellables.push({
+            source: 'pouch',
+            matKey: p.matKey,
+            tplId: p.tpl,
+            maxQty: state.mats[p.matKey],
+            name: `${p.label} (มี ${state.mats[p.matKey]} ชิ้น)`,
+            rarity: (tpl && tpl.rarity) || 'common',
+            icon: (tpl && tpl.icon) || '🪨',
+            suggest: p.suggest,
+            desc: (tpl && tpl.desc) || 'วัตถุดิบจากแดนหน้าสำหรับค้าขาย'
+          });
+        }
       });
 
-      const foot = `<div class="text-[11px] text-[#a89b86] mb-3">ขายได้เฉพาะไอเทมหายาก <span class="text-[#7ee2b4] font-semibold">Tradable</span> (Mythril, อาวุธคราฟต์ Masterwork+ และของบอส) — วัตถุดิบทั่วไปเป็น Soulbound</div>`;
+      const foot = `<div class="text-[11px] text-[#a89b86] mb-3">ตั้งขายไอเทมจากกระเป๋า Tetris หรือวัตถุดิบและสินค้าในคลังได้ทุกชนิด · ผู้เล่นอื่นและพ่อค้าในตลาดจะเข้าซื้อรายการที่ราคาเหมาะสมอัตโนมัติ (หัก Escrow 2%)</div>`;
       if (!sellables.length) {
-        body.innerHTML = foot + `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีไอเทม Tradable ในกระเป๋า — ขุด Mythril ที่เหมือง Ironcrag หรือหลอมอาวุธที่โรงตีเหล็ก [C]</div>`;
+        body.innerHTML = foot + `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ไม่มีไอเทมหรือสินค้าสำหรับลงขาย — ล่ามอนสเตอร์ ขุดแร่ หรือหลอมของที่โรงตีเหล็ก [C]</div>`;
         return;
       }
+
       body.innerHTML = foot + `<div class="space-y-2">${sellables.map((s, i) => {
-        const st = RARITY_STYLE[s.rarity] || RARITY_STYLE.rare;
+        const st = RARITY_STYLE[s.rarity] || RARITY_STYLE.common;
         return `
-          <div class="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-left: 3px solid ${st.hex}">
-            <div>
-              <div class="text-xs font-bold ${st.text}">${s.name}</div>
-              <div class="text-[10.5px] text-[#9e9384] mt-0.5">${s.desc} · ราคากลาง ~${s.suggest.toFixed(1)} KUB</div>
+          <div class="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${s.focused ? 'ring-1 ring-[#e4c68b]' : ''}" style="border-left: 3px solid ${st.hex}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${s.icon}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold ${st.text} truncate">${s.name}</div>
+                <div class="text-[10.5px] text-[#9e9384] truncate mt-0.5">${s.desc} · ราคากลาง ~${s.suggest.toFixed(1)} KUB</div>
+              </div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <input type="number" min="1" step="0.5" value="${s.suggest.toFixed(1)}" id="sell-price-${i}" class="w-24 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+              ${s.source === 'pouch' ? `<input type="number" min="1" max="${s.maxQty}" step="1" value="1" id="sell-qty-${i}" class="w-14 bg-[#0d0b09] border border-[#b89862]/40 px-2 py-1.5 font-mono-code text-xs text-[#e6dccb] rounded-sm text-center" title="จำนวน" />` : ''}
+              <input type="number" min="1" step="1" value="${s.suggest.toFixed(1)}" id="sell-price-${i}" class="w-24 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
               <span class="font-mono-code text-[11px] text-[#9e9384]">KUB</span>
               <button type="button" data-sell-idx="${i}" class="list-item-btn rpg-btn-brass px-4 py-1.5 text-xs font-bold">ลงขาย</button>
             </div>
           </div>
         `;
       }).join('')}</div>`;
+      state.marketFocusUid = null;
 
       body.querySelectorAll('.list-item-btn').forEach(b => {
         b.addEventListener('click', () => {
           const idx = Number(b.dataset.sellIdx);
           const s = sellables[idx];
           const price = Math.max(1, parseFloat(document.getElementById(`sell-price-${idx}`).value) || s.suggest);
-          if (s.kind === 'mat') {
-            if (state.mats[s.matKey] < 1) return;
-            state.mats[s.matKey] -= 1;
-            state.marketListings.unshift({ id: uid(), seller: state.playerName, name: s.name, kind: 'mat', matKey: s.matKey, rarity: s.rarity, price, suggest: s.suggest, isMine: true, desc: s.desc });
+          if (s.source === 'pouch') {
+            const qEl = document.getElementById(`sell-qty-${idx}`);
+            const qty = Math.max(1, Math.min(s.maxQty, parseInt(qEl ? qEl.value : '1', 10) || 1));
+            if (state.mats[s.matKey] < qty) return;
+            state.mats[s.matKey] -= qty;
+            const inst = CAT ? CAT.createItemInstance(s.tplId, { qty }) : { uid: uid(), name: s.name, rarity: s.rarity, qty, icon: s.icon, category: 'goods', w: 1, h: 1, matKey: s.matKey };
+            state.marketListings.unshift({
+              id: uid(), seller: state.playerName, sellerClass: state.classId,
+              item: inst, name: `${inst.name}${qty > 1 ? ` ×${qty}` : ''}`,
+              price, suggest: s.suggest * qty, isMine: true, createdAt: Date.now()
+            });
           } else {
-            const wi = state.inventory.findIndex(x => x.uid === s.uid);
+            const wi = state.gridItems.findIndex(x => x.uid === s.uid);
             if (wi < 0) return;
-            const w = state.inventory.splice(wi, 1)[0];
-            state.marketListings.unshift({ id: uid(), seller: state.playerName, name: s.name, kind: 'weapon', rarity: w.rarity, baseAtk: w.baseAtk, baseCrit: w.baseCrit, plus: w.plus, bowColor: w.bowColor, multishot: w.multishot, price, suggest: s.suggest, isMine: true, desc: s.desc });
+            const it = state.gridItems.splice(wi, 1)[0];
+            state.inventory = state.gridItems;
+            state.marketListings.unshift({
+              id: uid(), seller: state.playerName, sellerClass: state.classId,
+              item: it, name: s.name,
+              price, suggest: s.suggest, isMine: true, createdAt: Date.now()
+            });
           }
           advanceQuest('marketListed', 1);
           playSfx('coin');
-          pushFeed(`ตั้งขาย ${s.name} ราคา ${price.toFixed(1)} KUB บนตลาดแล้ว`, 'text-[#7ee2b4]');
+          pushFeed(`ตั้งขาย ${s.name} ราคา ${price.toFixed(1)} KUB บนตลาด KUB แล้ว`, 'text-[#7ee2b4]');
           state.marketTab = 'mine';
           updateHUD(); renderMarketModal();
         });
       });
-    } else {
+    } else if (state.marketTab === 'mine') {
       const mine = state.marketListings.filter(l => l.isMine);
-      body.innerHTML = mine.length ? `<div class="space-y-2">${mine.map(l => `
-        <div class="rpg-slot p-3 flex items-center justify-between gap-2" style="border-left: 3px solid #2ea875">
-          <div>
-            <div class="text-xs font-bold text-[#f3ead8]">${l.name}</div>
-            <div class="text-[10.5px] text-[#7ee2b4] font-mono-code mt-0.5">ตั้งขาย ${l.price.toFixed(1)} KUB · Escrow 2% เมื่อขายออก</div>
+      body.innerHTML = mine.length ? `<div class="space-y-2">${mine.map(l => {
+        const it = l.item;
+        const rar = (it && it.rarity) || l.rarity || 'common';
+        const st = RARITY_STYLE[rar] || RARITY_STYLE.common;
+        return `
+          <div class="rpg-slot p-3 flex items-center justify-between gap-2" style="border-left: 3px solid ${st.hex}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${(it && it.icon) || '📦'}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-bold ${st.text} truncate">${l.name}</div>
+                <div class="text-[10.5px] text-[#7ee2b4] font-mono-code mt-0.5">ตั้งขาย ${l.price.toFixed(1)} KUB · Escrow 2% เมื่อขายออก</div>
+              </div>
+            </div>
+            <button type="button" data-cancel="${l.id}" class="cancel-mkt-btn rpg-btn-iron px-3 py-1.5 text-[11px] font-semibold text-[#e5989b]">ยกเลิก &amp; รับคืน</button>
           </div>
-          <button type="button" data-cancel="${l.id}" class="cancel-mkt-btn rpg-btn-iron px-3 py-1.5 text-[11px] font-semibold text-[#e5989b]">ยกเลิกรายการ</button>
-        </div>
-      `).join('')}</div>` : `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีรายการที่ตั้งขายอยู่</div>`;
+        `;
+      }).join('')}</div>` : `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีรายการที่ตั้งขายอยู่</div>`;
 
       body.querySelectorAll('.cancel-mkt-btn').forEach(b => {
         b.addEventListener('click', () => {
           const idx = state.marketListings.findIndex(x => x.id === b.dataset.cancel);
           if (idx < 0) return;
-          const l = state.marketListings.splice(idx, 1)[0];
-          if (l.kind === 'mat') state.mats[l.matKey] += 1;
-          else state.inventory.push({ uid: uid(), name: l.name, kind: 'weapon', rarity: l.rarity, tradable: true, baseAtk: l.baseAtk, baseCrit: l.baseCrit, plus: l.plus || 0, bowColor: l.bowColor || 0x38bdf8, multishot: l.multishot || 1 });
+          const l = state.marketListings[idx];
+          if (l.item) {
+            if (l.item.matKey && state.mats[l.item.matKey] !== undefined && l.item.category === 'goods') {
+              state.mats[l.item.matKey] += (l.item.qty || 1);
+            } else {
+              const res = addItemToPlayerPack({ ...l.item, uid: uid() }, true);
+              if (!res.ok) {
+                pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถรับไอเทมคืนได้', 'text-[#e5989b]');
+                return;
+              }
+            }
+          }
+          state.marketListings.splice(idx, 1);
           updateHUD(); renderMarketModal();
         });
       });
+    } else {
+      // Trade History tab
+      body.innerHTML = state.marketHistory.length ? `<div class="space-y-1.5">${state.marketHistory.map(h => `
+        <div class="rpg-slot px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2.5">
+            <span class="font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-sm ${h.type === 'SELL' ? 'bg-[#12261e] text-[#7ee2b4] border border-[#2ea875]/45' : 'bg-[#17212b] text-[#7dd3fc] border border-[#38bdf8]/45'}">${h.type}</span>
+            <div>
+              <div class="font-semibold text-[#f3ead8]">${h.name}</div>
+              <div class="text-[10px] text-[#9e9384]">คู่ค้า: ${h.counterparty} · ${h.time}</div>
+            </div>
+          </div>
+          <div class="font-mono-code font-bold ${h.amount >= 0 ? 'text-[#7ee2b4]' : 'text-[#fca5a5]'}">${h.amount >= 0 ? '+' : ''}${h.amount.toFixed(2)} KUB</div>
+        </div>
+      `).join('')}</div>` : `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีประวัติการซื้อขายในรอบนี้</div>`;
     }
   }
 
@@ -3386,22 +3872,56 @@
     }
   }
 
-  // Live AI Buyers purchasing user's reasonably priced KUB listings every 8 seconds
+  // Live AI Buyers purchasing user's reasonably priced KUB listings + occasional new community listings
   setInterval(() => {
     if (!state.started) return;
     const mine = state.marketListings.filter(l => l.isMine);
-    if (!mine.length) return;
-    const item = mine[0];
-    const fair = (item.suggest || 20) * 1.35;
-    if (item.price <= fair && Math.random() < 0.65) {
-      const idx = state.marketListings.indexOf(item);
-      state.marketListings.splice(idx, 1);
-      const net = item.price * 0.98;
-      state.kub += net;
-      playSfx('coin');
-      pushFeed(`ขายออกแล้ว: ${item.name} รับสุทธิ +${net.toFixed(2)} KUB (หัก Escrow 2%)`, 'text-[#7ee2b4] font-semibold');
-      updateHUD();
-      if (!document.getElementById('mkt-modal').classList.contains('hidden')) renderMarketModal();
+    if (mine.length) {
+      const item = mine[0];
+      const fair = (item.suggest || 20) * 1.45;
+      if (item.price <= fair && Math.random() < 0.65) {
+        const idx = state.marketListings.indexOf(item);
+        state.marketListings.splice(idx, 1);
+        const net = item.price * 0.98;
+        state.kub += net;
+        const buyers = ['Knight_BKK', 'Sora_Emerald', 'KubWhale_96', 'Freya_Archer', 'Merchant_Lao'];
+        const buyer = buyers[Math.floor(Math.random() * buyers.length)];
+        state.marketHistory.unshift({
+          type: 'SELL',
+          name: item.name,
+          counterparty: buyer,
+          amount: net,
+          time: new Date().toLocaleTimeString()
+        });
+        playSfx('coin');
+        pushFeed(`ขายออกแล้ว: ${item.name} ให้ ${buyer} รับสุทธิ +${net.toFixed(2)} KUB (Escrow 2%)`, 'text-[#7ee2b4] font-semibold');
+        updateHUD();
+        if (!document.getElementById('mkt-modal').classList.contains('hidden')) renderMarketModal();
+      }
+    }
+    // Keep marketplace stocked with fresh player items & goods
+    const others = state.marketListings.filter(l => !l.isMine);
+    if (CAT && others.length < 10 && Math.random() < 0.45) {
+      const pool = ['wpn_knight_sword', 'wpn_elven_bow', 'wpn_arcane_staff', 'wpn_shadow_fang', 'body_emerald_mail', 'head_mythril_crown', 'off_iron_kite', 'cloak_crimson_royal', 'acc_ruby_ring', 'cons_hp_potion', 'good_spice', 'good_silk', 'good_gem', 'mat_mythril'];
+      const tplId = pool[Math.floor(Math.random() * pool.length)];
+      const inst = CAT.createItemInstance(tplId);
+      if (inst) {
+        const sellers = [
+          { name: 'Kaito_Blade', cls: 'knight' },
+          { name: 'Lyra_Arcana', cls: 'mage' },
+          { name: 'Bram_Iron', cls: 'barbarian' },
+          { name: 'Vex_Shadow', cls: 'rogue' },
+          { name: 'Nok_Trader', cls: 'ranger' }
+        ];
+        const s = sellers[Math.floor(Math.random() * sellers.length)];
+        const price = Math.max(8, Math.round((inst.suggestPrice || 30) * (0.88 + Math.random() * 0.25)));
+        state.marketListings.push({
+          id: uid(), seller: s.name, sellerClass: s.cls,
+          item: inst, name: inst.name, price, suggest: inst.suggestPrice || price,
+          isMine: false, createdAt: Date.now()
+        });
+        if (!document.getElementById('mkt-modal').classList.contains('hidden')) renderMarketModal();
+      }
     }
   }, 8000);
 
@@ -3583,6 +4103,11 @@
   }
 
   window.addEventListener('keydown', (e) => {
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (e.key === 'Escape') closeAllModals();
+      return;
+    }
     const k = e.key.toLowerCase();
     keys[k] = true;
     if (!state.started) return;
@@ -3620,16 +4145,123 @@
     if (window.lucide) lucide.createIcons();
   }
 
+  // Class Select Screen (5 KayKit Adventurers + Live 3D Turntable)
+  let selectedClassId = 'ranger';
+  let nameManuallyEdited = false;
+  document.getElementById('player-name-input').addEventListener('input', () => { nameManuallyEdited = true; });
+
+  function renderClassSelectUI() {
+    if (!CAT) return;
+    const listEl = document.getElementById('class-select-list');
+    const detailsEl = document.getElementById('class-preview-details');
+    const badgeEl = document.getElementById('class-preview-badge');
+    const roleEl = document.getElementById('class-preview-role');
+    if (!listEl) return;
+
+    const classOrder = ['knight', 'barbarian', 'mage', 'ranger', 'rogue'];
+    listEl.innerHTML = classOrder.map((cid) => {
+      const c = CAT.CLASSES[cid];
+      if (!c) return '';
+      const active = cid === selectedClassId;
+      return `
+        <button type="button" data-pick-class="${cid}" class="pick-class-btn w-full text-left px-3 py-2 rounded-sm border transition flex items-center justify-between gap-2 ${active ? 'border-[#e4c68b] bg-[#292116] shadow-[0_0_12px_rgba(228,198,139,0.18)]' : 'border-[#b89862]/25 bg-[#15120e] hover:border-[#b89862]/60 hover:bg-[#1e1913]'}">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="inline-block w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>
+              <span class="font-display text-xs font-bold tracking-wider uppercase ${active ? 'text-[#f5e7c9]' : 'text-[#d8ccb8]'}">${c.name}</span>
+              <span class="text-[10px] text-[#9e9384]">${c.thTitle}</span>
+            </div>
+          </div>
+          <span class="font-mono-code text-[10px] text-[#b8ab96] shrink-0">HP ${c.baseStats.maxHp} · STR ${c.baseStats.str}</span>
+        </button>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('.pick-class-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        selectedClassId = btn.dataset.pickClass;
+        applyClassSelection(selectedClassId, true);
+        const cls = CAT.CLASSES[selectedClassId];
+        if (cls && !nameManuallyEdited) {
+          document.getElementById('player-name-input').value = cls.defaultName;
+        }
+        renderClassSelectUI();
+        updateClassPreview3D();
+      });
+    });
+
+    const cur = CAT.CLASSES[selectedClassId];
+    if (cur) {
+      if (badgeEl) { badgeEl.textContent = cur.name; badgeEl.style.color = cur.color; }
+      if (roleEl) roleEl.textContent = `${cur.role} · ${cur.thTitle}`;
+      if (detailsEl) {
+        const gearChips = Object.values(cur.starterEquipment || {})
+          .filter(Boolean)
+          .map((tplId) => {
+            const t = CAT.ITEM_TEMPLATES[tplId];
+            return t ? `<span class="px-1.5 py-0.5 rounded-sm border border-[#b89862]/30 bg-[#1a1611] text-[10px] text-[#e6dccb]">${t.icon} ${t.name}</span>` : '';
+          }).join('');
+        detailsEl.innerHTML = `
+          <p class="text-[11px] text-[#d9cebc] leading-relaxed">${cur.desc}</p>
+          <div class="grid grid-cols-5 gap-1.5 text-center font-mono-code">
+            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">HP</div><div class="text-xs font-bold text-[#fca5a5]">${cur.baseStats.maxHp}</div></div>
+            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">DEF</div><div class="text-xs font-bold text-[#93c5fd]">${cur.baseStats.baseDef}</div></div>
+            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">STR</div><div class="text-xs font-bold text-[#f3d48c]">${cur.baseStats.str}</div></div>
+            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">AGI</div><div class="text-xs font-bold text-[#7ee2b4]">${cur.baseStats.agi}</div></div>
+            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">LUK</div><div class="text-xs font-bold text-[#d8b4fe]">${cur.baseStats.luk}</div></div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1 pt-0.5">
+            <span class="text-[9.5px] font-display uppercase tracking-wider text-[#a89b86] mr-1">Starter Gear:</span>
+            ${gearChips}
+          </div>
+        `;
+      }
+    }
+  }
+
+  function updateClassPreview3D() {
+    const cv = document.getElementById('class-preview-canvas');
+    if (!cv || !window.CharacterPreview3D || !CAT) return;
+    if (!classPreview3D) {
+      classPreview3D = new window.CharacterPreview3D(cv, {
+        autoRotate: true,
+        bgAlpha: true,
+        cameraZ: 3.7,
+        cameraY: 1.4,
+        lookY: 1.0,
+        pedestal: true
+      });
+    }
+    const cls = CAT.CLASSES[selectedClassId] || CAT.CLASSES.ranger;
+    classPreview3D.setCharacter(
+      cls.modelKey || selectedClassId,
+      state.equipment,
+      cloneChar,
+      cloneWeaponModel,
+      sharedRigAnimations
+    );
+    classPreview3D.resize();
+    classPreview3D.start();
+  }
+
   // Button bindings
   document.getElementById('start-game-btn').addEventListener('click', () => {
     initAudio();
+    applyClassSelection(selectedClassId, true);
     const val = document.getElementById('player-name-input').value.trim();
     if (val) state.playerName = val;
+    if (classPreview3D) {
+      classPreview3D.stop();
+      classPreview3D.dispose();
+      classPreview3D = null;
+    }
+    buildPlayerMesh();
     state.started = true;
     document.getElementById('start-overlay').classList.add('hidden');
     document.getElementById('game-hud').classList.remove('hidden');
     playSfx('levelup');
-    pushFeed(`ยินดีต้อนรับ ${state.playerName} สู่ Sunhaven Citadel — ออกประตูตะวันออกเพื่อเริ่มเควสแรก`, 'text-[#f2d69b]');
+    const clsName = (CAT && CAT.CLASSES[state.classId] && CAT.CLASSES[state.classId].name) || state.classId;
+    pushFeed(`ยินดีต้อนรับ ${state.playerName} (${clsName}) สู่ Sunhaven Citadel — กด [I] จัดกระเป๋า Tetris & สวมใส่อุปกรณ์ 3D หรือ [B] เปิดตลาด KUB`, 'text-[#f2d69b]');
     updateHUD();
   });
 
@@ -4037,13 +4669,15 @@
 
   function damagePlayer(amount) {
     if (state.invuln > 0) return;
-    state.hp = Math.max(0, state.hp - amount);
+    const def = getPlayerDef();
+    const finalDmg = Math.max(1, Math.round(amount - def * 0.45));
+    state.hp = Math.max(0, state.hp - finalDmg);
     state.invuln = 0.25;
     playSfx('hurt');
     const vig = document.getElementById('hurt-vignette');
     vig.style.opacity = '1';
     setTimeout(() => { vig.style.opacity = '0'; }, 160);
-    spawnFloatingText(playerGroup.position.x, 2.3, playerGroup.position.z, `-${amount}`, 'text-rose-400');
+    spawnFloatingText(playerGroup.position.x, 2.3, playerGroup.position.z, `-${finalDmg}`, 'text-rose-400');
 
     if (state.hp <= 0) {
       state.hp = state.maxHp;
@@ -4059,6 +4693,7 @@
   // =========================================================================
   window.onload = async () => {
     const tip = document.getElementById('asset-load-tip');
+    renderClassSelectUI();
     try {
       await preloadAssets();
       await preloadChars();
@@ -4075,6 +4710,7 @@
     growWilds();
     buildPlayerMesh();
     populateFrontierEnemies();
+    updateClassPreview3D();
     if (window.lucide) lucide.createIcons();
     updateHUD();
     requestAnimationFrame(animate);
