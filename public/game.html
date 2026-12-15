@@ -1014,20 +1014,22 @@
     }
   }, 5, 5);
 
-  const texWater = createCanvasTexture(256, (ctx, s) => {
-    ctx.fillStyle = '#1e88b5';
+  // Soft streaks on near-white: water colour comes from vertex colours (deep middle, clear shallows)
+  const texRipple = createCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = '#d3e2ea';
     ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
-    ctx.lineWidth = 3;
-    for (let y = 12; y < s; y += 22) {
-      ctx.beginPath();
-      for (let x = 0; x <= s; x += 16) {
-        const wy = y + Math.sin(x * 0.08 + y) * 4;
-        if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+    for (let i = 0; i < 60; i++) {
+      const x = Math.random() * s, y = Math.random() * s, l = 14 + Math.random() * 46, bow = (Math.random() - 0.5) * 8;
+      ctx.strokeStyle = `rgba(255,255,255,${0.2 + Math.random() * 0.45})`;
+      ctx.lineWidth = 1 + Math.random() * 2.5;
+      for (const ox of [0, -s]) for (const oy of [0, -s]) {   // draw wrapped copies so tiling has no seams
+        ctx.beginPath();
+        ctx.moveTo(x + ox, y + oy);
+        ctx.quadraticCurveTo(x + ox + l / 2, y + oy + bow, x + ox + l, y + oy);
+        ctx.stroke();
       }
-      ctx.stroke();
     }
-  }, 12, 2);
+  });
 
   const texTudorWall = createCanvasTexture(128, (ctx, s) => {
     ctx.fillStyle = '#ebe1cf';
@@ -1294,7 +1296,8 @@
     { x: -28, z: 40, w: 26, h: 4.6, rot: 0 },       // West Gate -> Ruins path
     { x: -42, z: 30, w: 4.6, h: 22, rot: 0 },       // Up into Ruins
     { x: 0, z: 10, w: 5.0, h: 28, rot: 0 },         // North Gate -> Central Crossroads
-    { x: 20, z: -4, w: 38, h: 4.6, rot: 0.12 },     // Crossroads -> Mines
+    { x: 15, z: -5, w: 30, h: 4.6, rot: 0.07 },     // Crossroads -> Mines bridge
+    { x: 28, z: -15, w: 4.6, h: 22, rot: 0 },       // Mines bridge -> Quarry
     { x: -8, z: -16, w: 4.8, h: 24, rot: 0.25 }     // Crossroads -> Boss Bridge
   ];
 
@@ -1330,11 +1333,11 @@
 
     // Ironcrag Quarry Slate Floor (North-East)
     const quarryFloor = new THREE.Mesh(
-      new THREE.PlaneGeometry(48, 50),
+      new THREE.PlaneGeometry(48, 31),
       new THREE.MeshStandardMaterial({ map: texStone, color: 0x8997a8, roughness: 0.92 })
     );
     quarryFloor.rotation.x = -Math.PI / 2;
-    quarryFloor.position.set(42, 0.03, -28);
+    quarryFloor.position.set(42, 0.03, -37.5);
     quarryFloor.receiveShadow = true;
     scene.add(quarryFloor);
 
@@ -1359,47 +1362,63 @@
       scene.add(m);
     });
 
-    // Sparkling Frontier River separating North Wilds (Boss/Mines) from South
-    const riverMat = new THREE.MeshStandardMaterial({
-      map: texWater, color: 0x38bdf8, roughness: 0.18, metalness: 0.25, transparent: true, opacity: 0.9
-    });
-    const river = new THREE.Mesh(new THREE.PlaneGeometry(156, 7.5), riverMat);
-    river.rotation.x = -Math.PI / 2;
-    river.position.set(0, 0.02, -16);
+    // Winding Frontier River separating North Wilds (Boss/Mines) from South
+    const river = new THREE.Mesh(waterGeo(RIVER.length, RIVER_COLS.length, (i, j) => {
+      const p = RIVER[i], s = RIVER_COLS[j], hw = s < 0 ? p.hwL : p.hwR;
+      return [p.x + p.nx * s * hw, p.z + p.nz * s * hw, 1 - Math.abs(s), p.len / 6, (s + 1) / 2];
+    }), waterMat);
+    river.position.y = 0.06;   // above roads (0.04) so they read as running under the bridges
+    river.receiveShadow = true;
     scene.add(river);
     animatedProps.push({ mesh: river, kind: 'water' });
 
-    // Riverbanks (subtle sandy gravel strips)
-    const bankMat = new THREE.MeshStandardMaterial({ color: 0xb9a27b, roughness: 0.95 });
-    [-19.8, -12.2].forEach(bz => {
-      const bank = new THREE.Mesh(new THREE.PlaneGeometry(156, 1.6), bankMat);
-      bank.rotation.x = -Math.PI / 2;
-      bank.position.set(0, 0.025, bz);
-      scene.add(bank);
-    });
-
-    // Two Handcrafted Bridges across the River (x = -10 to Boss, x = 28 to Mines)
-    buildBridge(-10, -16, 'stone');
-    buildBridge(28, -16, 'wood');
+    BRIDGES.forEach(buildBridge);
   }
 
-  function buildBridge(x, z, style) {
-    const m = cloneAsset('bridge_wood', style === 'stone' ? 9.5 : 10.5);
-    if (m) {
-      m.position.set(x, 0, z);
-      m.rotation.y = 0;
-      scene.add(m);
-      addObstacle(x, z, 3.2);
-      return;
-    }
-    // fallback primitive
-    const isStone = style === 'stone';
+  // Low arched bridge built from primitives, spanning along the road (local +z) across the river
+  function buildBridge(b) {
     const g = new THREE.Group();
-    const deckMat = new THREE.MeshStandardMaterial({ color: isStone ? 0x7c8590 : 0x8b5a2b, roughness: 0.85 });
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.55, 10.8), deckMat);
-    deck.position.y = 0.4; g.add(deck);
-    g.position.set(x, 0, z); scene.add(g);
-    addObstacle(x, z, 3.2);
+    const stone = b.style === 'stone';
+    const L = BRIDGE_L, W = BRIDGE_W;
+    const deckMat = new THREE.MeshStandardMaterial({ color: stone ? 0x5f666e : 0x8b5a2b, roughness: 0.9, flatShading: true });
+    const railMat = new THREE.MeshStandardMaterial({ color: stone ? 0x4c5259 : 0x6b4423, roughness: 0.9, flatShading: true });
+    const archY = t => 0.16 + 0.3 * (1 - 4 * t * t);          // t: -0.5..0.5 along the span
+    const tilt = t => -Math.atan(-2.4 * t / L);                 // follow the arch slope
+    const box = (w, h, d, mat, x, y, z, rx, ry = 0) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z); m.rotation.set(rx, ry, 0);
+      m.castShadow = true; m.receiveShadow = true;
+      g.add(m);
+    };
+    // Deck: planks (wood) or slabs (stone), each a little uneven
+    const n = stone ? 9 : 17;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n - 0.5;
+      box(W * srange(0.95, 1.02), stone ? 0.3 : 0.14, (L / n) * (stone ? 0.97 : 0.8), deckMat,
+        srange(-0.07, 0.07), archY(t), t * L, tilt(t), srange(-0.035, 0.035));
+    }
+    // Sides: posts + rail (wood) or a low parapet wall (stone), in segments that follow the arch
+    const seg = 5;
+    for (const side of [-1, 1]) {
+      const x = side * (W / 2 + 0.12);
+      for (let i = 0; i < seg; i++) {
+        const t = (i + 0.5) / seg - 0.5;
+        if (stone) box(0.38, 0.55, L / seg * 1.01, railMat, x, archY(t) + 0.3, t * L, tilt(t));
+        else box(0.12, 0.12, L / seg * 1.02, railMat, x, archY(t) + 0.85, t * L, tilt(t));
+      }
+      if (!stone) for (let i = 0; i <= seg; i++) {
+        const t = i / seg - 0.5;
+        box(0.24, 1.0, 0.24, railMat, x, archY(t) + 0.4, t * L, 0, srange(-0.2, 0.2));
+      }
+      // Boulders anchor the corners into the banks
+      for (const end of [-1, 1]) {
+        const r = cloneAsset(srand() < 0.5 ? 'rock_a' : 'rock_c', srange(0.9, 1.3));
+        if (r) { r.position.set(x + side * 0.5, 0, end * (L / 2 - 0.6)); r.rotation.y = srand() * 6.28; g.add(r); }
+      }
+    }
+    g.position.set(b.x, 0, b.z);
+    g.rotation.y = b.rot;   // local +z = (sin rot, cos rot) = along the road
+    scene.add(g);
   }
 
   // =========================================================================
@@ -1528,17 +1547,75 @@
     }
     return best;
   }
-  const riverDist = (z) => (z > -11.4 ? z + 11.4 : z < -20.6 ? -20.6 - z : 0);
+
+  // --- Water: one winding river through both bridge crossings + shared water look ---
+  const BRIDGE_L = 11, BRIDGE_W = 4.4;
+  const BRIDGES = [
+    { x: -8, z: -16, rot: 0.25, style: 'stone' },   // on the Crossroads -> Boss road
+    { x: 28, z: -16, rot: 0, style: 'wood' }        // on the Mines road
+  ];
+  const RIVER_COLS = [-1, -0.86, -0.66, -0.36, 0, 0.36, 0.66, 0.86, 1];  // across the river, bank to bank
+  const RIVER = (() => {
+    const curve = new THREE.CatmullRomCurve3([
+      [-84, -15], [-72, -23], [-55, -14], [-36, -9], [-21, -12.5], [-8, -16], [6, -19.5],
+      [17, -18.5], [28, -16], [45, -12], [61, -5], [74, -1], [84, -4]
+    ].map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal');
+    const pts = curve.getSpacedPoints(240);
+    let len = 0;
+    return pts.map((p, i) => {
+      if (i) len += p.distanceTo(pts[i - 1]);
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+      const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz);
+      const nearBridge = Math.min(...BRIDGES.map(br => Math.hypot(p.x - br.x, p.z - br.z)));
+      let hw = 2.5 + 2.6 * vnoise(i * 0.045, 7.7);              // width swells and narrows
+      hw += (2.8 - hw) * smooth(10, 4, nearBridge);              // steady + narrow under bridges
+      const bank = side => hw * (1 + 0.2 * (vnoise(i * 0.18, side) - 0.5) * smooth(4, 9, nearBridge));
+      return { x: p.x, z: p.z, nx: -tz / tl, nz: tx / tl, hw, hwL: bank(31), hwR: bank(57), len };
+    });
+  })();
+  // Distance from the water's edge (negative = in the water)
+  function riverEdge(x, z) {
+    if (z < -36 || z > 12) return 99;
+    let best = 99;
+    for (const p of RIVER) best = Math.min(best, Math.hypot(x - p.x, z - p.z) - p.hw);
+    return best;
+  }
+
+  // Water surface on a grid of points: at(i, j) -> [x, z, depth 0..1, u, v]. Depth drives colour + edge fade.
+  const waterMat = new THREE.MeshPhongMaterial({
+    map: texRipple, vertexColors: true, transparent: true, shininess: 70, specular: 0x6a8a99, side: THREE.DoubleSide
+  });
+  function waterGeo(rows, cols, at) {
+    const pos = [], col = [], uv = [], nrm = [], idx = [];
+    // Picked as sRGB; vertex colours are linear, so convert or they wash out to teal
+    const deep = new THREE.Color(0x1b5e8c).convertSRGBToLinear(), shallow = new THREE.Color(0x58b4c8).convertSRGBToLinear(), c = new THREE.Color();
+    for (let i = 0; i < rows; i++) {
+      for (let j = 0; j < cols; j++) {
+        const [x, z, d, u, v] = at(i, j);
+        pos.push(x, 0, z); nrm.push(0, 1, 0); uv.push(u, v);
+        c.copy(shallow).lerp(deep, smooth(0.1, 0.9, d));
+        col.push(c.r, c.g, c.b, smooth(0, 0.14, d));   // crisp shoreline, short fade
+        if (i < rows - 1 && j < cols - 1) { const a = i * cols + j; idx.push(a, a + cols, a + 1, a + cols, a + cols + 1, a + 1); }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  }
   const CLEARINGS = [[46, 40, 10], [46, 18, 9], [40, 32, 4]]; // goblin camps + spawns stay open
 
   // Big set-piece areas that own their ground (town, ruins, quarry, crater, river)
   function inLandmark(x, z, pad) {
     return Math.abs(x) > WORLD_HALF - 3 || Math.abs(z) > WORLD_HALF - 3
       || (x > -21 - pad && x < 21 + pad && z > 20 - pad && z < 60 + pad)
-      || riverDist(z) < 1.2 + pad
+      || riverEdge(x, z) < 1.2 + pad
       || Math.hypot(x + 14, z + 45) < 26 + pad
       || Math.hypot(x + 42, z - 18) < 21 + pad
-      || (x > 18 - pad && x < 66 + pad && z > -53 - pad && z < -3 + pad);
+      || (x > 18 - pad && x < 66 + pad && z > -53 - pad && z < -22 + pad);
   }
   function isClear(x, z, pad) {
     return !(inLandmark(x, z, pad)
@@ -1555,53 +1632,48 @@
     let d = fbm(x * 0.05, z * 0.05);                          // forest masses ~20u across
     d += (vnoise(x * 0.22 + 40, z * 0.22 + 40) - 0.5) * 0.16; // ragged edges
     d -= 0.3 * Math.exp(-roadDist(x, z) / 3.5);               // roads run through clearer ground
-    d += 0.16 * Math.exp(-riverDist(z) / 4);                  // riverside woods
+    d += 0.16 * Math.exp(-Math.max(0, riverEdge(x, z)) / 4);  // riverside woods
     for (const p of pools) d += 0.12 * Math.exp(-Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r) / 4);
     if (x > 22 && z > -8) d += 0.07;                          // Emerald Meadow is the wooded zone
     return d;
   }
 
-  function blobGeo(r) {
-    // Circle with a wobbly edge so pools don't read as perfect discs
-    const g = new THREE.CircleGeometry(r, 28);
-    const pos = g.attributes.position;
-    const k = [srange(0.1, 0.22), srand() * 6, srange(0.06, 0.14), srand() * 6, srange(0.03, 0.07), srand() * 6];
-    for (let i = 1; i < pos.count; i++) {
-      const a = Math.atan2(pos.getY(i), pos.getX(i));
-      const f = 1 + k[0] * Math.sin(a * 2 + k[1]) + k[2] * Math.sin(a * 3 + k[3]) + k[4] * Math.sin(a * 7 + k[5]);
-      pos.setXY(i, pos.getX(i) * f, pos.getY(i) * f);
-    }
-    return g;
-  }
-
   function growWilds() {
     // 1) Water pools sit in "wet" hollows of their own noise, never in a grid
-    const poolMat = new THREE.MeshStandardMaterial({ color: 0x2a9fd6, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.9 });
+    const RINGS = [0, 0.5, 0.78, 0.92, 1];   // fraction of the radius, centre -> shore
     for (let gx = -WORLD_HALF; gx < WORLD_HALF; gx += 7) {
       for (let gz = -WORLD_HALF; gz < WORLD_HALF; gz += 7) {
-        const x = gx + srand() * 7, z = gz + srand() * 7, r = srange(2.0, 3.8);
+        const x = gx + srand() * 7, z = gz + srand() * 7, r = srange(2.2, 4.0);
         if (fbm(x * 0.045 + 300, z * 0.045 + 300) < 0.6 || srand() < 0.35) continue;
         if (pools.some(p => Math.hypot(x - p.x, z - p.z) < 14) || !isClear(x, z, r + 2)) continue;
-        const m = new THREE.Mesh(blobGeo(r), poolMat);
-        const sx = srange(0.75, 1.4);
-        m.rotation.x = -Math.PI / 2;
-        m.rotation.z = srand() * Math.PI * 2;
-        m.scale.set(sx, 1 / sx, 1);
-        m.position.set(x, 0.02, z);
-        m.receiveShadow = true;
-        scene.add(m);
-        const ax = r * sx, az = r / sx, rz = m.rotation.z;   // ellipse half-axes; local x points (cos rz, -sin rz)
+        const sx = srange(0.75, 1.35), ax = r * sx, az = r / sx, rot = srand() * Math.PI;
+        const k = [srange(0.08, 0.16), srand() * 6, srange(0.05, 0.1), srand() * 6, srange(0.02, 0.05), srand() * 6];
+        const wob = a => 1 + k[0] * Math.sin(a * 2 + k[1]) + k[2] * Math.sin(a * 3 + k[3]) + k[4] * Math.sin(a * 7 + k[5]);
+        const pool = new THREE.Mesh(waterGeo(41, RINGS.length, (i, j) => {
+          const a = (i / 40) * Math.PI * 2, f = wob(a) * RINGS[j];
+          const lx = Math.cos(a) * ax * f, lz = Math.sin(a) * az * f;
+          const wx = x + lx * Math.cos(rot) - lz * Math.sin(rot), wz = z + lx * Math.sin(rot) + lz * Math.cos(rot);
+          return [wx, wz, 1 - RINGS[j], wx / 6, wz / 6];
+        }), waterMat);
+        pool.position.y = 0.06;
+        pool.receiveShadow = true;
+        scene.add(pool);
         pools.push({ x, z, r: Math.max(ax, az) });
         // Collision: a row of circles along the long axis covers the stretched pool
-        const long = ax > az ? [Math.cos(rz), -Math.sin(rz)] : [Math.sin(rz), Math.cos(rz)];
+        const long = ax > az ? [Math.cos(rot), Math.sin(rot)] : [-Math.sin(rot), Math.cos(rot)];
         const reach = Math.abs(ax - az), thin = Math.min(ax, az);
-        for (const t of [-1, 0, 1]) addObstacle(x + long[0] * t * reach, z + long[1] * t * reach, thin * 0.95);
-        // Reeds bunched on one side of the shore
-        const arc = srand() * Math.PI * 2, n = 3 + Math.floor(srand() * 4);
-        for (let i = 0; i < n; i++) {
-          const a = arc + srange(-1.1, 1.1), t = a + rz;
-          const rr = srange(1.1, 1.35) / Math.hypot(Math.cos(t) / ax, Math.sin(t) / az);
-          plantBush(x + Math.cos(a) * rr, z + Math.sin(a) * rr, srange(1.0, 1.6), 1 + 2 * Math.floor(srand() * 3));
+        for (const t of [-1, 0, 1]) addObstacle(x + long[0] * t * reach, z + long[1] * t * reach, thin * 0.9);
+        // Shore: reeds bunched on one side, a few stones on the other
+        const shore = (a, out) => { const t = a - rot; const rr = out * wob(t) / Math.hypot(Math.cos(t) / ax, Math.sin(t) / az); return [x + Math.cos(a) * rr, z + Math.sin(a) * rr]; };
+        const arc = srand() * Math.PI * 2;
+        for (let i = 0, n = 3 + Math.floor(srand() * 4); i < n; i++) {
+          const [bx, bz] = shore(arc + srange(-1.0, 1.0), srange(1.05, 1.3));
+          plantBush(bx, bz, srange(1.0, 1.6), 1 + 2 * Math.floor(srand() * 3));
+        }
+        for (let i = 0, n = 2 + Math.floor(srand() * 3); i < n; i++) {
+          const [sx2, sz2] = shore(arc + Math.PI + srange(-0.9, 0.9), srange(0.95, 1.1));
+          const st = cloneAsset(srand() < 0.5 ? 'rock_a' : 'rock_c', srange(0.45, 0.85));
+          if (st) { st.position.set(sx2, 0, sz2); st.rotation.y = srand() * 6.28; scene.add(st); }
         }
       }
     }
@@ -1645,7 +1717,6 @@
     const mask = mk(), mctx = mask.getContext('2d');
     for (let x = -WORLD_HALF; x < WORLD_HALF; x += 1.3) {
       for (let z = -WORLD_HALF; z < WORLD_HALF; z += 1.3) {
-        if (riverDist(z) < 1.5) continue;
         const jx = x + srand() * 1.3, jz = z + srand() * 1.3;
         const f = smooth(0.42, 0.7, forestDensity(jx, jz)) * smooth(WORLD_HALF - 1, WORLD_HALF - 6, Math.max(Math.abs(jx), Math.abs(jz)));
         if (f > 0.02) blob(ctx, jx, jz, 2.4, '52,62,28', 0.28 * f);           // dark leaf litter
@@ -1655,6 +1726,8 @@
         if (rd < 3) w += 0.2 * Math.exp(-rd / 0.9) * vnoise(jx * 0.6, jz * 0.6);   // frayed road edges
         for (const [cx, cz, r] of CLEARINGS) w += 0.3 * smooth(r * 0.75, r * 0.2, Math.hypot(jx - cx, jz - cz)); // trampled camps
         for (const p of pools) w += 0.4 * smooth(p.r + 2.2, p.r, Math.hypot(jx - p.x, jz - p.z));       // muddy shores
+        const re = riverEdge(jx, jz);
+        if (re < 3.2) w += 0.5 * smooth(3.2, 0.2, re) * (0.6 + vnoise(jx * 0.4, jz * 0.4) * 0.8);   // worn, uneven river banks
         if (w > 0.68) blob(mctx, jx, jz, 1.0 + (w - 0.68) * 6, '255,255,255', Math.min(1, (w - 0.68) * 6));
       }
     }
@@ -1666,6 +1739,10 @@
     mctx.fillRect(0, 0, S, S);
     ctx.drawImage(mask, 0, 0);
     for (const p of pools) blob(ctx, p.x, p.z, p.r + 0.9, '74,58,36', 0.7);   // wet dark rim right at the water
+    for (const p of RIVER) for (const sd of [-1, 1]) {
+      const hw = sd < 0 ? p.hwL : p.hwR;
+      blob(ctx, p.x + p.nx * sd * hw, p.z + p.nz * sd * hw, 1.5, '70,56,36', 0.22);
+    }
 
     const tex = new THREE.CanvasTexture(out);
     tex.encoding = THREE.sRGBEncoding;
@@ -2962,26 +3039,22 @@
     }
 
     // 4. River & Stone Bridges
-    const rTop = toY(-19.5), rBot = toY(-12.5);
-    ctx.fillStyle = 'rgba(58, 112, 132, 0.72)';
-    ctx.beginPath();
-    ctx.moveTo(0, rTop);
-    ctx.bezierCurveTo(W * 0.3, rTop - 5, W * 0.7, rTop + 5, W, rTop - 2);
-    ctx.lineTo(W, rBot + 2);
-    ctx.bezierCurveTo(W * 0.7, rBot + 5, W * 0.3, rBot - 4, 0, rBot);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(38, 68, 82, 0.75)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    const riverPath = () => {
+      ctx.beginPath();
+      RIVER.forEach((p, i) => (i ? ctx.lineTo(toX(p.x), toY(p.z)) : ctx.moveTo(toX(p.x), toY(p.z))));
+    };
+    ctx.lineJoin = ctx.lineCap = 'round';
+    riverPath(); ctx.strokeStyle = 'rgba(38, 68, 82, 0.75)'; ctx.lineWidth = (8.5 / (WORLD_HALF * 2)) * W; ctx.stroke();
+    riverPath(); ctx.strokeStyle = 'rgba(58, 112, 132, 0.9)'; ctx.lineWidth = (7 / (WORLD_HALF * 2)) * W; ctx.stroke();
 
     // Bridges
     ctx.fillStyle = '#c8b28b';
     ctx.strokeStyle = '#3d2c19';
     ctx.lineWidth = 1.5;
-    [toX(-10), toX(28)].forEach(bx => {
-      ctx.fillRect(bx - 10, rTop - 4, 20, (rBot - rTop) + 8);
-      ctx.strokeRect(bx - 10, rTop - 4, 20, (rBot - rTop) + 8);
+    BRIDGES.forEach(b => {
+      const bh = (BRIDGE_L / (WORLD_HALF * 2)) * H;
+      ctx.fillRect(toX(b.x) - 10, toY(b.z) - bh / 2, 20, bh);
+      ctx.strokeRect(toX(b.x) - 10, toY(b.z) - bh / 2, 20, bh);
     });
 
     // 5. Dotted Frontier Roads from Sunhaven
@@ -3417,11 +3490,14 @@
     mctx.strokeStyle = '#c8aa74'; mctx.lineWidth = 1.5; mctx.strokeRect(cx, cy, cw, ch);
 
     // River & Bridges
-    mctx.fillStyle = '#2a6b8a';
-    mctx.fillRect(0, toM(-19.5), w, toM(-12.5) - toM(-19.5));
+    mctx.strokeStyle = '#2a6b8a';
+    mctx.lineWidth = (7 / (WORLD_HALF * 2)) * w;
+    mctx.lineJoin = mctx.lineCap = 'round';
+    mctx.beginPath();
+    RIVER.forEach((p, i) => (i ? mctx.lineTo(toM(p.x), toM(p.z)) : mctx.moveTo(toM(p.x), toM(p.z))));
+    mctx.stroke();
     mctx.fillStyle = '#c9b18a';
-    mctx.fillRect(toM(-13), toM(-20), 6, 10);
-    mctx.fillRect(toM(25), toM(-20), 6, 10);
+    BRIDGES.forEach(b => mctx.fillRect(toM(b.x) - 3, toM(b.z) - 5, 6, 10));
 
     // Subtle radar crosshair rings
     mctx.strokeStyle = 'rgba(212, 180, 124, 0.14)';
@@ -3621,13 +3697,31 @@
     pos.x = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.x));
     pos.z = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.z));
 
-    // River barrier (except on the 2 bridges at x=-10 and x=28)
-    if (pos.z > -19.5 && pos.z < -12.5) {
-      const onBridge1 = Math.abs(pos.x + 10) < 3.4;
-      const onBridge2 = Math.abs(pos.x - 28) < 3.4;
-      if (!onBridge1 && !onBridge2) {
-        if (pos.z < -16) pos.z = -19.5;
-        else pos.z = -12.5;
+    // Bridges: walkable over the water, rails keep you on the deck
+    let onDeck = false;
+    for (const b of BRIDGES) {
+      const dx = pos.x - b.x, dz = pos.z - b.z, sn = Math.sin(b.rot), cs = Math.cos(b.rot);
+      const along = dx * sn + dz * cs, across = dx * cs - dz * sn;
+      if (Math.abs(along) < 4.2 && Math.abs(across) < BRIDGE_W / 2 + 1.5) {
+        const lim = BRIDGE_W / 2 - 0.35, ac = Math.max(-lim, Math.min(lim, across));
+        pos.x = b.x + along * sn + ac * cs;
+        pos.z = b.z + along * cs - ac * sn;
+        onDeck = true;
+      }
+    }
+    // River: pushed back to the nearest bank
+    if (!onDeck && pos.z > -36 && pos.z < 12) {
+      let bi = 0, bd = Infinity;
+      for (let i = 0; i < RIVER.length; i++) {
+        const d = (pos.x - RIVER[i].x) ** 2 + (pos.z - RIVER[i].z) ** 2;
+        if (d < bd) { bd = d; bi = i; }
+      }
+      const p = RIVER[bi], d = Math.sqrt(bd), lim = p.hw - 0.4;
+      if (d < lim) {
+        const sd = (pos.x - p.x) * p.nx + (pos.z - p.z) * p.nz >= 0 ? 1 : -1;
+        const k = d > 0.01 ? lim / d : 0;
+        pos.x = d > 0.01 ? p.x + (pos.x - p.x) * k : p.x + p.nx * sd * lim;
+        pos.z = d > 0.01 ? p.z + (pos.z - p.z) * k : p.z + p.nz * sd * lim;
       }
     }
 
@@ -3654,7 +3748,7 @@
     // Animate environmental props (water ripples, swaying foliage, flames, floating crystals)
     for (let i = 0; i < animatedProps.length; i++) {
       const p = animatedProps[i];
-      if (p.kind === 'water') texWater.offset.x = (tSec * 0.14) % 1;
+      if (p.kind === 'water') texRipple.offset.x = -(tSec * 0.05) % 1;
       else if (p.kind === 'sway') p.mesh.rotation.z = Math.sin(tSec * 1.8 + p.phase) * 0.05;
       else if (p.kind === 'flame') {
         const sc = 0.85 + Math.sin(tSec * 14 + p.phase) * 0.22;
