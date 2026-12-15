@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
+import { useKubWallet } from '@/hooks/useKubWallet'
 import { GameHud } from './GameHud'
 import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
@@ -21,6 +22,7 @@ export function GameShell() {
 
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
+  const kubWallet = useKubWallet()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -106,6 +108,14 @@ export function GameShell() {
 
           <GameHud
             snapshot={snapshot}
+            onChainWallet={{
+              isOnActiveChain: kubWallet.isOnActiveChain,
+              isMainnet: kubWallet.isMainnet,
+              kubBalanceFormatted: kubWallet.kubBalanceFormatted,
+              usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
+              nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
+              chainId: kubWallet.chain.id,
+            }}
             minimapRef={minimapRef}
             coordsRef={coordsRef}
             dashFillRef={dashFillRef}
@@ -149,6 +159,19 @@ export function GameShell() {
           <MarketModal
             open={snapshot.activeModal === 'market'}
             snapshot={snapshot}
+            onChainWallet={{
+              isOnActiveChain: kubWallet.isOnActiveChain,
+              isMainnet: kubWallet.isMainnet,
+              kubBalanceFormatted: kubWallet.kubBalanceFormatted,
+              usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
+              nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
+              chainId: kubWallet.chain.id,
+              kubUsdtRate: kubWallet.kubUsdtRate,
+              txBusyLabel: kubWallet.txBusyLabel,
+              errorMessage: kubWallet.errorMessage,
+              lastTx: kubWallet.lastTx,
+              onSwapKubToUsdt: kubWallet.executeSwapKubToUsdt,
+            }}
             onClose={() => engineRef.current?.closeModal()}
             onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
             onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}

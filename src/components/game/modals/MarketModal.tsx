@@ -1,11 +1,12 @@
 'use client'
 
-import { Scale } from 'lucide-react'
+import { ArrowRightLeft, ExternalLink, Scale } from 'lucide-react'
 import { useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
+import type { LastTxRecord } from '@/hooks/useKubWallet'
 import type {
   GameUISnapshot,
   ItemCategory,
@@ -18,9 +19,26 @@ import type {
 } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
 
+interface MarketOnChainWallet {
+  isOnActiveChain: boolean
+  isMainnet: boolean
+  kubBalanceFormatted: string
+  usdtBalanceFormatted: string
+  nativeSymbol: string
+  chainId: number
+  kubUsdtRate: number | null
+  txBusyLabel: string | null
+  errorMessage: string | null
+  lastTx: LastTxRecord | null
+  onSwapKubToUsdt: (
+    kubAmountInput: string,
+  ) => Promise<(LastTxRecord & { usdtEstimated: string }) | null>
+}
+
 interface MarketModalProps {
   open: boolean
   snapshot: GameUISnapshot
+  onChainWallet?: MarketOnChainWallet
   onClose: () => void
   onChangeTab: (tab: MarketTab) => void
   onChangeFilter: (partial: Partial<MarketFilter>) => void
@@ -227,6 +245,7 @@ function SellPouchRow({
 export function MarketModal({
   open,
   snapshot,
+  onChainWallet,
   onClose,
   onChangeTab,
   onChangeFilter,
@@ -235,6 +254,8 @@ export function MarketModal({
   onListPouchMaterial,
   onCancelListing,
 }: MarketModalProps) {
+  const [swapOpen, setSwapOpen] = useState(false)
+  const [swapKub, setSwapKub] = useState('0.1')
   const f = snapshot.marketFilter
   const buyListings = snapshot.marketListings.filter((l) => !l.isMine)
   const myListings = snapshot.marketListings.filter((l) => l.isMine)
@@ -267,16 +288,88 @@ export function MarketModal({
     history: snapshot.marketHistory.length,
   }
 
+  const subtitleText = onChainWallet?.isOnActiveChain
+    ? onChainWallet.isMainnet
+      ? `⛓️ ${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol} · ${onChainWallet.usdtBalanceFormatted} USDT · Escrow 2%`
+      : `⛓️ ${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol} (Testnet) · Escrow 2%`
+    : `${snapshot.kub.toFixed(1)} KUB (Demo) · ค่าธรรมเนียม 2%`
+
   return (
     <ModalFrame
       open={open}
       onClose={onClose}
       title="ร้านค้า"
-      subtitle={`${snapshot.kub.toFixed(1)} KUB · ค่าธรรมเนียม 2%`}
+      subtitle={subtitleText}
       icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
       maxWidthClass="max-w-[26rem]"
       heightClass="h-[min(68vh,calc(100dvh-1.5rem))]"
     >
+      {/* Compact KUBLERX KUB -> USDT Swap Strip (Mainnet 96) */}
+      {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
+        <div className="shrink-0 border-b border-[#38bdf8]/25 bg-[#101821] px-2.5 py-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <span className="font-mono-code text-[#7dd3fc] truncate">
+              KUBLERX ·{' '}
+              {onChainWallet.kubUsdtRate !== null
+                ? `1 KUB ≈ ${onChainWallet.kubUsdtRate.toFixed(3)} USDT`
+                : 'KUB → USDT'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSwapOpen((prev) => !prev)}
+              className="rpg-btn-iron px-2 py-0.5 text-[10px] text-[#7dd3fc] inline-flex items-center gap-1 shrink-0"
+            >
+              <ArrowRightLeft className="h-2.5 w-2.5" />
+              <span>{swapOpen ? 'ซ่อน' : 'แลก USDT'}</span>
+            </button>
+          </div>
+          {swapOpen && (
+            <div className="mt-1.5 space-y-1.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min="0.01"
+                  step="0.05"
+                  value={swapKub}
+                  onChange={(e) => setSwapKub(e.target.value)}
+                  aria-label="จำนวน KUB สำหรับแลก USDT"
+                  className={`${field} w-16 text-[#7ee2b4] text-right`}
+                />
+                <span className="font-mono-code text-[10px] text-[#a89b86] truncate flex-1">
+                  KUB →{' '}
+                  <b className="text-[#7dd3fc]">
+                    {onChainWallet.kubUsdtRate && Number.parseFloat(swapKub) > 0
+                      ? `~${(Number.parseFloat(swapKub) * onChainWallet.kubUsdtRate).toFixed(3)} USDT`
+                      : 'USDT'}
+                  </b>
+                </span>
+                <button
+                  type="button"
+                  disabled={Boolean(onChainWallet.txBusyLabel)}
+                  onClick={() => void onChainWallet.onSwapKubToUsdt(swapKub)}
+                  className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold shrink-0"
+                >
+                  {onChainWallet.txBusyLabel ? 'กำลังแลก…' : 'Swap'}
+                </button>
+              </div>
+              {onChainWallet.errorMessage && (
+                <div className="text-[10px] text-[#fca5a5]">{onChainWallet.errorMessage}</div>
+              )}
+              {onChainWallet.lastTx && (
+                <a
+                  href={onChainWallet.lastTx.explorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono-code text-[10px] text-[#7ee2b4] underline inline-flex items-center gap-1"
+                >
+                  <span>ดูธุรกรรมบน KubScan</span>
+                  <ExternalLink className="h-2.5 w-2.5" />
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left nav */}
         <nav className="flex w-[4.25rem] shrink-0 flex-col gap-0.5 border-r border-[#b89862]/20 bg-[#12100d] p-1.5">

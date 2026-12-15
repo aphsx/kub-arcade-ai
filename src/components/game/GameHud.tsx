@@ -21,8 +21,18 @@ import type { RefObject } from 'react'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import type { GameUISnapshot, ModalId, StatKey } from '@/game/types'
 
+interface HudOnChainWallet {
+  isOnActiveChain: boolean
+  isMainnet: boolean
+  kubBalanceFormatted: string
+  usdtBalanceFormatted: string
+  nativeSymbol: string
+  chainId: number
+}
+
 interface GameHudProps {
   snapshot: GameUISnapshot
+  onChainWallet?: HudOnChainWallet
   minimapRef: RefObject<HTMLCanvasElement | null>
   coordsRef: RefObject<HTMLSpanElement | null>
   dashFillRef: RefObject<HTMLDivElement | null>
@@ -37,6 +47,7 @@ interface GameHudProps {
 
 export function GameHud({
   snapshot,
+  onChainWallet,
   minimapRef,
   coordsRef,
   dashFillRef,
@@ -263,20 +274,46 @@ export function GameHud({
               </span>
             </div>
             <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
-            <div className="flex items-center gap-1.5" title="KUB (สกุลเงินตลาด P2P)">
-              <svg
-                className="w-3.5 h-3.5 text-[#49c691]"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <polygon points="12 2 21 12 12 22 3 12 12 2" fill="currentColor" fillOpacity="0.22" />
-              </svg>
+            <div
+              className="flex items-center gap-1.5"
+              title={
+                onChainWallet?.isOnActiveChain
+                  ? `Live on-chain ${onChainWallet.nativeSymbol} balance (Chain ID ${onChainWallet.chainId})`
+                  : 'Demo KUB — Connect KUB Wallet for live on-chain balance'
+              }
+            >
+              {onChainWallet?.isOnActiveChain ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80]" />
+              ) : (
+                <svg
+                  className="w-3.5 h-3.5 text-[#49c691]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <polygon points="12 2 21 12 12 22 3 12 12 2" fill="currentColor" fillOpacity="0.22" />
+                </svg>
+              )}
               <span className="font-mono-code text-[11.5px] font-bold text-[#7ee2b4]">
-                {snapshot.kub.toFixed(1)} KUB
+                {onChainWallet?.isOnActiveChain
+                  ? `${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol}`
+                  : `${snapshot.kub.toFixed(1)} KUB`}
               </span>
             </div>
+            {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
+              <>
+                <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
+                <div
+                  className="flex items-center gap-1"
+                  title="Live on-chain Bridged USDT balance on KUB Mainnet (6 decimals)"
+                >
+                  <span className="font-mono-code text-[11.5px] font-bold text-[#7dd3fc]">
+                    {onChainWallet.usdtBalanceFormatted} USDT
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-1">
