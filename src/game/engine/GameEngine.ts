@@ -64,12 +64,14 @@ import type {
   ModalId,
   ParticleEntity,
   ProjectileEntity,
+  ProjectileStyle,
   QuestCounts,
   ResourceKind,
   ResourceNode,
   RiverPoint,
   StatKey,
   TreasureChest,
+  WeaponModelKey,
   WorldLabelEntry,
   WorldObstacle,
 } from '@/game/types'
@@ -496,13 +498,61 @@ export class GameEngine {
     this.spawnEnemy('stone_golem', 44, -20)
   }
 
+  private getEquippedWeaponModel(): WeaponModelKey | null {
+    const w = this.state.equipment.weapon || this.state.equipped
+    if (!w || w.uid === 'unarmed' || !w.weaponModel) return null
+    return w.weaponModel
+  }
+
+  /** Combat + idle aliases keyed off equipped weaponModel (not class). */
+  private getWeaponCombatProfile(): {
+    mode: 'melee' | 'ranged'
+    attack: string
+    attackLock: number
+    idle: string
+  } {
+    const model = this.getEquippedWeaponModel()
+    if (model === 'bow') {
+      return { mode: 'ranged', attack: 'shoot_bow', attackLock: 0.34, idle: 'idle_bow' }
+    }
+    if (model === 'staff') {
+      return { mode: 'ranged', attack: 'shoot_magic', attackLock: 0.44, idle: 'idle' }
+    }
+    if (model === 'axe') {
+      return { mode: 'melee', attack: 'melee_axe', attackLock: 0.52, idle: 'idle_2h' }
+    }
+    if (model === 'blade') {
+      const w = this.state.equipment.weapon || this.state.equipped
+      const isDagger = !!(
+        w && /dagger|knife/i.test(String(w.templateId || '') + ' ' + String(w.name || ''))
+      )
+      return {
+        mode: 'melee',
+        attack: isDagger ? 'melee_stab' : 'melee_blade',
+        attackLock: isDagger ? 0.34 : 0.42,
+        idle: 'idle',
+      }
+    }
+    return { mode: 'melee', attack: 'melee_unarmed', attackLock: 0.36, idle: 'idle' }
+  }
+
+  private getProjectileStyleForWeapon(
+    weaponModel: WeaponModelKey | null,
+    cls: (typeof CLASSES)[ClassId] | undefined,
+  ): ProjectileStyle {
+    if (weaponModel === 'bow') return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' }
+    if (weaponModel === 'staff') return { color: 0xc084fc, speed: 27, size: 0.44, shape: 'orb' }
+    return cls?.projectileStyle || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' }
+  }
+
   private setPlayerAnim(
     name: string,
     opts?: { force?: boolean; loop?: boolean; lock?: number; speed?: number },
   ): void {
     if (!this.playerAnim) return
+    const isIdle = name === 'idle' || name === 'idle_bow' || name === 'idle_2h'
     if (
-      name === 'idle' &&
+      isIdle &&
       (this.playerAnim.current() === 'walk' || this.playerAnim.current() === 'sprint')
     ) {
       if (this.playerAnimIdleDelay < 0.14 && !opts?.force) return
@@ -541,7 +591,7 @@ export class GameEngine {
       this.playerMixer = new THREE.AnimationMixer(model)
       const actions = this.assets.bindSharedAnims(this.playerMixer, model)
       this.playerAnim = makeAnimController(this.playerMixer, actions)
-      this.setPlayerAnim('idle', { force: true })
+      this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
     } else {
       const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 })
       const leatherMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
@@ -574,6 +624,13 @@ export class GameEngine {
         this.state.equipment,
         this.assets.cloneWeaponModel,
       )
+    }
+    if (this.playerAnim && !this.playerAnim.locked() && !this.state.dying) {
+      const idleName = this.getWeaponCombatProfile().idle
+      const cur = this.playerAnim.current()
+      if (cur === 'idle' || cur === 'idle_bow' || cur === 'idle_2h') {
+        this.setPlayerAnim(idleName, { force: true })
+      }
     }
   }
 
@@ -1182,27 +1239,18 @@ export class GameEngine {
     else if (e.type === 'wyvern') this.emit()
   }
 
-  private meleeStrike(): void {
+  private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
+    const combat = profile || this.getWeaponCombatProfile()
     const e = this.nearestLivingEnemy(MELEE_RANGE, MELEE_DOT)
-    this.setPlayerAnim('melee', { force: true, loop: false, lock: 0.42 })
+    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
     this.audio.play('shoot')
     if (e) this.applyHitToEnemy(e, 1.15)
   }
 
-  private fireArrow(): void {
-    const front = this.nearestLivingEnemy(MELEE_RANGE, MELEE_DOT)
-    if (front) {
-      this.meleeStrike()
-      return
-    }
-
-    this.setPlayerAnim('shoot', { force: true, loop: false, lock: 0.32 })
+  private spawnWeaponProjectiles(pStyle: ProjectileStyle, w: ItemInstance): void {
     const dx = this.aimPoint.x - this.playerGroup.position.x
     const dz = this.aimPoint.z - this.playerGroup.position.z
     const baseAngle = Math.atan2(dx, dz)
-    const w = this.state.equipment.weapon || this.state.equipped
-    const cls = CLASSES[this.state.classId]
-    const pStyle = cls?.projectileStyle || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' as const }
     const count = w.multishot || 1
     const spread = count > 1 ? 0.16 : 0
     const color =
@@ -1246,12 +1294,30 @@ export class GameEngine {
         mesh: proj,
         vx: Math.sin(ang) * spd,
         vz: Math.cos(ang) * spd,
-        life: pStyle.shape === 'slash' ? 0.55 : 0.95,
+        life: pStyle.shape === 'slash' || pStyle.shape === 'axe' ? 0.55 : 0.95,
         ax: Math.sin(ang),
         az: Math.cos(ang),
       })
     }
     this.audio.play('shoot')
+  }
+
+  private fireArrow(): void {
+    const combat = this.getWeaponCombatProfile()
+
+    // Blade / axe / fists: always swing — never spawn projectile "shots"
+    if (combat.mode === 'melee') {
+      this.meleeStrike(combat)
+      return
+    }
+
+    // Bow / staff only
+    const weaponModel = this.getEquippedWeaponModel()
+    const w = this.state.equipment.weapon || this.state.equipped
+    const cls = CLASSES[this.state.classId]
+    const pStyle = this.getProjectileStyleForWeapon(weaponModel, cls)
+    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
+    this.spawnWeaponProjectiles(pStyle, w)
   }
 
   private gainXp(amount: number): void {
@@ -1553,7 +1619,7 @@ export class GameEngine {
         this.state.dying = false
         this.playerGroup.position.set(0, 0, 42)
         this.snapCamFollow()
-        this.setPlayerAnim('idle', { force: true })
+        this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
         this.emit()
       }, 1300)
     }
@@ -1691,7 +1757,7 @@ export class GameEngine {
         }
       } else if (!this.state.dying) {
         this.playerAnimIdleDelay += dt
-        this.setPlayerAnim('idle')
+        this.setPlayerAnim(this.getWeaponCombatProfile().idle)
         if (!this.playerAnim && this.playerLegL && this.playerLegR) {
           this.playerLegL.rotation.x *= 0.85
           this.playerLegR.rotation.x *= 0.85

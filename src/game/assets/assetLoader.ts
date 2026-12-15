@@ -236,24 +236,54 @@ export class AssetLibrary {
       return null
     }
 
+    const shootBow = pick(
+      'Ranged_Bow_Release',
+      'Ranged_Bow_Release_Up',
+      'Ranged_2H_Shoot',
+      'Ranged_1H_Shoot',
+    )
+    const meleeBlade = pick(
+      'Melee_1H_Attack_Slice_Diagonal',
+      'Melee_1H_Attack_Slice_Horizontal',
+      'Melee_1H_Attack_Chop',
+      'Melee_1H_Attack_Stab',
+    )
     return {
-      idle: pick('Idle_A', 'Idle_B', 'Ranged_Bow_Idle', 'Melee_Unarmed_Idle'),
+      idle: pick('Idle_A', 'Idle_B', 'Melee_Unarmed_Idle'),
+      idle_bow: pick('Ranged_Bow_Idle', 'Idle_A', 'Idle_B'),
+      idle_2h: pick('Melee_2H_Idle', 'Idle_A', 'Idle_B'),
       walk: pick('Walking_A', 'Walking_B', 'Walking_C'),
       sprint: pick('Running_A', 'Running_B'),
       dash: pick('Jump_Full_Short', 'Jump_Start', 'Jump_Full_Long'),
-      shoot: pick(
-        'Ranged_Bow_Release',
-        'Ranged_Bow_Release_Up',
-        'Ranged_2H_Shoot',
+      // Weapon-specific attacks (player uses these via getWeaponCombatProfile)
+      shoot_bow: shootBow,
+      shoot_magic: pick(
+        'Ranged_Magic_Shoot',
+        'Ranged_Magic_Spellcasting',
+        'Ranged_Magic_Raise',
         'Ranged_1H_Shoot',
       ),
-      aim: pick('Ranged_Bow_Aiming_Idle', 'Ranged_Bow_Draw', 'Ranged_2H_Aiming', 'Ranged_1H_Aiming'),
-      melee: pick(
+      melee_blade: meleeBlade,
+      melee_stab: pick(
+        'Melee_1H_Attack_Stab',
         'Melee_1H_Attack_Slice_Diagonal',
         'Melee_1H_Attack_Chop',
-        'Melee_1H_Attack_Stab',
-        'Melee_2H_Attack_Slice',
       ),
+      melee_axe: pick(
+        'Melee_2H_Attack_Chop',
+        'Melee_2H_Attack_Slice',
+        'Melee_2H_Attack_Spin',
+        'Melee_1H_Attack_Chop',
+      ),
+      melee_unarmed: pick(
+        'Melee_Unarmed_Attack_Punch_A',
+        'Melee_Unarmed_Attack_Kick',
+        'Melee_1H_Attack_Chop',
+      ),
+      // Legacy aliases (enemies / fallbacks)
+      shoot: shootBow,
+      aim: pick('Ranged_Bow_Aiming_Idle', 'Ranged_Bow_Draw', 'Ranged_2H_Aiming', 'Ranged_1H_Aiming'),
+      melee: meleeBlade,
       hit: pick('Hit_A', 'Hit_B', 'Melee_Block_Hit'),
       death: pick('Death_A', 'Death_B'),
       interact: pick('Interact', 'Use_Item', 'PickUp'),
