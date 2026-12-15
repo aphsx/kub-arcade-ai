@@ -11,6 +11,7 @@
   <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/utils/SkeletonUtils.js"></script>
   <script src="/js/kaykit-catalog.js"></script>
   <script src="/js/preview-3d.js"></script>
+  <script src="/js/item-icon-baker.js"></script>
   <script src="/js/tetris-inventory.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -517,38 +518,17 @@
       </p>
     </div>
 
-    <!-- Class Selection + Live 3D Character Preview -->
-    <div class="w-full max-w-4xl my-3 rpg-window p-4 sm:p-5">
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
-        <!-- Left: 5 KayKit Adventurer Classes -->
-        <div class="md:col-span-5 flex flex-col justify-between space-y-2.5">
-          <div>
-            <div class="text-[10px] font-display uppercase tracking-[0.18em] text-[#cfa969] font-bold mb-2">Select Your Class (5 Adventurers)</div>
-            <div id="class-select-list" class="space-y-1.5"></div>
-          </div>
-          <div class="rpg-slot p-2.5 space-y-2">
-            <label for="player-name-input" class="block text-[9.5px] font-display uppercase tracking-[0.18em] text-[#a89b86]">Adventurer Name</label>
-            <input id="player-name-input" type="text" maxlength="16" value="Toto_Ranger" placeholder="ชื่อตัวละคร" class="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
-            <button type="button" id="start-game-btn" class="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase">
-              Enter Frontier
-            </button>
-          </div>
-        </div>
-
-        <!-- Right: Live 3D Turntable + Class Details -->
-        <div class="md:col-span-7 flex flex-col justify-between gap-3 bg-[#120f0c]/80 border border-[#b89862]/25 rounded-sm p-3">
-          <div class="relative flex-1 min-h-[220px] sm:min-h-[260px] rounded-sm overflow-hidden bg-gradient-to-b from-[#1d1812] via-[#13100d] to-[#0b0907] border border-[#b89862]/20">
-            <canvas id="class-preview-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
-            <div class="pointer-events-none absolute top-2.5 left-3 flex items-center gap-2">
-              <span id="class-preview-badge" class="font-display text-xs font-extrabold tracking-widest uppercase px-2 py-0.5 rounded-sm bg-[#16120e]/85 border border-[#b89862]/45 text-[#f2d69b]">RANGER</span>
-              <span id="class-preview-role" class="text-[10px] font-mono-code text-[#b8ab96]">Sharpshooter</span>
-            </div>
-            <div class="pointer-events-none absolute bottom-2 right-2.5 text-[9.5px] font-mono-code text-[#9e9384]/85 bg-black/45 px-2 py-0.5 rounded-sm">
-              Drag 360° to Inspect
-            </div>
-          </div>
-          <div id="class-preview-details" class="space-y-2 text-xs"></div>
-        </div>
+    <!-- Class Selection: all 5 adventurers with name + 3D preview -->
+    <div class="w-full max-w-5xl my-3 rpg-window p-4 sm:p-5 space-y-3">
+      <div class="text-[10px] font-display uppercase tracking-[0.18em] text-[#cfa969] font-bold">Select Your Class (5 Adventurers)</div>
+      <div id="class-select-list" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5"></div>
+      <div id="class-preview-details" class="space-y-2 text-xs"></div>
+      <div class="rpg-slot p-2.5 space-y-2 max-w-md mx-auto w-full">
+        <label for="player-name-input" class="block text-[9.5px] font-display uppercase tracking-[0.18em] text-[#a89b86]">Adventurer Name</label>
+        <input id="player-name-input" type="text" maxlength="16" value="Toto_Ranger" placeholder="ชื่อตัวละคร" class="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+        <button type="button" id="start-game-btn" class="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase">
+          Enter Frontier
+        </button>
       </div>
     </div>
 
@@ -963,6 +943,39 @@
   };
 
   function uid() { return 'id_' + Math.random().toString(36).slice(2, 9); }
+
+  function resolveItemIconUrl(itemOrTplId) {
+    if (!itemOrTplId) return null;
+    if (typeof itemOrTplId === 'string') {
+      if (window.ItemIconBaker) return window.ItemIconBaker.get(itemOrTplId);
+      return (CAT && CAT.ITEM_TEMPLATES[itemOrTplId] && CAT.ITEM_TEMPLATES[itemOrTplId].iconUrl) || null;
+    }
+    if (itemOrTplId.iconUrl) return itemOrTplId.iconUrl;
+    if (itemOrTplId.templateId && window.ItemIconBaker) return window.ItemIconBaker.get(itemOrTplId.templateId);
+    return null;
+  }
+
+  function itemIconHtml(item, emojiFallback) {
+    const url = resolveItemIconUrl(item);
+    if (url) return `<img src="${url}" alt="" draggable="false" class="w-8 h-8 object-contain" />`;
+    const emoji = (item && item.icon) || emojiFallback || '📦';
+    return `<span class="text-base leading-none">${emoji}</span>`;
+  }
+
+  function syncAllItemIconUrls() {
+    if (!window.ItemIconBaker) return;
+    window.ItemIconBaker.applyToItemList(state.gridItems);
+    state.inventory = state.gridItems;
+    if (state.equipment) {
+      Object.keys(state.equipment).forEach((slot) => {
+        if (state.equipment[slot]) window.ItemIconBaker.applyToItem(state.equipment[slot]);
+      });
+    }
+    if (state.equipped) window.ItemIconBaker.applyToItem(state.equipped);
+    (state.marketListings || []).forEach((l) => {
+      if (l && l.item) window.ItemIconBaker.applyToItem(l.item);
+    });
+  }
 
   function syncEquippedWeaponRef() {
     if (state.equipment.weapon) {
@@ -2403,6 +2416,7 @@
   let playerModelRoot = null;
   let invPreview3D = null;
   let classPreview3D = null;
+  const classCardPreviews = {};
 
   function buildPlayerMesh() {
     const prevPos = playerGroup.position.lengthSq() > 0.01 ? playerGroup.position.clone() : new THREE.Vector3(0, 0, 42);
@@ -3399,14 +3413,13 @@
               const it = l.item;
               const rar = (it && it.rarity) || l.rarity || 'rare';
               const st = RARITY_STYLE[rar] || RARITY_STYLE.rare;
-              const icon = (it && it.icon) || '📦';
               const displayName = it ? `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}` : l.name;
               const specLine = it ? formatItemSpecLine(it) : (l.desc || '');
               const canAfford = state.kub >= l.price;
               return `
                 <div class="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 px-3.5 py-2.5 bg-[#181511] hover:bg-[#201c17] transition" style="border-left: 3px solid ${st.hex}">
                   <div class="sm:col-span-6 min-w-0 flex items-center gap-2.5">
-                    <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${icon}</div>
+                    <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden">${itemIconHtml(it || { icon: '📦' })}</div>
                     <div class="min-w-0">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="text-xs font-bold ${st.text} truncate">${displayName}</span>
@@ -3489,6 +3502,8 @@
           name: `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}`,
           rarity: it.rarity || 'common',
           icon: it.icon || '📦',
+          iconUrl: it.iconUrl || null,
+          templateId: it.templateId || null,
           suggest,
           desc: formatItemSpecLine(it),
           focused: state.marketFocusUid === it.uid
@@ -3513,6 +3528,8 @@
             name: `${p.label} (มี ${state.mats[p.matKey]} ชิ้น)`,
             rarity: (tpl && tpl.rarity) || 'common',
             icon: (tpl && tpl.icon) || '🪨',
+            iconUrl: (tpl && tpl.iconUrl) || null,
+            templateId: p.tpl,
             suggest: p.suggest,
             desc: (tpl && tpl.desc) || 'วัตถุดิบจากแดนหน้าสำหรับค้าขาย'
           });
@@ -3530,7 +3547,7 @@
         return `
           <div class="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${s.focused ? 'ring-1 ring-[#e4c68b]' : ''}" style="border-left: 3px solid ${st.hex}">
             <div class="flex items-center gap-2.5 min-w-0">
-              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${s.icon}</div>
+              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden">${itemIconHtml(s)}</div>
               <div class="min-w-0">
                 <div class="text-xs font-bold ${st.text} truncate">${s.name}</div>
                 <div class="text-[10.5px] text-[#9e9384] truncate mt-0.5">${s.desc} · ราคากลาง ~${s.suggest.toFixed(1)} KUB</div>
@@ -3590,7 +3607,7 @@
         return `
           <div class="rpg-slot p-3 flex items-center justify-between gap-2" style="border-left: 3px solid ${st.hex}">
             <div class="flex items-center gap-2.5 min-w-0">
-              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center text-base">${(it && it.icon) || '📦'}</div>
+              <div class="w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden">${itemIconHtml(it || { icon: '📦' })}</div>
               <div class="min-w-0">
                 <div class="text-xs font-bold ${st.text} truncate">${l.name}</div>
                 <div class="text-[10.5px] text-[#7ee2b4] font-mono-code mt-0.5">ตั้งขาย ${l.price.toFixed(1)} KUB · Escrow 2% เมื่อขายออก</div>
@@ -4308,103 +4325,170 @@
     if (window.lucide) lucide.createIcons();
   }
 
-  // Class Select Screen (5 KayKit Adventurers + Live 3D Turntable)
+  // Class Select Screen (5 KayKit Adventurers as named 3D cards)
   let selectedClassId = 'ranger';
   let nameManuallyEdited = false;
+  let classSelectBuilt = false;
   document.getElementById('player-name-input').addEventListener('input', () => { nameManuallyEdited = true; });
+
+  function equipmentForClassPreview(classId) {
+    const cls = CAT && CAT.CLASSES[classId];
+    const eq = { head: null, cloak: null, weapon: null, body: null, offhand: null, accessory: null };
+    if (!cls || !CAT) return eq;
+    Object.keys(eq).forEach((slotId) => {
+      const tplId = cls.starterEquipment && cls.starterEquipment[slotId];
+      if (tplId && CAT.ITEM_TEMPLATES[tplId]) {
+        const inst = CAT.createItemInstance(tplId);
+        if (inst) {
+          inst.bowColor = inst.visualColor || 0x92400e;
+          eq[slotId] = inst;
+        }
+      }
+    });
+    return eq;
+  }
+
+  function disposeClassCardPreviews() {
+    Object.keys(classCardPreviews).forEach((cid) => {
+      const prev = classCardPreviews[cid];
+      if (!prev) return;
+      try { prev.stop(); prev.dispose(); } catch (_) {}
+      delete classCardPreviews[cid];
+    });
+    if (classPreview3D) {
+      try { classPreview3D.stop(); classPreview3D.dispose(); } catch (_) {}
+      classPreview3D = null;
+    }
+  }
+
+  function syncClassCardSelectionStyles() {
+    const listEl = document.getElementById('class-select-list');
+    if (!listEl) return;
+    listEl.querySelectorAll('.pick-class-btn').forEach((btn) => {
+      const cid = btn.dataset.pickClass;
+      const active = cid === selectedClassId;
+      btn.className = `pick-class-btn group flex flex-col overflow-hidden rounded-sm border transition text-left ${
+        active
+          ? 'border-[#e4c68b] bg-[#292116] shadow-[0_0_16px_rgba(228,198,139,0.22)]'
+          : 'border-[#b89862]/25 bg-[#15120e] hover:border-[#b89862]/60 hover:bg-[#1e1913]'
+      }`;
+      const nameEl = btn.querySelector('[data-class-name]');
+      if (nameEl) {
+        nameEl.className = `font-display text-sm font-extrabold tracking-wider uppercase ${active ? 'text-[#f5e7c9]' : 'text-[#d8ccb8]'}`;
+      }
+      const prev = classCardPreviews[cid];
+      if (prev && prev.options) {
+        prev.options.autoRotate = active;
+      }
+    });
+  }
+
+  function renderClassSelectDetails() {
+    const detailsEl = document.getElementById('class-preview-details');
+    const cur = CAT && CAT.CLASSES[selectedClassId];
+    if (!detailsEl || !cur) return;
+    const gearChips = Object.values(cur.starterEquipment || {})
+      .filter(Boolean)
+      .map((tplId) => {
+        const t = CAT.ITEM_TEMPLATES[tplId];
+        return t ? `<span class="px-1.5 py-0.5 rounded-sm border border-[#b89862]/30 bg-[#1a1611] text-[10px] text-[#e6dccb]">${t.icon} ${t.name}</span>` : '';
+      }).join('');
+    detailsEl.innerHTML = `
+      <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+        <span class="font-display text-sm font-extrabold tracking-wider uppercase" style="color:${cur.color}">${cur.name}</span>
+        <span class="text-[11px] text-[#a89b86]">${cur.role} · ${cur.thTitle}</span>
+      </div>
+      <p class="text-[11px] text-[#d9cebc] leading-relaxed">${cur.desc}</p>
+      <div class="grid grid-cols-5 gap-1.5 text-center font-mono-code">
+        <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">HP</div><div class="text-xs font-bold text-[#fca5a5]">${cur.baseStats.maxHp}</div></div>
+        <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">DEF</div><div class="text-xs font-bold text-[#93c5fd]">${cur.baseStats.baseDef}</div></div>
+        <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">STR</div><div class="text-xs font-bold text-[#f3d48c]">${cur.baseStats.str}</div></div>
+        <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">AGI</div><div class="text-xs font-bold text-[#7ee2b4]">${cur.baseStats.agi}</div></div>
+        <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">LUK</div><div class="text-xs font-bold text-[#d8b4fe]">${cur.baseStats.luk}</div></div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1 pt-0.5">
+        <span class="text-[9.5px] font-display uppercase tracking-wider text-[#a89b86] mr-1">Starter Gear:</span>
+        ${gearChips}
+      </div>
+    `;
+  }
 
   function renderClassSelectUI() {
     if (!CAT) return;
     const listEl = document.getElementById('class-select-list');
-    const detailsEl = document.getElementById('class-preview-details');
-    const badgeEl = document.getElementById('class-preview-badge');
-    const roleEl = document.getElementById('class-preview-role');
     if (!listEl) return;
 
     const classOrder = ['knight', 'barbarian', 'mage', 'ranger', 'rogue'];
-    listEl.innerHTML = classOrder.map((cid) => {
-      const c = CAT.CLASSES[cid];
-      if (!c) return '';
-      const active = cid === selectedClassId;
-      return `
-        <button type="button" data-pick-class="${cid}" class="pick-class-btn w-full text-left px-3 py-2 rounded-sm border transition flex items-center justify-between gap-2 ${active ? 'border-[#e4c68b] bg-[#292116] shadow-[0_0_12px_rgba(228,198,139,0.18)]' : 'border-[#b89862]/25 bg-[#15120e] hover:border-[#b89862]/60 hover:bg-[#1e1913]'}">
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="inline-block w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span>
-              <span class="font-display text-xs font-bold tracking-wider uppercase ${active ? 'text-[#f5e7c9]' : 'text-[#d8ccb8]'}">${c.name}</span>
-              <span class="text-[10px] text-[#9e9384]">${c.thTitle}</span>
+
+    if (!classSelectBuilt) {
+      listEl.innerHTML = classOrder.map((cid) => {
+        const c = CAT.CLASSES[cid];
+        if (!c) return '';
+        return `
+          <button type="button" data-pick-class="${cid}" class="pick-class-btn group flex flex-col overflow-hidden rounded-sm border transition text-left border-[#b89862]/25 bg-[#15120e]">
+            <div class="relative w-full aspect-[3/4] bg-gradient-to-b from-[#1d1812] via-[#13100d] to-[#0b0907]">
+              <canvas data-class-canvas="${cid}" class="absolute inset-0 w-full h-full block pointer-events-none"></canvas>
+              <span class="pointer-events-none absolute top-1.5 left-1.5 w-2 h-2 rounded-full" style="background:${c.color}"></span>
             </div>
-          </div>
-          <span class="font-mono-code text-[10px] text-[#b8ab96] shrink-0">HP ${c.baseStats.maxHp} · STR ${c.baseStats.str}</span>
-        </button>
-      `;
-    }).join('');
-
-    listEl.querySelectorAll('.pick-class-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        selectedClassId = btn.dataset.pickClass;
-        applyClassSelection(selectedClassId, true);
-        const cls = CAT.CLASSES[selectedClassId];
-        if (cls && !nameManuallyEdited) {
-          document.getElementById('player-name-input').value = cls.defaultName;
-        }
-        renderClassSelectUI();
-        updateClassPreview3D();
-      });
-    });
-
-    const cur = CAT.CLASSES[selectedClassId];
-    if (cur) {
-      if (badgeEl) { badgeEl.textContent = cur.name; badgeEl.style.color = cur.color; }
-      if (roleEl) roleEl.textContent = `${cur.role} · ${cur.thTitle}`;
-      if (detailsEl) {
-        const gearChips = Object.values(cur.starterEquipment || {})
-          .filter(Boolean)
-          .map((tplId) => {
-            const t = CAT.ITEM_TEMPLATES[tplId];
-            return t ? `<span class="px-1.5 py-0.5 rounded-sm border border-[#b89862]/30 bg-[#1a1611] text-[10px] text-[#e6dccb]">${t.icon} ${t.name}</span>` : '';
-          }).join('');
-        detailsEl.innerHTML = `
-          <p class="text-[11px] text-[#d9cebc] leading-relaxed">${cur.desc}</p>
-          <div class="grid grid-cols-5 gap-1.5 text-center font-mono-code">
-            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">HP</div><div class="text-xs font-bold text-[#fca5a5]">${cur.baseStats.maxHp}</div></div>
-            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">DEF</div><div class="text-xs font-bold text-[#93c5fd]">${cur.baseStats.baseDef}</div></div>
-            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">STR</div><div class="text-xs font-bold text-[#f3d48c]">${cur.baseStats.str}</div></div>
-            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">AGI</div><div class="text-xs font-bold text-[#7ee2b4]">${cur.baseStats.agi}</div></div>
-            <div class="rpg-slot py-1"><div class="text-[9px] text-[#9e9384]">LUK</div><div class="text-xs font-bold text-[#d8b4fe]">${cur.baseStats.luk}</div></div>
-          </div>
-          <div class="flex flex-wrap items-center gap-1 pt-0.5">
-            <span class="text-[9.5px] font-display uppercase tracking-wider text-[#a89b86] mr-1">Starter Gear:</span>
-            ${gearChips}
-          </div>
+            <div class="px-2 py-2 text-center border-t border-[#b89862]/20">
+              <div data-class-name class="font-display text-sm font-extrabold tracking-wider uppercase text-[#d8ccb8]">${c.name}</div>
+              <div class="text-[10px] text-[#9e9384] leading-snug mt-0.5">${c.thTitle}</div>
+              <div class="font-mono-code text-[9px] text-[#b8ab96] mt-1">HP ${c.baseStats.maxHp} · STR ${c.baseStats.str}</div>
+            </div>
+          </button>
         `;
-      }
+      }).join('');
+
+      listEl.querySelectorAll('.pick-class-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          selectedClassId = btn.dataset.pickClass;
+          applyClassSelection(selectedClassId, true);
+          const cls = CAT.CLASSES[selectedClassId];
+          if (cls && !nameManuallyEdited) {
+            document.getElementById('player-name-input').value = cls.defaultName;
+          }
+          syncClassCardSelectionStyles();
+          renderClassSelectDetails();
+        });
+      });
+      classSelectBuilt = true;
     }
+
+    syncClassCardSelectionStyles();
+    renderClassSelectDetails();
   }
 
   function updateClassPreview3D() {
-    const cv = document.getElementById('class-preview-canvas');
-    if (!cv || !window.CharacterPreview3D || !CAT) return;
-    if (!classPreview3D) {
-      classPreview3D = new window.CharacterPreview3D(cv, {
-        autoRotate: true,
-        bgAlpha: true,
-        cameraZ: 3.7,
-        cameraY: 1.4,
-        lookY: 1.0,
-        pedestal: true
-      });
-    }
-    const cls = CAT.CLASSES[selectedClassId] || CAT.CLASSES.ranger;
-    classPreview3D.setCharacter(
-      cls.modelKey || selectedClassId,
-      state.equipment,
-      cloneChar,
-      cloneWeaponModel,
-      sharedRigAnimations
-    );
-    classPreview3D.resize();
-    classPreview3D.start();
+    if (!window.CharacterPreview3D || !CAT) return;
+    const classOrder = ['knight', 'barbarian', 'mage', 'ranger', 'rogue'];
+    classOrder.forEach((cid) => {
+      const cv = document.querySelector(`canvas[data-class-canvas="${cid}"]`);
+      if (!cv) return;
+      const cls = CAT.CLASSES[cid];
+      if (!cls) return;
+      let prev = classCardPreviews[cid];
+      if (!prev) {
+        prev = new window.CharacterPreview3D(cv, {
+          autoRotate: cid === selectedClassId,
+          bgAlpha: true,
+          cameraZ: 4.0,
+          cameraY: 1.35,
+          lookY: 0.95,
+          pedestal: true
+        });
+        classCardPreviews[cid] = prev;
+      }
+      prev.setCharacter(
+        cls.modelKey || cid,
+        equipmentForClassPreview(cid),
+        cloneChar,
+        cloneWeaponModel,
+        sharedRigAnimations
+      );
+      prev.resize();
+      prev.start();
+    });
+    classPreview3D = classCardPreviews[selectedClassId] || null;
   }
 
   // Button bindings
@@ -4413,11 +4497,7 @@
     applyClassSelection(selectedClassId, true);
     const val = document.getElementById('player-name-input').value.trim();
     if (val) state.playerName = val;
-    if (classPreview3D) {
-      classPreview3D.stop();
-      classPreview3D.dispose();
-      classPreview3D = null;
-    }
+    disposeClassCardPreviews();
     buildPlayerMesh();
     state.started = true;
     document.getElementById('start-overlay').classList.add('hidden');
@@ -4888,6 +4968,14 @@
       await preloadChars();
     } catch (e) {
       console.warn('Asset preload issue', e);
+    }
+    if (window.ItemIconBaker) {
+      try {
+        window.ItemIconBaker.bakeAllTemplates(cloneWeaponModel);
+        syncAllItemIconUrls();
+      } catch (bakeErr) {
+        console.warn('Item icon bake issue', bakeErr);
+      }
     }
     if (tip) tip.remove();
     buildTerrain();

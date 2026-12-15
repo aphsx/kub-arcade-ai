@@ -1585,6 +1585,167 @@
     return group;
   }
 
+  function buildProceduralBodyArmor(THREE, bodyItem) {
+    var group = new THREE.Group();
+    group.userData.isProceduralEquip = true;
+    var col = bodyItem.visualColor || 0x64748b;
+    var em = bodyItem.emissiveColor || 0x000000;
+    var emInt = getRarityEmissiveIntensity(bodyItem.rarity);
+    var mat = makeStandardMat(THREE, col, em, emInt, 0.55, 0.4);
+    var chest = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 0.32), mat);
+    chest.position.y = 0.15;
+    group.add(chest);
+    var pauldronL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), mat);
+    pauldronL.position.set(-0.42, 0.42, 0);
+    group.add(pauldronL);
+    var pauldronR = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), mat);
+    pauldronR.position.set(0.42, 0.42, 0);
+    group.add(pauldronR);
+    return group;
+  }
+
+  function buildProceduralAccessoryIcon(THREE, accItem) {
+    var group = new THREE.Group();
+    group.userData.isProceduralEquip = true;
+    var col = accItem.visualColor || 0x10b981;
+    var em = accItem.emissiveColor || col;
+    var emInt = Math.max(0.35, getRarityEmissiveIntensity(accItem.rarity));
+    var gemMat = makeStandardMat(THREE, col, em, emInt, 0.35, 0.2);
+    var gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), gemMat);
+    group.add(gem);
+    var ringMat = makeStandardMat(THREE, 0xd4a574, em, emInt * 0.4, 0.8, 0.25);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 6, 16), ringMat);
+    ring.rotation.x = Math.PI / 2;
+    group.add(ring);
+    return group;
+  }
+
+  function buildProceduralConsumable(THREE, item) {
+    var group = new THREE.Group();
+    group.userData.isProceduralEquip = true;
+    var col = item.visualColor || 0xef4444;
+    var em = item.emissiveColor || col;
+    var emInt = Math.max(0.2, getRarityEmissiveIntensity(item.rarity));
+    var glass = makeStandardMat(THREE, col, em, emInt, 0.15, 0.25);
+    glass.transparent = true;
+    glass.opacity = 0.88;
+    var bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.55, 8), glass);
+    bottle.position.y = -0.05;
+    group.add(bottle);
+    var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.16, 6), glass);
+    neck.position.y = 0.28;
+    group.add(neck);
+    var cork = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.08, 6),
+      makeStandardMat(THREE, 0x92400e, 0x000000, 0, 0.1, 0.85)
+    );
+    cork.position.y = 0.38;
+    group.add(cork);
+    return group;
+  }
+
+  function buildProceduralGoods(THREE, item) {
+    var group = new THREE.Group();
+    group.userData.isProceduralEquip = true;
+    var col = item.visualColor || 0x94a3b8;
+    var em = item.emissiveColor || 0x000000;
+    var emInt = getRarityEmissiveIntensity(item.rarity);
+    var mat = makeStandardMat(THREE, col, em, Math.max(0.15, emInt), 0.45, 0.4);
+    var id = item.templateId || item.matKey || '';
+    if (/wood|log/i.test(id)) {
+      var log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.7, 7), mat);
+      log.rotation.z = Math.PI / 2;
+      group.add(log);
+    } else if (/iron|mythril|ore|chain/i.test(id)) {
+      group.add(new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.28, 0.35), mat));
+      var bar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.28), mat);
+      bar.position.y = 0.22;
+      group.add(bar);
+    } else if (/gem|rune|core|crystal/i.test(id)) {
+      group.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), mat));
+    } else if (/spice|silk|cloth/i.test(id)) {
+      var sack = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), mat);
+      sack.scale.y = 0.85;
+      group.add(sack);
+    } else {
+      group.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), mat));
+    }
+    return group;
+  }
+
+  /**
+   * Build a standalone Object3D for inventory icon baking.
+   * Prefers live KayKit weapon/shield GLTFs via cloneModelFn; otherwise procedural meshes.
+   */
+  function buildItemIconMesh(THREE, item, cloneModelFn) {
+    if (!THREE || !item) return null;
+    var root = new THREE.Group();
+    root.userData.isItemIconRoot = true;
+
+    function addOrientedWeapon(modelKey) {
+      var wObj = null;
+      if (typeof cloneModelFn === 'function') {
+        try { wObj = cloneModelFn(modelKey); } catch (e) { wObj = null; }
+      }
+      if (wObj) {
+        tintAttachmentHierarchy(
+          THREE, wObj,
+          item.visualColor, item.emissiveColor, item.rarity,
+          0.55, item.plus ? Math.min(0.25, item.plus * 0.05) : 0
+        );
+        if (modelKey === 'bow') {
+          wObj.rotation.set(0, Math.PI / 2, 0);
+        } else if (modelKey === 'shield') {
+          wObj.rotation.set(0, Math.PI / 2, 0);
+        } else {
+          // blade / axe / staff — stand upright in icon frame
+          wObj.rotation.set(0, Math.PI * 0.15, 0);
+        }
+        var sc = item.weaponScale || 1;
+        wObj.scale.multiplyScalar(sc);
+        root.add(wObj);
+        return true;
+      }
+      return false;
+    }
+
+    if (item.weaponModel) {
+      if (!addOrientedWeapon(item.weaponModel)) {
+        root.add(buildFallbackWeapon(THREE, item.weaponModel, item));
+      }
+    } else if (item.offhandModel === 'shield') {
+      if (!addOrientedWeapon('shield')) {
+        root.add(buildFallbackShield(THREE, item));
+      }
+    } else if (item.offhandModel === 'quiver') {
+      var quiver = buildProceduralQuiver(THREE, item);
+      quiver.position.set(0, 0, 0);
+      quiver.rotation.set(0, 0, 0);
+      root.add(quiver);
+    } else if (item.offhandModel === 'tome') {
+      var tome = buildProceduralTome(THREE, item);
+      tome.position.set(0, 0, 0);
+      tome.rotation.set(-0.2, 0.55, 0.1);
+      root.add(tome);
+    } else if (item.slot === 'head') {
+      root.add(buildProceduralHeadgear(THREE, item));
+    } else if (item.slot === 'cloak') {
+      var cloak = buildProceduralCloak(THREE, item);
+      cloak.position.set(0, -0.2, 0);
+      root.add(cloak);
+    } else if (item.slot === 'body') {
+      root.add(buildProceduralBodyArmor(THREE, item));
+    } else if (item.slot === 'accessory') {
+      root.add(buildProceduralAccessoryIcon(THREE, item));
+    } else if (item.category === 'consumable' || item.healAmount) {
+      root.add(buildProceduralConsumable(THREE, item));
+    } else {
+      root.add(buildProceduralGoods(THREE, item));
+    }
+
+    return root;
+  }
+
   function applyEquipmentToCharacter(modelRoot, classId, equipment, cloneModelFn) {
     if (!modelRoot || typeof window.THREE === 'undefined') return;
     var THREE = window.THREE;
@@ -1811,6 +1972,7 @@
     ITEM_TEMPLATES: ITEM_TEMPLATES,
     createItemInstance: createItemInstance,
     createInitialMarketListings: createInitialMarketListings,
-    applyEquipmentToCharacter: applyEquipmentToCharacter
+    applyEquipmentToCharacter: applyEquipmentToCharacter,
+    buildItemIconMesh: buildItemIconMesh
   };
 })();

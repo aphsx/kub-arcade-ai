@@ -281,6 +281,29 @@
     return '🎒';
   }
 
+  function resolveItemIconUrl(item) {
+    if (!item) return null;
+    if (item.iconUrl) return item.iconUrl;
+    if (item.templateId && global.ItemIconBaker && typeof global.ItemIconBaker.get === 'function') {
+      return global.ItemIconBaker.get(item.templateId);
+    }
+    var CAT = global.VERDANT_CATALOG;
+    if (item.templateId && CAT && CAT.ITEM_TEMPLATES && CAT.ITEM_TEMPLATES[item.templateId]) {
+      return CAT.ITEM_TEMPLATES[item.templateId].iconUrl || null;
+    }
+    return null;
+  }
+
+  function getItemIconHtml(item, imgClass, emojiClass) {
+    var url = resolveItemIconUrl(item);
+    var imgCls = imgClass || 'w-8 h-8 object-contain drop-shadow pointer-events-none';
+    var emoCls = emojiClass || 'text-xl leading-none drop-shadow pointer-events-none';
+    if (url) {
+      return '<img src="' + escapeHtml(url) + '" alt="" draggable="false" class="' + imgCls + '" />';
+    }
+    return '<span class="' + emoCls + '">' + escapeHtml(getItemIcon(item)) + '</span>';
+  }
+
   function hexToRgba(hex, alpha) {
     if (!hex || typeof hex !== 'string') return 'rgba(184,152,98,' + alpha + ')';
     var clean = hex.replace('#', '');
@@ -379,7 +402,7 @@
         'style="' + borderStyle + ' background: linear-gradient(180deg, ' + hexToRgba(st.hex, 0.14) + ' 0%, rgba(16,13,10,0.96) 100%);" ' +
         'title="' + escapeHtml(item.name) + ' — Drag out or double-click to unequip">' +
         plusBadge +
-        '<span class="text-xl leading-none drop-shadow pointer-events-none">' + escapeHtml(getItemIcon(item)) + '</span>' +
+        getItemIconHtml(item, 'w-9 h-9 object-contain drop-shadow pointer-events-none', 'text-xl leading-none drop-shadow pointer-events-none') +
         '<span class="w-full text-center truncate font-sans text-[10px] font-semibold mt-1 px-0.5 ' + st.text + ' pointer-events-none">' + escapeHtml(item.name) + '</span>' +
         '<span class="font-mono-code text-[8px] uppercase tracking-wider text-[#9e9384] leading-none mt-0.5 pointer-events-none">' + escapeHtml(meta.label) + '</span>' +
       '</div>'
@@ -413,7 +436,10 @@
       : '';
 
     var showName = dims.w >= 2 || dims.h >= 2;
-    var iconSizeCls = (dims.w >= 2 && dims.h >= 2) ? 'text-2xl' : 'text-lg';
+    var imgCls = (dims.w >= 2 && dims.h >= 2)
+      ? 'w-10 h-10 object-contain drop-shadow pointer-events-none'
+      : 'w-7 h-7 object-contain drop-shadow pointer-events-none';
+    var emojiCls = (dims.w >= 2 && dims.h >= 2) ? 'text-2xl leading-none drop-shadow pointer-events-none' : 'text-lg leading-none drop-shadow pointer-events-none';
 
     return (
       '<div data-grid-uid="' + escapeHtml(item.uid) + '" ' +
@@ -423,7 +449,7 @@
           'style="border-color:' + hexToRgba(st.hex, 0.72) + '; background: linear-gradient(160deg, ' + hexToRgba(st.hex, 0.24) + ' 0%, rgba(17,14,11,0.95) 75%); box-shadow: inset 0 1px 0 ' + hexToRgba(st.hex, 0.28) + ', 0 2px 6px rgba(0,0,0,0.65);">' +
           tradableDot +
           plusBadge +
-          '<span class="' + iconSizeCls + ' leading-none drop-shadow pointer-events-none">' + escapeHtml(getItemIcon(item)) + '</span>' +
+          getItemIconHtml(item, imgCls, emojiCls) +
           (showName
             ? '<span class="w-full text-center truncate text-[9.5px] font-semibold mt-0.5 leading-tight ' + st.text + ' pointer-events-none">' + escapeHtml(item.name) + '</span>'
             : '') +
@@ -530,8 +556,8 @@
       '<div class="rpg-slot p-3 space-y-2" style="border-left: 3px solid ' + st.hex + ';">' +
         '<div class="flex items-start justify-between gap-2">' +
           '<div class="flex items-center gap-2.5 min-w-0">' +
-            '<div class="w-9 h-9 rounded-sm border flex items-center justify-center text-xl shrink-0" style="border-color:' + hexToRgba(st.hex, 0.6) + '; background:' + hexToRgba(st.hex, 0.14) + ';">' +
-              escapeHtml(getItemIcon(item)) +
+            '<div class="w-9 h-9 rounded-sm border flex items-center justify-center shrink-0 overflow-hidden" style="border-color:' + hexToRgba(st.hex, 0.6) + '; background:' + hexToRgba(st.hex, 0.14) + ';">' +
+              getItemIconHtml(item, 'w-8 h-8 object-contain pointer-events-none', 'text-xl leading-none pointer-events-none') +
             '</div>' +
             '<div class="min-w-0">' +
               '<div class="flex items-center gap-1.5 flex-wrap">' +
@@ -862,7 +888,7 @@
       ghost.style.justifyContent = 'center';
       ghost.style.transform = 'translate(-50%, -50%) scale(1.03)';
       ghost.innerHTML =
-        '<span style="font-size:22px; line-height:1;">' + escapeHtml(getItemIcon(item)) + '</span>' +
+        getItemIconHtml(item, 'w-8 h-8 object-contain', '') +
         '<span style="font-size:9px; font-family:monospace; color:#f3ead8; margin-top:2px;">' + dims.w + '&times;' + dims.h + '</span>';
       document.body.appendChild(ghost);
       return ghost;
@@ -1220,6 +1246,8 @@
     autoPackGrid: autoPackGrid,
     countUsedCells: countUsedCells,
     renderModal: renderModal,
-    destroy: cleanupListeners
+    destroy: cleanupListeners,
+    getItemIconHtml: getItemIconHtml,
+    resolveItemIconUrl: resolveItemIconUrl
   };
 })(window);
