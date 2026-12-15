@@ -2,10 +2,15 @@ import { isAddress, parseEther, parseUnits, type Address } from 'viem'
 import { USDT_DECIMALS } from '@/config/contracts'
 import type {
   BuyOrder,
+  ClassId,
+  EquipmentState,
   ItemInstance,
   MarketCurrency,
+  MarketHistoryEntry,
   MarketListing,
   PlayerMaterials,
+  PlayerStats,
+  QuestCounts,
   Rarity,
 } from '@/game/types'
 
@@ -142,14 +147,20 @@ export function writeSharedMarket(listings: MarketListing[], buyOrders: BuyOrder
 const WALLET_SAVE_PREFIX = 'vr:wallet-save:v1:'
 
 export interface WalletPlayerSave {
+  classId?: ClassId
   playerName: string
   level: number
   xp: number
   xpNext: number
   statPts: number
+  stats?: PlayerStats
   gold: number
   mats: PlayerMaterials
+  equipment?: EquipmentState
   gridItems: ItemInstance[]
+  questIndex?: number
+  questCounts?: QuestCounts
+  marketHistory?: MarketHistoryEntry[]
   updatedAt: number
 }
 

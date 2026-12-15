@@ -31,6 +31,7 @@ import { growWilds } from '@/game/rendering/world/wilds'
 import { AudioSynth } from '@/game/systems/audio'
 import {
   SHARED_MARKET_STORAGE_KEY,
+  type WalletPlayerSave,
   formatKubPrice,
   npcSalvageGold,
   readSharedMarket,
@@ -61,6 +62,7 @@ import type {
   AoeWarning,
   BuyOrder,
   ClassId,
+  EquipmentState,
   EnemyEntity,
   EnemyType,
   EquipmentSlotId,
@@ -269,6 +271,9 @@ export class GameEngine {
 
   private emit(): void {
     if (this.disposed) return
+    if (this.state.started && this.state.walletAddress && Date.now() - this.lastProfileSaveAt > 1500) {
+      this.persistWalletProfile()
+    }
     this.revision += 1
     const snap = this.getSnapshot()
     for (const listener of this.listeners) {
@@ -369,6 +374,7 @@ export class GameEngine {
     this.populateFrontierEnemies()
 
     window.addEventListener('storage', this.onStorageSync)
+    window.addEventListener('beforeunload', this.onBeforeUnload)
     this.lastTime = performance.now()
     this.rafId = window.requestAnimationFrame(this.animate)
     this.emit()
@@ -695,20 +701,73 @@ export class GameEngine {
     writeSharedMarket(this.state.marketListings, this.state.buyOrders)
   }
 
+  private lastProfileSaveAt = 0
+
   private persistWalletProfile(): void {
     const addr = this.state.walletAddress
     if (!addr || !this.state.started) return
+    this.lastProfileSaveAt = Date.now()
+    const equipmentCopy = {} as EquipmentState
+    for (const [slot, item] of Object.entries(this.state.equipment) as Array<
+      [keyof EquipmentState, ItemInstance | null]
+    >) {
+      equipmentCopy[slot] = item ? { ...item } : null
+    }
     writeWalletSave(addr, {
+      classId: this.state.classId,
       playerName: this.state.playerName,
       level: this.state.level,
       xp: this.state.xp,
       xpNext: this.state.xpNext,
       statPts: this.state.statPts,
+      stats: { ...this.state.stats },
       gold: this.state.gold,
       mats: { ...this.state.mats },
+      equipment: equipmentCopy,
       gridItems: this.state.gridItems.map((it) => ({ ...it })),
-      updatedAt: Date.now(),
+      questIndex: this.state.questIndex,
+      questCounts: { ...this.state.questCounts },
+      marketHistory: this.state.marketHistory.slice(0, 60).map((h) => ({ ...h })),
+      updatedAt: this.lastProfileSaveAt,
     })
+  }
+
+  private applyWalletSave(saved: WalletPlayerSave): void {
+    this.state.playerName = saved.playerName || this.state.playerName
+    this.state.level = saved.level || 1
+    this.state.xp = saved.xp || 0
+    this.state.xpNext = saved.xpNext || 100
+    this.state.statPts = saved.statPts || 0
+    if (saved.stats) {
+      this.state.stats = { ...this.state.stats, ...saved.stats }
+    }
+    this.state.gold = saved.gold
+    this.state.mats = { ...this.state.mats, ...saved.mats }
+    if (saved.equipment) {
+      const nextEq = { ...this.state.equipment }
+      for (const [slot, item] of Object.entries(saved.equipment) as Array<
+        [keyof EquipmentState, ItemInstance | null]
+      >) {
+        nextEq[slot] = item ? { ...item } : null
+      }
+      this.state.equipment = nextEq
+      if (nextEq.weapon) {
+        this.state.equipped = nextEq.weapon
+      }
+    }
+    this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
+    if (typeof saved.questIndex === 'number') {
+      this.state.questIndex = saved.questIndex
+    }
+    if (saved.questCounts) {
+      this.state.questCounts = { ...this.state.questCounts, ...saved.questCounts }
+    }
+    if (Array.isArray(saved.marketHistory)) {
+      this.state.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
+    }
+    this.syncAllItemIconUrls()
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = Math.min(this.state.hp, this.state.maxHp) || this.state.maxHp
   }
 
   private tagOwnershipFlags(): void {
@@ -735,6 +794,10 @@ export class GameEngine {
   public syncWalletIdentity(address: string | null): void {
     const prev = this.state.walletAddress?.toLowerCase() ?? null
     const next = address?.toLowerCase() ?? null
+    // Save outgoing wallet before switching accounts
+    if (prev && prev !== next && this.state.started) {
+      this.persistWalletProfile()
+    }
     this.state.walletAddress = address
     this.reloadSharedMarketFromStorage()
     this.tagOwnershipFlags()
@@ -742,15 +805,11 @@ export class GameEngine {
     if (address && prev !== next && this.state.started) {
       const saved = readWalletSave(address)
       if (saved) {
-        this.state.playerName = saved.playerName || this.state.playerName
-        this.state.level = saved.level || 1
-        this.state.xp = saved.xp || 0
-        this.state.xpNext = saved.xpNext || 100
-        this.state.statPts = saved.statPts || 0
-        this.state.gold = saved.gold
-        this.state.mats = { ...this.state.mats, ...saved.mats }
-        this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
-        this.syncAllItemIconUrls()
+        if (saved.classId && saved.classId !== this.state.classId) {
+          applyClassSelection(this.state, saved.classId, false)
+        }
+        this.applyWalletSave(saved)
+        this.buildPlayerMesh()
       }
     }
     this.emit()
@@ -762,17 +821,12 @@ export class GameEngine {
     const trimmed = playerName.trim()
     if (trimmed) this.state.playerName = trimmed
 
-    // Restore per-wallet save if this wallet has played before
+    // Restore complete per-wallet save if this wallet has played before
     if (this.state.walletAddress) {
       const saved = readWalletSave(this.state.walletAddress)
       if (saved) {
-        this.state.level = saved.level || 1
-        this.state.xp = saved.xp || 0
-        this.state.xpNext = saved.xpNext || 100
-        this.state.statPts = saved.statPts || 0
-        this.state.gold = saved.gold
-        this.state.mats = { ...this.state.mats, ...saved.mats }
-        this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
+        this.applyWalletSave(saved)
+        if (trimmed) this.state.playerName = trimmed
       }
     }
 
@@ -2536,14 +2590,20 @@ export class GameEngine {
     this.renderer.render(this.scene, this.camera)
   }
 
+  private readonly onBeforeUnload = (): void => {
+    this.persistWalletProfile()
+  }
+
   public dispose(): void {
     if (this.disposed) return
+    this.persistWalletProfile()
     this.disposed = true
 
     if (this.rafId) window.cancelAnimationFrame(this.rafId)
     for (const id of this.activeTimeouts) window.clearTimeout(id)
     this.activeTimeouts.clear()
 
+    window.removeEventListener('beforeunload', this.onBeforeUnload)
     window.removeEventListener('storage', this.onStorageSync)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
