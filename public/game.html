@@ -1,0 +1,3862 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VERDANT REALMS: FRONTIER — 3D Fantasy Open-World ARPG &amp; KUB P2P Economy</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/utils/SkeletonUtils.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --ui-ink: #12100e;
+      --ui-panel: #191613;
+      --ui-panel-2: #221e19;
+      --ui-brass: #b89862;
+      --ui-brass-dim: rgba(184, 152, 98, 0.34);
+      --ui-brass-strong: rgba(214, 180, 118, 0.65);
+      --ui-text: #efe8dc;
+      --ui-muted: #9e9384;
+      --ui-crimson: #b92b27;
+      --ui-emerald: #2ea875;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #14171a; color: var(--ui-text);
+      font-family: 'Inter', 'Noto Sans Thai', system-ui, sans-serif;
+      user-select: none;
+    }
+    .font-display { font-family: 'Cinzel', 'Noto Sans Thai', serif; }
+    .font-mono-code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: rgba(12, 10, 8, 0.6); }
+    ::-webkit-scrollbar-thumb { background: rgba(184, 152, 98, 0.35); border-radius: 2px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(184, 152, 98, 0.6); }
+
+    #game-canvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      display: block; cursor: crosshair; touch-action: none;
+    }
+    #hurt-vignette {
+      pointer-events: none; position: fixed; inset: 0; z-index: 5;
+      background: radial-gradient(circle at center, transparent 48%, rgba(185, 28, 28, 0.55) 100%);
+      opacity: 0; transition: opacity 0.14s ease-out;
+    }
+
+    /* Core RPG Ironwood & Brass Frame */
+    .rpg-frame {
+      background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(17, 15, 12, 0.97) 100%);
+      border: 1px solid var(--ui-brass-dim);
+      box-shadow:
+        0 8px 24px rgba(0, 0, 0, 0.62),
+        inset 0 1px 0 rgba(242, 218, 170, 0.11),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+      border-radius: 3px;
+    }
+
+    /* Ornate Modal Window */
+    .rpg-window {
+      position: relative;
+      background:
+        radial-gradient(ellipse at top, rgba(184, 152, 98, 0.06) 0%, transparent 55%),
+        linear-gradient(180deg, #1d1915 0%, #13110e 100%);
+      border: 1px solid rgba(184, 152, 98, 0.52);
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.85),
+        inset 0 0 0 1px rgba(0, 0, 0, 0.8),
+        inset 0 0 0 2px rgba(184, 152, 98, 0.14);
+      border-radius: 3px;
+    }
+    .rpg-window::before,
+    .rpg-window::after {
+      content: '';
+      position: absolute;
+      width: 14px; height: 14px;
+      pointer-events: none;
+      z-index: 5;
+    }
+    .rpg-window::before {
+      top: -1px; left: -1px;
+      border-top: 2px solid #d4b47c;
+      border-left: 2px solid #d4b47c;
+    }
+    .rpg-window::after {
+      bottom: -1px; right: -1px;
+      border-bottom: 2px solid #d4b47c;
+      border-right: 2px solid #d4b47c;
+    }
+
+    /* Recessed RPG Slot */
+    .rpg-slot {
+      background: linear-gradient(180deg, rgba(10, 9, 7, 0.92) 0%, rgba(20, 17, 14, 0.92) 100%);
+      border: 1px solid rgba(184, 152, 98, 0.34);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 232, 188, 0.06);
+      border-radius: 3px;
+      transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+    }
+    .rpg-slot:hover {
+      border-color: rgba(218, 186, 126, 0.78);
+      background: linear-gradient(180deg, rgba(24, 20, 16, 0.95) 0%, rgba(30, 25, 20, 0.95) 100%);
+    }
+    .rpg-slot:active { transform: translateY(1px); }
+
+    /* Engraved Buttons */
+    .rpg-btn-brass {
+      background: linear-gradient(180deg, #c9a25e 0%, #9b773b 100%);
+      border: 1px solid #e4c68b;
+      color: #16120c;
+      box-shadow: inset 0 1px 0 rgba(255, 246, 224, 0.4), 0 3px 10px rgba(0, 0, 0, 0.45);
+      border-radius: 3px;
+      transition: filter 0.12s ease, transform 0.1s ease;
+    }
+    .rpg-btn-brass:hover:not(:disabled) { filter: brightness(1.08); }
+    .rpg-btn-brass:active:not(:disabled) { transform: translateY(1px); }
+    .rpg-btn-brass:disabled { opacity: 0.38; cursor: not-allowed; filter: grayscale(0.4); }
+
+    .rpg-btn-iron {
+      background: linear-gradient(180deg, #28231d 0%, #1a1713 100%);
+      border: 1px solid rgba(184, 152, 98, 0.36);
+      color: #e6dccb;
+      box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.08);
+      border-radius: 3px;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .rpg-btn-iron:hover:not(:disabled) {
+      border-color: rgba(214, 180, 118, 0.75);
+      background: linear-gradient(180deg, #332c24 0%, #221d18 100%);
+    }
+    .rpg-btn-iron:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Sculpted Circular Compass Minimap */
+    .minimap-bezel {
+      position: relative;
+      width: 146px; height: 146px;
+      border-radius: 9999px;
+      padding: 4px;
+      background: radial-gradient(circle at 30% 25%, #8f7448 0%, #4d3d25 55%, #241c12 100%);
+      box-shadow:
+        0 10px 28px rgba(0, 0, 0, 0.7),
+        inset 0 1px 2px rgba(255, 236, 195, 0.45),
+        0 0 0 1px rgba(10, 8, 6, 0.9);
+    }
+    .minimap-ring-inner {
+      width: 100%; height: 100%;
+      border-radius: 9999px;
+      overflow: hidden;
+      border: 1px solid rgba(12, 10, 8, 0.95);
+      box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.85);
+      position: relative;
+    }
+    .compass-tick {
+      position: absolute;
+      font-family: 'Cinzel', serif;
+      font-size: 9px;
+      font-weight: 800;
+      color: #e7cf9d;
+      text-shadow: 0 1px 2px #000;
+      pointer-events: none;
+      z-index: 4;
+      line-height: 1;
+    }
+
+    /* Gauge Bars */
+    .rpg-bar-track {
+      background: #0c0a08;
+      border: 1px solid rgba(184, 152, 98, 0.32);
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .rpg-bar-hp {
+      background: linear-gradient(180deg, #dc3a35 0%, #991b1b 55%, #7a1414 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 195, 195, 0.35);
+    }
+    .rpg-bar-xp {
+      background: linear-gradient(90deg, #9a6b24 0%, #dfb052 100%);
+    }
+    .rpg-bar-boss {
+      background: linear-gradient(180deg, #d94626 0%, #991b1b 60%, #5c0f0f 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 210, 170, 0.35);
+    }
+
+    /* Diegetic 3D World Labels */
+    .dmg-float {
+      position: fixed; pointer-events: none; z-index: 15;
+      font-family: 'JetBrains Mono', monospace; font-weight: 800;
+      text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 1px #000;
+      transform: translate(-50%, -50%);
+    }
+    .world-label {
+      position: fixed; pointer-events: auto; z-index: 12;
+      transform: translate(-50%, -100%);
+      background: rgba(18, 15, 12, 0.9);
+      border: 1px solid rgba(184, 152, 98, 0.48);
+      color: #f0e6d2;
+      padding: 3px 9px;
+      border-radius: 2px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+      cursor: pointer;
+      transition: border-color 0.14s ease, transform 0.14s ease, background 0.14s ease;
+    }
+    .world-label:hover {
+      border-color: #e4c68b;
+      background: rgba(30, 24, 18, 0.96);
+      transform: translate(-50%, -108%);
+    }
+
+    /* Parchment Cartographic Map Surface */
+    .parchment-frame {
+      background: #231c15;
+      border: 1px solid rgba(184, 152, 98, 0.45);
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.75);
+      border-radius: 2px;
+    }
+
+    /* Keycap badge */
+    .keycap {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 700;
+      line-height: 1;
+      padding: 2px 4px;
+      background: rgba(10, 9, 7, 0.9);
+      border: 1px solid rgba(184, 152, 98, 0.35);
+      color: #c8b89b;
+      border-radius: 2px;
+    }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.16s ease-out forwards; }
+
+    @keyframes pulseBrass {
+      0%, 100% { box-shadow: 0 0 0 1px rgba(214, 180, 118, 0.45), 0 0 10px rgba(214, 180, 118, 0.2); }
+      50% { box-shadow: 0 0 0 1px rgba(242, 212, 148, 0.85), 0 0 18px rgba(214, 180, 118, 0.45); }
+    }
+    .event-glow { animation: pulseBrass 2s ease-in-out infinite; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+  <div id="hurt-vignette"></div>
+
+  <!-- 3D Projected World Labels -->
+  <div id="world-ui-layer" class="pointer-events-none fixed inset-0 z-10 overflow-hidden"></div>
+
+  <!-- ===================================================================== -->
+  <!-- IN-GAME HUD (Ergonomic ARPG Peripheral Layout)                        -->
+  <!-- ===================================================================== -->
+  <div id="game-hud" class="hidden pointer-events-none fixed inset-0 z-20">
+
+    <!-- TOP-LEFT: Hero Crest, Vitals & Minimalist Quest Objective -->
+    <div class="pointer-events-auto absolute top-3.5 left-3.5 flex flex-col gap-3 w-[238px] sm:w-[258px]">
+      <!-- Hero Vitals Plate -->
+      <div class="rpg-frame px-3 py-2.5 flex items-center gap-2.5">
+        <!-- Level Medallion -->
+        <div class="relative shrink-0 w-10 h-10 rounded-full border-2 border-[#b89862] bg-gradient-to-b from-[#2b2319] to-[#120f0c] flex flex-col items-center justify-center shadow-inner">
+          <span class="text-[7px] uppercase tracking-widest text-[#a69375] leading-none">LV</span>
+          <span id="hud-lv-badge" class="font-display text-sm font-extrabold text-[#f2d69b] leading-none mt-0.5">1</span>
+        </div>
+
+        <!-- Name + HP + XP -->
+        <div class="flex-1 min-w-0 space-y-1.5">
+          <div class="flex items-center justify-between gap-1.5">
+            <span id="hud-player-name" class="text-[11px] font-bold tracking-wide text-[#f2eadc] truncate">Toto_Ranger</span>
+            <span id="hud-hp-text" class="font-mono-code text-[10px] font-semibold text-[#e5c9c5] shrink-0">120 / 120</span>
+          </div>
+          <!-- HP Bar -->
+          <div class="rpg-bar-track h-2.5 w-full">
+            <div id="hud-hp-bar" class="rpg-bar-hp h-full transition-all duration-150" style="width: 100%"></div>
+          </div>
+          <!-- XP Bar -->
+          <div class="flex items-center gap-1.5">
+            <div class="rpg-bar-track h-1 flex-1">
+              <div id="hud-xp-bar" class="rpg-bar-xp h-full transition-all duration-200" style="width: 0%"></div>
+            </div>
+            <span id="hud-xp-text" class="font-mono-code text-[9px] text-[#9e9384]">0/100</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Stat Point Allocation Strip (Only visible when unspent points exist) -->
+      <div id="stat-points-box" class="hidden rpg-frame event-glow px-2.5 py-2 space-y-1.5">
+        <div class="flex items-center justify-between text-[10px]">
+          <span class="font-display tracking-wider text-[#e7c986] font-bold uppercase">Attribute Points</span>
+          <span id="stat-pts-left" class="font-mono-code text-[#f3dfb1] font-bold">2 pts</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-[10px]">
+          <button type="button" data-stat="str" class="stat-add-btn rpg-btn-iron py-1 font-mono-code font-bold text-[#e5989b]">+STR</button>
+          <button type="button" data-stat="agi" class="stat-add-btn rpg-btn-iron py-1 font-mono-code font-bold text-[#8fd1a6]">+AGI</button>
+          <button type="button" data-stat="luk" class="stat-add-btn rpg-btn-iron py-1 font-mono-code font-bold text-[#e7c986]">+LUK</button>
+        </div>
+      </div>
+
+      <!-- Minimalist Diegetic Quest Objective (No heavy card chrome) -->
+      <div id="quest-tracker-hud" class="pl-2.5 border-l-2 border-[#b89862]/80 bg-gradient-to-r from-[#12100e]/80 via-[#12100e]/50 to-transparent py-1.5 pr-2.5 space-y-1">
+        <div class="flex items-center justify-between">
+          <span class="text-[9.5px] font-display uppercase tracking-[0.14em] text-[#cfa969] font-bold">Active Quest</span>
+          <button type="button" id="open-quest-mini-btn" class="text-[9.5px] font-mono-code text-[#a89b86] hover:text-[#f2d69b] transition">Journal [Q]</button>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <div id="quest-hud-title" class="text-[11.5px] font-semibold text-[#f5efe4] leading-snug drop-shadow">ล่า Goblin ในป่าตะวันออก</div>
+          <span id="quest-hud-prog" class="font-mono-code text-[10.5px] font-bold text-[#e7c986] shrink-0">0/3</span>
+        </div>
+        <div class="h-[2px] w-full bg-black/70 overflow-hidden">
+          <div id="quest-hud-bar" class="h-full bg-[#cfa969] transition-all duration-200" style="width: 0%"></div>
+        </div>
+        <div id="quest-hud-reward" class="text-[9.5px] text-[#a89b86]">รางวัล: +80 G • +70 XP</div>
+        <button type="button" id="quest-claim-btn" class="hidden rpg-btn-brass w-full py-1 mt-1 text-[10.5px] font-extrabold tracking-wide">
+          รับรางวัลเควส
+        </button>
+      </div>
+    </div>
+
+    <!-- TOP-CENTER: Region Nameplate + World Event + Boss Bar (Below React Wallet Dock) -->
+    <div class="absolute top-14 left-1/2 -translate-x-1/2 w-[50%] max-w-md flex flex-col items-center gap-2">
+      <!-- Subtle Engraved Region Title -->
+      <div class="flex items-center gap-2.5 px-3 py-0.5 bg-gradient-to-r from-transparent via-[#14110e]/85 to-transparent">
+        <span class="h-[1px] w-6 bg-gradient-to-r from-transparent to-[#b89862]/70"></span>
+        <span id="hud-zone-dot" class="h-1.5 w-1.5 rotate-45 bg-[#d4b06a]"></span>
+        <span id="hud-zone-title" class="font-display text-[11px] font-bold tracking-[0.18em] text-[#efe3cc] uppercase drop-shadow">SUNHAVEN CITADEL</span>
+        <span class="h-[1px] w-6 bg-gradient-to-l from-transparent to-[#b89862]/70"></span>
+      </div>
+      <div id="hud-zone-hint" class="hidden"></div>
+
+      <!-- Dynamic World Event Strip -->
+      <button type="button" id="world-event-banner" class="hidden pointer-events-auto event-glow rpg-frame px-3.5 py-1 text-[10.5px] font-semibold text-[#d5ecfa] flex items-center gap-2 hover:brightness-110 transition">
+        <i data-lucide="sparkles" class="h-3.5 w-3.5 text-[#7dd3fc]"></i>
+        <span id="world-event-text">MYTHRIL METEOR ตกที่ป่าตะวันออก</span>
+        <span id="world-event-timer" class="font-mono-code text-[#f2d69b] font-bold">40s</span>
+      </button>
+
+      <!-- World Boss Health Bar -->
+      <div id="boss-bar-wrap" class="w-full hidden">
+        <div class="flex items-end justify-between px-1 mb-1">
+          <span id="boss-name-label" class="font-display text-[11px] font-bold tracking-[0.16em] text-[#f2d69b] uppercase drop-shadow">ELDER WYVERN</span>
+          <span id="boss-hp-num" class="font-mono-code text-[10px] text-[#e5a3a3]"></span>
+        </div>
+        <div class="rpg-bar-track h-3 w-full p-[1px]">
+          <div id="boss-hp-fill" class="rpg-bar-boss h-full transition-all duration-100" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TOP-RIGHT: Currency Ledger + Sculpted Circular Compass Minimap -->
+    <div class="pointer-events-auto absolute top-3.5 right-3.5 flex items-start gap-2.5">
+      <!-- Compact Currency & Audio Column -->
+      <div class="flex flex-col items-end gap-1.5 pt-0.5">
+        <div class="rpg-frame px-2.5 py-1.5 flex items-center gap-3">
+          <div class="flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
+            <svg class="w-3.5 h-3.5 text-[#e6b95c]" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="9" opacity="0.28"/><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M9.5 10.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span id="hud-gold" class="font-mono-code text-[11.5px] font-bold text-[#f3d48c]">120 G</span>
+          </div>
+          <div class="h-3.5 w-[1px] bg-[#b89862]/25"></div>
+          <div class="flex items-center gap-1.5" title="KUB (สกุลเงินตลาด P2P)">
+            <svg class="w-3.5 h-3.5 text-[#49c691]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 21 12 12 22 3 12 12 2" fill="currentColor" fill-opacity="0.22"/></svg>
+            <span id="hud-kub" class="font-mono-code text-[11.5px] font-bold text-[#7ee2b4]">40.0 KUB</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button type="button" id="open-quest-btn" title="เปิดแผนที่โลก & วาร์ป [Q]" class="rpg-btn-iron px-2 py-1 text-[10px] font-semibold flex items-center gap-1 text-[#e6d5b8]">
+            <i data-lucide="map" class="h-3 w-3 text-[#cfa969]"></i>
+            <span>แผนที่</span>
+            <span class="keycap">Q</span>
+          </button>
+          <button type="button" id="sound-btn" title="เปิด/ปิดเสียง [M]" class="rpg-btn-iron p-1.5 text-[#c8bba6] hover:text-white">
+            <i data-lucide="volume-2" class="h-3.5 w-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Circular Brass Minimap -->
+      <div class="flex flex-col items-center">
+        <div id="minimap-trigger" class="minimap-bezel cursor-pointer group" title="คลิกเพื่อเปิดแผนที่โลก [Q]">
+          <span class="compass-tick top-[2px] left-1/2 -translate-x-1/2">N</span>
+          <span class="compass-tick bottom-[2px] left-1/2 -translate-x-1/2 opacity-70">S</span>
+          <span class="compass-tick left-[4px] top-1/2 -translate-y-1/2 opacity-70">W</span>
+          <span class="compass-tick right-[4px] top-1/2 -translate-y-1/2 opacity-70">E</span>
+          <div class="minimap-ring-inner">
+            <canvas id="minimap-canvas" width="164" height="164" class="w-full h-full block"></canvas>
+            <div class="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-[#d4b47c]/20 group-hover:ring-[#e7c986]/60 transition"></div>
+          </div>
+        </div>
+        <!-- Coords & Zone Plaque under minimap -->
+        <div class="rpg-frame -mt-2.5 z-10 px-2.5 py-0.5 flex items-center gap-2 text-[9.5px]">
+          <span id="hud-zone-name" class="font-semibold text-[#e7cf9d] truncate max-w-[92px]">Sunhaven</span>
+          <span class="text-[#b89862]/40">|</span>
+          <span id="hud-coords" class="font-mono-code text-[#a89b86]">0, 38</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM-LEFT: Translucent Combat & Economy Log -->
+    <div id="feed-ticker" class="pointer-events-none absolute bottom-4 left-4 w-[270px] sm:w-[320px] flex flex-col-reverse gap-1"></div>
+
+    <!-- BOTTOM-CENTER: Compact Diablo/Albion-Style Action Hotbar -->
+    <div class="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+      <!-- Compact Materials Pouch Strip -->
+      <div class="hidden sm:flex items-center gap-3 px-3 py-1 bg-[#12100e]/85 border border-[#b89862]/25 rounded-sm text-[10.5px] font-mono-code text-[#d8ccb8]">
+        <span class="flex items-center gap-1" title="Timber (Soulbound)">
+          <i data-lucide="trees" class="h-3 w-3 text-[#b58a58]"></i><span id="mat-wood">0</span>
+        </span>
+        <span class="flex items-center gap-1" title="Iron Ore (Soulbound)">
+          <i data-lucide="mountain" class="h-3 w-3 text-[#a8a29e]"></i><span id="mat-iron">0</span>
+        </span>
+        <span class="flex items-center gap-1 text-[#7dd3fc]" title="Runestone (Soulbound)">
+          <i data-lucide="gem" class="h-3 w-3 text-[#38bdf8]"></i><span id="mat-rune">0</span>
+        </span>
+        <span class="h-3 w-[1px] bg-[#b89862]/25"></span>
+        <span class="flex items-center gap-1 text-[#93c5fd] font-bold" title="Mythril Ore (Tradable on KUB Market)">
+          <i data-lucide="hexagon" class="h-3 w-3 text-[#60a5fa]"></i><span id="mat-mythril">0</span>
+        </span>
+        <span class="flex items-center gap-1 text-[#fca5a5] font-bold" title="Boss Summoning Seal">
+          <i data-lucide="key-round" class="h-3 w-3 text-[#f87171]"></i><span id="mat-seal">0</span>
+        </span>
+      </div>
+
+      <!-- Main Hotbar Dock -->
+      <div class="rpg-frame px-2 py-1.5 flex items-center gap-1.5">
+        <!-- Equipped Weapon Slot -->
+        <button type="button" id="slot-weapon-btn" class="rpg-slot px-2.5 py-1.5 h-12 flex items-center gap-2 text-left max-w-[175px]" title="อาวุธที่สวมใส่ — คลิกเพื่อเปิดกระเป๋า [I]">
+          <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#1b1611] flex items-center justify-center shrink-0">
+            <i data-lucide="crosshair" class="h-4 w-4 text-[#e7c986]"></i>
+          </div>
+          <div class="min-w-0 leading-tight">
+            <div id="hud-weapon-name" class="text-[11px] font-bold text-[#f3ead8] truncate">Rusty Hunting Bow</div>
+            <div class="font-mono-code text-[9.5px] text-[#a89b86] mt-0.5">
+              ATK <span id="hud-atk" class="text-[#e7c986]">22</span> · CRT <span id="hud-crit" class="text-[#d6cbb8]">12%</span>
+            </div>
+          </div>
+        </button>
+
+        <div class="h-8 w-[1px] bg-[#b89862]/20 mx-0.5"></div>
+
+        <!-- Combat Skill Slots: Dash & Fire Mode -->
+        <button type="button" id="touch-dash-btn" class="rpg-slot relative overflow-hidden w-12 h-12 flex flex-col items-center justify-center" title="Dash หลบหลีก [SPACE]">
+          <div id="hud-dash-fill" class="absolute inset-x-0 bottom-0 bg-[#cfa969]/22 transition-all duration-75" style="height: 100%"></div>
+          <i data-lucide="wind" class="relative z-10 h-4 w-4 text-[#f0d499]"></i>
+          <span class="relative z-10 font-mono-code text-[8.5px] font-bold text-[#c8bba6] mt-0.5">SPC</span>
+        </button>
+
+        <button type="button" id="auto-fire-btn" class="rpg-slot w-12 h-12 flex flex-col items-center justify-center" title="สลับยิงอัตโนมัติ / คลิกยิง">
+          <i data-lucide="target" class="h-4 w-4 text-[#6ee7b7]"></i>
+          <span id="auto-fire-state" class="font-mono-code text-[8.5px] font-bold text-[#a7f3d0] mt-0.5">AUTO</span>
+        </button>
+
+        <div class="h-8 w-[1px] bg-[#b89862]/20 mx-0.5"></div>
+
+        <!-- RPG System Windows: Forge, Pack, Exchange -->
+        <button type="button" id="open-forge-btn" class="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center" title="โรงตีเหล็ก [C]">
+          <i data-lucide="hammer" class="h-4 w-4 text-[#e09f67]"></i>
+          <span class="text-[9px] text-[#d6cbb8] mt-0.5">ตีเหล็ก</span>
+          <span class="keycap absolute top-0.5 right-0.5">C</span>
+        </button>
+
+        <button type="button" id="open-inv-btn" class="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center" title="กระเป๋า & อุปกรณ์ [I]">
+          <i data-lucide="backpack" class="h-4 w-4 text-[#8ecae6]"></i>
+          <span class="text-[9px] text-[#d6cbb8] mt-0.5">กระเป๋า</span>
+          <span id="inv-count-badge" class="font-mono-code text-[8.5px] font-bold px-1 rounded-sm bg-[#29404d] border border-[#8ecae6]/50 text-[#d8f1fc] absolute top-0.5 right-0.5 leading-tight">0</span>
+        </button>
+
+        <button type="button" id="open-mkt-btn" class="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center" title="ตลาด KUB P2P [B]">
+          <i data-lucide="scale" class="h-4 w-4 text-[#52c997]"></i>
+          <span class="text-[9px] text-[#d6cbb8] mt-0.5">ตลาด</span>
+          <span class="keycap absolute top-0.5 right-0.5">B</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Virtual D-Pad -->
+    <div id="mobile-dpad" class="sm:hidden pointer-events-auto fixed bottom-28 left-4 grid grid-cols-3 gap-1 w-28 h-28 opacity-80">
+      <div></div>
+      <button type="button" data-key="w" class="dpad-btn rpg-slot text-[#e7cf9d] font-bold">▲</button>
+      <div></div>
+      <button type="button" data-key="a" class="dpad-btn rpg-slot text-[#e7cf9d] font-bold">◀</button>
+      <div></div>
+      <button type="button" data-key="d" class="dpad-btn rpg-slot text-[#e7cf9d] font-bold">▶</button>
+      <div></div>
+      <button type="button" data-key="s" class="dpad-btn rpg-slot text-[#e7cf9d] font-bold">▼</button>
+      <div></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TITLE SCREEN (Clean Atmospheric Fantasy Crest)                        -->
+  <!-- ===================================================================== -->
+  <div id="asset-load-tip" class="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rpg-frame px-4 py-1.5 text-[11px] font-mono-code text-[#d8ccb8]">
+    Loading world assets…
+  </div>
+
+  <div id="start-overlay" class="fixed inset-0 z-30 flex flex-col items-center justify-between py-14 px-4 bg-gradient-to-b from-[#0c0a08]/75 via-[#0c0a08]/25 to-[#0c0a08]/90">
+    <div class="h-6"></div>
+
+    <div class="text-center space-y-3 max-w-xl">
+      <div class="font-display text-[11px] tracking-[0.38em] text-[#cfa969] uppercase">KUB Chain Frontier</div>
+      <h1 class="font-display text-4xl sm:text-6xl font-black tracking-[0.12em] text-[#f5e7c9] drop-shadow-[0_4px_24px_rgba(0,0,0,0.92)]">
+        VERDANT REALMS
+      </h1>
+      <div class="flex items-center justify-center gap-3 pt-1">
+        <span class="h-[1px] w-16 bg-gradient-to-r from-transparent to-[#b89862]"></span>
+        <span class="h-2 w-2 rotate-45 border border-[#d4b47c] bg-[#1b1611]"></span>
+        <span class="h-[1px] w-16 bg-gradient-to-l from-transparent to-[#b89862]"></span>
+      </div>
+      <p class="text-xs sm:text-[13px] text-[#d9cebc] max-w-md mx-auto leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+        ออกสำรวจ 5 ดินแดนชายแดนจากป้อม Sunhaven ล่ามอนสเตอร์ ขุดแร่ Mythril หลอมอาวุธหายาก และค้าขายบนตลาด KUB
+      </p>
+    </div>
+
+    <div class="w-full max-w-xs space-y-3 text-center">
+      <div class="rpg-frame p-3.5 space-y-2.5">
+        <label for="player-name-input" class="block text-[10px] font-display uppercase tracking-[0.18em] text-[#a89b86]">Adventurer Name</label>
+        <input id="player-name-input" type="text" maxlength="16" value="Toto_Ranger" placeholder="ชื่อตัวละคร" class="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-2 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+        <button type="button" id="start-game-btn" class="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase">
+          Enter Frontier
+        </button>
+      </div>
+      <div class="flex items-center justify-center gap-3 text-[10.5px] text-[#b8ab96] font-mono-code">
+        <span>[WASD] เดิน</span> · <span>[SPACE] Dash</span> · <span>[Q] แผนที่</span> · <span>[C] ตีเหล็ก</span> · <span>[B] ตลาด</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- BLACKSMITH FORGE WINDOW [C]                                           -->
+  <!-- ===================================================================== -->
+  <div id="forge-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="rpg-window fade-up w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
+      <!-- Window Header -->
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#b89862]/30 bg-[#14110e]">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
+            <i data-lucide="hammer" class="h-4 w-4 text-[#d8a263]"></i>
+          </div>
+          <div>
+            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">Sunhaven Blacksmith</h2>
+            <p class="text-[11px] text-[#9e9384]">ตีบวกอาวุธด้วยวัตถุดิบ Soulbound หรือหลอมอาวุธ Tradable สำหรับตลาด KUB</p>
+          </div>
+        </div>
+        <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
+      </div>
+
+      <!-- Split Body: Left Anvil & Materials, Right Blueprints -->
+      <div class="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#b89862]/20">
+        <!-- Left Pane -->
+        <div class="md:col-span-5 p-4 space-y-4 bg-[#161310]">
+          <!-- Enhance Equipped Weapon -->
+          <div class="space-y-2.5">
+            <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">Weapon Enhancement</div>
+            <div class="rpg-slot p-3.5 space-y-3">
+              <div>
+                <div id="forge-cur-wpn" class="text-sm font-bold text-[#f5efe4]">Rusty Hunting Bow (+0)</div>
+                <div id="forge-enh-desc" class="text-[11px] text-[#b8ab96] mt-1">ตีบวกขั้นต่อไป: ATK +6</div>
+              </div>
+              <button type="button" id="forge-enhance-btn" class="rpg-btn-brass w-full py-2 text-xs font-extrabold tracking-wide">
+                ตีบวกอาวุธ (+1)
+              </button>
+            </div>
+          </div>
+
+          <!-- Materials Ledger -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="font-display uppercase tracking-[0.16em] text-[#a89b86] font-bold">Materials in Pouch</span>
+              <span class="font-mono-code text-[#e7c986]">LUK <b id="forge-luk">1</b></span>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-[11px] font-mono-code">
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Gold</span><b id="forge-gold" class="text-[#f3d48c]">0 G</b></div>
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Timber</span><b id="forge-wood" class="text-[#e6dccb]">0</b></div>
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Iron</span><b id="forge-iron" class="text-[#e6dccb]">0</b></div>
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Rune</span><b id="forge-rune" class="text-[#7dd3fc]">0</b></div>
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Mythril</span><b id="forge-mythril" class="text-[#93c5fd]">0</b></div>
+              <div class="rpg-slot px-2.5 py-1.5 flex items-center justify-between"><span class="text-[#a89b86]">Core</span><b id="forge-core" class="text-[#fca5a5]">0</b></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Pane: Recipes -->
+        <div class="md:col-span-7 p-4 space-y-2.5">
+          <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">Crafting Blueprints</div>
+          <div id="forge-recipes-grid" class="space-y-2.5"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- CHARACTER & INVENTORY WINDOW [I]                                      -->
+  <!-- ===================================================================== -->
+  <div id="inv-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="rpg-window fade-up w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#b89862]/30 bg-[#14110e]">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
+            <i data-lucide="backpack" class="h-4 w-4 text-[#8ecae6]"></i>
+          </div>
+          <div>
+            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">Character &amp; Pack</h2>
+            <p class="text-[11px] text-[#9e9384]">อุปกรณ์สวมใส่ ค่าสถานะ และไอเทมในกระเป๋า</p>
+          </div>
+        </div>
+        <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
+      </div>
+      <div id="inv-grid" class="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#b89862]/20"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- KUB GRAND EXCHANGE WINDOW [B]                                         -->
+  <!-- ===================================================================== -->
+  <div id="mkt-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4">
+    <div class="rpg-window fade-up w-full max-w-4xl max-h-[86vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-[#b89862]/30 bg-[#14110e]">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
+            <i data-lucide="scale" class="h-4 w-4 text-[#52c997]"></i>
+          </div>
+          <div>
+            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">KUB Grand Exchange</h2>
+            <p class="text-[11px] text-[#9e9384]">ตลาดกลางซื้อขายไอเทมหายาก Tradable ระหว่างผู้เล่น · ค่าธรรมเนียม Escrow 2%</p>
+          </div>
+        </div>
+        <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
+      </div>
+
+      <!-- Ledger Tab Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-[#b89862]/20 bg-[#181511]">
+        <div class="flex gap-1.5">
+          <button type="button" data-mkt-tab="buy" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ตลาดรับซื้อ</button>
+          <button type="button" data-mkt-tab="sell" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">ลงขายของฉัน</button>
+          <button type="button" data-mkt-tab="mine" class="mkt-tab-btn px-3 py-1.5 text-xs font-semibold">รายการตั้งขาย (<span id="mkt-mine-count">0</span>)</button>
+        </div>
+        <div class="font-mono-code text-xs font-bold text-[#7ee2b4]">
+          Balance: <span id="mkt-kub-bal">40.0 KUB</span>
+        </div>
+      </div>
+
+      <div id="mkt-body" class="flex-1 p-4 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- INTERACTIVE CARTOGRAPHIC WORLD MAP & QUEST CHRONICLE [Q]              -->
+  <!-- ===================================================================== -->
+  <div id="quest-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-3 sm:p-5">
+    <div class="rpg-window fade-up w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-[#b89862]/30 bg-[#14110e]">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center">
+            <i data-lucide="compass" class="h-4 w-4 text-[#cfa969]"></i>
+          </div>
+          <div>
+            <h2 class="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase">Atlas of the Frontier</h2>
+            <p class="text-[11px] text-[#9e9384]">คลิกที่หมุดดินแดนบนแผนที่เพื่อดูรายละเอียดหรือวาร์ปเดินทางทันที</p>
+          </div>
+        </div>
+        <button type="button" class="close-modal-btn rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code">ESC</button>
+      </div>
+      <div id="quest-modal-body" class="flex-1 overflow-y-auto"></div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. AUDIO SYNTH (Web Audio API - Zero external files)
+  // =========================================================================
+  let audioCtx = null;
+  let soundEnabled = true;
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function playSfx(type) {
+    if (!soundEnabled || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      if (type === 'shoot') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(560, now);
+        osc.frequency.exponentialRampToValueAtTime(190, now + 0.08);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.start(now); osc.stop(now + 0.08);
+      } else if (type === 'hit') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(190, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.07);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        osc.start(now); osc.stop(now + 0.07);
+      } else if (type === 'crit') {
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(720, now);
+        osc.frequency.exponentialRampToValueAtTime(340, now + 0.12);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now); osc.stop(now + 0.12);
+      } else if (type === 'loot' || type === 'coin') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(660, now);
+        osc.frequency.setValueAtTime(990, now + 0.07);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now); osc.stop(now + 0.22);
+      } else if (type === 'levelup' || type === 'forge') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(554, now + 0.08);
+        osc.frequency.setValueAtTime(659, now + 0.16);
+        osc.frequency.setValueAtTime(880, now + 0.24);
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+        osc.start(now); osc.stop(now + 0.42);
+      } else if (type === 'dash') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+        osc.start(now); osc.stop(now + 0.12);
+      } else if (type === 'boss') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(110, now);
+        osc.frequency.exponentialRampToValueAtTime(48, now + 0.45);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.start(now); osc.stop(now + 0.45);
+      } else if (type === 'hurt') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(150, now);
+        osc.frequency.exponentialRampToValueAtTime(60, now + 0.14);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        osc.start(now); osc.stop(now + 0.14);
+      }
+    } catch (e) {}
+  }
+
+  // =========================================================================
+  // 2. WORLD DEFINITION — 5 HANDCRAFTED FRONTIER ZONES (140 x 140)
+  // =========================================================================
+  const WORLD_HALF = 70;
+
+  const ZONES = [
+    {
+      id: 0, name: 'Sunhaven Citadel', th: 'ป้อมเมือง Sunhaven',
+      hint: 'Safe Zone • ฮีลเลือดอัตโนมัติ • โรงตีเหล็ก & ตลาด KUB',
+      color: '#fbbf24', mapColor: '#c29b58',
+      spawn: { x: 0, z: 42 },
+      tier: 'Tier 0 (Hub)',
+      desc: 'เมืองหลวงป้อมหินปลอดภัย มีโรงตีเหล็ก [C], ตลาดแลกเปลี่ยน KUB [B], กระดานเควส [Q] และน้ำพุฮีลเลือด'
+    },
+    {
+      id: 1, name: 'Emerald Meadow', th: 'ป่ามรกต & ค่ายก็อบลิน',
+      hint: 'LV 1–3 • ค่าย Goblin + หีบสมบัติ + ต้นไม้ Timber (Soulbound)',
+      color: '#34d399', mapColor: '#4c8c42',
+      spawn: { x: 34, z: 34 },
+      tier: 'Tier 1 (LV 1-3)',
+      desc: 'ป่าชายแดนตะวันออก มีค่ายก็อบลิน 2 แห่งและบอสย่อย Chieftain ฟาร์ม XP, Gold และไม้ Timber ไปตีบวก'
+    },
+    {
+      id: 2, name: 'Whispering Ruins', th: 'โบราณสถานแห่งรูน',
+      hint: 'LV 2–5 • เสาศิลาโบราณ + แร่รูน Runestone (Soulbound) + โกเล็มมอส',
+      color: '#22d3ee', mapColor: '#3a7a78',
+      spawn: { x: -38, z: 20 },
+      tier: 'Tier 2 (LV 2-5)',
+      desc: 'ซากวิหารเอลฟ์ตะวันตก เก็บหินรูน Runestone สำหรับคราฟต์อาวุธระดับ Masterwork และกุญแจเรียกบอส'
+    },
+    {
+      id: 3, name: 'Ironcrag Mines', th: 'หุบเขาเหมืองมิธริล',
+      hint: 'LV 4–7 • แร่เหล็ก Iron + 💎 Mythril Ore (⛓️ TRADABLE!)',
+      color: '#38bdf8', mapColor: '#5c6b7a',
+      spawn: { x: 38, z: -24 },
+      tier: 'Tier 3 (LV 4-7)',
+      desc: 'เหมืองแร่เหนือ-ตะวันออก ขุด Iron ตีบวก และแย่งขุดแร่หายาก Mythril Ore ที่เอาไปขายแลก KUB ได้ทันที!'
+    },
+    {
+      id: 4, name: 'Wyvern Sanctum', th: 'ปากปล่องภูเขาไฟบอส',
+      hint: 'LV 6+ • ใช้ 🔑 Boss Seal เรียก Elder Wyvern ชิง Dragonheart Core (⛓️ TRADABLE)',
+      color: '#fb7185', mapColor: '#4a3235',
+      spawn: { x: -12, z: -40 },
+      tier: 'Tier 4 (World Boss)',
+      desc: 'ข้ามสะพานหินสู่แท่นบูชามังกร ใช้ Boss Seal อัญเชิญ Elder Wyvern ชิงวัตถุดิบ Mythic มูลค่าสูง'
+    }
+  ];
+
+  function getZoneAt(x, z) {
+    if (x >= -19 && x <= 19 && z >= 22 && z <= 58) return ZONES[0];
+    if (z <= -22 && x <= 14) return ZONES[4];
+    if (x > 14 && z < 4) return ZONES[3];
+    if (x < -16 && z > -22) return ZONES[2];
+    return ZONES[1];
+  }
+
+  // =========================================================================
+  // 3. GAME STATE, ECONOMY & GUIDED QUEST CHAIN
+  // =========================================================================
+  const RARITY_STYLE = {
+    common:    { label: 'Common',     hex: '#a8a29e', border: 'border-[#78716c]/55', text: 'text-[#d6d3d1]', bg: 'bg-[#1a1714]' },
+    uncommon:  { label: 'Masterwork', hex: '#4ade80', border: 'border-[#4ade80]/55', text: 'text-[#86efac]', bg: 'bg-[#121e17]' },
+    rare:      { label: 'Rare',       hex: '#38bdf8', border: 'border-[#38bdf8]/55', text: 'text-[#7dd3fc]', bg: 'bg-[#111b24]' },
+    epic:      { label: 'Epic',       hex: '#c084fc', border: 'border-[#c084fc]/60', text: 'text-[#d8b4fe]', bg: 'bg-[#1c1424]' },
+    mythic:    { label: 'Mythic',     hex: '#f59e0b', border: 'border-[#f59e0b]/70', text: 'text-[#fcd34d]', bg: 'bg-[#241a0f]' }
+  };
+
+  const QUEST_CHAIN = [
+    { id: 'q1', title: 'ล่า Goblin 3 ตัวในป่าตะวันออก', target: 3, key: 'goblinKills', rewardGold: 90, rewardXp: 80, rewardKub: 0, rewardSeal: 0, zoneId: 1, hint: 'เดินออกประตูตะวันออก (หรือกดปุ่ม "ป่า") แล้วยิง Goblin' },
+    { id: 'q2', title: 'ตีบวกอาวุธที่โรงตีเหล็ก [C] อย่างน้อย +1', target: 1, key: 'enhances', rewardGold: 110, rewardXp: 95, rewardKub: 0, rewardSeal: 0, zoneId: 0, hint: 'ฟาร์ม Iron/Wood หรือใช้เงินเปิดโรงตีเหล็ก [C] แล้วกดตีบวก' },
+    { id: 'q3', title: 'เก็บ Runestone 2 ก้อนที่โบราณสถานตะวันตก', target: 2, key: 'runesMined', rewardGold: 140, rewardXp: 120, rewardKub: 5, rewardSeal: 0, zoneId: 2, hint: 'เดินออกประตูตะวันตก (หรือกด "โบราณ") ยิงผลึกรูนสีฟ้า' },
+    { id: 'q4', title: 'ขุดแร่หายาก Mythril 2 ก้อนในเหมือง', target: 2, key: 'mythrilMined', rewardGold: 160, rewardXp: 150, rewardKub: 10, rewardSeal: 0, zoneId: 3, hint: 'วาร์ปไป "เหมือง" หรือรออุกกาบาต Mythril ตกเพื่อขุดแร่สีฟ้า' },
+    { id: 'q5', title: 'ตั้งขายของ ⛓️ Tradable บนตลาด KUB [B] 1 ชิ้น', target: 1, key: 'marketListed', rewardGold: 180, rewardXp: 160, rewardKub: 15, rewardSeal: 1, zoneId: 0, hint: 'กด [B] แท็บ "ลงขายของฉัน" แล้วลงขาย Mythril หรืออาวุธที่คราฟต์ (แถม Boss Seal ฟรี!)' },
+    { id: 'q6', title: 'อัญเชิญและปราบ World Boss: Elder Wyvern', target: 1, key: 'bossKills', rewardGold: 350, rewardXp: 350, rewardKub: 40, rewardSeal: 0, zoneId: 4, hint: 'ไปที่โซน "บอส" ทางเหนือ คลิกแท่นอัญเชิญแล้วหลบวงไฟด้วย SPACE' }
+  ];
+
+  const FORGE_RECIPES = [
+    {
+      id: 'craft_seal',
+      name: 'Boss Summoning Seal',
+      desc: 'ใช้อัญเชิญ World Boss: Elder Wyvern ที่แท่นบูชาทางเหนือ',
+      rarity: 'rare', tradable: false,
+      cost: { gold: 45, wood: 3, iron: 2, rune: 1, mythril: 0, core: 0 },
+      type: 'seal'
+    },
+    {
+      id: 'craft_elven_bow',
+      name: 'Elven Recurve Bow',
+      desc: 'ATK 38 · CRIT +18% · อาวุธ Masterwork ซื้อขายบนตลาด KUB ได้',
+      rarity: 'uncommon', tradable: true,
+      cost: { gold: 80, wood: 4, iron: 2, rune: 2, mythril: 0, core: 0 },
+      type: 'weapon', baseAtk: 38, baseCrit: 0.18, bowColor: 0x10b981
+    },
+    {
+      id: 'craft_mythril_bow',
+      name: 'Mythril Stormbow',
+      desc: 'ATK 56 · CRIT +26% · หลอมจากแร่มิธริล มูลค่าสูงในตลาด KUB',
+      rarity: 'epic', tradable: true,
+      cost: { gold: 140, wood: 0, iron: 3, rune: 2, mythril: 2, core: 0 },
+      type: 'weapon', baseAtk: 56, baseCrit: 0.26, bowColor: 0x38bdf8
+    },
+    {
+      id: 'craft_dragon_bow',
+      name: 'Sunforged Dragonbow',
+      desc: 'ATK 88 · CRIT +38% · ศรเพลิง 2 ดอก · อาวุธ Mythic ระดับท็อป',
+      rarity: 'mythic', tradable: true,
+      cost: { gold: 240, wood: 0, iron: 4, rune: 3, mythril: 3, core: 1 },
+      type: 'weapon', baseAtk: 88, baseCrit: 0.38, bowColor: 0xf59e0b, multishot: 2
+    }
+  ];
+
+  const state = {
+    started: false,
+    paused: false,
+    playerName: 'Toto_Ranger',
+    level: 1,
+    xp: 0,
+    xpNext: 100,
+    statPts: 0,
+    stats: { str: 1, agi: 1, luk: 1 },
+    hp: 120,
+    maxHp: 120,
+    gold: 120,
+    kub: 40.0,
+    autoFire: true,
+    mats: { wood: 2, iron: 2, rune: 0, mythril: 0, seal: 0, core: 0 },
+    equipped: {
+      uid: 'starter_bow',
+      name: 'Rusty Hunting Bow',
+      rarity: 'common',
+      tradable: false,
+      baseAtk: 22,
+      baseCrit: 0.12,
+      plus: 0,
+      bowColor: 0x92400e,
+      multishot: 1
+    },
+    inventory: [],
+    marketTab: 'buy',
+    marketListings: [
+      { id: 'm1', seller: 'Knight_BKK', name: 'Mythril Ore', kind: 'mat', matKey: 'mythril', rarity: 'rare', price: 11.5, isMine: false, desc: 'แร่หายากจากเหมือง Ironcrag ใช้ตีอาวุธ Epic/Mythic' },
+      { id: 'm2', seller: 'CraftMaster99', name: 'Elven Recurve Bow', kind: 'weapon', rarity: 'uncommon', baseAtk: 40, baseCrit: 0.19, plus: 0, bowColor: 0x10b981, multishot: 1, price: 24.0, isMine: false, desc: 'ATK 40 · CRIT 19% · หลอมจากโบราณสถาน' },
+      { id: 'm3', seller: 'WhaleKUB_TH', name: 'Mythril Stormbow', kind: 'weapon', rarity: 'epic', baseAtk: 58, baseCrit: 0.28, plus: 1, bowColor: 0x38bdf8, multishot: 1, price: 54.0, isMine: false, desc: 'ATK 64 (+1) · CRIT 28% · ยิงศรสายฟ้า' },
+      { id: 'm4', seller: 'DragonSlayer', name: 'Dragonheart Core', kind: 'mat', matKey: 'core', rarity: 'mythic', price: 68.0, isMine: false, desc: 'หัวใจมังกรจาก Elder Wyvern ใช้สร้าง Sunforged Dragonbow' }
+    ],
+    questIndex: 0,
+    questCounts: { goblinKills: 0, enhances: 0, runesMined: 0, mythrilMined: 0, marketListed: 0, bossKills: 0 },
+    dashCd: 0,
+    dashMaxCd: 2.2,
+    dashTime: 0,
+    fireCd: 0,
+    invuln: 0,
+    eventTimer: 32,
+    activeEvent: null, // { zoneId, x, z, timeLeft, beamMesh, nodes: [] }
+    bossActive: null
+  };
+
+  function uid() { return 'id_' + Math.random().toString(36).slice(2, 9); }
+  function getPlayerAtk() {
+    const w = state.equipped;
+    return Math.round(w.baseAtk + w.plus * 6 + (state.stats.str - 1) * 4 + (state.level - 1) * 2);
+  }
+  function getPlayerCrit() {
+    return Math.min(0.75, state.equipped.baseCrit + (state.stats.luk - 1) * 0.03);
+  }
+  function getPlayerSpeed() {
+    return 11.2 + (state.stats.agi - 1) * 0.55;
+  }
+
+  // =========================================================================
+  // 4. PROCEDURAL CANVAS TEXTURES (Rich stylized RPG surfaces, 0 external files)
+  // =========================================================================
+  function createCanvasTexture(size, drawFn, repeatX = 1, repeatY = 1) {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    drawFn(ctx, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
+  const texGrass = createCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = '#4e8a3e';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * s, y = Math.random() * s;
+      ctx.fillStyle = Math.random() > 0.5 ? '#5b9b47' : '#3f7631';
+      ctx.fillRect(x, y, 3 + Math.random() * 4, 2 + Math.random() * 5);
+    }
+    for (let i = 0; i < 65; i++) {
+      ctx.fillStyle = Math.random() > 0.35 ? '#75b557' : '#d9c562';
+      ctx.beginPath();
+      ctx.arc(Math.random() * s, Math.random() * s, 1.5 + Math.random() * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 16, 16);
+
+  const texCobble = createCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = '#7b7468';
+    ctx.fillRect(0, 0, s, s);
+    const rows = 8, cols = 8;
+    const rw = s / cols, rh = s / rows;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const ox = (r % 2) * (rw * 0.5);
+        const shade = 148 + Math.floor(Math.random() * 34);
+        ctx.fillStyle = `rgb(${shade}, ${shade - 6}, ${shade - 16})`;
+        ctx.fillRect((c * rw + ox) % s + 2, r * rh + 2, rw - 4, rh - 4);
+      }
+    }
+  }, 6, 6);
+
+  const texDirt = createCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = '#9c7c54';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 350; i++) {
+      ctx.fillStyle = Math.random() > 0.5 ? '#b39064' : '#7d603e';
+      ctx.fillRect(Math.random() * s, Math.random() * s, 3, 3);
+    }
+  }, 8, 8);
+
+  const texStone = createCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = '#687380';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 240; i++) {
+      ctx.fillStyle = Math.random() > 0.5 ? '#7e8a98' : '#505a66';
+      ctx.fillRect(Math.random() * s, Math.random() * s, 5 + Math.random() * 6, 4 + Math.random() * 5);
+    }
+  }, 10, 10);
+
+  const texVolcanic = createCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = '#2d2426';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 400; i++) {
+      ctx.fillStyle = Math.random() > 0.4 ? '#3d3033' : '#1f181a';
+      ctx.fillRect(Math.random() * s, Math.random() * s, 6, 6);
+    }
+    ctx.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      let x = Math.random() * s, y = Math.random() * s;
+      ctx.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 45; y += (Math.random() - 0.5) * 45; ctx.lineTo(x, y); }
+      ctx.stroke();
+    }
+  }, 5, 5);
+
+  const texWater = createCanvasTexture(256, (ctx, s) => {
+    ctx.fillStyle = '#1e88b5';
+    ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.42)';
+    ctx.lineWidth = 3;
+    for (let y = 12; y < s; y += 22) {
+      ctx.beginPath();
+      for (let x = 0; x <= s; x += 16) {
+        const wy = y + Math.sin(x * 0.08 + y) * 4;
+        if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+  }, 12, 2);
+
+  const texTudorWall = createCanvasTexture(128, (ctx, s) => {
+    ctx.fillStyle = '#ebe1cf';
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#5c3c24';
+    ctx.fillRect(0, 0, s, 12);
+    ctx.fillRect(0, s - 12, s, 12);
+    ctx.fillRect(0, 0, 12, s);
+    ctx.fillRect(s - 12, 0, 12, s);
+    ctx.fillRect(s / 2 - 5, 0, 10, s);
+    ctx.strokeStyle = '#5c3c24';
+    ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.moveTo(10, 10); ctx.lineTo(s - 10, s - 10); ctx.stroke();
+  }, 1, 1);
+
+  // =========================================================================
+  // 5. THREE.JS SCENE, LOCKED LEVEL CAMERA & LIGHTING
+  // =========================================================================
+  const canvas = document.getElementById('game-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8bc6e8);
+  scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068);
+
+  // Follow cam: scroll from near third-person out to tactical high angle
+  const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.35, 280);
+  let camZoom = 11;
+  const CAM_ZOOM_MIN = 5.5;
+  const CAM_ZOOM_MAX = 40;
+  // Smoothed follow pivot — camera offset + lookAt share this so walk/start-stop never tilts
+  const camFollow = new THREE.Vector3(0, 0, 42);
+  let camFollowReady = false;
+
+  // Warm sunlit fantasy lighting
+  const hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x4b6b3c, 0.85);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff1cf, 1.25);
+  sunLight.position.set(42, 68, 36);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048;
+  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 190;
+  const d = 78;
+  sunLight.shadow.camera.left = -d;
+  sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d;
+  sunLight.shadow.camera.bottom = -d;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const raycaster = new THREE.Raycaster();
+  const mouseNDC = new THREE.Vector2(0, 0);
+  const aimPoint = new THREE.Vector3(0, 0, 38);
+
+  // =========================================================================
+  // 6. WORLD BUILDER — RICH 3D LANDMARKS, BIOMES, ROADS, RIVER & OBJECTS
+  // =========================================================================
+  const worldObstacles = []; // { x, z, r }
+  const animatedProps = [];  // { mesh, kind, phase, baseY }
+
+  // =========================================================================
+  // FREE CC0 MODELS (Kenney Nature Kit + Fantasy Town Kit)
+  // =========================================================================
+  const ASSET_URLS = {
+    tree_oak: '/models/trees/tree_oak.glb',
+    tree_oak_fall: '/models/trees/tree_oak_fall.glb',
+    tree_detailed: '/models/trees/tree_detailed.glb',
+    tree_detailed_fall: '/models/trees/tree_detailed_fall.glb',
+    tree_tall: '/models/trees/tree_tall.glb',
+    tree_pine: '/models/trees/tree_pineTallA_detailed.glb',
+    tree_pine_round: '/models/trees/tree_pineRoundC.glb',
+    tree_fat: '/models/trees/tree_fat.glb',
+    tree_simple: '/models/trees/tree_simple.glb',
+    tree_small: '/models/trees/tree_small.glb',
+    tree_plateau: '/models/trees/tree_plateau.glb',
+    bush: '/models/props/plant_bushLarge.glb',
+    bush_sm: '/models/props/plant_bush.glb',
+    rock_a: '/models/props/rock_largeA.glb',
+    rock_b: '/models/props/rock_largeC.glb',
+    rock_c: '/models/props/rock_largeB.glb',
+    rock_tall: '/models/props/rock_tallC.glb',
+    rock_tall2: '/models/props/rock_tallE.glb',
+    rock_tall3: '/models/props/rock_tallA.glb',
+    bridge_wood: '/models/props/bridge_wood.glb',
+    campfire: '/models/props/campfire_stones.glb',
+    tent: '/models/props/tent_detailedOpen.glb',
+    tent_sm: '/models/props/tent_smallOpen.glb',
+    cart: '/models/town/cart.glb',
+    fountain: '/models/town/fountain-round-detail.glb',
+    stall_g: '/models/town/stall-green.glb',
+    stall_r: '/models/town/stall-red.glb',
+    stall: '/models/town/stall.glb',
+    banner: '/models/town/banner-red.glb',
+    lantern: '/models/town/lantern.glb',
+    chimney: '/models/town/chimney.glb',
+    wall: '/models/town/wall.glb',
+    wall_door: '/models/town/wall-door.glb',
+    wall_win: '/models/town/wall-window-glass.glb',
+    wall_shut: '/models/town/wall-window-shutters.glb',
+    wall_wood: '/models/town/wall-wood.glb',
+    wall_wood_door: '/models/town/wall-wood-door.glb',
+    wall_wood_win: '/models/town/wall-wood-window-glass.glb',
+    wall_corner: '/models/town/wall-corner.glb',
+    wall_block: '/models/town/wall-block.glb',
+    roof: '/models/town/roof-high-gable.glb',
+    roof_point: '/models/town/roof-point.glb',
+    roof_hi_point: '/models/town/roof-high-point.glb',
+    windmill: '/models/town/windmill.glb',
+    watermill: '/models/town/watermill.glb',
+    hedge: '/models/town/hedge-large.glb',
+    pillar: '/models/town/pillar-stone.glb'
+  };
+  const assetTemplates = {};
+  let assetsReady = false;
+
+  function loadGLB(url) {
+    return new Promise((resolve, reject) => {
+      const loader = new THREE.GLTFLoader();
+      loader.load(url, (gltf) => {
+        gltf.scene.traverse((o) => {
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            if (o.material) {
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              mats.forEach((m) => {
+                if (m.map) m.map.encoding = THREE.sRGBEncoding;
+                m.side = THREE.FrontSide;
+              });
+            }
+          }
+        });
+        resolve(gltf.scene);
+      }, undefined, reject);
+    });
+  }
+
+  async function preloadAssets() {
+    const entries = Object.entries(ASSET_URLS);
+    let done = 0;
+    const total = entries.length;
+    const tip = document.getElementById('asset-load-tip');
+    await Promise.all(entries.map(async ([key, url]) => {
+      try {
+        assetTemplates[key] = await loadGLB(url);
+      } catch (err) {
+        console.warn('Asset failed', key, url, err);
+        assetTemplates[key] = null;
+      }
+      done += 1;
+      if (tip) tip.textContent = `Loading props ${done}/${total}…`;
+    }));
+    assetsReady = true;
+  }
+
+  function cloneAsset(key, scale = 1) {
+    const src = assetTemplates[key];
+    if (!src) return null;
+    const c = src.clone(true);
+    c.scale.setScalar(scale);
+    return c;
+  }
+
+  function addAssetAt(key, x, z, scale = 1, rotY = 0, y = 0) {
+    const m = cloneAsset(key, scale);
+    if (!m) return null;
+    m.position.set(x, y, z);
+    m.rotation.y = rotY;
+    scene.add(m);
+    return m;
+  }
+
+  // Kenney Mini Characters (CC0) — full GLTF with clips
+  const CHAR_URLS = {
+    player: '/models/chars/character-raider.glb',
+    goblin: '/models/chars/character-zombie.glb',
+    chieftain: '/models/chars/character-knight.glb',
+    golem: '/models/chars/character-robot.glb',
+    bow: '/models/chars/weapon-bow.glb',
+    sword: '/models/chars/weapon-sword.glb'
+  };
+  const charGLTFs = {}; // key -> { scene, animations }
+
+  function prepareCharScene(root) {
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach((m) => { if (m.map) m.map.encoding = THREE.sRGBEncoding; });
+        }
+      }
+    });
+  }
+
+  function cloneChar(key) {
+    const data = charGLTFs[key];
+    if (!data) return null;
+    const root = (THREE.SkeletonUtils && THREE.SkeletonUtils.clone)
+      ? THREE.SkeletonUtils.clone(data.scene)
+      : data.scene.clone(true);
+    prepareCharScene(root);
+    return { root, animations: data.animations };
+  }
+
+  async function preloadChars() {
+    const tip = document.getElementById('asset-load-tip');
+    const entries = Object.entries(CHAR_URLS);
+    let done = 0;
+    await Promise.all(entries.map(async ([key, url]) => {
+      try {
+        const gltf = await new Promise((resolve, reject) => {
+          new THREE.GLTFLoader().load(url, resolve, undefined, reject);
+        });
+        prepareCharScene(gltf.scene);
+        charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] };
+      } catch (err) {
+        console.warn('Char asset failed', key, err);
+        charGLTFs[key] = null;
+      }
+      done += 1;
+      if (tip) tip.textContent = `Loading characters ${done}/${entries.length}…`;
+    }));
+  }
+
+  const worldLabels = [];    // { el, pos: Vector3, onClick }
+  const resourceNodes = [];  // { id, kind, x, z, hp, maxHp, mesh, alive, respawn }
+  const treasureChests = []; // { id, x, z, mesh, lid, opened, respawn, gold, isEvent }
+
+  function addObstacle(x, z, r) { worldObstacles.push({ x, z, r }); }
+
+  function registerWorldLabel(text, bgClass, pos, onClick) {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'world-label';
+    el.textContent = text;
+    if (onClick) el.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+    document.getElementById('world-ui-layer').appendChild(el);
+    const entry = { el, pos: pos.clone(), onClick };
+    worldLabels.push(entry);
+    return entry;
+  }
+
+  // --- Base Ground & Biome Surfaces ---
+  function buildTerrain() {
+    // Main lush grass floor
+    const baseGeo = new THREE.PlaneGeometry(170, 170);
+    const baseMat = new THREE.MeshStandardMaterial({ map: texGrass, roughness: 0.92 });
+    const baseMesh = new THREE.Mesh(baseGeo, baseMat);
+    baseMesh.rotation.x = -Math.PI / 2;
+    baseMesh.receiveShadow = true;
+    scene.add(baseMesh);
+
+    // Sunhaven Citadel Cobblestone Plaza (South-Center)
+    const townFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(34, 32),
+      new THREE.MeshStandardMaterial({ map: texCobble, roughness: 0.85 })
+    );
+    townFloor.rotation.x = -Math.PI / 2;
+    townFloor.position.set(0, 0.03, 40);
+    townFloor.receiveShadow = true;
+    scene.add(townFloor);
+
+    // Whispering Ruins Mossy Stone Circle (West)
+    const ruinsFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(21, 32),
+      new THREE.MeshStandardMaterial({ map: texStone, color: 0x739c93, roughness: 0.9 })
+    );
+    ruinsFloor.rotation.x = -Math.PI / 2;
+    ruinsFloor.position.set(-42, 0.03, 18);
+    ruinsFloor.receiveShadow = true;
+    scene.add(ruinsFloor);
+
+    // Ironcrag Quarry Slate Floor (North-East)
+    const quarryFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(48, 50),
+      new THREE.MeshStandardMaterial({ map: texStone, color: 0x8997a8, roughness: 0.92 })
+    );
+    quarryFloor.rotation.x = -Math.PI / 2;
+    quarryFloor.position.set(42, 0.03, -28);
+    quarryFloor.receiveShadow = true;
+    scene.add(quarryFloor);
+
+    // Wyvern Sanctum Volcanic Crater (North-West/North)
+    const bossFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(25, 32),
+      new THREE.MeshStandardMaterial({ map: texVolcanic, roughness: 0.88 })
+    );
+    bossFloor.rotation.x = -Math.PI / 2;
+    bossFloor.position.set(-14, 0.05, -45);
+    bossFloor.receiveShadow = true;
+    scene.add(bossFloor);
+
+    // Winding Dirt Roads connecting Citadel -> Meadow, Ruins, Mines, Boss Bridge
+    const roadMat = new THREE.MeshStandardMaterial({ map: texDirt, roughness: 0.95 });
+    const roads = [
+      { x: 28, z: 40, w: 26, h: 4.6, rot: 0 },        // East Gate -> Meadow
+      { x: -28, z: 40, w: 26, h: 4.6, rot: 0 },       // West Gate -> Ruins path
+      { x: -42, z: 30, w: 4.6, h: 22, rot: 0 },       // Up into Ruins
+      { x: 0, z: 10, w: 5.0, h: 28, rot: 0 },         // North Gate -> Central Crossroads
+      { x: 20, z: -4, w: 38, h: 4.6, rot: 0.12 },     // Crossroads -> Mines
+      { x: -8, z: -16, w: 4.8, h: 24, rot: 0.25 }     // Crossroads -> Boss Bridge
+    ];
+    roads.forEach(r => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.h), roadMat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = r.rot;
+      m.position.set(r.x, 0.04, r.z);
+      m.receiveShadow = true;
+      scene.add(m);
+    });
+
+    // Sparkling Frontier River separating North Wilds (Boss/Mines) from South
+    const riverMat = new THREE.MeshStandardMaterial({
+      map: texWater, color: 0x38bdf8, roughness: 0.18, metalness: 0.25, transparent: true, opacity: 0.9
+    });
+    const river = new THREE.Mesh(new THREE.PlaneGeometry(156, 7.5), riverMat);
+    river.rotation.x = -Math.PI / 2;
+    river.position.set(0, 0.02, -16);
+    scene.add(river);
+    animatedProps.push({ mesh: river, kind: 'water' });
+
+    // Riverbanks (subtle sandy gravel strips)
+    const bankMat = new THREE.MeshStandardMaterial({ color: 0xb9a27b, roughness: 0.95 });
+    [-19.8, -12.2].forEach(bz => {
+      const bank = new THREE.Mesh(new THREE.PlaneGeometry(156, 1.6), bankMat);
+      bank.rotation.x = -Math.PI / 2;
+      bank.position.set(0, 0.025, bz);
+      scene.add(bank);
+    });
+
+    // Two Handcrafted Bridges across the River (x = -10 to Boss, x = 28 to Mines)
+    buildBridge(-10, -16, 'stone');
+    buildBridge(28, -16, 'wood');
+  }
+
+  function buildBridge(x, z, style) {
+    const m = cloneAsset('bridge_wood', style === 'stone' ? 9.5 : 10.5);
+    if (m) {
+      m.position.set(x, 0, z);
+      m.rotation.y = 0;
+      scene.add(m);
+      addObstacle(x, z, 3.2);
+      return;
+    }
+    // fallback primitive
+    const isStone = style === 'stone';
+    const g = new THREE.Group();
+    const deckMat = new THREE.MeshStandardMaterial({ color: isStone ? 0x7c8590 : 0x8b5a2b, roughness: 0.85 });
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.55, 10.8), deckMat);
+    deck.position.y = 0.4; g.add(deck);
+    g.position.set(x, 0, z); scene.add(g);
+    addObstacle(x, z, 3.2);
+  }
+
+  // =========================================================================
+  // LEVEL DESIGN — proportions first, props second
+  // Town grid: cobble 34×32 @ (0,40). Axes: x=0 (N–S), z=40 (E–W) = roads.
+  // Clear plaza radius ~7. Buildings hug walls. Trees frame roads, not plaza.
+  // =========================================================================
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
+  const TREE_KEYS = ['tree_oak', 'tree_detailed', 'tree_tall', 'tree_pine', 'tree_pine_round', 'tree_fat', 'tree_simple', 'tree_plateau', 'tree_small'];
+  const TREE_FALL_KEYS = ['tree_oak_fall', 'tree_detailed_fall'];
+
+  const DESIGN = {
+    town: { cx: 0, cz: 40, halfW: 15, halfD: 14 },
+    plazaR: 5.2,          // tighter ceremonial ring
+    civicDist: 9.2,       // forge/market distance from center
+    houseScale: 3.3,      // readable vs player (~2u tall)
+    stallScale: 2.35,
+    forgeScale: 3.05,
+    fountainScale: 2.35,
+    treeRoad: 5.6,
+    treeGrove: 6.2
+  };
+
+  function buildStylizedTree(x, z, scale = 1, autumn = false, variant = 0, rotY = 0) {
+    const keys = autumn ? TREE_FALL_KEYS : TREE_KEYS;
+    const key = keys[((variant % keys.length) + keys.length) % keys.length];
+    const modelScale = DESIGN.treeRoad * scale * (autumn ? 1.05 : 1);
+    const m = cloneAsset(key, modelScale);
+    if (m) {
+      m.position.set(x, 0, z);
+      m.rotation.y = rotY;
+      scene.add(m);
+      animatedProps.push({ mesh: m, kind: 'sway', phase: variant * 0.55 });
+      addObstacle(x, z, 0.7 * scale);
+      return m;
+    }
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22 * scale, 0.38 * scale, 2.0 * scale, 7), trunkMat);
+    trunk.position.y = 1.0 * scale; g.add(trunk);
+    const canopy = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15 * scale, 1), new THREE.MeshStandardMaterial({ color: autumn ? 0xd98a2b : 0x2f7d32, flatShading: true }));
+    canopy.position.y = 2.3 * scale; g.add(canopy);
+    g.position.set(x, 0, z); scene.add(g);
+    addObstacle(x, z, 0.7 * scale);
+    return g;
+  }
+
+  function plantBush(x, z, scale = 1.7, variant = 0) {
+    const m = cloneAsset(variant % 2 === 0 ? 'bush' : 'bush_sm', scale);
+    if (!m) return null;
+    m.position.set(x, 0, z);
+    m.rotation.y = variant * 0.8;
+    scene.add(m);
+    return m;
+  }
+
+  function plantRock(x, z, scale = 3.5, variant = 0, rotY = 0) {
+    const keys = ['rock_a', 'rock_b', 'rock_c', 'rock_tall', 'rock_tall2', 'rock_tall3'];
+    const m = cloneAsset(keys[variant % keys.length], scale);
+    if (!m) return null;
+    m.position.set(x, 0, z);
+    m.rotation.y = rotY;
+    scene.add(m);
+    addObstacle(x, z, Math.min(2.8, scale * 0.4));
+    return m;
+  }
+
+  /** Evenly spaced trees along a line (road allee). */
+  function plantAllee(x0, z0, x1, z1, count, scale = 1, sideOffset = 0, axis = 'x') {
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      let x = x0 + (x1 - x0) * t;
+      let z = z0 + (z1 - z0) * t;
+      if (axis === 'x') z += sideOffset;
+      else x += sideOffset;
+      buildStylizedTree(x, z, scale, i % 5 === 0, i, t * Math.PI);
+    }
+  }
+
+  function placeTownPiece(parent, key, x, y, z, rotY, scale) {
+    const m = cloneAsset(key, scale);
+    if (!m) return null;
+    m.position.set(x, y, z);
+    m.rotation.y = rotY;
+    parent.add(m);
+    return m;
+  }
+
+  function buildTudorHouse(x, z, rotY = 0, wood = false, scale = DESIGN.houseScale) {
+    // Kenney Fantasy Town: all wall pieces share cell origin; wall sits on +X edge.
+    // Assemble by rotating only — do NOT offset walls or they gap from door/corners.
+    const g = new THREE.Group();
+    const s = scale;
+    const wallK = wood ? 'wall_wood' : 'wall';
+    const doorK = wood ? 'wall_wood_door' : 'wall_door';
+    const winK = wood ? 'wall_wood_win' : 'wall_win';
+    const placed = [
+      placeTownPiece(g, doorK, 0, 0, 0, -Math.PI / 2, s), // +Z front (door)
+      placeTownPiece(g, winK, 0, 0, 0, Math.PI / 2, s),  // -Z back
+      placeTownPiece(g, wallK, 0, 0, 0, Math.PI, s),     // -X
+      placeTownPiece(g, wallK, 0, 0, 0, 0, s),           // +X
+      placeTownPiece(g, 'roof', 0, s, 0, -Math.PI / 2, s), // ridge aligns with door axis
+      placeTownPiece(g, 'chimney', s * 0.28, s * 1.05, s * 0.05, 0, s)
+    ];
+    if (!placed.some(Boolean)) {
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.6, 3.6), new THREE.MeshStandardMaterial({ map: texTudorWall, roughness: 0.85 }));
+      walls.position.y = 1.9; g.add(walls);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.4, 2.2, 4), new THREE.MeshStandardMaterial({ color: 0xa8432a, flatShading: true }));
+      roof.position.y = 4.2; roof.rotation.y = Math.PI / 4; g.add(roof);
+    }
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    scene.add(g);
+    addObstacle(x, z, 2.2);
+  }
+
+  // --- Sunhaven Citadel — axial plaza town ---
+  function buildSunhavenCitadel() {
+    const wallMat = new THREE.MeshStandardMaterial({ map: texStone, color: 0x9aa3ad, roughness: 0.88 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.75, flatShading: true });
+    const { cx, cz, halfW, halfD } = DESIGN.town;
+
+    // 1) Walls + towers — fort frame (keep gates on axes)
+    const corners = [
+      { x: -17, z: 24 }, { x: 17, z: 24 },
+      { x: -17, z: 56 }, { x: 17, z: 56 }
+    ];
+    corners.forEach((c, ti) => {
+      const tower = new THREE.Group();
+      const ts = 2.0;
+      for (let i = 0; i < 3; i++) {
+        const block = cloneAsset('wall_block', ts) || cloneAsset('wall_corner', ts);
+        if (block) { block.position.y = i * ts; tower.add(block); }
+      }
+      const cap = cloneAsset('roof_hi_point', ts) || cloneAsset('roof_point', ts);
+      if (cap) { cap.position.y = 3 * ts; tower.add(cap); }
+      else {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.1, 5.8, 8), wallMat);
+        body.position.y = 2.9; tower.add(body);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(2.3, 2.4, 8), roofMat);
+        cone.position.y = 7.0; tower.add(cone);
+      }
+      const ban = cloneAsset('banner', 1.7);
+      if (ban) {
+        ban.position.set(0.9, 6.2, 0);
+        tower.add(ban);
+        animatedProps.push({ mesh: ban, kind: 'sway', phase: ti });
+      }
+      tower.position.set(c.x, 0, c.z);
+      scene.add(tower);
+      addObstacle(c.x, c.z, 2.0);
+    });
+
+    const wallSegs = [
+      { x: -10.5, z: 24, w: 11, d: 1.15 }, { x: 10.5, z: 24, w: 11, d: 1.15 },
+      { x: 0, z: 56, w: 32, d: 1.15 },
+      { x: -17, z: 31, w: 1.15, d: 12 }, { x: -17, z: 49, w: 1.15, d: 12 },
+      { x: 17, z: 31, w: 1.15, d: 12 }, { x: 17, z: 49, w: 1.15, d: 12 }
+    ];
+    wallSegs.forEach(s => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(s.w, 2.5, s.d), wallMat);
+      m.position.set(s.x, 1.25, s.z);
+      m.castShadow = true; m.receiveShadow = true;
+      scene.add(m);
+    });
+
+    // 2) Plaza ring — reads as designed center (scale with fountain)
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(DESIGN.plazaR - 0.35, DESIGN.plazaR + 0.35, 48),
+      new THREE.MeshStandardMaterial({ map: texStone, color: 0xb8c0c8, roughness: 0.9 })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(cx, 0.05, cz);
+    scene.add(ring);
+
+    // Cross streets on cobble (align with world roads)
+    const streetMat = new THREE.MeshStandardMaterial({ map: texDirt, color: 0xc4b59a, roughness: 0.95 });
+    [
+      { x: 0, z: 40, w: 4.2, h: 28 },  // N–S spine
+      { x: 0, z: 40, w: 26, h: 4.2 }   // E–W spine
+    ].forEach(s => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), streetMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(s.x, 0.045, s.z);
+      scene.add(m);
+    });
+
+    // 3) Primary landmark — fountain on axis crossing
+    const fGroup = new THREE.Group();
+    const fount = cloneAsset('fountain', DESIGN.fountainScale);
+    if (fount) fGroup.add(fount);
+    else {
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.7, 16), wallMat);
+      basin.position.y = 0.35; fGroup.add(basin);
+    }
+    fGroup.position.set(cx, 0, cz);
+    scene.add(fGroup);
+    addObstacle(cx, cz, 2.2);
+    registerWorldLabel('Healing Fountain', '', new THREE.Vector3(cx, 3.6, cz), null);
+
+    // 4) Quest board — north axis, between fountain & gate (setback from both)
+    const qbG = new THREE.Group();
+    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.2), trunkMat); postL.position.set(-1.0, 1.15, 0); qbG.add(postL);
+    const postR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.2), trunkMat); postR.position.set(1.0, 1.15, 0); qbG.add(postR);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.3, 0.14), new THREE.MeshStandardMaterial({ color: 0x92400e })); board.position.set(0, 1.7, 0); qbG.add(board);
+    qbG.position.set(0, 0, 32);
+    scene.add(qbG);
+    addObstacle(0, 32, 1.0);
+    registerWorldLabel('Frontier Atlas & Quests [Q]', '', new THREE.Vector3(0, 3.0, 32), () => openModal('quest-modal'));
+
+    // 5) Civic buildings on E–W axis — same distance from center, face plaza
+    // Forge west
+    const forgeG = new THREE.Group();
+    const fs = DESIGN.forgeScale;
+    placeTownPiece(forgeG, 'wall_wood_door', 0, 0, 0, -Math.PI / 2, fs);
+    placeTownPiece(forgeG, 'wall_wood_win', 0, 0, 0, Math.PI / 2, fs);
+    placeTownPiece(forgeG, 'wall_wood', 0, 0, 0, Math.PI, fs);
+    placeTownPiece(forgeG, 'wall_wood', 0, 0, 0, 0, fs);
+    placeTownPiece(forgeG, 'roof', 0, fs, 0, -Math.PI / 2, fs);
+    const fireGlow = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.6, 0.12), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    fireGlow.position.set(0, 0.9, fs * 0.42); forgeG.add(fireGlow);
+    animatedProps.push({ mesh: fireGlow, kind: 'flame', phase: 1.1 });
+    forgeG.position.set(-DESIGN.civicDist, 0, 40);
+    forgeG.rotation.y = Math.PI / 2; // door faces plaza (+X)
+    scene.add(forgeG);
+    addObstacle(-DESIGN.civicDist, 40, 2.4);
+    registerWorldLabel('🔨 โรงตีเหล็ก [C]', 'bg-orange-950/90 border-orange-400/70 text-orange-200', new THREE.Vector3(-DESIGN.civicDist, 4.2, 40), () => openModal('forge-modal'));
+
+    // Market east — stall row facing west into plaza
+    const mktG = new THREE.Group();
+    const stallN = cloneAsset('stall_g', DESIGN.stallScale);
+    const stallS = cloneAsset('stall_r', DESIGN.stallScale);
+    const stallMid = cloneAsset('stall', DESIGN.stallScale * 0.95);
+    if (stallN) { stallN.position.set(0.2, 0, -2.1); stallN.rotation.y = -Math.PI / 2; mktG.add(stallN); }
+    if (stallMid) { stallMid.position.set(0.2, 0, 0); stallMid.rotation.y = -Math.PI / 2; mktG.add(stallMid); }
+    if (stallS) { stallS.position.set(0.2, 0, 2.1); stallS.rotation.y = -Math.PI / 2; mktG.add(stallS); }
+    const lantern = cloneAsset('lantern', 1.7);
+    if (lantern) { lantern.position.set(-1.5, 0, 0); mktG.add(lantern); }
+    mktG.position.set(DESIGN.civicDist, 0, 40);
+    scene.add(mktG);
+    addObstacle(DESIGN.civicDist, 40, 2.6);
+    registerWorldLabel('KUB Grand Exchange [B]', '', new THREE.Vector3(DESIGN.civicDist, 4.2, 40), () => openModal('mkt-modal'));
+
+    // 6) Residential belt — south + NW/NE corners (fill wall band, keep plaza clear)
+    buildTudorHouse(-10.5, 51.2, Math.PI, false, DESIGN.houseScale);
+    buildTudorHouse(10.5, 51.2, Math.PI, true, DESIGN.houseScale);
+    buildTudorHouse(-12.2, 30.5, Math.PI * 0.5, true, DESIGN.houseScale * 0.92);  // NW faces east
+    buildTudorHouse(12.2, 30.5, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92); // NE faces west
+
+    // Gate hedges — small, only flanking gates (not clutter)
+    [[-4.8, 25.2], [4.8, 25.2], [-4.8, 54.5], [4.8, 54.5]].forEach(([x, z], i) => {
+      const h = cloneAsset('hedge', 1.8);
+      if (h) { h.position.set(x, 0, z); scene.add(h); }
+    });
+
+    // 7) Outside landmark — windmill on SE approach (off cobble, readable silhouette)
+    const wm = cloneAsset('windmill', 2.9);
+    if (wm) {
+      wm.position.set(26, 0, 58);
+      wm.rotation.y = -0.55;
+      scene.add(wm);
+      addObstacle(26, 58, 2.5);
+    }
+
+    // 8) Tree frame OUTSIDE walls — allees along road axes only
+    // East road (town → meadow) both sides
+    plantAllee(20, 40, 36, 40, 4, 0.95, 4.5, 'x');
+    plantAllee(20, 40, 36, 40, 4, 0.95, -4.5, 'x');
+    // West road toward ruins
+    plantAllee(-20, 40, -36, 40, 4, 0.95, 4.5, 'x');
+    plantAllee(-20, 40, -36, 40, 4, 0.95, -4.5, 'x');
+    // North road toward wilds
+    plantAllee(0, 20, 0, 6, 3, 1.0, 4.2, 'z');
+    plantAllee(0, 20, 0, 6, 3, 1.0, -4.2, 'z');
+    // Soft corners outside towers (1 each)
+    [[-22, 22], [22, 22], [-22, 58], [22, 52]].forEach(([x, z], i) => {
+      buildStylizedTree(x, z, 1.0, i === 1, i + 20, i);
+    });
+  }
+
+  // --- Emerald Meadow — clearings + grove belts ---
+  function buildEmeraldMeadow() {
+    // Road corridor from east gate must stay open
+    const onRoad = (x, z) => (x >= 17 && x <= 38 && Math.abs(z - 40) < 4.0);
+
+    // North grove (behind camp A) — arc opening toward road/camp
+    const groveN = [
+      [42, 54], [48, 56], [54, 54], [58, 50], [56, 46], [50, 48], [44, 50]
+    ];
+    groveN.forEach(([x, z], i) => {
+      if (onRoad(x, z)) return;
+      buildStylizedTree(x, z, 1.0, i % 4 === 0, i, i * 0.4);
+    });
+
+    // South grove (behind camp B)
+    const groveS = [
+      [42, 12], [48, 8], [54, 10], [58, 16], [54, 22], [48, 20], [42, 16]
+    ];
+    groveS.forEach(([x, z], i) => {
+      if (onRoad(x, z)) return;
+      buildStylizedTree(x, z, 0.95, false, i + 8, i * 0.5);
+    });
+
+    // Far east backdrop belt (parallax depth)
+    for (let i = 0; i < 5; i++) {
+      buildStylizedTree(62, 18 + i * 7, 1.1, i % 2 === 0, i + 16, i);
+    }
+
+    // Camps in clearings — same recipe, mirrored composition
+    const camps = [
+      { x: 46, z: 40, rot: Math.PI },      // north camp, open to west/road
+      { x: 46, z: 18, rot: 0 }             // south camp
+    ];
+    camps.forEach((c, ci) => {
+      const tent = cloneAsset(ci === 0 ? 'tent' : 'tent_sm', 2.8);
+      if (tent) {
+        tent.position.set(c.x + 2.0, 0, c.z);
+        tent.rotation.y = c.rot;
+        scene.add(tent);
+      }
+      addObstacle(c.x + 2.0, c.z, 1.9);
+      const fire = cloneAsset('campfire', 2.0);
+      if (fire) {
+        fire.position.set(c.x, 0, c.z);
+        scene.add(fire);
+        animatedProps.push({ mesh: fire, kind: 'flame', phase: ci + 1 });
+      }
+      for (let i = -2; i <= 2; i++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.9, 6), trunkMat);
+        log.position.set(c.x - 3.4, 0.95, c.z + i * 0.65);
+        scene.add(log);
+      }
+      addObstacle(c.x - 3.4, c.z, 1.4);
+      spawnTreasureChest(c.x + 0.3, c.z + (ci === 0 ? 2.4 : -2.4), 55, false);
+      plantRock(c.x + 3.2, c.z - 1.8, 2.2, ci, 0.3);
+    });
+
+    // Wood nodes in grove edges (readable farm spots)
+    [[40, 52], [52, 52], [40, 14], [52, 14], [58, 34]].forEach(([nx, nz]) => spawnResourceNode('wood', nx, nz));
+  }
+
+  // --- Whispering Ruins — ritual geometry ---
+  function buildWhisperingRuins() {
+    const ruinStone = new THREE.MeshStandardMaterial({ map: texStone, color: 0x94a3b8, roughness: 0.88 });
+    const cx = -42, cz = 18;
+    const pillarR = 12;
+    const treeR = 21;
+
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      const px = cx + Math.cos(ang) * pillarR;
+      const pz = cz + Math.sin(ang) * pillarR;
+      const hScale = 2.8 + (i % 3) * 0.35;
+      const colM = cloneAsset('pillar', hScale);
+      if (colM) {
+        colM.position.set(px, 0, pz);
+        colM.rotation.y = ang;
+        scene.add(colM);
+      } else {
+        const h = 3.2 + (i % 3) * 1.0;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, h, 8), ruinStone);
+        col.position.set(px, h / 2, pz); scene.add(col);
+      }
+      addObstacle(px, pz, 0.8);
+    }
+
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.05, 5.8, 6), ruinStone);
+    obelisk.position.set(cx, 2.9, cz); scene.add(obelisk);
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.9, 0),
+      new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.9 })
+    );
+    crystal.position.set(cx, 6.6, cz);
+    scene.add(crystal);
+    animatedProps.push({ mesh: crystal, kind: 'float', baseY: 6.6, phase: 1.0 });
+    addObstacle(cx, cz, 1.2);
+
+    // Trees only on outer arc — leave east approach (toward town) open
+    for (let i = 0; i < 9; i++) {
+      const ang = -Math.PI * 0.15 + (i / 8) * Math.PI * 1.3; // west-heavy arc
+      const x = cx + Math.cos(ang) * treeR;
+      const z = cz + Math.sin(ang) * treeR;
+      if (x > -30) continue;
+      buildStylizedTree(x, z, 1.05, i % 5 === 0, i + 30, ang);
+    }
+    [[-54, 26], [-55, 10], [-48, 32]].forEach(([x, z], i) => plantRock(x, z, 2.8, i, i * 0.4));
+
+    [[-34, 22], [-50, 22], [-48, 10], [-34, 12]].forEach(([nx, nz]) => spawnResourceNode('rune', nx, nz));
+    spawnTreasureChest(cx, cz - 5.5, 75, false);
+  }
+
+  // --- Ironcrag Mines — rim cliffs, clear quarry floor ---
+  function buildIroncragMines() {
+    const cliffMat = new THREE.MeshStandardMaterial({ map: texStone, color: 0x5b6470, roughness: 0.95, flatShading: true });
+    // Horseshoe rim: north wall then east wall (opens west toward road/bridge)
+    const rim = [
+      [24, -54, 4.8], [32, -58, 5.4], [42, -60, 5.8], [52, -56, 5.6],
+      [60, -48, 5.2], [64, -36, 4.8], [64, -24, 4.4], [60, -12, 4.0]
+    ];
+    rim.forEach(([x, z, s], i) => {
+      const rock = plantRock(x, z, s, i, i * 0.3);
+      if (!rock) {
+        const r = new THREE.Mesh(new THREE.DodecahedronGeometry(s * 0.65, 0), cliffMat);
+        r.position.set(x, s * 0.35, z); scene.add(r);
+        addObstacle(x, z, s * 0.45);
+      }
+    });
+
+    // Shaft focal at back (NE), facing approach from SW
+    const shaft = new THREE.Group();
+    const darkOpening = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.4, 2.0), new THREE.MeshBasicMaterial({ color: 0x09090b }));
+    darkOpening.position.set(0, 1.7, 0); shaft.add(darkOpening);
+    [-2.2, 2.2].forEach(bx => {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.0, 0.45), trunkMat);
+      beam.position.set(bx, 2.0, 1.0); shaft.add(beam);
+    });
+    const topBeam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, 0.55), trunkMat);
+    topBeam.position.set(0, 3.9, 1.0); shaft.add(topBeam);
+    const cartM = cloneAsset('cart', 1.8);
+    if (cartM) { cartM.position.set(0, 0, 3.0); shaft.add(cartM); }
+    shaft.position.set(48, 0, -46);
+    shaft.rotation.y = -0.35;
+    scene.add(shaft);
+    addObstacle(48, -46, 2.8);
+
+    // Ore nodes in open floor grid (readable spacing)
+    [[28, -28], [36, -34], [44, -28], [32, -40]].forEach(([nx, nz]) => spawnResourceNode('iron', nx, nz));
+    [[50, -36], [54, -22], [40, -22]].forEach(([nx, nz]) => spawnResourceNode('mythril', nx, nz));
+  }
+
+  // --- Tier 4: Wyvern Sanctum (Far North Volcanic Crater) ---
+  function buildWyvernSanctum() {
+    const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.75, flatShading: true });
+    for (let i = 0; i < 9; i++) {
+      const ang = (i / 9) * Math.PI * 2;
+      const sx = -14 + Math.cos(ang) * 21;
+      const sz = -45 + Math.sin(ang) * 21;
+      if (sz > -28 && Math.abs(sx + 10) < 7) continue; // Keep bridge entrance open
+      const h = 4.5 + (i % 3) * 2.2;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(1.8, h, 5), obsidianMat);
+      spire.position.set(sx, h / 2, sz); spire.castShadow = true;
+      scene.add(spire);
+      addObstacle(sx, sz, 1.5);
+    }
+
+    // Summoning Altar in Center (-14, -45)
+    const altar = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 3.3, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
+    altar.add(ring);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 1.4, 6), obsidianMat);
+    ped.position.y = 0.7; ped.castShadow = true; altar.add(ped);
+    const sigil = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.75, 0),
+      new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0xe11d48, emissiveIntensity: 0.9 })
+    );
+    sigil.position.y = 2.4; altar.add(sigil);
+    animatedProps.push({ mesh: sigil, kind: 'float', baseY: 2.4, phase: 0.5 });
+    altar.position.set(-14, 0, -45);
+    scene.add(altar);
+    addObstacle(-14, -45, 1.5);
+    registerWorldLabel('Wyvern Altar · Summon Boss', '', new THREE.Vector3(-14, 3.8, -45), () => trySummonBoss());
+  }
+
+  // --- Resource Nodes & Treasure Chests ---
+  function spawnResourceNode(kind, x, z, isEvent = false) {
+    const g = new THREE.Group();
+    let maxHp = 45;
+    if (kind === 'wood') {
+      maxHp = 40;
+      const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.8, 7), trunkMat);
+      stump.position.y = 0.4; stump.castShadow = true; g.add(stump);
+      const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.6, 7), trunkMat);
+      log1.rotation.z = Math.PI / 2; log1.position.set(0.3, 0.95, 0.25); g.add(log1);
+    } else if (kind === 'iron') {
+      maxHp = 65;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, flatShading: true }));
+      rock.position.y = 0.85; rock.castShadow = true; g.add(rock);
+    } else if (kind === 'rune') {
+      maxHp = 60;
+      const mat = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x0891b2, emissiveIntensity: 0.7, flatShading: true });
+      const c1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), mat); c1.position.y = 1.0; c1.scale.set(0.7, 1.4, 0.7); g.add(c1);
+      const c2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mat); c2.position.set(0.55, 0.65, 0.3); g.add(c2);
+    } else if (kind === 'mythril') {
+      maxHp = isEvent ? 55 : 80;
+      const base = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), new THREE.MeshStandardMaterial({ color: 0x334155, flatShading: true }));
+      base.position.y = 0.6; g.add(base);
+      const crystalMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0284c7, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.2, flatShading: true });
+      for (let i = 0; i < 3; i++) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.45, 5), crystalMat);
+        sp.position.set((i - 1) * 0.42, 1.25, (i % 2) * 0.25);
+        sp.rotation.z = (i - 1) * 0.28;
+        g.add(sp);
+      }
+    }
+    g.position.set(x, 0, z);
+    scene.add(g);
+    const node = { id: uid(), kind, x, z, hp: maxHp, maxHp, mesh: g, alive: true, respawn: 0, isEvent };
+    resourceNodes.push(node);
+    return node;
+  }
+
+  function spawnTreasureChest(x, z, goldAmount, isEvent = false) {
+    const g = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.75, 0.9), new THREE.MeshStandardMaterial({ color: isEvent ? 0xd97706 : 0x78350f, roughness: 0.7 }));
+    box.position.y = 0.38; box.castShadow = true; g.add(box);
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 0.94), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7 }));
+    trim.position.y = 0.68; g.add(trim);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.32, 0.9), new THREE.MeshStandardMaterial({ color: isEvent ? 0xf59e0b : 0x92400e }));
+    lid.position.y = 0.92; g.add(lid);
+    g.position.set(x, 0, z);
+    scene.add(g);
+    const chest = { id: uid(), x, z, mesh: g, lid, opened: false, respawn: 0, gold: goldAmount, isEvent };
+    treasureChests.push(chest);
+    return chest;
+  }
+
+  // =========================================================================
+  // 7. ARTICULATED 3D PLAYER RANGER, MONSTERS, PROJECTILES & PARTICLES
+  // =========================================================================
+  const playerGroup = new THREE.Group();
+  let playerBowMesh = null;
+  let playerCapeMesh = null;
+  let playerLegL = null, playerLegR = null;
+  let playerMixer = null;
+  let playerActions = {};
+  let playerAnimState = '';
+  let playerAnimIdleDelay = 0;
+
+  function setPlayerAnim(name) {
+    if (!playerActions[name] || playerAnimState === name) return;
+    // Avoid idle↔walk spam on rapid key taps (causes visible bob / “camera shake”)
+    if (name === 'idle' && (playerAnimState === 'walk' || playerAnimState === 'sprint')) {
+      if (playerAnimIdleDelay < 0.14) return;
+    }
+    const next = playerActions[name];
+    const prev = playerActions[playerAnimState];
+    if (prev) prev.fadeOut(0.08);
+    next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.08).play();
+    playerAnimState = name;
+    playerAnimIdleDelay = 0;
+  }
+
+  function snapCamFollow() {
+    camFollow.copy(playerGroup.position);
+    camFollowReady = true;
+  }
+
+  function buildPlayerMesh() {
+    while (playerGroup.children.length) playerGroup.remove(playerGroup.children[0]);
+    playerLegL = playerLegR = playerCapeMesh = null;
+    playerMixer = null;
+    playerActions = {};
+    playerAnimState = '';
+
+    const packed = cloneChar('player');
+    if (packed) {
+      const model = packed.root;
+      model.scale.setScalar(2.4);
+      playerGroup.add(model);
+
+      const bowPack = cloneChar('bow');
+      if (bowPack) {
+        playerBowMesh = bowPack.root;
+        playerBowMesh.scale.setScalar(2.4);
+        playerBowMesh.position.set(0.55, 0.95, 0.4);
+        playerBowMesh.rotation.set(0, 0.2, -0.15);
+        playerGroup.add(playerBowMesh);
+      }
+
+      playerMixer = new THREE.AnimationMixer(model);
+      packed.animations.forEach((clip) => {
+        playerActions[clip.name] = playerMixer.clipAction(clip);
+      });
+      if (playerActions.idle) setPlayerAnim('idle');
+      else if (playerActions.static) setPlayerAnim('static');
+    } else {
+      // Fallback primitives if chars failed to load
+      const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.75 });
+      playerLegL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.32), leatherMat);
+      playerLegL.position.set(-0.22, 0.38, 0); playerGroup.add(playerLegL);
+      playerLegR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.32), leatherMat);
+      playerLegR.position.set(0.22, 0.38, 0); playerGroup.add(playerLegR);
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.05, 8), tunicMat);
+      torso.position.y = 1.25; playerGroup.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), skinMat);
+      head.position.y = 2.05; playerGroup.add(head);
+      playerBowMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(0.62, 0.075, 6, 12, Math.PI * 1.05),
+        new THREE.MeshStandardMaterial({ color: state.equipped.bowColor, roughness: 0.45, metalness: 0.3 })
+      );
+      playerBowMesh.position.set(0.48, 1.35, 0.48);
+      playerBowMesh.rotation.y = Math.PI / 2;
+      playerBowMesh.rotation.z = -Math.PI / 2;
+      playerGroup.add(playerBowMesh);
+    }
+
+    playerGroup.position.set(0, 0, 42);
+    scene.add(playerGroup);
+  }
+
+  function updatePlayerBowVisual() {
+    if (!playerBowMesh) return;
+    playerBowMesh.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m) => {
+        if (m.color) m.color.setHex(state.equipped.bowColor || 0x92400e);
+        if (m.emissive) {
+          m.emissive.setHex(state.equipped.rarity === 'mythic' ? 0xd97706 : state.equipped.rarity === 'epic' ? 0x0284c7 : 0x000000);
+          m.emissiveIntensity = 0.45;
+        }
+      });
+    });
+  }
+
+  // --- Enemies ---
+  const enemies = [];
+  const projectiles = [];
+  const enemyProjectiles = [];
+  const aoeWarnings = []; // { x, z, r, timer, maxTimer, dmg, mesh }
+  const particles = [];
+
+  function createEnemyMesh(type) {
+    const g = new THREE.Group();
+    const charKey = ({
+      goblin: 'goblin',
+      chieftain: 'chieftain',
+      moss_golem: 'golem',
+      stone_golem: 'golem'
+    })[type];
+
+    if (charKey) {
+      const packed = cloneChar(charKey);
+      if (packed) {
+        const model = packed.root;
+        const scale = type === 'chieftain' ? 2.9 : (type.includes('golem') ? 3.1 : 2.25);
+        model.scale.setScalar(scale);
+        if (type === 'goblin' || type === 'moss_golem') {
+          model.traverse((o) => {
+            if (!o.isMesh || !o.material) return;
+            const wasArray = Array.isArray(o.material);
+            const src = wasArray ? o.material : [o.material];
+            const mapped = src.map((m) => {
+              const c = m.clone();
+              if (c.color) {
+                if (type === 'goblin') c.color.offsetHSL(0.22, 0.35, -0.05);
+                else c.color.setHex(0x3f625c);
+              }
+              return c;
+            });
+            o.material = wasArray ? mapped : mapped[0];
+          });
+        }
+        g.add(model);
+        if (packed.animations && packed.animations.length) {
+          const mixer = new THREE.AnimationMixer(model);
+          const idle = THREE.AnimationClip.findByName(packed.animations, 'idle')
+            || THREE.AnimationClip.findByName(packed.animations, 'static')
+            || packed.animations[0];
+          if (idle) mixer.clipAction(idle).play();
+          g.userData.mixer = mixer;
+        }
+        if (type === 'chieftain') {
+          const sword = cloneChar('sword');
+          if (sword) {
+            sword.root.scale.setScalar(2.6);
+            sword.root.position.set(0.55, 0.9, 0.25);
+            g.add(sword.root);
+          }
+        }
+      }
+    } else if (type === 'wyvern') {
+      const scaleMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.55, flatShading: true });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.45 });
+      const body = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.4, 7), scaleMat);
+      body.rotation.x = Math.PI / 2; body.position.y = 2.8; body.castShadow = true; g.add(body);
+      const chest = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 8), bellyMat);
+      chest.position.set(0, 2.5, 1.2); g.add(chest);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 2.0), scaleMat);
+      head.position.set(0, 3.6, 2.7); head.castShadow = true; g.add(head);
+      [-0.5, 0.5].forEach(hx => {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.3, 5), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
+        horn.position.set(hx, 4.3, 2.2); horn.rotation.x = -0.5; g.add(horn);
+      });
+      const wingL = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 2.2), scaleMat);
+      wingL.position.set(-2.6, 3.4, 0.2); wingL.name = 'wingL'; wingL.castShadow = true; g.add(wingL);
+      const wingR = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 2.2), scaleMat);
+      wingR.position.set(2.6, 3.4, 0.2); wingR.name = 'wingR'; wingR.castShadow = true; g.add(wingR);
+    }
+
+    if (type !== 'wyvern') {
+      const barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.2), new THREE.MeshBasicMaterial({ color: 0x09090b, side: THREE.DoubleSide }));
+      barBg.position.y = type === 'chieftain' ? 3.1 : type.includes('golem') ? 3.3 : 2.55;
+      barBg.rotation.x = -0.7;
+      g.add(barBg);
+      const barFill = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.14), new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }));
+      barFill.position.set(0, barBg.position.y, 0.02);
+      barFill.rotation.x = -0.7;
+      barFill.name = 'hpFill';
+      g.add(barFill);
+    }
+    return g;
+  }
+
+  function spawnEnemy(type, x, z, homeX, homeZ) {
+    const cfg = {
+      goblin:      { name: 'Goblin Scout',     hp: 65,  dmg: 9,  speed: 5.0, xp: 32, gold: 18, r: 0.9,  range: 18 },
+      chieftain:   { name: 'Goblin Chieftain', hp: 220, dmg: 16, speed: 4.5, xp: 95, gold: 55, r: 1.35, range: 20 },
+      moss_golem:  { name: 'Moss Golem',       hp: 155, dmg: 15, speed: 3.6, xp: 68, gold: 34, r: 1.35, range: 19 },
+      stone_golem: { name: 'Ironcrag Golem',   hp: 250, dmg: 22, speed: 3.4, xp: 105, gold: 52, r: 1.45, range: 20 },
+      wyvern:      { name: 'ELDER WYVERN',     hp: 1050, dmg: 30, speed: 5.6, xp: 420, gold: 220, r: 2.6, range: 36 }
+    }[type];
+    const mesh = createEnemyMesh(type);
+    mesh.position.set(x, 0, z);
+    scene.add(mesh);
+    const e = {
+      id: uid(), type, name: cfg.name,
+      x, z, homeX: homeX ?? x, homeZ: homeZ ?? z,
+      hp: cfg.hp, maxHp: cfg.hp, dmg: cfg.dmg, speed: cfg.speed,
+      xp: cfg.xp, gold: cfg.gold, r: cfg.r, range: cfg.range,
+      atkCd: 0.8, specialCd: 3.5, mesh
+    };
+    enemies.push(e);
+    if (type === 'wyvern') state.bossActive = e;
+    return e;
+  }
+
+  function populateFrontierEnemies() {
+    // Meadow Goblin Camps
+    spawnEnemy('goblin', 38, 44); spawnEnemy('goblin', 46, 38); spawnEnemy('goblin', 40, 32);
+    spawnEnemy('goblin', 38, 18); spawnEnemy('goblin', 46, 14);
+    spawnEnemy('chieftain', 45, 42);
+    // Whispering Ruins
+    spawnEnemy('moss_golem', -36, 22); spawnEnemy('moss_golem', -48, 20); spawnEnemy('moss_golem', -40, 10);
+    // Ironcrag Mines
+    spawnEnemy('stone_golem', 34, -28); spawnEnemy('stone_golem', 48, -34); spawnEnemy('stone_golem', 44, -20);
+  }
+
+  // =========================================================================
+  // 8. DYNAMIC WORLD EVENT: MYTHRIL METEOR RUSH
+  // =========================================================================
+  function triggerMythrilMeteorEvent() {
+    if (state.activeEvent) return;
+    const spots = [
+      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 34, z: 28 },
+      { zoneId: 2, name: 'โบราณสถานตะวันตก', x: -32, z: 26 },
+      { zoneId: 3, name: 'เหมือง Ironcrag', x: 32, z: -28 }
+    ];
+    const spot = spots[Math.floor(Math.random() * spots.length)];
+
+    // Sky Light Pillar
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 2.4, 48, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
+    );
+    beam.position.set(spot.x, 24, spot.z);
+    scene.add(beam);
+
+    const nodes = [
+      spawnResourceNode('mythril', spot.x - 2.2, spot.z + 1.5, true),
+      spawnResourceNode('mythril', spot.x + 2.2, spot.z - 1.2, true)
+    ];
+    const chest = spawnTreasureChest(spot.x, spot.z, 110, true);
+    spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z);
+
+    state.activeEvent = { ...spot, timeLeft: 45, beamMesh: beam, nodes, chest };
+    pushFeed(`☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! รีบไปขุดแร่ ⛓️ Tradable!`, 'text-sky-300');
+    playSfx('boss');
+    updateHUD();
+  }
+
+  function clearWorldEvent() {
+    if (!state.activeEvent) return;
+    scene.remove(state.activeEvent.beamMesh);
+    state.activeEvent.nodes.forEach(n => {
+      scene.remove(n.mesh);
+      const idx = resourceNodes.indexOf(n);
+      if (idx >= 0) resourceNodes.splice(idx, 1);
+    });
+    if (state.activeEvent.chest) {
+      scene.remove(state.activeEvent.chest.mesh);
+      const idx = treasureChests.indexOf(state.activeEvent.chest);
+      if (idx >= 0) treasureChests.splice(idx, 1);
+    }
+    state.activeEvent = null;
+    state.eventTimer = 50;
+    updateHUD();
+  }
+
+  // =========================================================================
+  // 9. COMBAT, HARVESTING, PARTICLES & FLOATING TEXT
+  // =========================================================================
+  function spawnParticles(x, y, z, colorHex, count = 8) {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22);
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      scene.add(m);
+      particles.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * 8,
+        vy: 3 + Math.random() * 5,
+        vz: (Math.random() - 0.5) * 8,
+        life: 0.45 + Math.random() * 0.25
+      });
+    }
+  }
+
+  function spawnFloatingText(worldX, worldY, worldZ, text, colorClass = 'text-amber-300') {
+    const v = new THREE.Vector3(worldX, worldY, worldZ).project(camera);
+    if (v.z > 1) return;
+    const sx = (v.x * 0.5 + 0.5) * window.innerWidth;
+    const sy = (-v.y * 0.5 + 0.5) * window.innerHeight;
+    const el = document.createElement('div');
+    el.className = `dmg-float text-xs ${colorClass}`;
+    el.textContent = text;
+    el.style.left = `${sx}px`;
+    el.style.top = `${sy}px`;
+    document.getElementById('world-ui-layer').appendChild(el);
+    let t = 0;
+    const step = () => {
+      t += 0.032;
+      el.style.top = `${sy - t * 38}px`;
+      el.style.opacity = `${Math.max(0, 1 - t)}`;
+      if (t < 1) requestAnimationFrame(step);
+      else el.remove();
+    };
+    requestAnimationFrame(step);
+  }
+
+  function pushFeed(msg, colorClass = 'text-[#e6dccb]') {
+    const wrap = document.getElementById('feed-ticker');
+    const div = document.createElement('div');
+    div.className = `fade-up px-2.5 py-1 text-[11px] font-medium leading-snug bg-gradient-to-r from-[#12100e]/85 via-[#12100e]/60 to-transparent border-l-2 border-[#b89862]/60 ${colorClass}`;
+    div.textContent = msg;
+    wrap.prepend(div);
+    while (wrap.children.length > 4) wrap.lastChild.remove();
+    setTimeout(() => { div.style.opacity = '0'; div.style.transition = 'opacity 0.35s'; setTimeout(() => div.remove(), 350); }, 5500);
+  }
+
+  function fireArrow() {
+    const dx = aimPoint.x - playerGroup.position.x;
+    const dz = aimPoint.z - playerGroup.position.z;
+    const baseAngle = Math.atan2(dx, dz);
+    const count = state.equipped.multishot || 1;
+    const spread = count > 1 ? 0.14 : 0;
+
+    for (let i = 0; i < count; i++) {
+      const ang = baseAngle + (i - (count - 1) / 2) * spread;
+      const color = state.equipped.rarity === 'mythic' ? 0xf59e0b : state.equipped.rarity === 'epic' ? 0x38bdf8 : 0xfef08a;
+      const arrow = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
+        new THREE.MeshBasicMaterial({ color })
+      );
+      arrow.rotation.x = Math.PI / 2;
+      arrow.rotation.z = -ang;
+      arrow.position.set(playerGroup.position.x + Math.sin(ang) * 0.9, 1.35, playerGroup.position.z + Math.cos(ang) * 0.9);
+      scene.add(arrow);
+      projectiles.push({
+        mesh: arrow,
+        vx: Math.sin(ang) * 34,
+        vz: Math.cos(ang) * 34,
+        life: 0.95
+      });
+    }
+    playSfx('shoot');
+  }
+
+  function gainXp(amount) {
+    state.xp += amount;
+    while (state.xp >= state.xpNext) {
+      state.xp -= state.xpNext;
+      state.level += 1;
+      state.xpNext = Math.round(state.xpNext * 1.45);
+      state.maxHp += 20;
+      state.hp = state.maxHp;
+      state.statPts += 2;
+      playSfx('levelup');
+      spawnParticles(playerGroup.position.x, 1.5, playerGroup.position.z, 0xfbbf24, 16);
+      pushFeed(`🎉 LEVEL UP! ขึ้นเลเวล ${state.level} (+20 Max HP, +2 Stat Points)`, 'text-amber-300 font-bold');
+    }
+    updateHUD();
+  }
+
+  function advanceQuest(key, amount = 1) {
+    state.questCounts[key] = (state.questCounts[key] || 0) + amount;
+    updateHUD();
+  }
+
+  function handleEnemyKill(e) {
+    spawnParticles(e.x, 1.2, e.z, 0xef4444, 14);
+    state.gold += e.gold;
+    gainXp(e.xp);
+    spawnFloatingText(e.x, 2.2, e.z, `+${e.gold} G  +${e.xp} XP`, 'text-amber-300');
+
+    // Strict Scarcity Drop Logic
+    if (e.type === 'goblin' || e.type === 'chieftain') {
+      advanceQuest('goblinKills', 1);
+      const woodGain = e.type === 'chieftain' ? 2 : 1;
+      state.mats.wood += woodGain;
+      if (e.type === 'chieftain') {
+        state.mats.iron += 1;
+        pushFeed(`⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron (🔒 Soulbound)`, 'text-emerald-300');
+      }
+    } else if (e.type === 'moss_golem') {
+      state.mats.rune += 1;
+      advanceQuest('runesMined', 1);
+      pushFeed(`🔮 โกเล็มมอสดรอป Runestone +1 (🔒 Soulbound ใช้คราฟต์)`, 'text-cyan-300');
+    } else if (e.type === 'stone_golem') {
+      state.mats.iron += 2;
+      if (Math.random() < 0.30) {
+        state.mats.mythril += 1;
+        advanceQuest('mythrilMined', 1);
+        pushFeed(`💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 (⛓️ TRADABLE!)`, 'text-sky-300 font-bold');
+      }
+    } else if (e.type === 'wyvern') {
+      state.bossActive = null;
+      state.mats.core += 1;
+      advanceQuest('bossKills', 1);
+      playSfx('levelup');
+      pushFeed(`🔥 โค่น World Boss Elder Wyvern! รับ Dragonheart Core (⛓️ TRADABLE!)`, 'text-amber-300 font-bold');
+      if (Math.random() < 0.35) {
+        state.inventory.push({
+          uid: uid(), name: '🔥 Sunforged Dragonbow (MYTHIC)', kind: 'weapon', rarity: 'mythic',
+          tradable: true, baseAtk: 90, baseCrit: 0.40, plus: 0, bowColor: 0xf59e0b, multishot: 2
+        });
+        pushFeed(`🌟 JACKPOT! บอสดรอป Sunforged Dragonbow (MYTHIC • ⛓️ TRADABLE) เข้ากระเป๋า!`, 'text-amber-200 font-bold');
+      }
+    }
+
+    // Remove & schedule respawn for normal mobs
+    scene.remove(e.mesh);
+    const idx = enemies.indexOf(e);
+    if (idx >= 0) enemies.splice(idx, 1);
+    if (e.type !== 'wyvern') {
+      setTimeout(() => {
+        if (enemies.length < 18) spawnEnemy(e.type, e.homeX + (Math.random() - 0.5) * 4, e.homeZ + (Math.random() - 0.5) * 4, e.homeX, e.homeZ);
+      }, 11000);
+    }
+    updateHUD();
+  }
+
+  function handleNodeHarvest(n) {
+    n.alive = false;
+    n.mesh.visible = false;
+    n.respawn = n.isEvent ? 999 : 16;
+    spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : n.kind === 'rune' ? 0x22d3ee : 0xa16207, 12);
+    playSfx('loot');
+
+    if (n.kind === 'wood') {
+      state.mats.wood += 2; gainXp(16);
+      spawnFloatingText(n.x, 1.8, n.z, '+2 🪵 Wood', 'text-emerald-300');
+    } else if (n.kind === 'iron') {
+      state.mats.iron += 2; gainXp(24);
+      spawnFloatingText(n.x, 1.8, n.z, '+2 🪨 Iron', 'text-stone-200');
+    } else if (n.kind === 'rune') {
+      state.mats.rune += 1; gainXp(30);
+      advanceQuest('runesMined', 1);
+      spawnFloatingText(n.x, 1.8, n.z, '+1 🔮 Runestone', 'text-cyan-300');
+    } else if (n.kind === 'mythril') {
+      state.mats.mythril += 1; gainXp(45);
+      advanceQuest('mythrilMined', 1);
+      spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril (⛓️ TRADABLE)', 'text-sky-300');
+      pushFeed('💎 ขุดได้ Mythril Ore (⛓️ Tradable) — เอาไปคราฟต์หรือขายในตลาด KUB [B] ได้เลย!', 'text-sky-300');
+    }
+    updateHUD();
+  }
+
+  function trySummonBoss() {
+    if (state.bossActive) {
+      pushFeed('🔥 Elder Wyvern อยู่ในสนามแล้ว!', 'text-rose-300');
+      return;
+    }
+    if (state.mats.seal < 1) {
+      pushFeed('🔑 ต้องใช้ 1 Boss Seal! ไปคราฟต์ได้ที่โรงตีเหล็ก [C] หรือทำเควส #5', 'text-amber-300');
+      return;
+    }
+    state.mats.seal -= 1;
+    spawnEnemy('wyvern', -14, -49, -14, -45);
+    playSfx('boss');
+    pushFeed('🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!', 'text-rose-300 font-bold');
+    updateHUD();
+  }
+
+  // =========================================================================
+  // 10. RPG WINDOWS: FORGE, CHARACTER & PACK, KUB EXCHANGE, INTERACTIVE ATLAS
+  // =========================================================================
+  let selectedMapZoneId = 0;
+  let mapDrawerTab = 'region'; // 'region' | 'quests'
+  let mapLayers = { resources: true, enemies: true, waypoints: true };
+
+  function openModal(id) {
+    ['forge-modal', 'inv-modal', 'mkt-modal', 'quest-modal'].forEach(m => {
+      document.getElementById(m).classList.toggle('hidden', m !== id);
+    });
+    state.paused = true;
+    if (id === 'forge-modal') renderForgeModal();
+    if (id === 'inv-modal') renderInvModal();
+    if (id === 'mkt-modal') renderMarketModal();
+    if (id === 'quest-modal') {
+      selectedMapZoneId = getZoneAt(playerGroup.position.x, playerGroup.position.z).id;
+      renderQuestModal();
+    }
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function closeAllModals() {
+    ['forge-modal', 'inv-modal', 'mkt-modal', 'quest-modal'].forEach(m => document.getElementById(m).classList.add('hidden'));
+    state.paused = false;
+  }
+
+  function renderCostChip(label, need, have) {
+    const ok = have >= need;
+    return `<span class="px-1.5 py-0.5 rounded-sm border font-mono-code text-[10px] ${ok ? 'border-[#b89862]/30 bg-[#1f1b16] text-[#e6dccb]' : 'border-[#b92b27]/45 bg-[#291414] text-[#e5989b]'}">${label} ${need}</span>`;
+  }
+
+  function renderForgeModal() {
+    document.getElementById('forge-gold').textContent = `${state.gold} G`;
+    document.getElementById('forge-wood').textContent = state.mats.wood;
+    document.getElementById('forge-iron').textContent = state.mats.iron;
+    document.getElementById('forge-rune').textContent = state.mats.rune;
+    document.getElementById('forge-mythril').textContent = state.mats.mythril;
+    document.getElementById('forge-core').textContent = state.mats.core;
+    document.getElementById('forge-luk').textContent = state.stats.luk;
+
+    const w = state.equipped;
+    const enhIron = 2 + w.plus;
+    const enhGold = 40 + w.plus * 30;
+    document.getElementById('forge-cur-wpn').textContent = `${w.name} (+${w.plus}) · ATK ${getPlayerAtk()}`;
+    const btn = document.getElementById('forge-enhance-btn');
+    if (w.plus >= 5) {
+      document.getElementById('forge-enh-desc').textContent = 'อาวุธชิ้นนี้ตีบวกเต็มขั้น +5 แล้ว';
+      btn.disabled = true;
+    } else {
+      const canEnh = state.mats.iron >= enhIron && state.gold >= enhGold;
+      document.getElementById('forge-enh-desc').textContent = `ขั้น +${w.plus + 1}: ATK +6 · ต้องใช้ Iron ${enhIron}, Gold ${enhGold} G`;
+      btn.disabled = !canEnh;
+    }
+
+    const grid = document.getElementById('forge-recipes-grid');
+    grid.innerHTML = FORGE_RECIPES.map(r => {
+      const st = RARITY_STYLE[r.rarity];
+      const chips = [];
+      if (r.cost.gold) chips.push(renderCostChip('Gold', r.cost.gold, state.gold));
+      if (r.cost.wood) chips.push(renderCostChip('Timber', r.cost.wood, state.mats.wood));
+      if (r.cost.iron) chips.push(renderCostChip('Iron', r.cost.iron, state.mats.iron));
+      if (r.cost.rune) chips.push(renderCostChip('Rune', r.cost.rune, state.mats.rune));
+      if (r.cost.mythril) chips.push(renderCostChip('Mythril', r.cost.mythril, state.mats.mythril));
+      if (r.cost.core) chips.push(renderCostChip('Core', r.cost.core, state.mats.core));
+      const can = state.gold >= r.cost.gold && state.mats.wood >= r.cost.wood && state.mats.iron >= r.cost.iron && state.mats.rune >= r.cost.rune && state.mats.mythril >= r.cost.mythril && state.mats.core >= r.cost.core;
+      return `
+        <div class="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-left: 3px solid ${st.hex}">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold ${st.text}">${r.name}</span>
+              <span class="font-mono-code text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded-sm border ${r.tradable ? 'border-[#2ea875]/55 bg-[#12261e] text-[#7ee2b4]' : 'border-[#78716c]/40 bg-[#1f1c19] text-[#a89b86]'}">${r.tradable ? 'Tradable · KUB' : 'Soulbound'}</span>
+            </div>
+            <p class="text-[11px] text-[#b8ab96]">${r.desc}</p>
+            <div class="flex flex-wrap gap-1 pt-0.5">${chips.join('')}</div>
+          </div>
+          <button type="button" data-craft="${r.id}" class="craft-recipe-btn shrink-0 px-4 py-2 text-[11px] font-bold ${can ? 'rpg-btn-brass' : 'rpg-btn-iron'}" ${can ? '' : 'disabled'}>
+            ${can ? 'หลอมไอเทม' : 'วัตถุดิบไม่พอ'}
+          </button>
+        </div>
+      `;
+    }).join('');
+
+    grid.querySelectorAll('.craft-recipe-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const r = FORGE_RECIPES.find(x => x.id === b.dataset.craft);
+        if (!r) return;
+        state.gold -= r.cost.gold; state.mats.wood -= r.cost.wood; state.mats.iron -= r.cost.iron;
+        state.mats.rune -= r.cost.rune; state.mats.mythril -= r.cost.mythril; state.mats.core -= r.cost.core;
+        playSfx('forge');
+        if (r.type === 'seal') {
+          state.mats.seal += 1;
+          pushFeed('คราฟต์ Boss Summoning Seal สำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ', 'text-[#fca5a5]');
+        } else {
+          const bonusAtk = Math.random() < (0.15 + state.stats.luk * 0.04) ? 5 : 0;
+          const item = {
+            uid: uid(), name: bonusAtk ? `${r.name} [Fine]` : r.name, kind: 'weapon', rarity: r.rarity,
+            tradable: r.tradable, baseAtk: r.baseAtk + bonusAtk, baseCrit: r.baseCrit, plus: 0,
+            bowColor: r.bowColor, multishot: r.multishot || 1
+          };
+          state.inventory.push(item);
+          pushFeed(`หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) เก็บเข้ากระเป๋าแล้ว`, 'text-[#7ee2b4] font-semibold');
+        }
+        updateHUD();
+        renderForgeModal();
+      });
+    });
+  }
+
+  document.getElementById('forge-enhance-btn').addEventListener('click', () => {
+    const w = state.equipped;
+    if (w.plus >= 5) return;
+    const enhIron = 2 + w.plus;
+    const enhGold = 40 + w.plus * 30;
+    if (state.mats.iron < enhIron || state.gold < enhGold) {
+      pushFeed(`วัตถุดิบไม่พอ: ต้องใช้ Iron ${enhIron} และ Gold ${enhGold} G`, 'text-[#e5989b]');
+      return;
+    }
+    state.mats.iron -= enhIron;
+    state.gold -= enhGold;
+    w.plus += 1;
+    advanceQuest('enhances', 1);
+    playSfx('forge');
+    pushFeed(`ตีบวก ${w.name} เป็น +${w.plus} สำเร็จ (ATK ${getPlayerAtk()})`, 'text-[#f3d48c] font-semibold');
+    updateHUD();
+    renderForgeModal();
+  });
+
+  function renderInvModal() {
+    const grid = document.getElementById('inv-grid');
+    const eq = state.equipped;
+    const eqSt = RARITY_STYLE[eq.rarity] || RARITY_STYLE.common;
+    const eqTotalAtk = eq.baseAtk + eq.plus * 6;
+
+    const leftPane = `
+      <div class="md:col-span-5 p-4 space-y-4 bg-[#161310]">
+        <!-- Hero Sheet -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-display text-xs font-bold tracking-[0.14em] text-[#cfa969] uppercase">${state.playerName}</span>
+            <span class="font-mono-code text-[11px] text-[#e7c986]">LV ${state.level}</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5 text-center">
+            ${['str', 'agi', 'luk'].map(k => `
+              <div class="rpg-slot py-2 px-1.5">
+                <div class="font-mono-code text-[9px] uppercase text-[#9e9384]">${k}</div>
+                <div class="font-mono-code text-sm font-bold text-[#f3ead8]">${state.stats[k]}</div>
+                ${state.statPts > 0 ? `<button type="button" data-inv-stat="${k}" class="inv-stat-btn mt-1 rpg-btn-brass px-2 py-0.5 text-[9px] font-bold">+1</button>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Equipped Slot -->
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#a89b86] font-bold">Equipped Weapon</div>
+          <div class="rpg-slot p-3" style="border-left: 3px solid ${eqSt.hex}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold ${eqSt.text}">${eq.name}${eq.plus ? ` +${eq.plus}` : ''}</span>
+              <span class="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm border border-[#b89862]/45 text-[#e7c986]">Equipped</span>
+            </div>
+            <div class="font-mono-code text-[11px] text-[#c8bba6] mt-1">
+              Total ATK ${getPlayerAtk()} · CRIT ${Math.round(getPlayerCrit()*100)}% · ${eq.tradable ? 'Tradable' : 'Soulbound'}
+            </div>
+          </div>
+        </div>
+
+        <!-- Pouch Materials -->
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#a89b86] font-bold">Materials Pouch</div>
+          <div class="space-y-1.5 text-[11px]">
+            <div class="rpg-slot px-3 py-2 flex items-center justify-between">
+              <span class="text-[#c8bba6]">Timber / Iron / Rune <span class="text-[#8a7f70] text-[10px]">(Soulbound)</span></span>
+              <span class="font-mono-code text-[#e6dccb]">${state.mats.wood} · ${state.mats.iron} · ${state.mats.rune}</span>
+            </div>
+            <div class="rpg-slot px-3 py-2 flex items-center justify-between" style="border-left: 2px solid #38bdf8">
+              <div>
+                <div class="font-semibold text-[#93c5fd]">Mythril Ore ×${state.mats.mythril}</div>
+                <div class="text-[9.5px] text-[#7ee2b4]">Tradable on KUB Exchange</div>
+              </div>
+              ${state.mats.mythril > 0 ? `<button type="button" id="inv-go-mkt-btn" class="rpg-btn-brass px-2.5 py-1 text-[10px] font-bold">ขาย KUB</button>` : `<span class="font-mono-code text-[10px] text-[#78716c]">0</span>`}
+            </div>
+            <div class="rpg-slot px-3 py-2 flex items-center justify-between" style="border-left: 2px solid #f59e0b">
+              <div>
+                <div class="font-semibold text-[#fcd34d]">Dragonheart Core ×${state.mats.core}</div>
+                <div class="text-[9.5px] text-[#7ee2b4]">Mythic Boss Drop · Tradable</div>
+              </div>
+              ${state.mats.core > 0 ? `<button type="button" id="inv-go-mkt-btn2" class="rpg-btn-brass px-2.5 py-1 text-[10px] font-bold">ขาย KUB</button>` : `<span class="font-mono-code text-[10px] text-[#78716c]">0</span>`}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const invCards = state.inventory.length ? state.inventory.map(item => {
+      const st = RARITY_STYLE[item.rarity] || RARITY_STYLE.common;
+      const itemAtk = item.baseAtk + item.plus * 6;
+      const delta = itemAtk - eqTotalAtk;
+      const deltaBadge = delta > 0
+        ? `<span class="font-mono-code text-[10px] text-[#7ee2b4]">+${delta} ATK</span>`
+        : delta < 0
+          ? `<span class="font-mono-code text-[10px] text-[#e5989b]">${delta} ATK</span>`
+          : `<span class="font-mono-code text-[10px] text-[#9e9384]">= ATK</span>`;
+      return `
+        <div class="rpg-slot p-3 flex flex-col justify-between gap-2.5" style="border-left: 3px solid ${st.hex}">
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold ${st.text}">${item.name}${item.plus ? ` +${item.plus}` : ''}</span>
+              <span class="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm border ${item.tradable ? 'border-[#2ea875]/50 text-[#7ee2b4]' : 'border-[#78716c]/40 text-[#9e9384]'}">${item.tradable ? 'Tradable' : 'Soulbound'}</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] font-mono-code text-[#c8bba6] mt-1">
+              <span>ATK ${itemAtk}</span> · <span>CRIT ${Math.round(item.baseCrit * 100)}%</span> · ${deltaBadge}
+            </div>
+          </div>
+          <div class="flex gap-1.5">
+            <button type="button" data-equip="${item.uid}" class="equip-item-btn flex-1 rpg-btn-iron py-1.5 text-[11px] font-semibold">สวมใส่</button>
+            ${item.tradable ? `<button type="button" data-sell-mkt="${item.uid}" class="quick-mkt-btn flex-1 rpg-btn-brass py-1.5 text-[11px] font-bold">ลงขายตลาด KUB</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('') : `<div class="rpg-slot p-6 text-center text-xs text-[#9e9384]">ยังไม่มีอาวุธสำรองในกระเป๋า — หลอมอาวุธใหม่ได้ที่โรงตีเหล็ก [C] หรือซื้อจากตลาด KUB [B]</div>`;
+
+    const rightPane = `
+      <div class="md:col-span-7 p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">Backpack Gear (${state.inventory.length})</span>
+          <span class="text-[10px] text-[#9e9384]">เปรียบเทียบค่าพลังกับอาวุธที่ใส่อยู่อัตโนมัติ</span>
+        </div>
+        <div class="space-y-2">${invCards}</div>
+      </div>
+    `;
+
+    grid.innerHTML = leftPane + rightPane;
+
+    grid.querySelectorAll('.inv-stat-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        if (state.statPts <= 0) return;
+        state.statPts -= 1;
+        state.stats[b.dataset.invStat] += 1;
+        playSfx('loot');
+        updateHUD();
+        renderInvModal();
+      });
+    });
+    grid.querySelectorAll('#inv-go-mkt-btn, #inv-go-mkt-btn2').forEach(b => b.addEventListener('click', () => { state.marketTab = 'sell'; openModal('mkt-modal'); }));
+    grid.querySelectorAll('.equip-item-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const idx = state.inventory.findIndex(x => x.uid === b.dataset.equip);
+        if (idx < 0) return;
+        const old = state.equipped;
+        state.equipped = state.inventory[idx];
+        state.inventory.splice(idx, 1);
+        state.inventory.push(old);
+        updatePlayerBowVisual();
+        playSfx('loot');
+        pushFeed(`สวมใส่ ${state.equipped.name} แล้ว (ATK ${getPlayerAtk()})`, 'text-[#8ecae6]');
+        updateHUD();
+        renderInvModal();
+      });
+    });
+    grid.querySelectorAll('.quick-mkt-btn').forEach(b => {
+      b.addEventListener('click', () => { state.marketTab = 'sell'; openModal('mkt-modal'); });
+    });
+  }
+
+  function renderMarketModal() {
+    document.getElementById('mkt-kub-bal').textContent = `${state.kub.toFixed(1)} KUB`;
+    document.getElementById('mkt-mine-count').textContent = state.marketListings.filter(l => l.isMine).length;
+    document.querySelectorAll('.mkt-tab-btn').forEach(btn => {
+      const active = btn.dataset.mktTab === state.marketTab;
+      btn.className = `mkt-tab-btn px-3 py-1.5 text-xs font-semibold transition ${active ? 'rpg-btn-brass' : 'rpg-btn-iron'}`;
+    });
+
+    const body = document.getElementById('mkt-body');
+    if (state.marketTab === 'buy') {
+      const list = state.marketListings.filter(l => !l.isMine);
+      if (!list.length) {
+        body.innerHTML = `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีรายการรับซื้อในตลาดขณะนี้</div>`;
+        return;
+      }
+      body.innerHTML = `
+        <div class="border border-[#b89862]/25 rounded-sm overflow-hidden">
+          <div class="hidden sm:grid grid-cols-12 gap-2 px-3.5 py-2 bg-[#14110e] border-b border-[#b89862]/20 text-[10px] font-display uppercase tracking-wider text-[#9e9384]">
+            <div class="col-span-6">Item &amp; Specs</div>
+            <div class="col-span-2">Seller</div>
+            <div class="col-span-2 text-right">Price</div>
+            <div class="col-span-2 text-right">Action</div>
+          </div>
+          <div class="divide-y divide-[#b89862]/15">
+            ${list.map(l => {
+              const st = RARITY_STYLE[l.rarity] || RARITY_STYLE.rare;
+              return `
+                <div class="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 px-3.5 py-2.5 bg-[#181511] hover:bg-[#201c17] transition" style="border-left: 3px solid ${st.hex}">
+                  <div class="sm:col-span-6 min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-bold ${st.text} truncate">${l.name}</span>
+                      <span class="font-mono-code text-[9px] uppercase text-[#9e9384]">${st.label}</span>
+                    </div>
+                    <div class="text-[10.5px] text-[#a89b86] truncate mt-0.5">${l.desc}</div>
+                  </div>
+                  <div class="sm:col-span-2 font-mono-code text-[11px] text-[#b8ab96]">${l.seller}</div>
+                  <div class="sm:col-span-2 sm:text-right font-mono-code text-xs font-bold text-[#7ee2b4]">${l.price.toFixed(1)} KUB</div>
+                  <div class="sm:col-span-2 sm:text-right">
+                    <button type="button" data-buy="${l.id}" class="buy-mkt-btn rpg-btn-brass w-full sm:w-auto px-3.5 py-1.5 text-[11px] font-bold">ซื้อทันที</button>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      body.querySelectorAll('.buy-mkt-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const idx = state.marketListings.findIndex(x => x.id === b.dataset.buy);
+          if (idx < 0) return;
+          const item = state.marketListings[idx];
+          if (state.kub < item.price) { pushFeed('ยอด KUB ไม่พอซื้อรายการนี้', 'text-[#e5989b]'); return; }
+          state.kub -= item.price;
+          if (item.kind === 'mat') state.mats[item.matKey] += 1;
+          else state.inventory.push({ uid: uid(), name: item.name, kind: 'weapon', rarity: item.rarity, tradable: true, baseAtk: item.baseAtk, baseCrit: item.baseCrit, plus: item.plus || 0, bowColor: item.bowColor || 0x38bdf8, multishot: item.multishot || 1 });
+          state.marketListings.splice(idx, 1);
+          playSfx('coin');
+          pushFeed(`ซื้อ ${item.name} สำเร็จ (-${item.price.toFixed(1)} KUB)`, 'text-[#7ee2b4] font-semibold');
+          updateHUD(); renderMarketModal();
+        });
+      });
+    } else if (state.marketTab === 'sell') {
+      const sellables = [];
+      if (state.mats.mythril > 0) sellables.push({ kind: 'mat', matKey: 'mythril', name: 'Mythril Ore (1 ก้อน)', rarity: 'rare', suggest: 12.0, desc: 'แร่หายากจากเหมือง Ironcrag' });
+      if (state.mats.core > 0) sellables.push({ kind: 'mat', matKey: 'core', name: 'Dragonheart Core (1 ชิ้น)', rarity: 'mythic', suggest: 65.0, desc: 'วัตถุดิบจาก World Boss' });
+      state.inventory.filter(x => x.tradable).forEach(w => {
+        sellables.push({ kind: 'weapon', uid: w.uid, name: `${w.name}${w.plus ? ` +${w.plus}` : ''}`, rarity: w.rarity, suggest: w.rarity === 'mythic' ? 95.0 : w.rarity === 'epic' ? 52.0 : 25.0, desc: `ATK ${w.baseAtk + w.plus * 6} · CRIT ${Math.round(w.baseCrit * 100)}%`, weapon: w });
+      });
+
+      const foot = `<div class="text-[11px] text-[#a89b86] mb-3">ขายได้เฉพาะไอเทมหายาก <span class="text-[#7ee2b4] font-semibold">Tradable</span> (Mythril, อาวุธคราฟต์ Masterwork+ และของบอส) — วัตถุดิบทั่วไปเป็น Soulbound</div>`;
+      if (!sellables.length) {
+        body.innerHTML = foot + `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีไอเทม Tradable ในกระเป๋า — ขุด Mythril ที่เหมือง Ironcrag หรือหลอมอาวุธที่โรงตีเหล็ก [C]</div>`;
+        return;
+      }
+      body.innerHTML = foot + `<div class="space-y-2">${sellables.map((s, i) => {
+        const st = RARITY_STYLE[s.rarity] || RARITY_STYLE.rare;
+        return `
+          <div class="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style="border-left: 3px solid ${st.hex}">
+            <div>
+              <div class="text-xs font-bold ${st.text}">${s.name}</div>
+              <div class="text-[10.5px] text-[#9e9384] mt-0.5">${s.desc} · ราคากลาง ~${s.suggest.toFixed(1)} KUB</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <input type="number" min="1" step="0.5" value="${s.suggest.toFixed(1)}" id="sell-price-${i}" class="w-24 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none" />
+              <span class="font-mono-code text-[11px] text-[#9e9384]">KUB</span>
+              <button type="button" data-sell-idx="${i}" class="list-item-btn rpg-btn-brass px-4 py-1.5 text-xs font-bold">ลงขาย</button>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`;
+
+      body.querySelectorAll('.list-item-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const idx = Number(b.dataset.sellIdx);
+          const s = sellables[idx];
+          const price = Math.max(1, parseFloat(document.getElementById(`sell-price-${idx}`).value) || s.suggest);
+          if (s.kind === 'mat') {
+            if (state.mats[s.matKey] < 1) return;
+            state.mats[s.matKey] -= 1;
+            state.marketListings.unshift({ id: uid(), seller: state.playerName, name: s.name, kind: 'mat', matKey: s.matKey, rarity: s.rarity, price, suggest: s.suggest, isMine: true, desc: s.desc });
+          } else {
+            const wi = state.inventory.findIndex(x => x.uid === s.uid);
+            if (wi < 0) return;
+            const w = state.inventory.splice(wi, 1)[0];
+            state.marketListings.unshift({ id: uid(), seller: state.playerName, name: s.name, kind: 'weapon', rarity: w.rarity, baseAtk: w.baseAtk, baseCrit: w.baseCrit, plus: w.plus, bowColor: w.bowColor, multishot: w.multishot, price, suggest: s.suggest, isMine: true, desc: s.desc });
+          }
+          advanceQuest('marketListed', 1);
+          playSfx('coin');
+          pushFeed(`ตั้งขาย ${s.name} ราคา ${price.toFixed(1)} KUB บนตลาดแล้ว`, 'text-[#7ee2b4]');
+          state.marketTab = 'mine';
+          updateHUD(); renderMarketModal();
+        });
+      });
+    } else {
+      const mine = state.marketListings.filter(l => l.isMine);
+      body.innerHTML = mine.length ? `<div class="space-y-2">${mine.map(l => `
+        <div class="rpg-slot p-3 flex items-center justify-between gap-2" style="border-left: 3px solid #2ea875">
+          <div>
+            <div class="text-xs font-bold text-[#f3ead8]">${l.name}</div>
+            <div class="text-[10.5px] text-[#7ee2b4] font-mono-code mt-0.5">ตั้งขาย ${l.price.toFixed(1)} KUB · Escrow 2% เมื่อขายออก</div>
+          </div>
+          <button type="button" data-cancel="${l.id}" class="cancel-mkt-btn rpg-btn-iron px-3 py-1.5 text-[11px] font-semibold text-[#e5989b]">ยกเลิกรายการ</button>
+        </div>
+      `).join('')}</div>` : `<div class="rpg-slot p-8 text-center text-xs text-[#9e9384]">ยังไม่มีรายการที่ตั้งขายอยู่</div>`;
+
+      body.querySelectorAll('.cancel-mkt-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          const idx = state.marketListings.findIndex(x => x.id === b.dataset.cancel);
+          if (idx < 0) return;
+          const l = state.marketListings.splice(idx, 1)[0];
+          if (l.kind === 'mat') state.mats[l.matKey] += 1;
+          else state.inventory.push({ uid: uid(), name: l.name, kind: 'weapon', rarity: l.rarity, tradable: true, baseAtk: l.baseAtk, baseCrit: l.baseCrit, plus: l.plus || 0, bowColor: l.bowColor || 0x38bdf8, multishot: l.multishot || 1 });
+          updateHUD(); renderMarketModal();
+        });
+      });
+    }
+  }
+
+  // --- INTERACTIVE CARTOGRAPHIC WORLD MAP RENDERER ---
+  function drawWorldMapCanvas(canvasEl, hoveredZoneId = -1) {
+    if (!canvasEl) return;
+    const ctx = canvasEl.getContext('2d');
+    const W = canvasEl.width, H = canvasEl.height;
+    const toX = (wx) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * W;
+    const toY = (wz) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * H;
+
+    // 1. Aged Parchment Base
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.1, W * 0.5, H * 0.5, W * 0.72);
+    bgGrad.addColorStop(0, '#d7c5a0');
+    bgGrad.addColorStop(0.68, '#bfa97e');
+    bgGrad.addColorStop(1, '#8c744e');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Hand-tinted Watercolor Biome Washes
+    ctx.save();
+    // Emerald Meadow (East / Center-South)
+    ctx.fillStyle = 'rgba(72, 114, 62, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(toX(30), toY(28), 165, 130, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Whispering Ruins (West)
+    ctx.fillStyle = 'rgba(54, 108, 104, 0.30)';
+    ctx.beginPath();
+    ctx.ellipse(toX(-42), toY(18), 115, 135, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ironcrag Mines (North-East)
+    ctx.fillStyle = 'rgba(78, 92, 106, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(toX(40), toY(-32), 125, 110, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wyvern Sanctum (North-West Volcanic)
+    ctx.fillStyle = 'rgba(116, 48, 46, 0.36)';
+    ctx.beginPath();
+    ctx.ellipse(toX(-24), toY(-44), 135, 95, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 3. Subtle Cartographic Grid Lines
+    ctx.strokeStyle = 'rgba(58, 42, 24, 0.12)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 6; i++) {
+      const p = (W / 6) * i;
+      ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
+    }
+
+    // 4. River & Stone Bridges
+    const rTop = toY(-19.5), rBot = toY(-12.5);
+    ctx.fillStyle = 'rgba(58, 112, 132, 0.72)';
+    ctx.beginPath();
+    ctx.moveTo(0, rTop);
+    ctx.bezierCurveTo(W * 0.3, rTop - 5, W * 0.7, rTop + 5, W, rTop - 2);
+    ctx.lineTo(W, rBot + 2);
+    ctx.bezierCurveTo(W * 0.7, rBot + 5, W * 0.3, rBot - 4, 0, rBot);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(38, 68, 82, 0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Bridges
+    ctx.fillStyle = '#c8b28b';
+    ctx.strokeStyle = '#3d2c19';
+    ctx.lineWidth = 1.5;
+    [toX(-10), toX(28)].forEach(bx => {
+      ctx.fillRect(bx - 10, rTop - 4, 20, (rBot - rTop) + 8);
+      ctx.strokeRect(bx - 10, rTop - 4, 20, (rBot - rTop) + 8);
+    });
+
+    // 5. Dotted Frontier Roads from Sunhaven
+    ctx.save();
+    ctx.setLineDash([4, 5]);
+    ctx.strokeStyle = 'rgba(72, 50, 26, 0.55)';
+    ctx.lineWidth = 2;
+    const hubX = toX(0), hubY = toY(40);
+    ZONES.slice(1).forEach(z => {
+      ctx.beginPath();
+      ctx.moveTo(hubX, hubY);
+      ctx.lineTo(toX(z.spawn.x), toY(z.spawn.z));
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // 6. Sunhaven Citadel Stone Walls Sketch
+    const cLeft = toX(-18), cRight = toX(18), cTop = toY(23), cBot = toY(57);
+    ctx.fillStyle = 'rgba(182, 154, 108, 0.65)';
+    ctx.fillRect(cLeft, cTop, cRight - cLeft, cBot - cTop);
+    ctx.strokeStyle = '#3f2e1c';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cLeft, cTop, cRight - cLeft, cBot - cTop);
+
+    // 7. Decorative Cartographic Icons (Peaks in Mines, Crater in Boss)
+    ctx.strokeStyle = 'rgba(54, 38, 22, 0.55)';
+    ctx.lineWidth = 1.4;
+    // Mountain chevrons in Ironcrag
+    [[34, -46], [48, -38], [52, -16], [28, -28]].forEach(([mx, mz]) => {
+      const px = toX(mx), py = toY(mz);
+      ctx.beginPath(); ctx.moveTo(px - 8, py + 5); ctx.lineTo(px, py - 7); ctx.lineTo(px + 8, py + 5); ctx.stroke();
+    });
+    // Volcanic crater rings in Wyvern Sanctum
+    const vx = toX(-14), vy = toY(-45);
+    ctx.strokeStyle = 'rgba(130, 32, 28, 0.6)';
+    ctx.beginPath(); ctx.arc(vx, vy, 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(vx, vy, 12, 0, Math.PI * 2); ctx.stroke();
+
+    // 8. Resource Nodes Layer
+    if (mapLayers.resources) {
+      resourceNodes.forEach(n => {
+        if (!n.alive) return;
+        if (n.kind === 'mythril' || n.kind === 'rune') {
+          const px = toX(n.x), py = toY(n.z);
+          ctx.fillStyle = n.kind === 'mythril' ? '#1d4ed8' : '#0e7490';
+          ctx.beginPath();
+          ctx.moveTo(px, py - 4); ctx.lineTo(px + 3.5, py); ctx.lineTo(px, py + 4); ctx.lineTo(px - 3.5, py);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 1; ctx.stroke();
+        }
+      });
+    }
+
+    // 9. Enemies Layer
+    if (mapLayers.enemies) {
+      enemies.forEach(e => {
+        const px = toX(e.x), py = toY(e.z);
+        ctx.fillStyle = e.type === 'wyvern' ? '#991b1b' : '#b91c1c';
+        ctx.beginPath();
+        ctx.arc(px, py, e.type === 'wyvern' ? 6 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        if (e.type === 'wyvern') {
+          ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+      });
+    }
+
+    // 10. World Event Beacon
+    if (state.activeEvent) {
+      const ex = toX(state.activeEvent.x), ey = toY(state.activeEvent.z);
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(ex, ey, 14, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.arc(ex, ey, 4.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 11. Active Quest Target Ring
+    const activeQ = QUEST_CHAIN[state.questIndex];
+    if (activeQ) {
+      const qz = ZONES[activeQ.zoneId];
+      if (qz) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(toX(qz.spawn.x), toY(qz.spawn.z), 20, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // 12. Interactive Waypoint Pins & Region Labels
+    if (mapLayers.waypoints) {
+      ZONES.forEach(z => {
+        const px = toX(z.spawn.x), py = toY(z.spawn.z);
+        const isSel = z.id === selectedMapZoneId;
+        const isHov = z.id === hoveredZoneId;
+
+        // Selection halo
+        if (isSel || isHov) {
+          ctx.strokeStyle = isSel ? '#78350f' : 'rgba(120, 53, 15, 0.5)';
+          ctx.lineWidth = isSel ? 2.5 : 1.5;
+          ctx.beginPath(); ctx.arc(px, py, 14, 0, Math.PI * 2); ctx.stroke();
+        }
+
+        // Diamond Waypoint Pin
+        ctx.fillStyle = isSel ? '#f59e0b' : '#261d14';
+        ctx.strokeStyle = isSel ? '#fef3c7' : '#d4b47c';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, py - 8); ctx.lineTo(px + 8, py); ctx.lineTo(px, py + 8); ctx.lineTo(px - 8, py);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+
+        // Inner dot
+        ctx.fillStyle = z.color;
+        ctx.beginPath(); ctx.arc(px, py, 2.8, 0, Math.PI * 2); ctx.fill();
+
+        // Region Cartographic Nameplate
+        ctx.font = '700 11px Cinzel, serif';
+        ctx.textAlign = 'center';
+        const label = z.name.toUpperCase();
+        const tw = ctx.measureText(label).width;
+        ctx.fillStyle = 'rgba(26, 20, 14, 0.82)';
+        ctx.fillRect(px - tw / 2 - 6, py + 12, tw + 12, 16);
+        ctx.strokeStyle = isSel ? '#e7c986' : 'rgba(184, 152, 98, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px - tw / 2 - 6, py + 12, tw + 12, 16);
+        ctx.fillStyle = isSel ? '#fde68a' : '#efe3cc';
+        ctx.fillText(label, px, py + 23.5);
+      });
+    }
+
+    // 13. Live Player Chevron Marker
+    const plX = toX(playerGroup.position.x), plY = toY(playerGroup.position.z);
+    ctx.save();
+    ctx.translate(plX, plY);
+    ctx.rotate(Math.atan2(Math.sin(playerGroup.rotation.y), -Math.cos(playerGroup.rotation.y)));
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#14110e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -8); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // 14. Corner Compass Rose Watermark
+    const rx = 44, ry = H - 44;
+    ctx.save();
+    ctx.translate(rx, ry);
+    ctx.strokeStyle = 'rgba(48, 34, 20, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(0, 24); ctx.moveTo(-24, 0); ctx.lineTo(24, 0); ctx.stroke();
+    ctx.fillStyle = '#3a2714';
+    ctx.font = '800 10px Cinzel, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', 0, -27);
+    ctx.restore();
+
+    // 15. Inner Ink Border
+    ctx.strokeStyle = 'rgba(48, 34, 20, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 6, W - 12, H - 12);
+  }
+
+  function renderQuestModal() {
+    const body = document.getElementById('quest-modal-body');
+    const selZ = ZONES[selectedMapZoneId] || ZONES[0];
+
+    body.innerHTML = `
+      <div class="grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">
+        <!-- Left: Interactive Parchment World Map -->
+        <div class="lg:col-span-7 p-4 bg-[#14110e] flex flex-col gap-2.5 border-b lg:border-b-0 lg:border-r border-[#b89862]/20">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+            <div class="flex items-center gap-2 text-[#c8bba6]">
+              <span class="font-display uppercase tracking-wider text-[#e7c986] font-bold">Frontier Cartography</span>
+              <span class="text-[#78716c]">·</span>
+              <span class="text-[#9e9384]">คลิกหมุดเพื่อเลือก · ดับเบิลคลิกเพื่อวาร์ป</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-layer="resources" class="map-layer-btn px-2 py-0.5 text-[10px] font-mono-code ${mapLayers.resources ? 'rpg-btn-brass font-bold' : 'rpg-btn-iron'}">Ores</button>
+              <button type="button" data-layer="enemies" class="map-layer-btn px-2 py-0.5 text-[10px] font-mono-code ${mapLayers.enemies ? 'rpg-btn-brass font-bold' : 'rpg-btn-iron'}">Hostiles</button>
+              <button type="button" data-layer="waypoints" class="map-layer-btn px-2 py-0.5 text-[10px] font-mono-code ${mapLayers.waypoints ? 'rpg-btn-brass font-bold' : 'rpg-btn-iron'}">Waypoints</button>
+            </div>
+          </div>
+
+          <div class="parchment-frame p-1.5 flex-1 flex items-center justify-center">
+            <canvas id="worldmap-canvas" width="560" height="480" class="w-full h-auto max-h-[450px] block cursor-pointer"></canvas>
+          </div>
+        </div>
+
+        <!-- Right: Region Inspector & Quest Chronicle Drawer -->
+        <div class="lg:col-span-5 flex flex-col bg-[#181511]">
+          <div class="flex border-b border-[#b89862]/20 bg-[#14110e]">
+            <button type="button" data-mtab="region" class="map-drawer-tab flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-bold ${mapDrawerTab === 'region' ? 'text-[#f2d69b] border-b-2 border-[#cfa969] bg-[#1c1813]' : 'text-[#9e9384] hover:text-[#e6dccb]'}">
+              Region &amp; Waypoint
+            </button>
+            <button type="button" data-mtab="quests" class="map-drawer-tab flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-bold ${mapDrawerTab === 'quests' ? 'text-[#f2d69b] border-b-2 border-[#cfa969] bg-[#1c1813]' : 'text-[#9e9384] hover:text-[#e6dccb]'}">
+              Quest Chronicle
+            </button>
+          </div>
+
+          <div class="p-4 flex-1 overflow-y-auto space-y-3">
+            ${mapDrawerTab === 'region' ? `
+              <!-- Selected Region Inspector -->
+              <div class="rpg-slot p-3.5 space-y-2.5" style="border-left: 3px solid ${selZ.color}">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="font-display text-sm font-bold tracking-wider uppercase" style="color:${selZ.color}">${selZ.name}</div>
+                    <div class="text-xs font-semibold text-[#f3ead8] mt-0.5">${selZ.th}</div>
+                  </div>
+                  <span class="font-mono-code text-[10px] px-2 py-0.5 rounded-sm bg-[#12100e] border border-[#b89862]/30 text-[#d6cbb8]">${selZ.tier}</span>
+                </div>
+                <p class="text-[11.5px] text-[#c8bba6] leading-relaxed">${selZ.desc}</p>
+                <div class="text-[10.5px] text-[#a89b86] pt-1 border-t border-[#b89862]/15">${selZ.hint}</div>
+                <button type="button" id="map-fast-travel-btn" data-qtp="${selZ.id}" class="rpg-btn-brass w-full py-2 text-xs font-extrabold tracking-wide uppercase">
+                  Fast Travel สู่ ${selZ.name}
+                </button>
+              </div>
+
+              <!-- Quick Waypoint Index -->
+              <div class="space-y-1.5">
+                <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#9e9384] font-bold">Discovered Waypoints (5)</div>
+                ${ZONES.map(z => `
+                  <button type="button" data-select-zone="${z.id}" class="map-zone-row w-full text-left px-3 py-2 rounded-sm border transition flex items-center justify-between ${z.id === selZ.id ? 'border-[#cfa969]/70 bg-[#241f18]' : 'border-[#b89862]/15 bg-[#14110e] hover:border-[#b89862]/45'}">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="w-2 h-2 rotate-45 shrink-0" style="background:${z.color}"></span>
+                      <span class="text-xs font-semibold text-[#efe8dc] truncate">${z.th}</span>
+                    </div>
+                    <span class="font-mono-code text-[9.5px] text-[#9e9384] shrink-0">${z.tier}</span>
+                  </button>
+                `).join('')}
+              </div>
+            ` : `
+              <!-- Quest Chronicle -->
+              <div class="space-y-2">
+                <div class="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">Main Frontier Chronicle</div>
+                ${QUEST_CHAIN.map((q, i) => {
+                  const done = i < state.questIndex;
+                  const active = i === state.questIndex;
+                  const cur = Math.min(q.target, state.questCounts[q.key] || 0);
+                  return `
+                    <div class="rpg-slot p-3 space-y-1 ${active ? 'border-[#cfa969]/80 bg-[#221c14]' : done ? 'opacity-60' : 'opacity-80'}">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11.5px] font-semibold ${active ? 'text-[#f5efe4]' : done ? 'text-[#7ee2b4] line-through' : 'text-[#b8ab96]'}">${i + 1}. ${q.title}</span>
+                        <span class="font-mono-code text-[10px] shrink-0 ${active ? 'text-[#f2d69b] font-bold' : done ? 'text-[#7ee2b4]' : 'text-[#8a7f70]'}">${done ? 'DONE' : `${cur}/${q.target}`}</span>
+                      </div>
+                      ${active ? `<div class="text-[10.5px] text-[#a89b86]">${q.hint}</div>` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      </div>
+    `;
+
+    const mapCanvas = document.getElementById('worldmap-canvas');
+    drawWorldMapCanvas(mapCanvas, -1);
+
+    // Interactive map canvas click / double-click / hover
+    function findZoneNearPointer(ev) {
+      const rect = mapCanvas.getBoundingClientRect();
+      const cx = ((ev.clientX - rect.left) / rect.width) * mapCanvas.width;
+      const cy = ((ev.clientY - rect.top) / rect.height) * mapCanvas.height;
+      let hit = -1, bestD = 32;
+      ZONES.forEach(z => {
+        const px = ((z.spawn.x + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.width;
+        const py = ((z.spawn.z + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.height;
+        const d = Math.hypot(cx - px, cy - py);
+        if (d < bestD) { bestD = d; hit = z.id; }
+      });
+      return hit;
+    }
+
+    mapCanvas.addEventListener('mousemove', (ev) => {
+      const hit = findZoneNearPointer(ev);
+      mapCanvas.style.cursor = hit >= 0 ? 'pointer' : 'crosshair';
+      drawWorldMapCanvas(mapCanvas, hit);
+    });
+    mapCanvas.addEventListener('click', (ev) => {
+      const hit = findZoneNearPointer(ev);
+      if (hit >= 0) {
+        selectedMapZoneId = hit;
+        mapDrawerTab = 'region';
+        renderQuestModal();
+      }
+    });
+    mapCanvas.addEventListener('dblclick', (ev) => {
+      const hit = findZoneNearPointer(ev);
+      if (hit >= 0) {
+        teleportToZone(hit);
+        closeAllModals();
+      }
+    });
+
+    body.querySelectorAll('.map-layer-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        mapLayers[b.dataset.layer] = !mapLayers[b.dataset.layer];
+        renderQuestModal();
+      });
+    });
+    body.querySelectorAll('.map-drawer-tab').forEach(b => {
+      b.addEventListener('click', () => {
+        mapDrawerTab = b.dataset.mtab;
+        renderQuestModal();
+      });
+    });
+    body.querySelectorAll('.map-zone-row').forEach(b => {
+      b.addEventListener('click', () => {
+        selectedMapZoneId = Number(b.dataset.selectZone);
+        renderQuestModal();
+      });
+    });
+    const ftBtn = document.getElementById('map-fast-travel-btn');
+    if (ftBtn) {
+      ftBtn.addEventListener('click', () => {
+        teleportToZone(Number(ftBtn.dataset.qtp));
+        closeAllModals();
+      });
+    }
+  }
+
+  // Live AI Buyers purchasing user's reasonably priced KUB listings every 8 seconds
+  setInterval(() => {
+    if (!state.started) return;
+    const mine = state.marketListings.filter(l => l.isMine);
+    if (!mine.length) return;
+    const item = mine[0];
+    const fair = (item.suggest || 20) * 1.35;
+    if (item.price <= fair && Math.random() < 0.65) {
+      const idx = state.marketListings.indexOf(item);
+      state.marketListings.splice(idx, 1);
+      const net = item.price * 0.98;
+      state.kub += net;
+      playSfx('coin');
+      pushFeed(`ขายออกแล้ว: ${item.name} รับสุทธิ +${net.toFixed(2)} KUB (หัก Escrow 2%)`, 'text-[#7ee2b4] font-semibold');
+      updateHUD();
+      if (!document.getElementById('mkt-modal').classList.contains('hidden')) renderMarketModal();
+    }
+  }, 8000);
+
+  // =========================================================================
+  // 11. HUD & CIRCULAR COMPASS MINIMAP RENDERING
+  // =========================================================================
+  const minimapCanvas = document.getElementById('minimap-canvas');
+  const mctx = minimapCanvas.getContext('2d');
+
+  function updateHUD() {
+    document.getElementById('hud-gold').textContent = `${state.gold} G`;
+    document.getElementById('hud-kub').textContent = `${state.kub.toFixed(1)} KUB`;
+    document.getElementById('hud-lv-badge').textContent = `${state.level}`;
+    const nameEl = document.getElementById('hud-player-name');
+    if (nameEl) nameEl.textContent = state.playerName;
+    document.getElementById('hud-xp-bar').style.width = `${Math.min(100, (state.xp / state.xpNext) * 100)}%`;
+    document.getElementById('hud-xp-text').textContent = `${state.xp}/${state.xpNext}`;
+    document.getElementById('hud-hp-text').textContent = `${Math.ceil(state.hp)} / ${state.maxHp}`;
+    document.getElementById('hud-hp-bar').style.width = `${Math.max(0, (state.hp / state.maxHp) * 100)}%`;
+    document.getElementById('hud-atk').textContent = getPlayerAtk();
+    document.getElementById('hud-crit').textContent = `${Math.round(getPlayerCrit() * 100)}%`;
+    document.getElementById('hud-weapon-name').textContent = `${state.equipped.name}${state.equipped.plus ? ` +${state.equipped.plus}` : ''}`;
+    document.getElementById('inv-count-badge').textContent = state.inventory.length;
+    document.getElementById('mat-wood').textContent = state.mats.wood;
+    document.getElementById('mat-iron').textContent = state.mats.iron;
+    document.getElementById('mat-rune').textContent = state.mats.rune;
+    document.getElementById('mat-mythril').textContent = state.mats.mythril;
+    document.getElementById('mat-seal').textContent = state.mats.seal;
+
+    // Stat points popup
+    const spBox = document.getElementById('stat-points-box');
+    spBox.classList.toggle('hidden', state.statPts <= 0);
+    document.getElementById('stat-pts-left').textContent = `${state.statPts} pts`;
+
+    // Active Quest HUD
+    const q = QUEST_CHAIN[state.questIndex];
+    const claimBtn = document.getElementById('quest-claim-btn');
+    if (q) {
+      const cur = Math.min(q.target, state.questCounts[q.key] || 0);
+      document.getElementById('quest-hud-title').textContent = q.title;
+      document.getElementById('quest-hud-prog').textContent = `${cur}/${q.target}`;
+      document.getElementById('quest-hud-bar').style.width = `${(cur / q.target) * 100}%`;
+      const rParts = [`+${q.rewardGold} G`, `+${q.rewardXp} XP`];
+      if (q.rewardKub) rParts.push(`+${q.rewardKub} KUB`);
+      if (q.rewardSeal) rParts.push(`+1 Boss Seal`);
+      document.getElementById('quest-hud-reward').textContent = `รางวัล: ${rParts.join(' · ')}`;
+      claimBtn.classList.toggle('hidden', cur < q.target);
+    } else {
+      document.getElementById('quest-hud-title').textContent = 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ';
+      document.getElementById('quest-hud-prog').textContent = 'DONE';
+      document.getElementById('quest-hud-bar').style.width = '100%';
+      document.getElementById('quest-hud-reward').textContent = 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB';
+      claimBtn.classList.add('hidden');
+    }
+
+    // World Event Banner
+    const evBanner = document.getElementById('world-event-banner');
+    if (state.activeEvent) {
+      evBanner.classList.remove('hidden');
+      document.getElementById('world-event-text').textContent = `MYTHRIL METEOR ตกที่${state.activeEvent.name}`;
+      document.getElementById('world-event-timer').textContent = `${Math.ceil(state.activeEvent.timeLeft)}s`;
+    } else {
+      evBanner.classList.add('hidden');
+    }
+
+    // Boss Bar
+    const bWrap = document.getElementById('boss-bar-wrap');
+    if (state.bossActive) {
+      bWrap.classList.remove('hidden');
+      document.getElementById('boss-hp-num').textContent = `${Math.ceil(state.bossActive.hp)} / ${state.bossActive.maxHp}`;
+      document.getElementById('boss-hp-fill').style.width = `${Math.max(0, (state.bossActive.hp / state.bossActive.maxHp) * 100)}%`;
+    } else {
+      bWrap.classList.add('hidden');
+    }
+  }
+
+  function drawMinimap() {
+    const w = minimapCanvas.width, h = minimapCanvas.height;
+    const toM = (val) => ((val + WORLD_HALF) / (WORLD_HALF * 2)) * w;
+
+    // Warm dark cartographic base
+    mctx.fillStyle = '#2d472c'; mctx.fillRect(0, 0, w, h); // Meadow
+    mctx.fillStyle = '#244544'; mctx.fillRect(0, toM(-22), toM(-16), toM(52) - toM(-22)); // Ruins
+    mctx.fillStyle = '#3d4752'; mctx.fillRect(toM(14), 0, w - toM(14), toM(4)); // Mines
+    mctx.fillStyle = '#3b2123'; mctx.fillRect(0, 0, toM(14), toM(-22)); // Boss Crater
+
+    // Sunhaven Citadel Walls
+    const cx = toM(-18), cy = toM(23), cw = toM(18) - cx, ch = toM(57) - cy;
+    mctx.fillStyle = '#735e3e'; mctx.fillRect(cx, cy, cw, ch);
+    mctx.strokeStyle = '#c8aa74'; mctx.lineWidth = 1.5; mctx.strokeRect(cx, cy, cw, ch);
+
+    // River & Bridges
+    mctx.fillStyle = '#2a6b8a';
+    mctx.fillRect(0, toM(-19.5), w, toM(-12.5) - toM(-19.5));
+    mctx.fillStyle = '#c9b18a';
+    mctx.fillRect(toM(-13), toM(-20), 6, 10);
+    mctx.fillRect(toM(25), toM(-20), 6, 10);
+
+    // Subtle radar crosshair rings
+    mctx.strokeStyle = 'rgba(212, 180, 124, 0.14)';
+    mctx.lineWidth = 1;
+    mctx.beginPath(); mctx.arc(w / 2, h / 2, w * 0.28, 0, Math.PI * 2); mctx.stroke();
+
+    // Mythril & Rune nodes
+    resourceNodes.forEach(n => {
+      if (!n.alive) return;
+      if (n.kind === 'mythril') { mctx.fillStyle = '#60a5fa'; mctx.fillRect(toM(n.x) - 2, toM(n.z) - 2, 4, 4); }
+      else if (n.kind === 'rune') { mctx.fillStyle = '#38bdf8'; mctx.fillRect(toM(n.x) - 1.5, toM(n.z) - 1.5, 3, 3); }
+    });
+
+    // Active Quest target pulse
+    const activeQ = QUEST_CHAIN[state.questIndex];
+    if (activeQ && ZONES[activeQ.zoneId]) {
+      const qz = ZONES[activeQ.zoneId];
+      mctx.strokeStyle = 'rgba(231, 201, 134, 0.8)';
+      mctx.lineWidth = 1.5;
+      mctx.beginPath();
+      mctx.arc(toM(qz.spawn.x), toM(qz.spawn.z), 5 + Math.sin(performance.now() * 0.006) * 2, 0, Math.PI * 2);
+      mctx.stroke();
+    }
+
+    // World Event pulsing beacon
+    if (state.activeEvent) {
+      mctx.strokeStyle = '#7dd3fc';
+      mctx.lineWidth = 2;
+      mctx.beginPath();
+      mctx.arc(toM(state.activeEvent.x), toM(state.activeEvent.z), 5 + Math.sin(performance.now() * 0.01) * 2.5, 0, Math.PI * 2);
+      mctx.stroke();
+    }
+
+    // Enemies
+    enemies.forEach(e => {
+      mctx.fillStyle = e.type === 'wyvern' ? '#fb7185' : e.type === 'chieftain' ? '#fb923c' : '#dc2626';
+      const sz = e.type === 'wyvern' ? 4.2 : 2.1;
+      mctx.beginPath(); mctx.arc(toM(e.x), toM(e.z), sz, 0, Math.PI * 2); mctx.fill();
+    });
+
+    // Player Directional Chevron
+    const px = toM(playerGroup.position.x), py = toM(playerGroup.position.z);
+    mctx.save();
+    mctx.translate(px, py);
+    mctx.rotate(Math.atan2(Math.sin(playerGroup.rotation.y), -Math.cos(playerGroup.rotation.y)));
+    mctx.fillStyle = '#ffffff';
+    mctx.strokeStyle = '#14110e';
+    mctx.lineWidth = 1.6;
+    mctx.beginPath();
+    mctx.moveTo(0, -5.5); mctx.lineTo(4.2, 4.2); mctx.lineTo(0, 2); mctx.lineTo(-4.2, 4.2);
+    mctx.closePath();
+    mctx.fill(); mctx.stroke();
+    mctx.restore();
+  }
+
+  // =========================================================================
+  // 12. INPUT HANDLING & TELEPORTS
+  // =========================================================================
+  const keys = {};
+  let mouseDown = false;
+
+  function teleportToZone(zoneId) {
+    const z = ZONES[zoneId];
+    if (!z) return;
+    playerGroup.position.set(z.spawn.x, 0, z.spawn.z);
+    snapCamFollow();
+    spawnParticles(z.spawn.x, 1.2, z.spawn.z, 0x38bdf8, 12);
+    playSfx('dash');
+    pushFeed(`⚡ วาร์ปสู่ ${z.th}`, 'text-amber-200');
+  }
+
+  function triggerDash() {
+    if (state.dashCd > 0 || state.paused || !state.started) return;
+    state.dashCd = state.dashMaxCd;
+    state.dashTime = 0.18;
+    state.invuln = 0.35;
+    playSfx('dash');
+    spawnParticles(playerGroup.position.x, 0.8, playerGroup.position.z, 0xfef08a, 8);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    keys[k] = true;
+    if (!state.started) return;
+    if (k === 'escape') closeAllModals();
+    else if (k === ' ') { e.preventDefault(); triggerDash(); }
+    else if (k === 'c') openModal('forge-modal');
+    else if (k === 'i') openModal('inv-modal');
+    else if (k === 'b') openModal('mkt-modal');
+    else if (k === 'q') openModal('quest-modal');
+    else if (k === 'm') toggleSound();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.key.toLowerCase()] = false; });
+
+  window.addEventListener('mousemove', (e) => {
+    mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  });
+  window.addEventListener('mousedown', (e) => { if (e.target === canvas) { initAudio(); mouseDown = true; } });
+  window.addEventListener('mouseup', () => { mouseDown = false; });
+  window.addEventListener('wheel', (e) => {
+    if (state.paused) return;
+    camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, camZoom + e.deltaY * 0.012));
+  }, { passive: true });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  function toggleSound() {
+    soundEnabled = !soundEnabled;
+    const btn = document.getElementById('sound-btn');
+    btn.innerHTML = `<i data-lucide="${soundEnabled ? 'volume-2' : 'volume-x'}" class="h-3.5 w-3.5"></i>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // Button bindings
+  document.getElementById('start-game-btn').addEventListener('click', () => {
+    initAudio();
+    const val = document.getElementById('player-name-input').value.trim();
+    if (val) state.playerName = val;
+    state.started = true;
+    document.getElementById('start-overlay').classList.add('hidden');
+    document.getElementById('game-hud').classList.remove('hidden');
+    playSfx('levelup');
+    pushFeed(`ยินดีต้อนรับ ${state.playerName} สู่ Sunhaven Citadel — ออกประตูตะวันออกเพื่อเริ่มเควสแรก`, 'text-[#f2d69b]');
+    updateHUD();
+  });
+
+  document.getElementById('minimap-trigger').addEventListener('click', () => openModal('quest-modal'));
+  ['forge-modal', 'inv-modal', 'mkt-modal', 'quest-modal'].forEach(id => {
+    document.getElementById(id).addEventListener('click', (e) => {
+      if (e.target.id === id) closeAllModals();
+    });
+  });
+
+  document.getElementById('open-forge-btn').addEventListener('click', () => openModal('forge-modal'));
+  document.getElementById('open-inv-btn').addEventListener('click', () => openModal('inv-modal'));
+  document.getElementById('slot-weapon-btn').addEventListener('click', () => openModal('inv-modal'));
+  document.getElementById('open-mkt-btn').addEventListener('click', () => openModal('mkt-modal'));
+  document.getElementById('open-quest-btn').addEventListener('click', () => openModal('quest-modal'));
+  document.getElementById('open-quest-mini-btn').addEventListener('click', () => openModal('quest-modal'));
+  document.getElementById('sound-btn').addEventListener('click', toggleSound);
+  document.getElementById('touch-dash-btn').addEventListener('click', triggerDash);
+  document.getElementById('auto-fire-btn').addEventListener('click', () => {
+    state.autoFire = !state.autoFire;
+    document.getElementById('auto-fire-state').textContent = state.autoFire ? 'AUTO' : 'CLICK';
+  });
+  document.getElementById('world-event-banner').addEventListener('click', () => {
+    if (state.activeEvent) teleportToZone(state.activeEvent.zoneId);
+  });
+
+  document.getElementById('quest-claim-btn').addEventListener('click', () => {
+    const q = QUEST_CHAIN[state.questIndex];
+    if (!q) return;
+    state.gold += q.rewardGold;
+    state.kub += q.rewardKub;
+    if (q.rewardSeal) state.mats.seal += q.rewardSeal;
+    state.questIndex += 1;
+    gainXp(q.rewardXp);
+    playSfx('levelup');
+    pushFeed(`🎁 รับรางวัลเควส "${q.title}" เรียบร้อย!`, 'text-emerald-300 font-bold');
+    updateHUD();
+  });
+
+  document.querySelectorAll('.close-modal-btn').forEach(b => b.addEventListener('click', closeAllModals));
+  document.querySelectorAll('.tp-btn').forEach(b => b.addEventListener('click', () => teleportToZone(Number(b.dataset.tp))));
+  document.querySelectorAll('.mkt-tab-btn').forEach(b => b.addEventListener('click', () => { state.marketTab = b.dataset.mktTab; renderMarketModal(); }));
+  document.querySelectorAll('.stat-add-btn').forEach(b => {
+    b.addEventListener('click', () => {
+      if (state.statPts <= 0) return;
+      state.statPts -= 1;
+      state.stats[b.dataset.stat] += 1;
+      playSfx('loot');
+      updateHUD();
+    });
+  });
+
+  // Mobile D-pad touch controls
+  document.querySelectorAll('.dpad-btn').forEach(btn => {
+    const k = btn.dataset.key;
+    btn.addEventListener('pointerdown', () => { keys[k] = true; });
+    btn.addEventListener('pointerup', () => { keys[k] = false; });
+    btn.addEventListener('pointerleave', () => { keys[k] = false; });
+  });
+
+  // =========================================================================
+  // 13. MAIN GAME LOOP
+  // =========================================================================
+  let lastTime = performance.now();
+  let lastZoneId = -1;
+
+  function resolveCollisions(pos, radius) {
+    // World boundary
+    pos.x = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.x));
+    pos.z = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.z));
+
+    // River barrier (except on the 2 bridges at x=-10 and x=28)
+    if (pos.z > -19.5 && pos.z < -12.5) {
+      const onBridge1 = Math.abs(pos.x + 10) < 3.4;
+      const onBridge2 = Math.abs(pos.x - 28) < 3.4;
+      if (!onBridge1 && !onBridge2) {
+        if (pos.z < -16) pos.z = -19.5;
+        else pos.z = -12.5;
+      }
+    }
+
+    // Object obstacles
+    for (let i = 0; i < worldObstacles.length; i++) {
+      const o = worldObstacles[i];
+      const dx = pos.x - o.x, dz = pos.z - o.z;
+      const minD = o.r + radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < minD * minD && d2 > 0.0001) {
+        const d = Math.sqrt(d2);
+        pos.x = o.x + (dx / d) * minD;
+        pos.z = o.z + (dz / d) * minD;
+      }
+    }
+  }
+
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    const tSec = now * 0.001;
+
+    // Animate environmental props (water ripples, swaying foliage, flames, floating crystals)
+    for (let i = 0; i < animatedProps.length; i++) {
+      const p = animatedProps[i];
+      if (p.kind === 'water') texWater.offset.x = (tSec * 0.14) % 1;
+      else if (p.kind === 'sway') p.mesh.rotation.z = Math.sin(tSec * 1.8 + p.phase) * 0.05;
+      else if (p.kind === 'flame') {
+        const sc = 0.85 + Math.sin(tSec * 14 + p.phase) * 0.22;
+        p.mesh.scale.set(sc, 0.9 + Math.cos(tSec * 18 + p.phase) * 0.25, sc);
+      } else if (p.kind === 'float') {
+        p.mesh.position.y = p.baseY + Math.sin(tSec * 2.5 + p.phase) * 0.28;
+        p.mesh.rotation.y = tSec * 1.4;
+      }
+    }
+
+    if (state.started && !state.paused) {
+      // 1. Player Movement (WASD / Arrows)
+      let mx = 0, mz = 0;
+      if (keys['w'] || keys['arrowup']) mz -= 1;
+      if (keys['s'] || keys['arrowdown']) mz += 1;
+      if (keys['a'] || keys['arrowleft']) mx -= 1;
+      if (keys['d'] || keys['arrowright']) mx += 1;
+
+      if (state.dashCd > 0) state.dashCd = Math.max(0, state.dashCd - dt);
+      if (state.dashTime > 0) state.dashTime = Math.max(0, state.dashTime - dt);
+      if (state.invuln > 0) state.invuln = Math.max(0, state.invuln - dt);
+      document.getElementById('hud-dash-fill').style.height = `${(1 - state.dashCd / state.dashMaxCd) * 100}%`;
+
+      if (mx !== 0 || mz !== 0) {
+        const len = Math.hypot(mx, mz);
+        const spd = getPlayerSpeed() * (state.dashTime > 0 ? 2.6 : 1);
+        playerGroup.position.x += (mx / len) * spd * dt;
+        playerGroup.position.z += (mz / len) * spd * dt;
+        resolveCollisions(playerGroup.position, 0.65);
+        playerAnimIdleDelay = 0;
+
+        if (playerMixer) setPlayerAnim(state.dashTime > 0 ? 'sprint' : 'walk');
+        else if (playerLegL && playerLegR) {
+          playerLegL.rotation.x = Math.sin(tSec * 12) * 0.55;
+          playerLegR.rotation.x = -Math.sin(tSec * 12) * 0.55;
+        }
+      } else {
+        playerAnimIdleDelay += dt;
+        if (playerMixer) setPlayerAnim('idle');
+        else if (playerLegL && playerLegR) {
+          playerLegL.rotation.x *= 0.85;
+          playerLegR.rotation.x *= 0.85;
+        }
+      }
+      if (playerMixer) playerMixer.update(dt);
+      for (let i = 0; i < enemies.length; i++) {
+        const em = enemies[i].mesh && enemies[i].mesh.userData.mixer;
+        if (em) em.update(dt);
+      }
+
+      // 2. Manual Mouse Aim (character faces mouse cursor on 3D ground plane, NO ground reticle)
+      raycaster.setFromCamera(mouseNDC, camera);
+      if (raycaster.ray.intersectPlane(groundPlane, aimPoint)) {
+        const adx = aimPoint.x - playerGroup.position.x;
+        const adz = aimPoint.z - playerGroup.position.z;
+        if (adx * adx + adz * adz > 0.04) {
+          playerGroup.rotation.y = Math.atan2(adx, adz);
+        }
+      }
+
+      // 3. Zone Detection & Safe Zone Healing
+      const curZone = getZoneAt(playerGroup.position.x, playerGroup.position.z);
+      if (curZone.id !== lastZoneId) {
+        lastZoneId = curZone.id;
+        document.getElementById('hud-zone-name').textContent = curZone.name;
+        document.getElementById('hud-zone-title').textContent = curZone.name.toUpperCase();
+        document.getElementById('hud-zone-hint').textContent = curZone.hint;
+        document.getElementById('hud-zone-dot').style.backgroundColor = curZone.color;
+      }
+      document.getElementById('hud-coords').textContent = `${Math.round(playerGroup.position.x)}, ${Math.round(playerGroup.position.z)}`;
+
+      if (curZone.id === 0 && state.hp < state.maxHp) {
+        state.hp = Math.min(state.maxHp, state.hp + 18 * dt);
+        updateHUD();
+      }
+
+      // 4. Firing (Auto-Fire ON outside Safe Zone, or click anywhere outside Safe Zone)
+      state.fireCd = Math.max(0, state.fireCd - dt);
+      const wantsFire = (state.autoFire && curZone.id !== 0) || (mouseDown && curZone.id !== 0);
+      if (wantsFire && state.fireCd <= 0) {
+        fireArrow();
+        state.fireCd = Math.max(0.18, 0.36 - (state.stats.agi - 1) * 0.015);
+      }
+
+      // 5. Treasure Chests Auto-Open on Walk Near
+      for (let i = 0; i < treasureChests.length; i++) {
+        const c = treasureChests[i];
+        if (!c.opened) {
+          const d = Math.hypot(playerGroup.position.x - c.x, playerGroup.position.z - c.z);
+          if (d < 2.2) {
+            c.opened = true;
+            c.respawn = c.isEvent ? 999 : 35;
+            c.lid.rotation.x = -1.1;
+            state.gold += c.gold;
+            gainXp(25);
+            playSfx('coin');
+            spawnParticles(c.x, 1.0, c.z, 0xfbbf24, 14);
+            spawnFloatingText(c.x, 2.0, c.z, `+${c.gold} G!`, 'text-amber-300');
+            pushFeed(`🎁 เปิดหีบสมบัติได้ +${c.gold} Gold!`, 'text-amber-300');
+            updateHUD();
+          }
+        } else {
+          c.respawn -= dt;
+          if (c.respawn <= 0) { c.opened = false; c.lid.rotation.x = 0; }
+        }
+      }
+
+      // 6. Resource Node Respawn
+      for (let i = 0; i < resourceNodes.length; i++) {
+        const n = resourceNodes[i];
+        if (!n.alive) {
+          n.respawn -= dt;
+          if (n.respawn <= 0) { n.alive = true; n.hp = n.maxHp; n.mesh.visible = true; }
+        }
+      }
+
+      // 7. Player Projectiles vs Enemies & Resource Nodes
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const p = projectiles[i];
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.life -= dt;
+        let hit = false;
+
+        for (let j = enemies.length - 1; j >= 0; j--) {
+          const e = enemies[j];
+          const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z);
+          if (d < e.r + 0.55) {
+            const isCrit = Math.random() < getPlayerCrit();
+            const dmg = Math.round(getPlayerAtk() * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16));
+            e.hp -= dmg;
+            spawnParticles(p.mesh.position.x, 1.3, p.mesh.position.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 8 : 4);
+            spawnFloatingText(e.x, 2.3, e.z, isCrit ? `💥 ${dmg}!` : `${dmg}`, isCrit ? 'text-amber-300 text-sm' : 'text-white');
+            playSfx(isCrit ? 'crit' : 'hit');
+            const bar = e.mesh.getObjectByName('hpFill');
+            if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp);
+            if (e.hp <= 0) handleEnemyKill(e);
+            else if (e.type === 'wyvern') updateHUD();
+            hit = true; break;
+          }
+        }
+
+        if (!hit) {
+          for (let j = 0; j < resourceNodes.length; j++) {
+            const n = resourceNodes[j];
+            if (!n.alive) continue;
+            if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
+              n.hp -= getPlayerAtk();
+              spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4);
+              playSfx('hit');
+              if (n.hp <= 0) handleNodeHarvest(n);
+              hit = true; break;
+            }
+          }
+        }
+
+        if (hit || p.life <= 0) {
+          scene.remove(p.mesh);
+          projectiles.splice(i, 1);
+        }
+      }
+
+      // 8. Enemies AI & Boss Telegraphed AoE
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        const dx = playerGroup.position.x - e.x;
+        const dz = playerGroup.position.z - e.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (e.type === 'wyvern') {
+          const wL = e.mesh.getObjectByName('wingL');
+          const wR = e.mesh.getObjectByName('wingR');
+          if (wL && wR) {
+            wL.rotation.z = Math.sin(tSec * 6) * 0.45;
+            wR.rotation.z = -Math.sin(tSec * 6) * 0.45;
+          }
+          e.specialCd -= dt;
+          if (e.specialCd <= 0 && dist < 28) {
+            e.specialCd = 4.2;
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.4, 4.2, 24),
+              new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+            );
+            ring.rotation.x = -Math.PI / 2;
+            ring.position.set(playerGroup.position.x, 0.12, playerGroup.position.z);
+            scene.add(ring);
+            aoeWarnings.push({ x: playerGroup.position.x, z: playerGroup.position.z, r: 4.2, timer: 1.15, maxTimer: 1.15, dmg: 34, mesh: ring });
+          }
+        }
+
+        if (dist < e.range && curZone.id !== 0) {
+          e.mesh.rotation.y = Math.atan2(dx, dz);
+          if (dist > e.r + 0.85) {
+            e.x += (dx / dist) * e.speed * dt;
+            e.z += (dz / dist) * e.speed * dt;
+            e.mesh.position.set(e.x, 0, e.z);
+          } else {
+            e.atkCd -= dt;
+            if (e.atkCd <= 0) {
+              e.atkCd = 1.15;
+              damagePlayer(e.dmg);
+            }
+          }
+        }
+      }
+
+      // 9. Boss AoE Warnings
+      for (let i = aoeWarnings.length - 1; i >= 0; i--) {
+        const a = aoeWarnings[i];
+        a.timer -= dt;
+        const pct = 1 - a.timer / a.maxTimer;
+        a.mesh.scale.setScalar(0.6 + pct * 0.4);
+        if (a.timer <= 0) {
+          spawnParticles(a.x, 0.6, a.z, 0xf97316, 16);
+          if (Math.hypot(playerGroup.position.x - a.x, playerGroup.position.z - a.z) < a.r) {
+            damagePlayer(a.dmg);
+          }
+          scene.remove(a.mesh);
+          aoeWarnings.splice(i, 1);
+        }
+      }
+
+      // 10. Dynamic World Event Countdown
+      if (state.activeEvent) {
+        state.activeEvent.timeLeft -= dt;
+        document.getElementById('world-event-timer').textContent = `${Math.max(0, Math.ceil(state.activeEvent.timeLeft))}s`;
+        if (state.activeEvent.timeLeft <= 0) clearWorldEvent();
+      } else {
+        state.eventTimer -= dt;
+        if (state.eventTimer <= 0) triggerMythrilMeteorEvent();
+      }
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.vy -= 14 * dt;
+      p.life -= dt;
+      p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.5));
+      if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+    }
+
+    // Zoom-aware follow: rigid offset from smoothed pivot (no lookAt tilt / walk shake)
+    const zoomT = Math.max(0, Math.min(1, (camZoom - CAM_ZOOM_MIN) / (CAM_ZOOM_MAX - CAM_ZOOM_MIN)));
+    const heightMul = 0.28 + zoomT * 0.64;
+    const backMul = 1.12 - zoomT * 0.34;
+    const lookY = 1.55 * (1 - zoomT);
+    if (!camFollowReady) {
+      camFollow.copy(playerGroup.position);
+      camFollowReady = true;
+    } else {
+      // Exponential smooth — same pivot for pos + look keeps framing locked
+      const k = 1 - Math.exp(-14 * dt);
+      camFollow.x += (playerGroup.position.x - camFollow.x) * k;
+      camFollow.z += (playerGroup.position.z - camFollow.z) * k;
+    }
+    camera.position.set(
+      camFollow.x,
+      Math.max(1.8, camZoom * heightMul),
+      camFollow.z + camZoom * backMul
+    );
+    camera.lookAt(camFollow.x, lookY, camFollow.z);
+
+    // Project 3D Landmark Labels
+    for (let i = 0; i < worldLabels.length; i++) {
+      const l = worldLabels[i];
+      const v = l.pos.clone().project(camera);
+      const visible = state.started && !state.paused && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+      l.el.style.display = visible ? 'block' : 'none';
+      if (visible) {
+        l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+        l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+      }
+    }
+
+    if (state.started) drawMinimap();
+    renderer.render(scene, camera);
+  }
+
+  function damagePlayer(amount) {
+    if (state.invuln > 0) return;
+    state.hp = Math.max(0, state.hp - amount);
+    state.invuln = 0.25;
+    playSfx('hurt');
+    const vig = document.getElementById('hurt-vignette');
+    vig.style.opacity = '1';
+    setTimeout(() => { vig.style.opacity = '0'; }, 160);
+    spawnFloatingText(playerGroup.position.x, 2.3, playerGroup.position.z, `-${amount}`, 'text-rose-400');
+
+    if (state.hp <= 0) {
+      state.hp = state.maxHp;
+      playerGroup.position.set(0, 0, 42);
+      snapCamFollow();
+      pushFeed('💀 พ่ายแพ้! ฟื้นคืนชีพที่น้ำพุเมือง Sunhaven (ไอเทมไม่หาย)', 'text-rose-300 font-bold');
+    }
+    updateHUD();
+  }
+
+  // =========================================================================
+  // 14. BOOTSTRAP WORLD ON LOAD
+  // =========================================================================
+  window.onload = async () => {
+    const tip = document.getElementById('asset-load-tip');
+    try {
+      await preloadAssets();
+      await preloadChars();
+    } catch (e) {
+      console.warn('Asset preload issue', e);
+    }
+    if (tip) tip.remove();
+    buildTerrain();
+    buildSunhavenCitadel();
+    buildEmeraldMeadow();
+    buildWhisperingRuins();
+    buildIroncragMines();
+    buildWyvernSanctum();
+    buildPlayerMesh();
+    populateFrontierEnemies();
+    if (window.lucide) lucide.createIcons();
+    updateHUD();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
