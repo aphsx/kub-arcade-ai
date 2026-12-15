@@ -1342,11 +1342,17 @@ export class GameEngine {
     this.emit()
   }
 
-  /** Remove a grid item once it has been minted & escrowed on VerdantMarketplace on-chain. */
-  public consumeGridItemAfterOnChainList(itemUid: string, txLabel: string): void {
+  /** Remove a grid item or pouch material once it has been minted & escrowed on VerdantMarketplace on-chain. */
+  public consumeGridItemAfterOnChainList(
+    itemUid: string,
+    txLabel: string,
+    matKey?: MaterialKey | null,
+  ): void {
     const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
     if (idx >= 0) {
       this.state.gridItems.splice(idx, 1)
+    } else if (matKey && (this.state.mats[matKey] || 0) > 0) {
+      this.state.mats[matKey] -= 1
     }
     this.persistWalletProfile()
     this.audio.play('coin')

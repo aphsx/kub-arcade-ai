@@ -246,7 +246,11 @@ export function GameShell() {
                   currency,
                 )
                 if (rec) {
-                  engineRef.current?.consumeGridItemAfterOnChainList(item.uid, rec.label)
+                  engineRef.current?.consumeGridItemAfterOnChainList(
+                    item.uid,
+                    rec.label,
+                    item.matKey,
+                  )
                 }
                 return rec
               },

@@ -51,7 +51,7 @@ export async function GET() {
     if (rawListings.length === 0) {
       return NextResponse.json(
         { configured: true, chainId: ACTIVE_KUB_CHAIN.id, listings: [] },
-        { headers: { 'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=20' } },
+        { headers: { 'Cache-Control': 'public, s-maxage=3, stale-while-revalidate=5' } },
       )
     }
 
@@ -93,7 +93,7 @@ export async function GET() {
 
     return NextResponse.json(
       { configured: true, chainId: ACTIVE_KUB_CHAIN.id, listings },
-      { headers: { 'Cache-Control': 'public, s-maxage=10, stale-while-revalidate=20' } },
+      { headers: { 'Cache-Control': 'public, s-maxage=3, stale-while-revalidate=5' } },
     )
   } catch (err) {
     const message = err instanceof Error ? err.message : 'RPC read error'

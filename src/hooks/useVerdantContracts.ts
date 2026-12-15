@@ -82,13 +82,14 @@ export function useVerdantContracts() {
     },
   })
 
-  // 2. Active Marketplace Listings (served via cached Vercel API to protect shared venue IP)
+  // 2. Active Marketplace Listings (live from KUB Mainnet via cached API, auto-refreshes every 10s)
   const listingsQuery = useQuery({
     queryKey: ['verdant-market-listings', ACTIVE_KUB_CHAIN.id, GAME_CONTRACTS.MARKETPLACE],
     enabled: contractsReady,
-    staleTime: 12_000,
+    staleTime: 4_000,
+    refetchInterval: 10_000,
     queryFn: async (): Promise<SerializedOnChainListing[]> => {
-      const res = await fetch('/api/market/listings')
+      const res = await fetch('/api/market/listings', { cache: 'no-store' })
       if (!res.ok) return []
       const data = (await res.json()) as { listings?: SerializedOnChainListing[] }
       return data.listings || []
