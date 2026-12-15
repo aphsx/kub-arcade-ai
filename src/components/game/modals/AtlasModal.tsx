@@ -78,6 +78,7 @@ export function AtlasModal({
       title="Atlas of the Frontier"
       subtitle="คลิกที่หมุดดินแดนบนแผนที่เพื่อดูรายละเอียดหรือวาร์ปเดินทางทันที"
       icon={<Compass className="h-4 w-4 text-[#cfa969]" />}
+      maxWidthClass="max-w-4xl"
       maxHeightClass="max-h-[88vh]"
     >
       <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">

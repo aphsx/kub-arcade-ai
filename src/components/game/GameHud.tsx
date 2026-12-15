@@ -28,7 +28,6 @@ interface GameHudProps {
   dashFillRef: RefObject<HTMLDivElement | null>
   onOpenModal: (modal: ModalId) => void
   onToggleSound: () => void
-  onToggleAutoFire: () => void
   onDash: () => void
   onAllocateStat: (key: StatKey) => void
   onClaimQuest: () => void
@@ -43,7 +42,6 @@ export function GameHud({
   dashFillRef,
   onOpenModal,
   onToggleSound,
-  onToggleAutoFire,
   onDash,
   onAllocateStat,
   onClaimQuest,
@@ -408,6 +406,24 @@ export function GameHud({
 
           <button
             type="button"
+            onPointerDown={(e) => {
+              e.preventDefault()
+              onVirtualKey('shift', true)
+            }}
+            onPointerUp={() => onVirtualKey('shift', false)}
+            onPointerLeave={() => onVirtualKey('shift', false)}
+            onPointerCancel={() => onVirtualKey('shift', false)}
+            className="rpg-slot w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            title="วิ่ง [SHIFT]"
+          >
+            <Wind className="h-4 w-4 text-[#f0d499]" />
+            <span className="font-mono-code text-[8.5px] font-bold text-[#c8bba6] mt-0.5">
+              SHF
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={onDash}
             className="rpg-slot relative overflow-hidden w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
             title="Dash หลบหลีก [SPACE]"
@@ -417,7 +433,7 @@ export function GameHud({
               className="absolute inset-x-0 bottom-0 bg-[#cfa969]/22 transition-all duration-75"
               style={{ height: '100%' }}
             />
-            <Wind className="relative z-10 h-4 w-4 text-[#f0d499]" />
+            <Sparkles className="relative z-10 h-4 w-4 text-[#f0d499]" />
             <span className="relative z-10 font-mono-code text-[8.5px] font-bold text-[#c8bba6] mt-0.5">
               SPC
             </span>
@@ -425,13 +441,19 @@ export function GameHud({
 
           <button
             type="button"
-            onClick={onToggleAutoFire}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              onVirtualKey('f', true)
+            }}
+            onPointerUp={() => onVirtualKey('f', false)}
+            onPointerLeave={() => onVirtualKey('f', false)}
+            onPointerCancel={() => onVirtualKey('f', false)}
             className="rpg-slot w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
-            title="สลับยิงอัตโนมัติ / คลิกยิง"
+            title="โจมตี [F] / คลิกซ้าย"
           >
             <Target className="h-4 w-4 text-[#6ee7b7]" />
             <span className="font-mono-code text-[8.5px] font-bold text-[#a7f3d0] mt-0.5">
-              {snapshot.autoFire ? 'AUTO' : 'CLICK'}
+              ATK
             </span>
           </button>
 
@@ -465,10 +487,10 @@ export function GameHud({
             type="button"
             onClick={() => onOpenModal('market')}
             className="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
-            title="ตลาด KUB P2P [B]"
+            title="ร้านค้า KUB [B]"
           >
             <Scale className="h-4 w-4 text-[#52c997]" />
-            <span className="text-[9px] text-[#d6cbb8] mt-0.5">ตลาด</span>
+            <span className="text-[9px] text-[#d6cbb8] mt-0.5">ร้านค้า</span>
             <span className="keycap absolute top-0.5 right-0.5">B</span>
           </button>
         </div>

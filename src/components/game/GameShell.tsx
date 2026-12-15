@@ -111,7 +111,6 @@ export function GameShell() {
             dashFillRef={dashFillRef}
             onOpenModal={(m) => engineRef.current?.openModal(m)}
             onToggleSound={() => engineRef.current?.toggleSound()}
-            onToggleAutoFire={() => engineRef.current?.toggleAutoFire()}
             onDash={() => engineRef.current?.triggerDash()}
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
             onClaimQuest={() => engineRef.current?.claimQuestReward()}

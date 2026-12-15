@@ -557,21 +557,23 @@ export function InventoryModal({
     <ModalFrame
       open={open}
       onClose={handleClose}
-      title="Character & Tetris Pack"
-      subtitle="ลากไอเทมจัดลงช่อง Tetris · กด [R] หมุน · ลากสวมใส่ลงช่องอุปกรณ์เพื่อดูตัวละคร 3D แบบ Real-Time"
-      icon={<Backpack className="h-4 w-4 text-[#8ecae6]" />}
+      title="Pack"
+      subtitle="ลากจัดของ · [R] หมุน"
+      icon={<Backpack className="h-3.5 w-3.5 text-[#8ecae6]" />}
+      maxWidthClass="max-w-3xl"
+      maxHeightClass="max-h-[78vh]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >
       <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#b89862]/20">
         {/* Left Pane: 3D Paperdoll + Stats */}
-        <div className="md:col-span-5 p-4 space-y-3.5 bg-[#161310] flex flex-col">
-          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#b89862]/20">
+        <div className="md:col-span-5 p-3 space-y-2.5 bg-[#161310] flex flex-col">
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#b89862]/20">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="font-display text-sm font-bold tracking-[0.12em] text-[#f2dfb8] uppercase truncate">
+              <span className="font-display text-xs font-bold tracking-[0.1em] text-[#f2dfb8] uppercase truncate">
                 {snapshot.playerName}
               </span>
               <span
-                className="font-mono-code text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded-sm border shrink-0"
+                className="font-mono-code text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-sm border shrink-0"
                 style={{
                   borderColor: hexToRgba(classInfo.color, 0.5),
                   color: classInfo.color,
@@ -581,29 +583,29 @@ export function InventoryModal({
                 {classInfo.name}
               </span>
             </div>
-            <span className="font-mono-code text-xs font-bold text-[#e7c986] shrink-0">
+            <span className="font-mono-code text-[11px] font-bold text-[#e7c986] shrink-0">
               LV {snapshot.level}
             </span>
           </div>
 
           {/* 3-Column Paperdoll Stage */}
-          <div className="grid grid-cols-[74px_1fr_74px] gap-2 items-center">
-            <div className="flex flex-col gap-2">{LEFT_EQUIP_SLOTS.map(renderEquipSlot)}</div>
+          <div className="grid grid-cols-[56px_1fr_56px] gap-1.5 items-center">
+            <div className="flex flex-col gap-1.5">{LEFT_EQUIP_SLOTS.map(renderEquipSlot)}</div>
             <div
               className="rpg-slot relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#1a1510] via-[#120f0c] to-[#0b0907]"
-              style={{ minHeight: 270 }}
+              style={{ minHeight: 210 }}
             >
               <canvas
                 ref={canvasRef}
-                width={220}
-                height={270}
-                className="w-full h-[270px] block cursor-grab active:cursor-grabbing"
+                width={180}
+                height={210}
+                className="w-full h-[210px] block cursor-grab active:cursor-grabbing"
               />
-              <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-sm bg-[#100d0a]/80 border border-[#b89862]/25 font-mono-code text-[8.5px] text-[#a89b86] whitespace-nowrap pointer-events-none">
-                Drag to Rotate 360&deg;
+              <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-sm bg-[#100d0a]/80 border border-[#b89862]/25 font-mono-code text-[8px] text-[#a89b86] whitespace-nowrap pointer-events-none">
+                Drag · Rotate
               </div>
             </div>
-            <div className="flex flex-col gap-2">{RIGHT_EQUIP_SLOTS.map(renderEquipSlot)}</div>
+            <div className="flex flex-col gap-1.5">{RIGHT_EQUIP_SLOTS.map(renderEquipSlot)}</div>
           </div>
 
           {/* Combat Stats Strip */}
@@ -675,34 +677,31 @@ export function InventoryModal({
         </div>
 
         {/* Right Pane: 8x6 Tetris Pack + Inspector */}
-        <div className="md:col-span-7 p-4 space-y-3 bg-[#13100d] flex flex-col">
+        <div className="md:col-span-7 p-3 space-y-2.5 bg-[#13100d] flex flex-col">
           {/* Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[#f2dfb8]">
-                Tetris Pack
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.1em] text-[#f2dfb8]">
+                Pack
               </span>
               <span className="font-mono-code text-[10px] px-1.5 py-0.5 rounded-sm bg-[#1d1813] border border-[#b89862]/30 text-[#d8ccb8]">
-                {usedCells}/{TOTAL_CELLS} cells
-              </span>
-              <span className="font-mono-code text-[9.5px] px-1.5 py-0.5 rounded-sm bg-[#1c1711] border border-[#b89862]/25 text-[#cfa969]">
-                [R] Rotate while dragging
+                {usedCells}/{TOTAL_CELLS}
               </span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={onAutoPack}
-                className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-semibold"
+                className="rpg-btn-iron px-2 py-0.5 text-[10px] font-semibold"
               >
-                Auto-Sort
+                Sort
               </button>
               <button
                 type="button"
                 onClick={onOpenMarket}
-                className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-semibold text-[#7ee2b4] border-[#52c997]/40"
+                className="rpg-btn-iron px-2 py-0.5 text-[10px] font-semibold text-[#7ee2b4] border-[#52c997]/40"
               >
-                Market [B]
+                Market
               </button>
             </div>
           </div>

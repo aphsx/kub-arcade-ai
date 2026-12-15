@@ -22,8 +22,8 @@ export function ModalFrame({
   title,
   subtitle,
   icon,
-  maxWidthClass = 'max-w-5xl',
-  maxHeightClass = 'max-h-[90vh]',
+  maxWidthClass = 'max-w-3xl',
+  maxHeightClass = 'max-h-[82vh]',
   children,
   dialogRef: externalRef,
   shouldPreventCancel,
@@ -81,7 +81,7 @@ export function ModalFrame({
       ref={ref}
       aria-labelledby={titleId}
       {...({ closedby: 'any' } as Record<string, string>)}
-      className={`rpg-dialog w-full ${maxWidthClass}`}
+      className={`rpg-dialog w-[calc(100vw-1.5rem)] ${maxWidthClass}`}
       onCancel={(e) => {
         if (shouldPreventCancel?.()) {
           e.preventDefault()
@@ -96,26 +96,28 @@ export function ModalFrame({
       }}
     >
       <div className={`rpg-window fade-up w-full ${maxHeightClass} flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-[#b89862]/30 bg-[#14110e]">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center shrink-0">
+        <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#b89862]/30 bg-[#14110e]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center shrink-0">
               {icon}
             </div>
             <div className="min-w-0">
               <h1
                 id={titleId}
-                className="font-display text-sm sm:text-base font-bold tracking-[0.14em] text-[#f2dfb8] uppercase truncate"
+                className="font-display text-xs sm:text-sm font-bold tracking-[0.12em] text-[#f2dfb8] uppercase truncate"
               >
                 {title}
               </h1>
-              <p className="text-[11px] text-[#9e9384] truncate">{subtitle}</p>
+              {subtitle ? (
+                <p className="text-[10px] text-[#9e9384] truncate">{subtitle}</p>
+              ) : null}
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="rpg-btn-iron px-2.5 py-1 text-[11px] font-mono-code shrink-0"
+            className="rpg-btn-iron px-2 py-0.5 text-[10px] font-mono-code shrink-0"
           >
             ESC
           </button>

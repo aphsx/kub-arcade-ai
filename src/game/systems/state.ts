@@ -121,7 +121,7 @@ export function createInitialGameState(): GameState {
     maxHp: 120,
     gold: 160,
     kub: 350.0,
-    autoFire: true,
+    autoFire: false,
     soundEnabled: true,
     mats: { wood: 2, iron: 2, rune: 0, mythril: 0, seal: 0, core: 0 },
     equipment: createEmptyEquipment(),

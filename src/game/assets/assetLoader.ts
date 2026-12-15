@@ -108,7 +108,10 @@ export function makeAnimController(
       const loop = opts.loop !== false
       const lockFor = opts.lock || 0
       if (!force && lock > 0) return false
-      if (!force && stateName === name && loop) return false
+      if (!force && stateName === name && loop) {
+        if (opts.speed != null) action.setEffectiveTimeScale(opts.speed || 1)
+        return false
+      }
       const prev = actions[stateName]
       if (prev && prev !== action) prev.fadeOut(0.08)
       action.reset()

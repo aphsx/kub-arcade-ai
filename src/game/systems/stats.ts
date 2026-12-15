@@ -51,8 +51,8 @@ export function getPlayerCrit(state: GameState): number {
 }
 
 export function getPlayerSpeed(state: GameState): number {
-  // Keep movement responsive and capped cleanly while preserving equip speed bonus
-  return Math.max(8.5, 10.6 + (state.stats.agi - 1) * 0.45 + sumEquipStat(state, 'baseSpd') * 0.15)
+  // Run baseline; walk uses a lower mult in the move loop
+  return Math.max(10.5, 12.4 + (state.stats.agi - 1) * 0.55 + sumEquipStat(state, 'baseSpd') * 0.2)
 }
 
 export function computePlayerStats(state: GameState): ComputedStats {

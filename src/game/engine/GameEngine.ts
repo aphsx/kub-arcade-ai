@@ -102,6 +102,12 @@ const CAM_ZOOM_MAX = 40
 const MELEE_RANGE = 2.45
 const MELEE_DOT = 0.45
 const SHOOT_HIT_DOT = 0.15
+const MOVE_WALK_MULT = 0.48
+const MOVE_RUN_MULT = 1.05
+const MOVE_DASH_MULT = 2.4
+/** World units/sec where walk/run clips look correct at timeScale 1 */
+const WALK_CYCLE_SPD = 6.2
+const RUN_CYCLE_SPD = 12.8
 
 type SnapshotListener = (snapshot: GameUISnapshot) => void
 
@@ -678,11 +684,6 @@ export class GameEngine {
 
   public toggleSound(): void {
     this.state.soundEnabled = this.audio.toggle()
-    this.emit()
-  }
-
-  public toggleAutoFire(): void {
-    this.state.autoFire = !this.state.autoFire
     this.emit()
   }
 
@@ -1670,14 +1671,15 @@ export class GameEngine {
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (e.button !== 0) return
     if (e.target === this.canvas) {
       this.audio.init()
       this.mouseDown = true
     }
   }
 
-  private readonly onMouseUp = (): void => {
-    this.mouseDown = false
+  private readonly onMouseUp = (e: MouseEvent): void => {
+    if (e.button === 0) this.mouseDown = false
   }
 
   private readonly onWheel = (e: WheelEvent): void => {
@@ -1743,17 +1745,27 @@ export class GameEngine {
         this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
       }
 
+      const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown)
+
       if (!this.state.dying && (mx !== 0 || mz !== 0)) {
         const len = Math.hypot(mx, mz)
-        const spd = getPlayerSpeed(this.state) * (this.state.dashTime > 0 ? 2.6 : 1)
+        const sprinting = !!this.keys['shift']
+        const dashing = this.state.dashTime > 0
+        const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
+        const spd = getPlayerSpeed(this.state) * gaitMult
         this.playerGroup.position.x += (mx / len) * spd * dt
         this.playerGroup.position.z += (mz / len) * spd * dt
         resolveCollisions(this.playerGroup.position, 0.65, this.river, this.worldObstacles)
         this.playerAnimIdleDelay = 0
-        this.setPlayerAnim(this.state.dashTime > 0 ? 'sprint' : 'walk')
+        const useRunAnim = dashing || sprinting
+        const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
+        const animSpeed = Math.max(0.7, Math.min(2.15, spd / cycleSpd))
+        this.setPlayerAnim(useRunAnim ? 'sprint' : 'walk', { speed: animSpeed })
         if (!this.playerAnim && this.playerLegL && this.playerLegR) {
-          this.playerLegL.rotation.x = Math.sin(tSec * 12) * 0.55
-          this.playerLegR.rotation.x = -Math.sin(tSec * 12) * 0.55
+          const legRate = 4.5 * animSpeed * (useRunAnim ? 1.35 : 1)
+          const legAmp = useRunAnim ? 0.65 : 0.42
+          this.playerLegL.rotation.x = Math.sin(tSec * legRate * Math.PI * 2) * legAmp
+          this.playerLegR.rotation.x = -Math.sin(tSec * legRate * Math.PI * 2) * legAmp
         }
       } else if (!this.state.dying) {
         this.playerAnimIdleDelay += dt
@@ -1764,9 +1776,12 @@ export class GameEngine {
         }
       }
 
-      // Mouse aim
+      // Aim point for shots; face move dir while walking so anim matches travel
       this.raycaster.setFromCamera(this.mouseNDC, this.camera)
-      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)) {
+      this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)
+      if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
+        this.playerGroup.rotation.y = Math.atan2(mx, mz)
+      } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
         const adz = this.aimPoint.z - this.playerGroup.position.z
         if (adx * adx + adz * adz > 0.04) {
@@ -1792,11 +1807,9 @@ export class GameEngine {
         }
       }
 
-      // Firing
+      // Firing — hold F or left mouse
       this.state.fireCd = Math.max(0, this.state.fireCd - dt)
-      const wantsFire =
-        !this.state.dying &&
-        ((this.state.autoFire && curZone.id !== 0) || (this.mouseDown && curZone.id !== 0))
+      const wantsFire = attacking && curZone.id !== 0
       if (wantsFire && this.state.fireCd <= 0) {
         this.fireArrow()
         this.state.fireCd = Math.max(0.18, 0.36 - (this.state.stats.agi - 1) * 0.015)

@@ -166,14 +166,13 @@ body {
   transition: opacity 0.14s ease-out;
 }
 
-/* Native Modal Dialogs */
+/* Native Modal Dialogs — width/max-width come from Tailwind on the element */
 dialog.rpg-dialog {
   padding: 0;
   margin: auto;
   border: none;
   background: transparent;
   color: inherit;
-  max-width: calc(100vw - 1.5rem);
   max-height: calc(100dvh - 1.5rem);
   overflow: visible;
 }

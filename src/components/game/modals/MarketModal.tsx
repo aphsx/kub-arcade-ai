@@ -6,7 +6,6 @@ import { ItemIcon } from '@/components/game/ItemIcon'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
-import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type {
   GameUISnapshot,
   ItemCategory,
@@ -37,14 +36,21 @@ interface MarketModalProps {
   onCancelListing: (listingId: string) => void
 }
 
+const NAV: Array<{ id: MarketTab; label: string }> = [
+  { id: 'buy', label: 'ซื้อ' },
+  { id: 'sell', label: 'ขาย' },
+  { id: 'mine', label: 'ตั้งขาย' },
+  { id: 'history', label: 'ประวัติ' },
+]
+
 const CATEGORIES: Array<{ id: 'all' | ItemCategory; label: string }> = [
   { id: 'all', label: 'ทั้งหมด' },
-  { id: 'weapon', label: '⚔️ อาวุธ' },
-  { id: 'armor', label: '🛡️ เกราะ & หมวก' },
-  { id: 'offhand', label: '🔰 มือรอง & ผ้าคลุม' },
-  { id: 'accessory', label: '💍 เครื่องประดับ' },
-  { id: 'consumable', label: '🧪 ยา/ของใช้' },
-  { id: 'goods', label: '📦 วัตถุดิบ & สินค้า' },
+  { id: 'weapon', label: 'อาวุธ' },
+  { id: 'armor', label: 'เกราะ' },
+  { id: 'offhand', label: 'มือรอง' },
+  { id: 'accessory', label: 'เครื่องประดับ' },
+  { id: 'consumable', label: 'ของใช้' },
+  { id: 'goods', label: 'วัตถุดิบ' },
 ]
 
 const POUCH_SELL_DEFS: Array<{
@@ -53,12 +59,52 @@ const POUCH_SELL_DEFS: Array<{
   label: string
   suggest: number
 }> = [
-  { matKey: 'wood', tplId: 'mat_wood', label: 'Sunhaven Timber', suggest: 6 },
-  { matKey: 'iron', tplId: 'mat_iron', label: 'Iron Ingot', suggest: 10 },
-  { matKey: 'rune', tplId: 'mat_rune', label: 'Arcane Runestone', suggest: 18 },
-  { matKey: 'mythril', tplId: 'mat_mythril', label: 'Mythril Ore', suggest: 48 },
-  { matKey: 'core', tplId: 'mat_core', label: 'Dragonheart Core', suggest: 380 },
+  { matKey: 'wood', tplId: 'mat_wood', label: 'ไม้', suggest: 6 },
+  { matKey: 'iron', tplId: 'mat_iron', label: 'เหล็ก', suggest: 10 },
+  { matKey: 'rune', tplId: 'mat_rune', label: 'รูน', suggest: 18 },
+  { matKey: 'mythril', tplId: 'mat_mythril', label: 'มิธริล', suggest: 48 },
+  { matKey: 'core', tplId: 'mat_core', label: 'แกนมังกร', suggest: 380 },
 ]
+
+const field =
+  'bg-[#0c0a08] border border-[#b89862]/30 px-2 py-1 font-mono-code text-[11px] text-[#e8dfd0] rounded-sm focus:border-[#e4c68b] focus:outline-none'
+
+function itemLabel(item: ItemInstance): string {
+  return `${item.name}${item.plus ? ` +${item.plus}` : ''}${item.qty > 1 ? ` ×${item.qty}` : ''}`
+}
+
+function Thumb({
+  item,
+  hex,
+  border,
+  bg,
+}: {
+  item: Partial<ItemInstance> | null | undefined
+  hex: string
+  border: string
+  bg: string
+}) {
+  return (
+    <div
+      className={`relative w-8 h-8 shrink-0 rounded-sm border ${border} ${bg} flex items-center justify-center overflow-hidden`}
+      style={{ boxShadow: `inset 0 0 0 1px ${hex}33` }}
+    >
+      <ItemIcon
+        item={item}
+        imgClassName="w-6 h-6 object-contain pointer-events-none"
+        emojiClassName="text-sm leading-none pointer-events-none"
+      />
+    </div>
+  )
+}
+
+function Empty({ children }: { children: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center px-4 py-12 text-[11px] text-[#8f8576]">
+      {children}
+    </div>
+  )
+}
 
 function SellGridRow({
   item,
@@ -73,49 +119,36 @@ function SellGridRow({
     5,
     Math.round((item.suggestPrice || 20) * (item.qty || 1) * (1 + (item.plus || 0) * 0.2)),
   )
-  const [price, setPrice] = useState(suggest.toFixed(1))
+  const [price, setPrice] = useState(String(suggest))
   const st = RARITY_STYLE[item.rarity] || RARITY_STYLE.common
-  const displayName = `${item.name}${item.plus ? ` +${item.plus}` : ''}${item.qty > 1 ? ` ×${item.qty}` : ''}`
+  const name = itemLabel(item)
 
   return (
     <div
-      className={`rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-        focused ? 'ring-1 ring-[#e4c68b]' : ''
+      className={`flex items-center gap-2 px-2.5 py-2 ${
+        focused ? 'bg-[#2a2217]/80' : 'hover:bg-[#1a1612]/80'
       }`}
-      style={{ borderLeft: `3px solid ${st.hex}` }}
     >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div
-          className={`w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden`}
-        >
-          <ItemIcon item={item} />
-        </div>
-        <div className="min-w-0">
-          <div className={`text-xs font-bold ${st.text} truncate`}>{displayName}</div>
-          <div className="text-[10.5px] text-[#9e9384] truncate mt-0.5">
-            {formatItemSpecLine(item)} · ราคากลาง ~{suggest.toFixed(1)} KUB
-          </div>
-        </div>
+      <Thumb item={item} hex={st.hex} border={st.border} bg={st.bg} />
+      <div className="min-w-0 flex-1">
+        <div className={`text-[11px] font-semibold truncate ${st.text}`}>{name}</div>
+        <div className="text-[9px] text-[#8f8576]">แนะนำ {suggest} KUB</div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <input
-          type="number"
-          min="1"
-          step="1"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          aria-label={`Price in KUB for ${displayName}`}
-          className="w-24 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none"
-        />
-        <span className="font-mono-code text-[11px] text-[#9e9384]">KUB</span>
-        <button
-          type="button"
-          onClick={() => onList(item.uid, parseFloat(price) || suggest)}
-          className="rpg-btn-brass px-4 py-1.5 text-xs font-bold"
-        >
-          ลงขาย
-        </button>
-      </div>
+      <input
+        type="number"
+        min="1"
+        value={price}
+        onChange={(e) => setPrice(e.target.value)}
+        aria-label={`ราคา ${name}`}
+        className={`${field} w-[4.25rem] text-[#7ee2b4] text-right`}
+      />
+      <button
+        type="button"
+        onClick={() => onList(item.uid, parseFloat(price) || suggest)}
+        className="rpg-btn-brass h-7 px-2.5 text-[10px] font-bold shrink-0"
+      >
+        ลงขาย
+      </button>
     </div>
   )
 }
@@ -144,66 +177,49 @@ function SellPouchRow({
   const tpl = ITEM_TEMPLATES[tplId]
   const st = RARITY_STYLE[tpl?.rarity || 'common']
   const [qty, setQty] = useState('1')
-  const [price, setPrice] = useState(unitSuggest.toFixed(1))
+  const [price, setPrice] = useState(String(unitSuggest))
 
   return (
-    <div
-      className="rpg-slot p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-      style={{ borderLeft: `3px solid ${st.hex}` }}
-    >
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div
-          className={`w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden`}
-        >
-          <ItemIcon item={tpl} fallbackEmoji="🪨" />
+    <div className="flex items-center gap-2 px-2.5 py-2 hover:bg-[#1a1612]/80">
+      <Thumb item={tpl} hex={st.hex} border={st.border} bg={st.bg} />
+      <div className="min-w-0 flex-1">
+        <div className={`text-[11px] font-semibold truncate ${st.text}`}>
+          {label} <span className="text-[#8f8576] font-normal">×{maxQty}</span>
         </div>
-        <div className="min-w-0">
-          <div className={`text-xs font-bold ${st.text} truncate`}>
-            {label} (มี {maxQty} ชิ้น)
-          </div>
-          <div className="text-[10.5px] text-[#9e9384] truncate mt-0.5">
-            {tpl?.desc || 'วัตถุดิบจากแดนหน้าสำหรับค้าขาย'} · ราคากลาง ~{unitSuggest.toFixed(1)} KUB
-          </div>
-        </div>
+        <div className="text-[9px] text-[#8f8576]">~{unitSuggest} /ชิ้น</div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <input
-          type="number"
-          min="1"
-          max={maxQty}
-          step="1"
-          value={qty}
-          onChange={(e) => setQty(e.target.value)}
-          title="จำนวน"
-          aria-label={`Quantity for ${label}`}
-          className="w-14 bg-[#0d0b09] border border-[#b89862]/40 px-2 py-1.5 font-mono-code text-xs text-[#e6dccb] rounded-sm text-center"
-        />
-        <input
-          type="number"
-          min="1"
-          step="1"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          aria-label={`Price in KUB for ${label}`}
-          className="w-24 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none"
-        />
-        <span className="font-mono-code text-[11px] text-[#9e9384]">KUB</span>
-        <button
-          type="button"
-          onClick={() =>
-            onList(
-              matKey,
-              tplId,
-              parseInt(qty, 10) || 1,
-              parseFloat(price) || unitSuggest,
-              unitSuggest,
-            )
-          }
-          className="rpg-btn-brass px-4 py-1.5 text-xs font-bold"
-        >
-          ลงขาย
-        </button>
-      </div>
+      <input
+        type="number"
+        min="1"
+        max={maxQty}
+        value={qty}
+        onChange={(e) => setQty(e.target.value)}
+        aria-label={`จำนวน ${label}`}
+        className={`${field} w-10 text-center`}
+      />
+      <input
+        type="number"
+        min="1"
+        value={price}
+        onChange={(e) => setPrice(e.target.value)}
+        aria-label={`ราคา ${label}`}
+        className={`${field} w-[4.25rem] text-[#7ee2b4] text-right`}
+      />
+      <button
+        type="button"
+        onClick={() =>
+          onList(
+            matKey,
+            tplId,
+            parseInt(qty, 10) || 1,
+            parseFloat(price) || unitSuggest,
+            unitSuggest,
+          )
+        }
+        className="rpg-btn-brass h-7 px-2.5 text-[10px] font-bold shrink-0"
+      >
+        ลงขาย
+      </button>
     </div>
   )
 }
@@ -222,7 +238,6 @@ export function MarketModal({
   const f = snapshot.marketFilter
   const buyListings = snapshot.marketListings.filter((l) => !l.isMine)
   const myListings = snapshot.marketListings.filter((l) => l.isMine)
-  const usedCells = countUsedCells(snapshot.gridItems)
 
   const filteredBuy = buyListings
     .filter((l) => {
@@ -246,303 +261,269 @@ export function MarketModal({
     })
 
   const availablePouch = POUCH_SELL_DEFS.filter((p) => (snapshot.mats[p.matKey] || 0) > 0)
+  const badge: Partial<Record<MarketTab, number>> = {
+    buy: buyListings.length,
+    mine: myListings.length,
+    history: snapshot.marketHistory.length,
+  }
 
   return (
     <ModalFrame
       open={open}
       onClose={onClose}
-      title="KUB Grand Exchange"
-      subtitle="ตลาดกลาง P2P ซื้อขายอาวุธ ชุดเกราะ วัตถุดิบ และสินค้าทุกชนิดระหว่างผู้เล่น · ค่าธรรมเนียม Escrow 2%"
-      icon={<Scale className="h-4 w-4 text-[#52c997]" />}
+      title="ร้านค้า"
+      subtitle={`${snapshot.kub.toFixed(1)} KUB · ค่าธรรมเนียม 2%`}
+      icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
+      maxWidthClass="max-w-[26rem]"
+      maxHeightClass="max-h-[68vh]"
     >
-      {/* Ledger Tab Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 border-b border-[#b89862]/20 bg-[#181511]">
-        <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              ['buy', `ตลาดรับซื้อ (${buyListings.length})`],
-              ['sell', 'ลงขายไอเทม & สินค้า'],
-              ['mine', `รายการตั้งขาย (${myListings.length})`],
-              ['history', `ประวัติซื้อขาย (${snapshot.marketHistory.length})`],
-            ] as Array<[MarketTab, string]>
-          ).map(([tabId, label]) => (
-            <button
-              key={tabId}
-              type="button"
-              onClick={() => onChangeTab(tabId)}
-              className={`px-3 py-1.5 text-xs font-semibold transition ${
-                snapshot.marketTab === tabId ? 'rpg-btn-brass' : 'rpg-btn-iron'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 font-mono-code text-xs">
-          <span className="text-[#9e9384]">
-            Pack: <b className="text-[#e6dccb]">{usedCells}/{TOTAL_CELLS}</b>
-          </span>
-          <span className="font-bold text-[#7ee2b4]">
-            Balance: <span>{snapshot.kub.toFixed(1)} KUB</span>
-          </span>
-        </div>
-      </div>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left nav */}
+        <nav className="flex w-[4.25rem] shrink-0 flex-col gap-0.5 border-r border-[#b89862]/20 bg-[#12100d] p-1.5">
+          {NAV.map((t) => {
+            const active = snapshot.marketTab === t.id
+            const n = badge[t.id]
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => onChangeTab(t.id)}
+                className={`relative rounded-sm px-1 py-2 text-center text-[10px] font-semibold leading-tight transition ${
+                  active
+                    ? 'bg-[#2a2217] text-[#f2d69b] shadow-[inset_2px_0_0_0_#e4c68b]'
+                    : 'text-[#9a8f7e] hover:bg-[#1a1612] hover:text-[#e8dfd0]'
+                }`}
+              >
+                {t.label}
+                {n != null && n > 0 ? (
+                  <span className="mt-0.5 block font-mono-code text-[9px] font-bold text-[#7ee2b4]/90">
+                    {n}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
+        </nav>
 
-      {/* Body */}
-      <div className="flex-1 p-4 overflow-y-auto">
-        {snapshot.marketTab === 'buy' && (
-          <>
-            <div className="space-y-2.5 mb-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={f.query}
-                  onChange={(e) => onChangeFilter({ query: e.target.value })}
-                  placeholder="ค้นหาไอเทม, สินค้า, ชื่อผู้ขาย..."
-                  className="flex-1 min-w-[180px] bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-xs text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none"
-                />
-                <select
-                  value={f.rarity}
-                  onChange={(e) => onChangeFilter({ rarity: e.target.value as 'all' | Rarity })}
-                  aria-label="Filter by rarity"
-                  className="bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 text-xs text-[#e6dccb] rounded-sm"
-                >
-                  <option value="all">ทุกระดับหายาก</option>
-                  <option value="common">Common</option>
-                  <option value="uncommon">Masterwork</option>
-                  <option value="rare">Rare</option>
-                  <option value="epic">Epic</option>
-                  <option value="mythic">Mythic</option>
-                </select>
-                <select
-                  value={f.sort}
-                  onChange={(e) => onChangeFilter({ sort: e.target.value as MarketSort })}
-                  aria-label="Sort listings"
-                  className="bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 text-xs text-[#e6dccb] rounded-sm"
-                >
-                  <option value="price_asc">ราคา: ต่ำ → สูง</option>
-                  <option value="price_desc">ราคา: สูง → ต่ำ</option>
-                  <option value="rarity_desc">ระดับหายากสูงสุด</option>
-                </select>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {CATEGORIES.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => onChangeFilter({ category: c.id })}
-                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-sm border transition cursor-pointer ${
-                      f.category === c.id
-                        ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
-                        : 'border-[#b89862]/25 bg-[#15120e] text-[#a89b86] hover:text-[#f2eadc]'
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredBuy.length > 0 ? (
-              <div className="border border-[#b89862]/25 rounded-sm overflow-hidden">
-                <div className="hidden sm:grid grid-cols-12 gap-2 px-3.5 py-2 bg-[#14110e] border-b border-[#b89862]/20 text-[10px] font-display uppercase tracking-wider text-[#9e9384]">
-                  <div className="col-span-6">Item / Goods &amp; Specs</div>
-                  <div className="col-span-2">Seller</div>
-                  <div className="col-span-2 text-right">Price</div>
-                  <div className="col-span-2 text-right">Action</div>
-                </div>
-                <div className="divide-y divide-[#b89862]/15">
-                  {filteredBuy.map((l) => {
-                    const it = l.item
-                    const st = RARITY_STYLE[it.rarity] || RARITY_STYLE.rare
-                    const displayName = `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}`
-                    const canAfford = snapshot.kub >= l.price
-                    return (
-                      <div
-                        key={l.id}
-                        className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 px-3.5 py-2.5 bg-[#181511] hover:bg-[#201c17] transition"
-                        style={{ borderLeft: `3px solid ${st.hex}` }}
-                      >
-                        <div className="sm:col-span-6 min-w-0 flex items-center gap-2.5">
-                          <div
-                            className={`w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden`}
-                          >
-                            <ItemIcon item={it} />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className={`text-xs font-bold ${st.text} truncate`}>
-                                {displayName}
-                              </span>
-                              <span
-                                className={`font-mono-code text-[9px] uppercase px-1 rounded-sm border ${st.border} text-[#c8bba6]`}
-                              >
-                                {st.label}
-                              </span>
-                            </div>
-                            <div className="text-[10.5px] font-mono-code text-[#a89b86] truncate mt-0.5">
-                              {formatItemSpecLine(it)}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="sm:col-span-2">
-                          <div className="font-mono-code text-[11px] text-[#e6dccb] truncate">
-                            {l.seller}
-                          </div>
-                          {l.sellerClass && (
-                            <div className="text-[9.5px] uppercase text-[#9e9384]">
-                              {l.sellerClass}
-                            </div>
-                          )}
-                        </div>
-                        <div className="sm:col-span-2 sm:text-right font-mono-code text-xs font-bold text-[#7ee2b4]">
-                          {l.price.toFixed(1)} KUB
-                        </div>
-                        <div className="sm:col-span-2 sm:text-right">
-                          <button
-                            type="button"
-                            disabled={!canAfford}
-                            onClick={() => onBuyListing(l.id)}
-                            className={`${
-                              canAfford ? 'rpg-btn-brass' : 'rpg-btn-iron'
-                            } w-full sm:w-auto px-3.5 py-1.5 text-[11px] font-bold`}
-                          >
-                            {canAfford ? 'ซื้อทันที' : 'KUB ไม่พอ'}
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="rpg-slot p-8 text-center text-xs text-[#9e9384]">
-                ไม่พบไอเทมหรือสินค้าที่ตรงกับตัวกรอง
-              </div>
-            )}
-          </>
-        )}
-
-        {snapshot.marketTab === 'sell' && (
-          <>
-            <div className="text-[11px] text-[#a89b86] mb-3">
-              ตั้งขายไอเทมจากกระเป๋า Tetris หรือวัตถุดิบและสินค้าในคลังได้ทุกชนิด ·
-              ผู้เล่นอื่นและพ่อค้าในตลาดจะเข้าซื้อรายการที่ราคาเหมาะสมอัตโนมัติ (หัก Escrow 2%)
-            </div>
-            {snapshot.gridItems.length === 0 && availablePouch.length === 0 ? (
-              <div className="rpg-slot p-8 text-center text-xs text-[#9e9384]">
-                ไม่มีไอเทมหรือสินค้าสำหรับลงขาย — ล่ามอนสเตอร์ ขุดแร่ หรือหลอมของที่โรงตีเหล็ก [C]
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {snapshot.gridItems.map((it) => (
-                  <SellGridRow
-                    key={it.uid}
-                    item={it}
-                    focused={snapshot.marketFocusUid === it.uid}
-                    onList={onListGridItem}
+        {/* Main panel */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#16130f]">
+          {snapshot.marketTab === 'buy' && (
+            <>
+              <div className="shrink-0 space-y-1.5 border-b border-[#b89862]/15 px-2.5 py-2">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={f.query}
+                    onChange={(e) => onChangeFilter({ query: e.target.value })}
+                    placeholder="ค้นหา…"
+                    className={`${field} min-w-0 flex-1`}
                   />
-                ))}
-                {availablePouch.map((p) => (
-                  <SellPouchRow
-                    key={p.matKey}
-                    matKey={p.matKey}
-                    tplId={p.tplId}
-                    label={p.label}
-                    maxQty={snapshot.mats[p.matKey]}
-                    unitSuggest={p.suggest}
-                    onList={onListPouchMaterial}
-                  />
-                ))}
-              </div>
-            )}
-          </>
-        )}
-
-        {snapshot.marketTab === 'mine' &&
-          (myListings.length > 0 ? (
-            <div className="space-y-2">
-              {myListings.map((l) => {
-                const st = RARITY_STYLE[l.item.rarity] || RARITY_STYLE.common
-                return (
-                  <div
-                    key={l.id}
-                    className="rpg-slot p-3 flex items-center justify-between gap-2"
-                    style={{ borderLeft: `3px solid ${st.hex}` }}
+                  <select
+                    value={f.sort}
+                    onChange={(e) => onChangeFilter({ sort: e.target.value as MarketSort })}
+                    aria-label="เรียง"
+                    className={field}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className={`w-9 h-9 shrink-0 rounded-sm border ${st.border} ${st.bg} flex items-center justify-center overflow-hidden`}
-                      >
-                        <ItemIcon item={l.item} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className={`text-xs font-bold ${st.text} truncate`}>
-                          {l.name || l.item.name}
-                        </div>
-                        <div className="text-[10.5px] text-[#7ee2b4] font-mono-code mt-0.5">
-                          ตั้งขาย {l.price.toFixed(1)} KUB · Escrow 2% เมื่อขายออก
-                        </div>
-                      </div>
-                    </div>
+                    <option value="price_asc">ราคา ↑</option>
+                    <option value="price_desc">ราคา ↓</option>
+                    <option value="rarity_desc">หายาก</option>
+                  </select>
+                  <select
+                    value={f.rarity}
+                    onChange={(e) =>
+                      onChangeFilter({ rarity: e.target.value as 'all' | Rarity })
+                    }
+                    aria-label="ระดับ"
+                    className={field}
+                  >
+                    <option value="all">ทุกระดับ</option>
+                    <option value="common">Common</option>
+                    <option value="uncommon">Uncommon</option>
+                    <option value="rare">Rare</option>
+                    <option value="epic">Epic</option>
+                    <option value="mythic">Mythic</option>
+                  </select>
+                </div>
+                <div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+                  {CATEGORIES.map((c) => (
                     <button
+                      key={c.id}
                       type="button"
-                      onClick={() => onCancelListing(l.id)}
-                      className="rpg-btn-iron px-3 py-1.5 text-[11px] font-semibold text-[#e5989b]"
-                    >
-                      ยกเลิก &amp; รับคืน
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="rpg-slot p-8 text-center text-xs text-[#9e9384]">
-              ยังไม่มีรายการที่ตั้งขายอยู่
-            </div>
-          ))}
-
-        {snapshot.marketTab === 'history' &&
-          (snapshot.marketHistory.length > 0 ? (
-            <div className="space-y-1.5">
-              {snapshot.marketHistory.map((h) => (
-                <div
-                  key={h.id}
-                  className="rpg-slot px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className={`font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-sm border ${
-                        h.type === 'SELL'
-                          ? 'bg-[#12261e] text-[#7ee2b4] border-[#2ea875]/45'
-                          : 'bg-[#17212b] text-[#7dd3fc] border-[#38bdf8]/45'
+                      onClick={() => onChangeFilter({ category: c.id })}
+                      className={`shrink-0 rounded-sm px-2 py-0.5 text-[10px] font-medium transition ${
+                        f.category === c.id
+                          ? 'bg-[#2a2217] text-[#f2d69b]'
+                          : 'text-[#8f8576] hover:text-[#e8dfd0]'
                       }`}
                     >
-                      {h.type}
-                    </span>
-                    <div>
-                      <div className="font-semibold text-[#f3ead8]">{h.name}</div>
-                      <div className="text-[10px] text-[#9e9384]">
-                        คู่ค้า: {h.counterparty} · {h.time}
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    className={`font-mono-code font-bold ${
-                      h.amount >= 0 ? 'text-[#7ee2b4]' : 'text-[#fca5a5]'
-                    }`}
-                  >
-                    {h.amount >= 0 ? '+' : ''}
-                    {h.amount.toFixed(2)} KUB
-                  </div>
+                      {c.label}
+                    </button>
+                  ))}
                 </div>
-              ))}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {filteredBuy.length === 0 ? (
+                  <Empty>ไม่พบสินค้า</Empty>
+                ) : (
+                  <ul className="divide-y divide-[#b89862]/10">
+                    {filteredBuy.map((l) => {
+                      const it = l.item
+                      const st = RARITY_STYLE[it.rarity] || RARITY_STYLE.rare
+                      const name = itemLabel(it)
+                      const canAfford = snapshot.kub >= l.price
+                      const spec = formatItemSpecLine(it)
+                      return (
+                        <li key={l.id}>
+                          <div className="flex items-center gap-2 px-2.5 py-2 hover:bg-[#1a1612]/70">
+                            <div
+                              className="h-8 w-0.5 shrink-0 rounded-full"
+                              style={{ background: st.hex }}
+                              aria-hidden
+                            />
+                            <Thumb item={it} hex={st.hex} border={st.border} bg={st.bg} />
+                            <div className="min-w-0 flex-1">
+                              <div className={`truncate text-[11px] font-semibold ${st.text}`}>
+                                {name}
+                              </div>
+                              <div className="truncate text-[9px] text-[#8f8576]">
+                                {l.seller}
+                                {spec ? ` · ${spec}` : ''}
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <div className="font-mono-code text-[11px] font-bold text-[#7ee2b4]">
+                                {l.price.toFixed(1)}
+                              </div>
+                              <div className="text-[8px] uppercase tracking-wide text-[#6f675c]">
+                                KUB
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={!canAfford}
+                              onClick={() => onBuyListing(l.id)}
+                              className={`h-7 shrink-0 px-2.5 text-[10px] font-bold ${
+                                canAfford ? 'rpg-btn-brass' : 'rpg-btn-iron opacity-50'
+                              }`}
+                            >
+                              ซื้อ
+                            </button>
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+
+          {snapshot.marketTab === 'sell' && (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {snapshot.gridItems.length === 0 && availablePouch.length === 0 ? (
+                <Empty>ไม่มีของให้ขาย</Empty>
+              ) : (
+                <div className="divide-y divide-[#b89862]/10">
+                  {snapshot.gridItems.map((it) => (
+                    <SellGridRow
+                      key={it.uid}
+                      item={it}
+                      focused={snapshot.marketFocusUid === it.uid}
+                      onList={onListGridItem}
+                    />
+                  ))}
+                  {availablePouch.map((p) => (
+                    <SellPouchRow
+                      key={p.matKey}
+                      matKey={p.matKey}
+                      tplId={p.tplId}
+                      label={p.label}
+                      maxQty={snapshot.mats[p.matKey]}
+                      unitSuggest={p.suggest}
+                      onList={onListPouchMaterial}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
-          ) : (
-            <div className="rpg-slot p-8 text-center text-xs text-[#9e9384]">
-              ยังไม่มีประวัติการซื้อขายในรอบนี้
+          )}
+
+          {snapshot.marketTab === 'mine' && (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {myListings.length === 0 ? (
+                <Empty>ยังไม่มีรายการตั้งขาย</Empty>
+              ) : (
+                <ul className="divide-y divide-[#b89862]/10">
+                  {myListings.map((l) => {
+                    const st = RARITY_STYLE[l.item.rarity] || RARITY_STYLE.common
+                    return (
+                      <li
+                        key={l.id}
+                        className="flex items-center gap-2 px-2.5 py-2 hover:bg-[#1a1612]/70"
+                      >
+                        <Thumb item={l.item} hex={st.hex} border={st.border} bg={st.bg} />
+                        <div className="min-w-0 flex-1">
+                          <div className={`truncate text-[11px] font-semibold ${st.text}`}>
+                            {l.name || l.item.name}
+                          </div>
+                          <div className="font-mono-code text-[9px] text-[#7ee2b4]">
+                            {l.price.toFixed(1)} KUB
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onCancelListing(l.id)}
+                          className="rpg-btn-iron h-7 px-2.5 text-[10px] font-semibold text-[#e5989b]"
+                        >
+                          ยกเลิก
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </div>
-          ))}
+          )}
+
+          {snapshot.marketTab === 'history' && (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {snapshot.marketHistory.length === 0 ? (
+                <Empty>ยังไม่มีประวัติ</Empty>
+              ) : (
+                <ul className="divide-y divide-[#b89862]/10">
+                  {snapshot.marketHistory.map((h) => (
+                    <li key={h.id} className="flex items-center gap-2 px-2.5 py-2">
+                      <span
+                        className={`w-5 shrink-0 text-center font-mono-code text-[10px] font-bold ${
+                          h.type === 'SELL' ? 'text-[#7ee2b4]' : 'text-[#7dd3fc]'
+                        }`}
+                      >
+                        {h.type === 'SELL' ? 'ขาย' : 'ซื้อ'}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[11px] font-semibold text-[#efe6d6]">
+                          {h.name}
+                        </div>
+                        <div className="truncate text-[9px] text-[#8f8576]">
+                          {h.counterparty} · {h.time}
+                        </div>
+                      </div>
+                      <div
+                        className={`shrink-0 font-mono-code text-[11px] font-bold ${
+                          h.amount >= 0 ? 'text-[#7ee2b4]' : 'text-[#fca5a5]'
+                        }`}
+                      >
+                        {h.amount >= 0 ? '+' : ''}
+                        {h.amount.toFixed(1)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </ModalFrame>
   )
