@@ -178,6 +178,7 @@ export class GameEngine {
   private killStreakTimer = 0
   private combatIdleTimer = 0
   private perfectDodgeBuff = 0
+  private lastBagFullWarnAt = 0
 
   private readonly playerGroup = new THREE.Group()
   private playerModelRoot: THREE.Object3D | null = null
@@ -1661,6 +1662,21 @@ export class GameEngine {
   // =========================================================================
   // GAMEPLAY LOGIC (Combat, Loot, Quests, World Events)
   // =========================================================================
+
+  private canFitItemInPack(item: ItemInstance): boolean {
+    if (item.stackable) {
+      const addQty = Math.max(1, Math.floor(item.qty) || 1)
+      let room = 0
+      for (const existing of this.state.gridItems) {
+        if (!existing || !existing.stackable || existing.templateId !== item.templateId) continue
+        const maxStack = existing.maxStack || item.maxStack || 99
+        const curQty = Math.max(1, Math.floor(existing.qty) || 1)
+        if (curQty < maxStack) room += maxStack - curQty
+        if (room >= addQty) return true
+      }
+    }
+    return findFreeSpot(this.state.gridItems, item) !== null
+  }
 
   private addItemToPlayerPack(item: ItemInstance, silent = false) {
     applyIconUrlToItem(item)
@@ -3862,13 +3878,18 @@ export class GameEngine {
         const dz = pPos.z - d.z
         const dist = Math.hypot(dx, dz)
 
-        // Magnetic pull for gold & HP orbs (and settled items when walking close)
+        // Magnetic pull for gold & HP orbs, and for items ONLY when they actually fit in the bag!
+        const itemFits = d.kind !== 'item' || (!!d.item && this.canFitItemInPack(d.item))
         const magnetR = d.kind === 'item' ? 2.8 : 4.8
         const pickupR = d.kind === 'item' ? 1.35 : 1.25
-        if (!this.state.dying && d.age > 0.25 && dist < magnetR && dist > 0.01) {
+        if (!this.state.dying && d.age > 0.25 && itemFits && dist < magnetR && dist > 0.01) {
           const pullSpd = d.kind === 'item' ? 11 : 16
           d.x += (dx / dist) * pullSpd * dt
           d.z += (dz / dist) * pullSpd * dt
+        }
+        // Reset per-drop warn flag only after player walks away from it
+        if (d.kind === 'item' && d.nextWarnAt && dist > 3.2) {
+          d.nextWarnAt = 0
         }
 
         const hoverY = d.y + (d.vy === 0 ? Math.sin(tSec * 4.2 + i) * 0.14 : 0)
@@ -3893,28 +3914,31 @@ export class GameEngine {
             this.emit()
             collected = true
           } else if (d.kind === 'item' && d.item) {
-            const res = this.addItemToPlayerPack(d.item, true)
-            if (res.ok) {
-              this.persistWalletProfile()
-              this.audio.play(
-                d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot',
-              )
-              this.spawnParticles(d.x, 1.1, d.z, this.rarityBeamColor(d.item.rarity), 12)
-              this.spawnFloatingText(
-                pPos.x,
-                2.5,
-                pPos.z,
-                `${d.item.icon || '🎒'} ${d.item.name}`,
-                this.rarityFeedColor(d.item.rarity),
-              )
-              this.pushFeed(
-                `🎒 เก็บได้ ${d.item.icon || ''} ${d.item.name} — สวมใส่ [I] หรือตั้งขาย KUB [B] ได้เลย!`,
-                this.rarityFeedColor(d.item.rarity),
-              )
-              this.emit()
-              collected = true
-            } else if (!d.nextWarnAt || now >= d.nextWarnAt) {
-              d.nextWarnAt = now + 3500
+            if (itemFits) {
+              const res = this.addItemToPlayerPack(d.item, true)
+              if (res.ok) {
+                this.persistWalletProfile()
+                this.audio.play(
+                  d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot',
+                )
+                this.spawnParticles(d.x, 1.1, d.z, this.rarityBeamColor(d.item.rarity), 12)
+                this.spawnFloatingText(
+                  pPos.x,
+                  2.5,
+                  pPos.z,
+                  `${d.item.icon || '🎒'} ${d.item.name}`,
+                  this.rarityFeedColor(d.item.rarity),
+                )
+                this.pushFeed(
+                  `🎒 เก็บได้ ${d.item.icon || ''} ${d.item.name} — สวมใส่ [I] หรือตั้งขาย KUB [B] ได้เลย!`,
+                  this.rarityFeedColor(d.item.rarity),
+                )
+                this.emit()
+                collected = true
+              }
+            } else if (!d.nextWarnAt && now >= this.lastBagFullWarnAt) {
+              d.nextWarnAt = 1
+              this.lastBagFullWarnAt = now + 10000
               this.pushFeed(
                 `กระเป๋าเต็ม! ${d.item.name} ยังวางอยู่บนพื้น — กด [I] เคลียร์ช่องแล้วมาเก็บได้`,
                 'text-[#e5989b]',
