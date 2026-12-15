@@ -1,5 +1,6 @@
 'use client'
 
+import { LogOut } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { CLASS_ORDER } from '@/game/data/rarity'
@@ -21,6 +22,7 @@ interface StartScreenProps {
   walletError: string | null
   onSelectClass: (classId: ClassId) => void
   onOpenWallet: () => void
+  onDisconnectWallet: () => void
   onStartGame: (classId: ClassId, playerName: string) => void
 }
 
@@ -37,6 +39,7 @@ export function StartScreen({
   walletError,
   onSelectClass,
   onOpenWallet,
+  onDisconnectWallet,
   onStartGame,
 }: StartScreenProps) {
   const [playerName, setPlayerName] = useState(CLASSES[selectedClassId].defaultName)
@@ -277,13 +280,24 @@ export function StartScreen({
               Connect KUB Wallet เพื่อเข้าเล่น
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => onStartGame(selectedClassId, playerName)}
-              className="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase"
-            >
-              Enter Frontier
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onStartGame(selectedClassId, playerName)}
+                className="rpg-btn-brass flex-1 py-2.5 font-display text-sm font-extrabold tracking-[0.16em] uppercase"
+              >
+                Enter Frontier
+              </button>
+              <button
+                type="button"
+                onClick={onDisconnectWallet}
+                title="ออกจากระบบ / เปลี่ยนกระเป๋าใหม่"
+                className="rpg-btn-iron shrink-0 px-3 py-2.5 text-xs font-bold text-[#fca5a5] inline-flex items-center gap-1.5"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Logout</span>
+              </button>
+            </div>
           )}
 
           {!walletConnected && (

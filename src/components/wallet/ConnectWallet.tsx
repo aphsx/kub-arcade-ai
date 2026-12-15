@@ -64,9 +64,7 @@ export function ConnectWallet() {
   if (!mounted || wallet.isReconnecting) {
     return (
       <div className="wallet-bar">
-        <span className="ok">
-          {wallet.chain.name} · {wallet.chain.id}
-        </span>
+        <span className="ok">{wallet.chain.name}</span>
       </div>
     )
   }
@@ -77,9 +75,7 @@ export function ConnectWallet() {
       <div className="wallet-bar">
         {!wallet.isConnected ? (
           <>
-            <span className="ok">
-              {wallet.isMainnet ? 'KUB · 96' : `tKUB · ${wallet.chain.id}`}
-            </span>
+            <span className="ok">{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
             <button
               type="button"
               onClick={() => {
@@ -115,31 +111,43 @@ export function ConnectWallet() {
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => {
-              wallet.clearError()
-              setModalOpen(true)
-            }}
-            className="wallet-pill-trigger"
-            title="Open KUB Chain Hub (Balances, Check-In, KUBLERX Swap)"
-          >
-            <span className="inline-flex items-center gap-1.5 ok">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] animate-pulse" />
-              <span>KUB · {wallet.chain.id}</span>
-            </span>
-            <span className="text-[#b89862]/40">|</span>
-            <span className="addr">{wallet.shortAddress}</span>
-            <span className="text-[#b89862]/40 hidden sm:inline">|</span>
-            <span className="ok hidden sm:inline">
-              {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
-            </span>
-            {wallet.isMainnet && (
-              <span className="font-mono-code text-[0.68rem] text-[#7dd3fc] hidden md:inline">
-                {wallet.usdtBalanceFormatted} USDT
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                wallet.clearError()
+                setModalOpen(true)
+              }}
+              className="wallet-pill-trigger"
+              title="Open KUB Chain Hub (Balances, Check-In, KUBLERX Swap)"
+            >
+              <span className="inline-flex items-center gap-1.5 ok">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] animate-pulse" />
+                <span>{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
               </span>
-            )}
-          </button>
+              <span className="text-[#b89862]/40">|</span>
+              <span className="addr">{wallet.shortAddress}</span>
+              <span className="text-[#b89862]/40 hidden sm:inline">|</span>
+              <span className="ok hidden sm:inline">
+                {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
+              </span>
+              {wallet.isMainnet && (
+                <span className="font-mono-code text-[0.68rem] text-[#7dd3fc] hidden md:inline">
+                  {wallet.usdtBalanceFormatted} USDT
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => wallet.disconnect()}
+              title="Logout / เปลี่ยนกระเป๋า"
+              aria-label="Logout wallet"
+              className="text-[#fca5a5] hover:text-white px-1.5 py-0.5 inline-flex items-center gap-1 text-[10px] font-semibold"
+            >
+              <LogOut className="h-3 w-3" />
+              <span className="hidden sm:inline">Logout</span>
+            </button>
+          </>
         )}
       </div>
 

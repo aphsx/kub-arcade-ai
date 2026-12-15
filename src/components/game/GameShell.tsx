@@ -143,6 +143,7 @@ export function GameShell() {
             walletError={kubWallet.errorMessage}
             onSelectClass={(cid) => engineRef.current?.selectClass(cid)}
             onOpenWallet={handleOpenWallet}
+            onDisconnectWallet={() => kubWallet.disconnect()}
             onStartGame={(cid, name) => engineRef.current?.startGame(cid, name)}
           />
 

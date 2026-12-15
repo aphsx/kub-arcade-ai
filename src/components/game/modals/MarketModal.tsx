@@ -318,8 +318,14 @@ export function MarketModal({
         )}
 
         {onChainMarket?.busyLabel && (
-          <div className="rounded-sm border border-[#e4c68b]/50 bg-[#241d12] px-2.5 py-1.5 text-[10.5px] font-mono-code text-[#f2d69b]">
-            ⏳ {onChainMarket.busyLabel}
+          <div className="rounded-sm border border-[#e4c68b]/70 bg-[#261d0f] px-3 py-2.5 space-y-1">
+            <div className="flex items-center gap-2 text-[11px] font-bold text-[#f5d896]">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0 text-[#f5d896]" />
+              <span>{onChainMarket.busyLabel}</span>
+            </div>
+            <div className="text-[10px] text-[#d8cbb4] leading-relaxed">
+              เปิด <b>MetaMask</b> (มุมขวาบนเบราว์เซอร์) หรือแอป <b>KUB Wallet บนมือถือ</b> เพื่อกดยืนยัน (Confirm) ธุรกรรม — ห้ามปิดหน้าต่างนี้จนกว่าจะขึ้นแถบสีเขียว + ลิงก์ KubScan
+            </div>
           </div>
         )}
 
@@ -505,7 +511,10 @@ export function MarketModal({
                       <button
                         type="button"
                         disabled={Boolean(onChainMarket.busyLabel)}
-                        onClick={() => void onChainMarket.onMintAndListItem(it, pVal, cVal)}
+                        onClick={async () => {
+                          const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
+                          if (rec) setTab('browse')
+                        }}
                         className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
                       >
                         ขายบนเชน
@@ -562,13 +571,16 @@ export function MarketModal({
                       <button
                         type="button"
                         disabled={Boolean(onChainMarket.busyLabel)}
-                        onClick={() => {
+                        onClick={async () => {
                           const inst = createItemInstance(p.tplId, {
                             qty: 1,
                             tradable: true,
                             origin: 'farm',
                           })
-                          if (inst) void onChainMarket.onMintAndListItem(inst, pVal, cVal)
+                          if (inst) {
+                            const rec = await onChainMarket.onMintAndListItem(inst, pVal, cVal)
+                            if (rec) setTab('browse')
+                          }
                         }}
                         className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
                       >

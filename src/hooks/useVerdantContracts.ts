@@ -455,7 +455,7 @@ export function useVerdantContracts() {
           item.qty > 1 ? ` x${item.qty}` : ''
         }`.slice(0, 60)
 
-        setBusyLabel(`1/2 Minting ${cleanName} NFT…`)
+        setBusyLabel(`Step 1/3: Minting ${cleanName} NFT — กด Confirm ใน Wallet`)
         await writeKubLegacyContract({
           publicClient,
           walletClient,
@@ -496,7 +496,7 @@ export function useVerdantContracts() {
           args: [address, GAME_CONTRACTS.MARKETPLACE],
         })
         if (!approved) {
-          setBusyLabel('Approving Marketplace (1-time)…')
+          setBusyLabel('Step 2/3: Approve Marketplace (ครั้งแรกครั้งเดียว) — กด Confirm ใน Wallet')
           await writeKubLegacyContract({
             publicClient,
             walletClient,
@@ -509,7 +509,7 @@ export function useVerdantContracts() {
         }
 
         // 3. List NFT on VerdantMarketplace
-        setBusyLabel(`2/2 Listing #${tokenId.toString()} for ${priceInput} ${currency}…`)
+        setBusyLabel(`Step 3/3: ตั้งขาย #${tokenId.toString()} (${priceInput} ${currency}) — กด Confirm ใน Wallet`)
         const { hash } = await writeKubLegacyContract({
           publicClient,
           walletClient,
