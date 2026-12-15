@@ -1,12 +1,16 @@
 'use client'
 
-import { ArrowRightLeft, ExternalLink, Scale } from 'lucide-react'
+import { ArrowRightLeft, ExternalLink, RefreshCw, Scale } from 'lucide-react'
 import { useState } from 'react'
+import { formatEther, formatUnits } from 'viem'
+import type { SerializedOnChainListing } from '@/app/api/market/listings/route'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { USDT_DECIMALS } from '@/config/contracts'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
+import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
 import type {
   GameUISnapshot,
   ItemCategory,
@@ -35,10 +39,32 @@ interface MarketOnChainWallet {
   ) => Promise<(LastTxRecord & { usdtEstimated: string }) | null>
 }
 
+interface MarketOnChainContracts {
+  contractsReady: boolean
+  isConnectedOnChain: boolean
+  walletAddress?: string
+  myRelics: OwnedOnChainRelic[]
+  listings: SerializedOnChainListing[]
+  isListingsLoading: boolean
+  busyLabel: string | null
+  errorMessage: string | null
+  lastTx: LastTxRecord | null
+  onRefresh: () => Promise<void>
+  onListNft: (
+    tokenId: string,
+    priceInput: string,
+    currency: 'KUB' | 'USDT',
+  ) => Promise<LastTxRecord | null>
+  onBuyNft: (listing: SerializedOnChainListing) => Promise<LastTxRecord | null>
+  onCancelNftListing: (listingId: string) => Promise<LastTxRecord | null>
+  onBuyBossSealUsdt: () => Promise<LastTxRecord | null>
+}
+
 interface MarketModalProps {
   open: boolean
   snapshot: GameUISnapshot
   onChainWallet?: MarketOnChainWallet
+  onChainMarket?: MarketOnChainContracts
   onClose: () => void
   onChangeTab: (tab: MarketTab) => void
   onChangeFilter: (partial: Partial<MarketFilter>) => void
@@ -246,6 +272,7 @@ export function MarketModal({
   open,
   snapshot,
   onChainWallet,
+  onChainMarket,
   onClose,
   onChangeTab,
   onChangeFilter,
@@ -256,6 +283,9 @@ export function MarketModal({
 }: MarketModalProps) {
   const [swapOpen, setSwapOpen] = useState(false)
   const [swapKub, setSwapKub] = useState('0.1')
+  const [mode, setMode] = useState<'onchain' | 'demo'>('onchain')
+  const [nftPrices, setNftPrices] = useState<Record<string, string>>({})
+  const [nftCurrencies, setNftCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
   const f = snapshot.marketFilter
   const buyListings = snapshot.marketListings.filter((l) => !l.isMine)
   const myListings = snapshot.marketListings.filter((l) => l.isMine)
@@ -370,6 +400,255 @@ export function MarketModal({
           )}
         </div>
       )}
+      {/* Mode Switch: On-Chain NFT Marketplace vs Local Demo Shop */}
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#b89862]/20 bg-[#14110e] px-2.5 py-1.5">
+        <div className="flex gap-1">
+          <button
+            type="button"
+            onClick={() => setMode('onchain')}
+            className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
+              mode === 'onchain'
+                ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
+                : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+            }`}
+          >
+            ⛓️ NFT Market ({onChainMarket?.listings.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('demo')}
+            className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
+              mode === 'demo'
+                ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
+                : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+            }`}
+          >
+            Demo Shop
+          </button>
+        </div>
+        {mode === 'onchain' && onChainMarket && (
+          <button
+            type="button"
+            disabled={onChainMarket.isListingsLoading}
+            onClick={() => void onChainMarket.onRefresh()}
+            className="rpg-btn-iron p-1 text-[#a89b86]"
+            title="Refresh on-chain listings"
+            aria-label="Refresh on-chain listings"
+          >
+            <RefreshCw
+              className={`h-3 w-3 ${onChainMarket.isListingsLoading ? 'animate-spin' : ''}`}
+            />
+          </button>
+        )}
+      </div>
+
+      {mode === 'onchain' ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#16130f] p-2.5 space-y-2.5">
+          {onChainMarket?.errorMessage && (
+            <div className="rounded-sm border border-[#b92b27]/60 bg-[#291414] px-2.5 py-1.5 text-[10.5px] text-[#fca5a5]">
+              {onChainMarket.errorMessage}
+            </div>
+          )}
+
+          {onChainMarket?.lastTx && (
+            <div className="rounded-sm border border-[#2ea875]/55 bg-[#12261e] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+              <span className="text-[#7ee2b4] truncate">✓ {onChainMarket.lastTx.label}</span>
+              <a
+                href={onChainMarket.lastTx.explorerUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono-code text-[10px] text-[#7ee2b4] underline inline-flex items-center gap-0.5 shrink-0"
+              >
+                <span>KubScan</span>
+                <ExternalLink className="h-2.5 w-2.5" />
+              </a>
+            </div>
+          )}
+
+          {/* 1-Click USDT Boss Seal Utility (Mainnet 96) */}
+          {onChainMarket?.contractsReady && onChainWallet?.isMainnet && (
+            <div className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-[#fca5a5] truncate">
+                  🔑 Boss Summoning Seal
+                </div>
+                <div className="text-[9.5px] font-mono-code text-[#7dd3fc]">
+                  0.05 Bridged USDT · On-Chain
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  !onChainMarket.isConnectedOnChain || Boolean(onChainMarket.busyLabel)
+                }
+                onClick={() => void onChainMarket.onBuyBossSealUsdt()}
+                className="rpg-btn-brass h-7 px-2.5 text-[10px] font-bold shrink-0"
+              >
+                {onChainMarket.busyLabel ? '…' : 'Buy USDT'}
+              </button>
+            </div>
+          )}
+
+          {!onChainMarket?.contractsReady ? (
+            <div className="rpg-slot p-4 text-center text-[11px] text-[#9e9384] space-y-1">
+              <div className="font-semibold text-[#e7c986]">
+                Contracts Ready — Awaiting KUB Deploy
+              </div>
+              <div>
+                Once deployed, real ERC-721 weapon NFTs priced in KUB &amp; USDT appear here.
+                Switch to <b>Demo Shop</b> anytime to test local trading.
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Active On-Chain Listings */}
+              <div className="space-y-1.5">
+                <div className="text-[9.5px] font-display uppercase tracking-wider text-[#cfa969] font-bold">
+                  Active On-Chain Listings ({onChainMarket.listings.length})
+                </div>
+                {onChainMarket.listings.length === 0 ? (
+                  <div className="rpg-slot p-3 text-center text-[10.5px] text-[#8f8576]">
+                    No active on-chain listings yet.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
+                    {onChainMarket.listings.map((l) => {
+                      const st = RARITY_STYLE[l.relic.rarity] || RARITY_STYLE.common
+                      const isMine =
+                        Boolean(onChainMarket.walletAddress) &&
+                        l.seller.toLowerCase() === onChainMarket.walletAddress!.toLowerCase()
+                      const priceDisplay =
+                        l.currency === 'USDT'
+                          ? `${Number(formatUnits(BigInt(l.price), USDT_DECIMALS)).toFixed(2)} USDT`
+                          : `${Number(formatEther(BigInt(l.price))).toFixed(3)} KUB`
+
+                      return (
+                        <div
+                          key={l.listingId}
+                          className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#181511]"
+                          style={{ borderLeft: `3px solid ${st.hex}` }}
+                        >
+                          <div className="min-w-0">
+                            <div className={`text-[11px] font-bold truncate ${st.text}`}>
+                              #{l.tokenId} {l.relic.name}
+                              {l.relic.plusLevel > 0 ? ` +${l.relic.plusLevel}` : ''}
+                            </div>
+                            <div className="font-mono-code text-[9.5px] text-[#9e9384] truncate">
+                              ATK {l.relic.atk} · CRT {(l.relic.critBps / 100).toFixed(0)}%
+                              {l.relic.solanaBlessed ? ' · ✨SOL' : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span
+                              className={`font-mono-code text-[10.5px] font-bold ${
+                                l.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
+                              }`}
+                            >
+                              {priceDisplay}
+                            </span>
+                            {isMine ? (
+                              <button
+                                type="button"
+                                disabled={Boolean(onChainMarket.busyLabel)}
+                                onClick={() => void onChainMarket.onCancelNftListing(l.listingId)}
+                                className="rpg-btn-iron h-6 px-2 text-[10px] text-[#e5989b]"
+                              >
+                                Cancel
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={
+                                  !onChainMarket.isConnectedOnChain ||
+                                  Boolean(onChainMarket.busyLabel)
+                                }
+                                onClick={() => void onChainMarket.onBuyNft(l)}
+                                className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold"
+                              >
+                                Buy
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* List Your Owned NFTs */}
+              <div className="space-y-1.5 pt-1 border-t border-[#b89862]/20">
+                <div className="text-[9.5px] font-display uppercase tracking-wider text-[#7ee2b4] font-bold">
+                  List Your On-Chain NFTs ({onChainMarket.myRelics.length})
+                </div>
+                {!onChainMarket.isConnectedOnChain ? (
+                  <div className="rpg-slot p-2.5 text-[10.5px] text-[#8f8576]">
+                    Connect KUB Wallet to list your forged ERC-721 relics.
+                  </div>
+                ) : onChainMarket.myRelics.length === 0 ? (
+                  <div className="rpg-slot p-2.5 text-[10.5px] text-[#8f8576]">
+                    Mint a weapon NFT in Forge [C] first, then list it here!
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {onChainMarket.myRelics.map((r) => {
+                      const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
+                      const pVal = nftPrices[r.tokenId] ?? '0.05'
+                      const cVal = nftCurrencies[r.tokenId] ?? 'KUB'
+                      return (
+                        <div
+                          key={r.tokenId}
+                          className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
+                          style={{ borderLeft: `2px solid ${st.hex}` }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
+                              #{r.tokenId} {r.name}
+                            </div>
+                          </div>
+                          <input
+                            type="number"
+                            min="0.001"
+                            step="0.01"
+                            value={pVal}
+                            onChange={(e) =>
+                              setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
+                            }
+                            aria-label={`List price for #${r.tokenId}`}
+                            className={`${field} w-14 text-right text-[#7ee2b4]`}
+                          />
+                          <select
+                            value={cVal}
+                            onChange={(e) =>
+                              setNftCurrencies((prev) => ({
+                                ...prev,
+                                [r.tokenId]: e.target.value as 'KUB' | 'USDT',
+                              }))
+                            }
+                            aria-label={`Currency for #${r.tokenId}`}
+                            className={`${field} px-1`}
+                          >
+                            <option value="KUB">KUB</option>
+                            {onChainWallet?.isMainnet && <option value="USDT">USDT</option>}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={Boolean(onChainMarket.busyLabel)}
+                            onClick={() => void onChainMarket.onListNft(r.tokenId, pVal, cVal)}
+                            className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
+                          >
+                            List
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left nav */}
         <nav className="flex w-[4.25rem] shrink-0 flex-col gap-0.5 border-r border-[#b89862]/20 bg-[#12100d] p-1.5">
@@ -618,6 +897,7 @@ export function MarketModal({
           )}
         </div>
       </div>
+      )}
     </ModalFrame>
   )
 }

@@ -2,6 +2,6 @@
 
 - Nature Kit by [Kenney](https://kenney.nl/assets/nature-kit) — CC0
 - Fantasy Town Kit by [Kenney](https://kenney.nl/assets/fantasy-town-kit) — CC0
-- Mini Characters by [Kenney](https://kenney.nl/assets/mini-characters-1) — CC0 (player, enemies, bow/sword)
+- KayKit Adventurers 2.0 + Skeletons 1.1 by [Kay Lousberg](https://www.kaylousberg.com) — CC0 (`kaykit/`: player classes, skeleton monsters, weapons, Rig_Medium animations)
 
 Attribution appreciated, not required.

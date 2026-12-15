@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
+import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
 import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
@@ -23,6 +24,7 @@ export function GameShell() {
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
   const kubWallet = useKubWallet()
+  const verdantContracts = useVerdantContracts()
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -131,6 +133,16 @@ export function GameShell() {
           <ForgeModal
             open={snapshot.activeModal === 'forge'}
             snapshot={snapshot}
+            onChainForge={{
+              contractsReady: verdantContracts.contractsReady,
+              isConnectedOnChain: verdantContracts.isConnectedOnChain,
+              myRelics: verdantContracts.myRelics,
+              busyLabel: verdantContracts.busyLabel,
+              errorMessage: verdantContracts.errorMessage,
+              lastTx: verdantContracts.lastTx,
+              onForgeMintNft: verdantContracts.forgeMintNft,
+              onEnhanceNft: verdantContracts.enhanceNft,
+            }}
             onClose={() => engineRef.current?.closeModal()}
             onEnhance={() => engineRef.current?.enhanceWeapon()}
             onCraft={(id) => engineRef.current?.craftRecipe(id)}
@@ -171,6 +183,22 @@ export function GameShell() {
               errorMessage: kubWallet.errorMessage,
               lastTx: kubWallet.lastTx,
               onSwapKubToUsdt: kubWallet.executeSwapKubToUsdt,
+            }}
+            onChainMarket={{
+              contractsReady: verdantContracts.contractsReady,
+              isConnectedOnChain: verdantContracts.isConnectedOnChain,
+              walletAddress: kubWallet.address,
+              myRelics: verdantContracts.myRelics,
+              listings: verdantContracts.listings,
+              isListingsLoading: verdantContracts.isListingsLoading,
+              busyLabel: verdantContracts.busyLabel,
+              errorMessage: verdantContracts.errorMessage,
+              lastTx: verdantContracts.lastTx,
+              onRefresh: verdantContracts.refreshAll,
+              onListNft: verdantContracts.listNft,
+              onBuyNft: verdantContracts.buyNft,
+              onCancelNftListing: verdantContracts.cancelNftListing,
+              onBuyBossSealUsdt: verdantContracts.buyBossSealWithUsdt,
             }}
             onClose={() => engineRef.current?.closeModal()}
             onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}

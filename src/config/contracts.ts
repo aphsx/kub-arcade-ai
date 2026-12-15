@@ -26,12 +26,30 @@ export const KUB_MAINNET_CONTRACTS = {
 
 export const USDT_DECIMALS = 6 as const
 export const KUBLERX_KKUB_USDT_FEE = 500 as const // 0.05% liquid pool
+export const BOSS_SEAL_USDT_RAW = 50_000n // 0.05 USDT (6 decimals)
 
-/** Phase 2 game contracts (populated once deployed to KUB Mainnet). */
+/** Phase 2 game contracts (populated via env vars once deployed). */
 export const GAME_CONTRACTS = {
   RELIC_NFT: parseEnvAddress(process.env.NEXT_PUBLIC_RELIC_NFT_ADDRESS),
   MARKETPLACE: parseEnvAddress(process.env.NEXT_PUBLIC_MARKETPLACE_ADDRESS),
 } as const
+
+/** Maps Forge recipe IDs to numeric on-chain templateId stored in VerdantRelicNFT. */
+export const RECIPE_TEMPLATE_IDS: Record<string, number> = {
+  craft_elven_bow: 101,
+  craft_mythril_bow: 102,
+  craft_dragon_bow: 103,
+}
+
+export const RARITY_TO_INDEX: Record<string, number> = {
+  common: 0,
+  uncommon: 1,
+  rare: 2,
+  epic: 3,
+  mythic: 4,
+}
+
+export const INDEX_TO_RARITY = ['common', 'uncommon', 'rare', 'epic', 'mythic'] as const
 
 /**
  * Classic Tether USDT ABI on KUB Mainnet:
@@ -135,5 +153,140 @@ export const KUBLERX_ROUTER_ABI = [
       },
     ],
     outputs: [{ name: 'amountOut', type: 'uint256' }],
+  },
+] as const
+
+const RELIC_DATA_COMPONENTS = [
+  { name: 'templateId', type: 'uint16' },
+  { name: 'rarity', type: 'uint8' },
+  { name: 'plusLevel', type: 'uint8' },
+  { name: 'atk', type: 'uint16' },
+  { name: 'def', type: 'uint16' },
+  { name: 'critBps', type: 'uint16' },
+  { name: 'multishot', type: 'uint8' },
+  { name: 'isFine', type: 'bool' },
+  { name: 'solanaBlessed', type: 'bool' },
+  { name: 'name', type: 'string' },
+] as const
+
+export const VERDANT_RELIC_NFT_ABI = [
+  {
+    type: 'function',
+    name: 'forgeMint',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'templateId', type: 'uint16' },
+      { name: 'rarity', type: 'uint8' },
+      { name: 'atk', type: 'uint16' },
+      { name: 'def', type: 'uint16' },
+      { name: 'critBps', type: 'uint16' },
+      { name: 'multishot', type: 'uint8' },
+      { name: 'isFine', type: 'bool' },
+      { name: 'solanaBlessed', type: 'bool' },
+      { name: 'itemName', type: 'string' },
+    ],
+    outputs: [{ name: 'tokenId', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'enhanceRelic',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'tokenId', type: 'uint256' }],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'getRelic',
+    stateMutability: 'view',
+    inputs: [{ name: 'tokenId', type: 'uint256' }],
+    outputs: [{ name: '', type: 'tuple', components: RELIC_DATA_COMPONENTS }],
+  },
+  {
+    type: 'function',
+    name: 'tokensOfOwner',
+    stateMutability: 'view',
+    inputs: [{ name: 'account', type: 'address' }],
+    outputs: [
+      { name: 'tokenIds', type: 'uint256[]' },
+      { name: 'items', type: 'tuple[]', components: RELIC_DATA_COMPONENTS },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'isApprovedForAll',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'owner', type: 'address' },
+      { name: 'operator', type: 'address' },
+    ],
+    outputs: [{ name: '', type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'setApprovalForAll',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'operator', type: 'address' },
+      { name: 'approved', type: 'bool' },
+    ],
+    outputs: [],
+  },
+] as const
+
+const LISTING_COMPONENTS = [
+  { name: 'listingId', type: 'uint256' },
+  { name: 'seller', type: 'address' },
+  { name: 'tokenId', type: 'uint256' },
+  { name: 'price', type: 'uint256' },
+  { name: 'currency', type: 'uint8' },
+  { name: 'active', type: 'bool' },
+] as const
+
+export const VERDANT_MARKETPLACE_ABI = [
+  {
+    type: 'function',
+    name: 'listItem',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'tokenId', type: 'uint256' },
+      { name: 'price', type: 'uint256' },
+      { name: 'currency', type: 'uint8' },
+    ],
+    outputs: [{ name: 'listingId', type: 'uint256' }],
+  },
+  {
+    type: 'function',
+    name: 'buyItem',
+    stateMutability: 'payable',
+    inputs: [{ name: 'listingId', type: 'uint256' }],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'cancelListing',
+    stateMutability: 'nonpayable',
+    inputs: [{ name: 'listingId', type: 'uint256' }],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'buyBossSealWithUsdt',
+    stateMutability: 'nonpayable',
+    inputs: [],
+    outputs: [],
+  },
+  {
+    type: 'function',
+    name: 'getActiveListings',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ name: 'activeList', type: 'tuple[]', components: LISTING_COMPONENTS }],
+  },
+  {
+    type: 'function',
+    name: 'bossSealsPurchased',
+    stateMutability: 'view',
+    inputs: [{ name: '', type: 'address' }],
+    outputs: [{ name: '', type: 'uint256' }],
   },
 ] as const
