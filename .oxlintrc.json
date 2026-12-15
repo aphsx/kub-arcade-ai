@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
-  "ignorePatterns": [".next/**", ".claude/**", "node_modules/**", "out/**"],
+  "ignorePatterns": [".next/**", ".claude/**", "node_modules/**", "out/**", "hardhat/**"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["off"]

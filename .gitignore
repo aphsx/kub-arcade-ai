@@ -8,6 +8,9 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+hardhat/node_modules
+hardhat/artifacts
+hardhat/cache
 .next
 out
 dist
@@ -29,3 +32,5 @@ next-env.d.ts
 *.njsproj
 *.sln
 *.sw?
+.vercel
+.env*

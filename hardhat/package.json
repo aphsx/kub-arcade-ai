@@ -1,0 +1,19 @@
+{
+  "name": "verdant-realms-contracts",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "compile": "hardhat compile",
+    "check:kub": "hardhat run scripts/kub-compat-check.js",
+    "deploy:testnet": "hardhat run scripts/deploy.js --network kubTestnet",
+    "deploy:mainnet": "hardhat run scripts/deploy.js --network kubMainnet"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "5.0.0",
+    "dotenv": "^16.4.7",
+    "hardhat": "2.30.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.0.2"
+  }
+}
