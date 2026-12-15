@@ -13,7 +13,7 @@ import { createProceduralTextures, type ProceduralTextures } from '@/game/assets
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import { FRONTIER_ENEMY_SPAWNS, getZoneAt, ZONES } from '@/game/data/zones'
+import { FRONTIER_ENEMY_SPAWNS, HUB_SPAWN, getZoneAt, ZONES } from '@/game/data/zones'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import {
@@ -114,8 +114,6 @@ export interface PreviewHelpers {
 
 const CAM_ZOOM_MIN = 5.5
 const CAM_ZOOM_MAX = 40
-const MELEE_RANGE = 2.45
-const MELEE_DOT = 0.45
 const SHOOT_HIT_DOT = 0.15
 const MOVE_WALK_MULT = 0.48
 const MOVE_RUN_MULT = 1.05
@@ -151,7 +149,7 @@ export class GameEngine {
   private readonly raycaster = new THREE.Raycaster()
   private readonly mouseNDC = new THREE.Vector2(0, 0)
   private readonly aimPoint = new THREE.Vector3(0, 0, 38)
-  private readonly camFollow = new THREE.Vector3(0, 0, 42)
+  private readonly camFollow = new THREE.Vector3(HUB_SPAWN.x, 0, HUB_SPAWN.z)
   private camZoom = 11
   private camFollowReady = false
 
@@ -162,6 +160,7 @@ export class GameEngine {
   private readonly treasureChests: TreasureChest[] = []
   private readonly enemies: EnemyEntity[] = []
   private readonly projectiles: ProjectileEntity[] = []
+  private readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
   private readonly aoeWarnings: AoeWarning[] = []
   private readonly particles: ParticleEntity[] = []
 
@@ -553,49 +552,119 @@ export class GameEngine {
 
   private getEquippedWeaponModel(): WeaponModelKey | null {
     const w = this.state.equipment.weapon || this.state.equipped
-    if (!w || w.uid === 'unarmed' || !w.weaponModel) return null
-    return w.weaponModel
+    if (!w || w.uid === 'unarmed') return null
+    return w.weaponModel || ITEM_TEMPLATES[w.templateId]?.weaponModel || null
   }
 
   /** Combat + idle aliases keyed off equipped weaponModel (not class). */
   private getWeaponCombatProfile(): {
     mode: 'melee' | 'ranged'
+    range: number
+    minDot: number
+    maxTargets: number
+    dmgMul: number
+    cdMult: number
     attack: string
     attackLock: number
     idle: string
+    arcAngle: number
   } {
     const model = this.getEquippedWeaponModel()
     if (model === 'bow') {
-      return { mode: 'ranged', attack: 'shoot_bow', attackLock: 0.34, idle: 'idle_bow' }
+      return {
+        mode: 'ranged',
+        range: 25,
+        minDot: -1,
+        maxTargets: 1,
+        dmgMul: 1.0,
+        cdMult: 0.96,
+        attack: 'shoot_bow',
+        attackLock: 0.34,
+        idle: 'idle_bow',
+        arcAngle: 0,
+      }
     }
     if (model === 'staff') {
-      return { mode: 'ranged', attack: 'shoot_magic', attackLock: 0.44, idle: 'idle' }
+      return {
+        mode: 'ranged',
+        range: 17,
+        minDot: -1,
+        maxTargets: 1,
+        dmgMul: 1.12,
+        cdMult: 1.08,
+        attack: 'shoot_magic',
+        attackLock: 0.42,
+        idle: 'idle',
+        arcAngle: 0,
+      }
     }
     if (model === 'axe') {
-      return { mode: 'melee', attack: 'melee_axe', attackLock: 0.52, idle: 'idle_2h' }
+      return {
+        mode: 'melee',
+        range: 3.35,
+        minDot: 0.05,
+        maxTargets: 5,
+        dmgMul: 1.38,
+        cdMult: 1.28,
+        attack: 'melee_axe',
+        attackLock: 0.5,
+        idle: 'idle_2h',
+        arcAngle: Math.PI * 1.05,
+      }
     }
     if (model === 'blade') {
       const w = this.state.equipment.weapon || this.state.equipped
+      const tpl = w ? ITEM_TEMPLATES[w.templateId] : undefined
+      const scale = w?.weaponScale ?? tpl?.weaponScale ?? 1
       const isDagger = !!(
-        w && /dagger|knife/i.test(String(w.templateId || '') + ' ' + String(w.name || ''))
+        w &&
+        (scale <= 0.75 ||
+          /dagger|knife|fang|kris/i.test(String(w.templateId || '') + ' ' + String(w.name || '')))
       )
+      if (isDagger) {
+        return {
+          mode: 'melee',
+          range: 2.05,
+          minDot: 0.45,
+          maxTargets: 1,
+          dmgMul: 1.0,
+          cdMult: 0.72,
+          attack: 'melee_stab',
+          attackLock: 0.28,
+          idle: 'idle',
+          arcAngle: Math.PI * 0.42,
+        }
+      }
       return {
         mode: 'melee',
-        attack: isDagger ? 'melee_stab' : 'melee_blade',
-        attackLock: isDagger ? 0.34 : 0.42,
+        range: 2.85,
+        minDot: 0.25,
+        maxTargets: 3,
+        dmgMul: 1.18,
+        cdMult: 1.0,
+        attack: 'melee_blade',
+        attackLock: 0.4,
         idle: 'idle',
+        arcAngle: Math.PI * 0.8,
       }
     }
-    return { mode: 'melee', attack: 'melee_unarmed', attackLock: 0.36, idle: 'idle' }
+    return {
+      mode: 'melee',
+      range: 1.85,
+      minDot: 0.5,
+      maxTargets: 1,
+      dmgMul: 0.9,
+      cdMult: 0.85,
+      attack: 'melee_unarmed',
+      attackLock: 0.34,
+      idle: 'idle',
+      arcAngle: Math.PI * 0.35,
+    }
   }
 
-  private getProjectileStyleForWeapon(
-    weaponModel: WeaponModelKey | null,
-    cls: (typeof CLASSES)[ClassId] | undefined,
-  ): ProjectileStyle {
-    if (weaponModel === 'bow') return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' }
-    if (weaponModel === 'staff') return { color: 0xc084fc, speed: 27, size: 0.44, shape: 'orb' }
-    return cls?.projectileStyle || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' }
+  private getProjectileStyleForWeapon(weaponModel: WeaponModelKey | null): ProjectileStyle {
+    if (weaponModel === 'staff') return { color: 0xc084fc, speed: 25, size: 0.44, shape: 'orb' }
+    return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' }
   }
 
   private setPlayerAnim(
@@ -622,7 +691,7 @@ export class GameEngine {
     const prevPos =
       this.playerGroup.position.lengthSq() > 0.01
         ? this.playerGroup.position.clone()
-        : new THREE.Vector3(0, 0, 42)
+        : new THREE.Vector3(HUB_SPAWN.x, 0, HUB_SPAWN.z)
 
     while (this.playerGroup.children.length) {
       this.playerGroup.remove(this.playerGroup.children[0])
@@ -732,7 +801,18 @@ export class GameEngine {
     })
   }
 
-  private applyWalletSave(saved: WalletPlayerSave): void {
+  private hydrateSavedItem(item: ItemInstance): ItemInstance {
+    const tpl = ITEM_TEMPLATES[item.templateId]
+    if (!tpl) return { ...item }
+    return {
+      ...item,
+      weaponModel: item.weaponModel ?? tpl.weaponModel ?? null,
+      weaponScale: item.weaponScale ?? tpl.weaponScale ?? 1,
+      offhandModel: item.offhandModel ?? tpl.offhandModel ?? null,
+    }
+  }
+
+  private applyWalletSave(saved: WalletPlayerSave, restoreEquipment = true): void {
     this.state.playerName = saved.playerName || this.state.playerName
     this.state.level = saved.level || 1
     this.state.xp = saved.xp || 0
@@ -743,19 +823,19 @@ export class GameEngine {
     }
     this.state.gold = saved.gold
     this.state.mats = { ...this.state.mats, ...saved.mats }
-    if (saved.equipment) {
+    if (restoreEquipment && saved.equipment) {
       const nextEq = { ...this.state.equipment }
       for (const [slot, item] of Object.entries(saved.equipment) as Array<
         [keyof EquipmentState, ItemInstance | null]
       >) {
-        nextEq[slot] = item ? { ...item } : null
+        nextEq[slot] = item ? this.hydrateSavedItem(item) : null
       }
       this.state.equipment = nextEq
       if (nextEq.weapon) {
         this.state.equipped = nextEq.weapon
       }
     }
-    this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
+    this.state.gridItems = saved.gridItems.map((it) => this.hydrateSavedItem(it))
     if (typeof saved.questIndex === 'number') {
       this.state.questIndex = saved.questIndex
     }
@@ -821,11 +901,14 @@ export class GameEngine {
     const trimmed = playerName.trim()
     if (trimmed) this.state.playerName = trimmed
 
-    // Restore complete per-wallet save if this wallet has played before
+    // Restore complete per-wallet save if this wallet has played before.
+    // If the player picked a different class on the start screen, keep the new class's starter gear
+    // so a melee class never inherits a saved bow/staff from another class.
     if (this.state.walletAddress) {
       const saved = readWalletSave(this.state.walletAddress)
       if (saved) {
-        this.applyWalletSave(saved)
+        const sameClass = !saved.classId || saved.classId === classId
+        this.applyWalletSave(saved, sameClass)
         if (trimmed) this.state.playerName = trimmed
       }
     }
@@ -833,6 +916,8 @@ export class GameEngine {
     this.syncAllItemIconUrls()
     this.tagOwnershipFlags()
     this.buildPlayerMesh()
+    this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+    this.playerGroup.rotation.y = Math.PI // face north into the plaza (fountain / forge / market)
     this.snapCamFollow()
     this.state.started = true
     this.persistWalletProfile()
@@ -842,7 +927,7 @@ export class GameEngine {
       ? `🆔 ${shortAddress(this.state.walletAddress)}`
       : 'โหมด Guest (เชื่อม Wallet เพื่อซื้อขาย P2P)'
     this.pushFeed(
-      `ยินดีต้อนรับ ${this.state.playerName} (${clsName}) · ${idTag} — ฟาร์มของแล้วตั้งขาย/ตั้งรับ KUB อิสระที่ตลาด [B]`,
+      `ยินดีต้อนรับ ${this.state.playerName} (${clsName}) · ${idTag} — เริ่มที่ประตูเมือง Sunhaven · โรงตีเหล็ก [C] · ตลาด KUB [B]`,
       'text-[#f2d69b]',
     )
     this.emit()
@@ -1633,18 +1718,40 @@ export class GameEngine {
     return (f.x * dx + f.z * dz) / len
   }
 
-  private nearestLivingEnemy(maxDist: number, minDot = -1): EnemyEntity | null {
-    let best: EnemyEntity | null = null
-    let bestD = maxDist
+  private enemiesInMeleeArc(reach: number, minDot: number, maxTargets: number): EnemyEntity[] {
+    const hits: Array<{ enemy: EnemyEntity; edgeDist: number }> = []
     for (const e of this.enemies) {
       if (e.dead) continue
       const d = Math.hypot(this.playerGroup.position.x - e.x, this.playerGroup.position.z - e.z)
-      if (d >= bestD) continue
-      if (minDot > -1 && this.facingDotToward(e.x, e.z) < minDot) continue
-      bestD = d
-      best = e
+      const edgeDist = d - e.r
+      if (edgeDist > reach) continue
+      // Always allow hits on enemies overlapping/hugging the player; otherwise require facing cone
+      if (edgeDist > 0.45 && minDot > -1 && this.facingDotToward(e.x, e.z) < minDot) continue
+      hits.push({ enemy: e, edgeDist })
     }
-    return best
+    hits.sort((a, b) => a.edgeDist - b.edgeDist)
+    return hits.slice(0, maxTargets).map((h) => h.enemy)
+  }
+
+  private spawnMeleeSlashArc(range: number, arcAngle: number, colorHex: number): void {
+    const outerR = Math.max(1.15, Math.min(range * 0.92, 3.2))
+    const innerR = Math.max(0.45, outerR - 0.55)
+    const geo = new THREE.RingGeometry(innerR, outerR, 14, 1, -arcAngle / 2, arcAngle)
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(geo, mat)
+    const yaw = this.playerGroup.rotation.y
+    mesh.position.set(this.playerGroup.position.x, 1.12, this.playerGroup.position.z)
+    mesh.rotation.order = 'YXZ'
+    mesh.rotation.y = yaw - Math.PI / 2
+    mesh.rotation.x = -Math.PI / 2
+    this.scene.add(mesh)
+    this.slashArcs.push({ mesh, life: 0.14, maxLife: 0.14 })
   }
 
   private applyHitToEnemy(e: EnemyEntity, mul = 1): void {
@@ -1677,13 +1784,43 @@ export class GameEngine {
 
   private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
     const combat = profile || this.getWeaponCombatProfile()
-    const e = this.nearestLivingEnemy(MELEE_RANGE, MELEE_DOT)
+    const w = this.state.equipment.weapon || this.state.equipped
+    const slashColor =
+      w?.rarity === 'mythic'
+        ? 0xf59e0b
+        : w?.rarity === 'epic'
+          ? 0x38bdf8
+          : w?.emissiveColor || w?.visualColor || 0xe2e8f0
     this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.audio.play('shoot')
-    if (e) this.applyHitToEnemy(e, 1.15)
+    this.audio.play('swing')
+    this.spawnMeleeSlashArc(combat.range, combat.arcAngle, slashColor)
+
+    const targets = this.enemiesInMeleeArc(combat.range, combat.minDot, combat.maxTargets)
+    for (const e of targets) {
+      this.applyHitToEnemy(e, combat.dmgMul)
+    }
+
+    // Melee weapons can also chop trees / mine ore & rune nodes within reach
+    const nodeReach = combat.range + 0.95
+    for (const n of this.resourceNodes) {
+      if (!n.alive) continue
+      const d = Math.hypot(this.playerGroup.position.x - n.x, this.playerGroup.position.z - n.z)
+      if (d > nodeReach) continue
+      if (d > 1.55 && this.facingDotToward(n.x, n.z) < combat.minDot) continue
+      n.hp -= Math.round(getPlayerAtk(this.state) * combat.dmgMul)
+      this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 5)
+      this.audio.play('hit')
+      if (n.hp <= 0) this.handleNodeHarvest(n)
+      break
+    }
   }
 
-  private spawnWeaponProjectiles(pStyle: ProjectileStyle, w: ItemInstance): void {
+  private spawnWeaponProjectiles(
+    pStyle: ProjectileStyle,
+    w: ItemInstance,
+    maxRange: number,
+    dmgMul: number,
+  ): void {
     const dx = this.aimPoint.x - this.playerGroup.position.x
     const dz = this.aimPoint.z - this.playerGroup.position.z
     const baseAngle = Math.atan2(dx, dz)
@@ -1704,13 +1841,6 @@ export class GameEngine {
           new THREE.SphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
           new THREE.MeshBasicMaterial({ color }),
         )
-      } else if (pStyle.shape === 'slash' || pStyle.shape === 'axe') {
-        proj = new THREE.Mesh(
-          new THREE.TorusGeometry(0.45 * (pStyle.size || 1), 0.08, 6, 12, Math.PI * 0.85),
-          new THREE.MeshBasicMaterial({ color }),
-        )
-        proj.rotation.x = Math.PI / 2
-        proj.rotation.z = -ang - Math.PI * 0.4
       } else {
         proj = new THREE.Mesh(
           new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
@@ -1730,18 +1860,19 @@ export class GameEngine {
         mesh: proj,
         vx: Math.sin(ang) * spd,
         vz: Math.cos(ang) * spd,
-        life: pStyle.shape === 'slash' || pStyle.shape === 'axe' ? 0.55 : 0.95,
+        life: Math.max(0.25, maxRange / spd),
         ax: Math.sin(ang),
         az: Math.cos(ang),
       })
+      proj.userData.dmgMul = dmgMul
     }
     this.audio.play('shoot')
   }
 
-  private fireArrow(): void {
-    const combat = this.getWeaponCombatProfile()
+  private fireArrow(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
+    const combat = profile || this.getWeaponCombatProfile()
 
-    // Blade / axe / fists: always swing — never spawn projectile "shots"
+    // Blade / dagger / axe / fists: always swing in melee — never spawn projectiles
     if (combat.mode === 'melee') {
       this.meleeStrike(combat)
       return
@@ -1750,10 +1881,9 @@ export class GameEngine {
     // Bow / staff only
     const weaponModel = this.getEquippedWeaponModel()
     const w = this.state.equipment.weapon || this.state.equipped
-    const cls = CLASSES[this.state.classId]
-    const pStyle = this.getProjectileStyleForWeapon(weaponModel, cls)
+    const pStyle = this.getProjectileStyleForWeapon(weaponModel)
     this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.spawnWeaponProjectiles(pStyle, w)
+    this.spawnWeaponProjectiles(pStyle, w, combat.range, combat.dmgMul)
   }
 
   private gainXp(amount: number): void {
@@ -2040,13 +2170,14 @@ export class GameEngine {
       this.state.dying = true
       this.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
       this.pushFeed(
-        '💀 พ่ายแพ้! ฟื้นคืนชีพที่น้ำพุเมือง Sunhaven (ไอเทมไม่หาย)',
+        '💀 พ่ายแพ้! ฟื้นคืนชีพที่ประตูเมือง Sunhaven (ไอเทมไม่หาย)',
         'text-rose-300 font-bold',
       )
       this.scheduleTimeout(() => {
         this.state.hp = this.state.maxHp
         this.state.dying = false
-        this.playerGroup.position.set(0, 0, 42)
+        this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+        this.playerGroup.rotation.y = Math.PI
         this.snapCamFollow()
         this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
         this.emit()
@@ -2237,12 +2368,14 @@ export class GameEngine {
         }
       }
 
-      // Firing — hold F or left mouse
+      // Attacking — hold F or left mouse
       this.state.fireCd = Math.max(0, this.state.fireCd - dt)
       const wantsFire = attacking && curZone.id !== 0
       if (wantsFire && this.state.fireCd <= 0) {
-        this.fireArrow()
-        this.state.fireCd = Math.max(0.18, 0.36 - (this.state.stats.agi - 1) * 0.015)
+        const combat = this.getWeaponCombatProfile()
+        this.fireArrow(combat)
+        const baseCd = Math.max(0.18, 0.36 - (this.state.stats.agi - 1) * 0.015)
+        this.state.fireCd = Math.max(0.14, baseCd * combat.cdMult)
       }
 
       // Treasure Chests
@@ -2302,7 +2435,7 @@ export class GameEngine {
           const toz = e.z - this.playerGroup.position.z
           const len = Math.hypot(tox, toz) || 1
           if ((p.ax * tox + p.az * toz) / len < SHOOT_HIT_DOT) continue
-          this.applyHitToEnemy(e, 1)
+          this.applyHitToEnemy(e, (p.mesh.userData.dmgMul as number | undefined) || 1)
           hit = true
           break
         }
@@ -2507,6 +2640,22 @@ export class GameEngine {
       if (p.life <= 0) {
         this.scene.remove(p.mesh)
         this.particles.splice(i, 1)
+      }
+    }
+
+    // Stationary Melee Slash Arcs (fade out right where the swing occurred)
+    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
+      const s = this.slashArcs[i]
+      s.life -= dt
+      const t = Math.max(0, s.life / s.maxLife)
+      const mat = s.mesh.material as THREE.MeshBasicMaterial
+      mat.opacity = t * 0.62
+      s.mesh.scale.setScalar(1 + (1 - t) * 0.14)
+      if (s.life <= 0) {
+        this.scene.remove(s.mesh)
+        s.mesh.geometry.dispose()
+        mat.dispose()
+        this.slashArcs.splice(i, 1)
       }
     }
 

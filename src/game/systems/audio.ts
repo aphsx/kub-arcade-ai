@@ -1,5 +1,6 @@
 export type SfxType =
   | 'shoot'
+  | 'swing'
   | 'hit'
   | 'crit'
   | 'loot'
@@ -51,6 +52,14 @@ export class AudioSynth {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08)
         osc.start(now)
         osc.stop(now + 0.08)
+      } else if (type === 'swing') {
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(280, now)
+        osc.frequency.exponentialRampToValueAtTime(95, now + 0.09)
+        gain.gain.setValueAtTime(0.075, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09)
+        osc.start(now)
+        osc.stop(now + 0.09)
       } else if (type === 'hit') {
         osc.type = 'sawtooth'
         osc.frequency.setValueAtTime(190, now)

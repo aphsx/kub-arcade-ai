@@ -13,6 +13,9 @@ export const WORLD_HALF = 70
 export const BRIDGE_L = 11
 export const BRIDGE_W = 4.4
 
+/** Just inside the south gate — clear of fountain (0,40) and quest board (0,33.2). */
+export const HUB_SPAWN = { x: 0, z: 28 } as const
+
 export const ZONES: ZoneDefinition[] = [
   {
     id: 0,
@@ -21,7 +24,7 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'Safe Zone • ฮีลเลือดอัตโนมัติ • โรงตีเหล็ก & ตลาด KUB',
     color: '#fbbf24',
     mapColor: '#c29b58',
-    spawn: { x: 0, z: 42 },
+    spawn: { x: HUB_SPAWN.x, z: HUB_SPAWN.z },
     tier: 'Tier 0 (Hub)',
     desc: 'เมืองหลวงป้อมหินปลอดภัย มีโรงตีเหล็ก [C], ตลาดแลกเปลี่ยน KUB [B], กระดานเควส [Q] และน้ำพุฮีลเลือด',
   },
