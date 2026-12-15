@@ -1244,10 +1244,14 @@
     var exact = root.getObjectByName(targetName);
     if (exact) return exact;
     var lower = targetName.toLowerCase();
+    var sanitized = lower.replace(/\./g, '');
     var found = null;
     root.traverse(function (obj) {
-      if (!found && obj.name && obj.name.toLowerCase() === lower) {
-        found = obj;
+      if (!found && obj.name) {
+        var n = obj.name.toLowerCase();
+        if (n === lower || n.replace(/\./g, '') === sanitized) {
+          found = obj;
+        }
       }
     });
     return found;

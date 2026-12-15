@@ -541,8 +541,13 @@
     this._animClips = normalizeClips(animClips);
 
     if (typeof cloneCharFn !== 'function') return;
-    var modelRoot = cloneCharFn(classId);
-    if (!modelRoot) return;
+    var cloned = cloneCharFn(classId);
+    if (!cloned) return;
+    var modelRoot = cloned.root && typeof cloned.root.traverse === 'function' ? cloned.root : cloned;
+    if (!modelRoot || typeof modelRoot.traverse !== 'function') return;
+    if (!this._animClips.length && cloned.animations) {
+      this._animClips = normalizeClips(cloned.animations);
+    }
 
     // Ensure shadows & visible materials on character meshes
     modelRoot.traverse(function (obj) {
