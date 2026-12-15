@@ -411,6 +411,7 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     title: 'กระดานเควส',
     pos: new THREE.Vector3(0, 2.8, 33.2),
     softRadius: 8,
+    onInteract: () => ctx.openModal('atlas'),
   })
 
   // Forge — west civic
@@ -437,6 +438,7 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     title: 'โรงตีเหล็ก',
     pos: new THREE.Vector3(-DESIGN.civicDist, 3.4, 40),
     softRadius: 9,
+    onInteract: () => ctx.openModal('forge'),
   })
 
   // Market stalls — east civic, facing plaza
@@ -472,6 +474,7 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     title: 'ร้านค้า',
     pos: new THREE.Vector3(DESIGN.civicDist, 3.4, 40),
     softRadius: 9,
+    onInteract: () => ctx.openModal('market'),
   })
 
   // Houses — NW / NE / SW / SE yards
@@ -938,12 +941,9 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   ctx.scene.add(altar)
   ctx.addObstacle(-14, -45, 1.5)
   ctx.registerWorldLabel({
-    kind: 'interact',
+    kind: 'landmark',
     title: 'แท่น Wyvern',
-    action: 'เรียกบอส',
-    hotkey: 'E',
     pos: new THREE.Vector3(-14, 3.4, -45),
-    radius: 5,
     softRadius: 11,
     onInteract: () => ctx.trySummonBoss(),
   })

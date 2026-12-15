@@ -26,8 +26,9 @@ export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril'
 export type EnemyType = 'goblin' | 'chieftain' | 'moss_golem' | 'stone_golem' | 'wyvern'
 export type StatKey = 'str' | 'agi' | 'luk'
 export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | null
-export type MarketTab = 'buy' | 'sell' | 'mine' | 'history'
+export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
+export type ItemOrigin = 'starter' | 'farm' | 'craft' | 'market' | 'soulbound'
 
 export interface EquipmentSlotMeta {
   id: EquipmentSlotId
@@ -74,6 +75,8 @@ export interface ItemInstance extends ItemTemplate {
   gy: number
   rotated: boolean
   bowColor?: number
+  /** Provenance: starter/soulbound cannot be listed for KUB; farm/craft/market (when tradable) can. */
+  origin?: ItemOrigin
 }
 
 export type EquipmentState = Record<EquipmentSlotId, ItemInstance | null>
@@ -184,7 +187,9 @@ export interface ForgeRecipe {
 export interface MarketListing {
   id: string
   seller: string
+  sellerAddress?: string
   sellerClass?: string
+  /** Real KUB price set freely by seller (e.g. 0.25 = 0.25 KUB). */
   price: number
   suggest: number
   isMine: boolean
@@ -194,13 +199,29 @@ export interface MarketListing {
   name?: string
 }
 
+/** P2P Buy Order (ตั้งรับซื้อ): buyer declares item + KUB price they're willing to pay. */
+export interface BuyOrder {
+  id: string
+  buyer: string
+  buyerAddress?: string
+  templateId: string
+  itemName: string
+  rarity: Rarity
+  qty: number
+  /** Total KUB price offered by buyer. */
+  priceKub: number
+  isMine?: boolean
+  createdAt: number
+}
+
 export interface MarketHistoryEntry {
   id: string
-  type: 'BUY' | 'SELL'
+  type: 'BUY' | 'SELL' | 'BID'
   name: string
   counterparty: string
   amount: number
   time: string
+  txHash?: string
 }
 
 export interface MarketFilter {
@@ -418,7 +439,8 @@ export interface GameState {
   hp: number
   maxHp: number
   gold: number
-  kub: number
+  /** Connected wallet address = player identity on KUB Chain. */
+  walletAddress: string | null
   autoFire: boolean
   soundEnabled: boolean
   mats: PlayerMaterials
@@ -429,6 +451,7 @@ export interface GameState {
   marketFocusUid: string | null
   marketFilter: MarketFilter
   marketListings: MarketListing[]
+  buyOrders: BuyOrder[]
   marketHistory: MarketHistoryEntry[]
   questIndex: number
   questCounts: QuestCounts
@@ -460,7 +483,7 @@ export interface GameUISnapshot {
   hp: number
   maxHp: number
   gold: number
-  kub: number
+  walletAddress: string | null
   autoFire: boolean
   soundEnabled: boolean
   mats: PlayerMaterials
@@ -471,6 +494,7 @@ export interface GameUISnapshot {
   marketFocusUid: string | null
   marketFilter: MarketFilter
   marketListings: MarketListing[]
+  buyOrders: BuyOrder[]
   marketHistory: MarketHistoryEntry[]
   questIndex: number
   questCounts: QuestCounts

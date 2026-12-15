@@ -12,7 +12,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react'
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ModalFrame } from '@/components/game/modals/ModalFrame'
 import { KUB_MAINNET_CONTRACTS } from '@/config/contracts'
 import { WALLETCONNECT_PROJECT_ID } from '@/config/wagmi'
@@ -33,6 +33,16 @@ export function ConnectWallet() {
   const [modalOpen, setModalOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [swapInput, setSwapInput] = useState('0.1')
+
+  useEffect(() => {
+    const open = () => {
+      wallet.clearError()
+      setModalOpen(true)
+    }
+    window.addEventListener('vr:open-wallet', open)
+    return () => window.removeEventListener('vr:open-wallet', open)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- bind once; clearError is stable enough
+  }, [])
 
   const handleCopyAddress = async () => {
     if (!wallet.address) return

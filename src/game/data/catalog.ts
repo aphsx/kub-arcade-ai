@@ -1,4 +1,6 @@
+import { DEFAULT_MARKET_RECIPIENT, suggestKubPrice } from '@/config/economy'
 import type {
+  BuyOrder,
   ClassDefinition,
   ClassId,
   EquipmentSlotMeta,
@@ -1181,44 +1183,88 @@ export function createItemInstance(
   }
 }
 
+/**
+ * 12 Genesis Season-1 items (2 Common, 2 Uncommon, 4 Rare, 3 Epic, 1 Mythic)
+ * pre-seeded onto the KUB Market. Remaining 88 items live in the farmable Season Vault (100 total).
+ */
 export function createInitialMarketListings(): MarketListing[] {
   const now = Date.now()
   const specs: Array<{
     seller: string
     sellerClass: ClassId
     tpl: string
-    price: number
+    priceKub: number
     overrides: Partial<ItemInstance>
   }> = [
-    { seller: 'Kaito_Blade', sellerClass: 'knight', tpl: 'wpn_runeblade', price: 220, overrides: { plus: 1 } },
-    { seller: 'Freya_Archer', sellerClass: 'ranger', tpl: 'wpn_elven_bow', price: 90, overrides: { plus: 1 } },
-    { seller: 'Thorgar_Axe', sellerClass: 'barbarian', tpl: 'wpn_berserker_axe', price: 240, overrides: { plus: 2 } },
-    { seller: 'Zephyr_Mage', sellerClass: 'mage', tpl: 'wpn_astral_staff', price: 540, overrides: { plus: 1 } },
-    { seller: 'Sora_Emerald', sellerClass: 'ranger', tpl: 'body_emerald_mail', price: 235, overrides: { plus: 0 } },
-    { seller: 'Paladin_Nok', sellerClass: 'knight', tpl: 'head_mythril_crown', price: 425, overrides: { plus: 1 } },
-    { seller: 'Bastion_Ken', sellerClass: 'knight', tpl: 'off_aegis_shield', price: 390, overrides: { plus: 0 } },
-    { seller: 'Velvet_Vex', sellerClass: 'rogue', tpl: 'cloak_crimson_royal', price: 185, overrides: { plus: 0 } },
-    { seller: 'KubWhale_96', sellerClass: 'mage', tpl: 'acc_kub_signet', price: 460, overrides: { plus: 0 } },
-    { seller: 'Alchemist_May', sellerClass: 'mage', tpl: 'cons_elixir', price: 115, overrides: { qty: 2 } },
-    { seller: 'Miner_Dwarf', sellerClass: 'barbarian', tpl: 'mat_mythril', price: 140, overrides: { qty: 3 } },
-    { seller: 'Caravan_Boss', sellerClass: 'rogue', tpl: 'mat_core', price: 430, overrides: { qty: 1 } },
+    // Common (2)
+    { seller: 'Alchemist_May', sellerClass: 'mage', tpl: 'cons_hp_potion', priceKub: 0.05, overrides: { qty: 2 } },
+    { seller: 'Nok_Trader', sellerClass: 'ranger', tpl: 'cloak_traveler', priceKub: 0.08, overrides: {} },
+    // Uncommon (2)
+    { seller: 'Caravan_Boss', sellerClass: 'rogue', tpl: 'good_spice', priceKub: 0.15, overrides: {} },
+    { seller: 'Freya_Archer', sellerClass: 'ranger', tpl: 'wpn_elven_bow', priceKub: 0.25, overrides: { plus: 1 } },
+    // Rare (4)
+    { seller: 'Velvet_Vex', sellerClass: 'rogue', tpl: 'cloak_crimson_royal', priceKub: 0.45, overrides: {} },
+    { seller: 'Sora_Emerald', sellerClass: 'ranger', tpl: 'body_emerald_mail', priceKub: 0.50, overrides: {} },
+    { seller: 'Kaito_Blade', sellerClass: 'knight', tpl: 'wpn_runeblade', priceKub: 0.55, overrides: { plus: 1 } },
+    { seller: 'Thorgar_Axe', sellerClass: 'barbarian', tpl: 'wpn_berserker_axe', priceKub: 0.60, overrides: { plus: 1 } },
+    // Epic (3)
+    { seller: 'Bastion_Ken', sellerClass: 'knight', tpl: 'off_aegis_shield', priceKub: 0.95, overrides: {} },
+    { seller: 'Paladin_Nok', sellerClass: 'knight', tpl: 'head_mythril_crown', priceKub: 1.10, overrides: { plus: 1 } },
+    { seller: 'KubWhale_96', sellerClass: 'mage', tpl: 'acc_kub_signet', priceKub: 1.25, overrides: {} },
+    // Mythic (1)
+    { seller: 'Citadel_Vault', sellerClass: 'knight', tpl: 'mat_core', priceKub: 2.50, overrides: { qty: 1 } },
   ]
 
   const listings: MarketListing[] = []
   specs.forEach((s, idx) => {
-    const item = createItemInstance(s.tpl, s.overrides)
+    const item = createItemInstance(s.tpl, {
+      ...s.overrides,
+      tradable: true,
+      origin: 'market',
+    })
     if (!item) return
     listings.push({
-      id: makeUid('mkt'),
+      id: makeUid('gen'),
       seller: s.seller,
+      sellerAddress: DEFAULT_MARKET_RECIPIENT,
       sellerClass: s.sellerClass,
-      price: s.price,
-      suggest: item.suggestPrice || s.price,
+      price: s.priceKub,
+      suggest: suggestKubPrice(item.suggestPrice, item.qty, item.plus),
       isMine: false,
       listedAt: now - (idx + 1) * 180_000,
       item,
       name: item.name,
     })
   })
+
   return listings
+}
+
+/** Seeded example P2P Buy Orders (ตั้งรับซื้อ) so players see both sides of the market immediately. */
+export function createInitialBuyOrders(): BuyOrder[] {
+  const now = Date.now()
+  const specs: Array<{ buyer: string; tpl: string; qty: number; priceKub: number }> = [
+    { buyer: 'KubWhale_96', tpl: 'mat_mythril', qty: 1, priceKub: 0.35 },
+    { buyer: 'ForgeMaster_BKK', tpl: 'mat_core', qty: 1, priceKub: 1.80 },
+    { buyer: 'Freya_Archer', tpl: 'wpn_elven_bow', qty: 1, priceKub: 0.20 },
+    { buyer: 'Alchemist_May', tpl: 'cons_hp_potion', qty: 1, priceKub: 0.03 },
+  ]
+  const orders: BuyOrder[] = []
+  specs.forEach((s, idx) => {
+    const tpl = ITEM_TEMPLATES[s.tpl]
+    if (!tpl) return
+    orders.push({
+      id: makeUid('bid'),
+      buyer: s.buyer,
+      buyerAddress: DEFAULT_MARKET_RECIPIENT,
+      templateId: tpl.templateId,
+      itemName: tpl.name,
+      rarity: tpl.rarity,
+      qty: s.qty,
+      priceKub: s.priceKub,
+      isMine: false,
+      createdAt: now - (idx + 1) * 120_000,
+    })
+  })
+  return orders
 }

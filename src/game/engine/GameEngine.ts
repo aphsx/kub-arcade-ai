@@ -8,10 +8,9 @@ import {
 import {
   applyIconUrlToItem,
   bakeAllTemplateIcons,
-  getBakedIconUrl,
 } from '@/game/assets/itemIconBaker'
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
-import { CLASSES, createItemInstance, makeUid } from '@/game/data/catalog'
+import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { FRONTIER_ENEMY_SPAWNS, getZoneAt, ZONES } from '@/game/data/zones'
@@ -30,7 +29,17 @@ import { createSeededNoise, SCATTER_SEED } from '@/game/rendering/world/noise'
 import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
 import { AudioSynth } from '@/game/systems/audio'
-import { tickMarketSimulation } from '@/game/systems/marketSim'
+import {
+  SHARED_MARKET_STORAGE_KEY,
+  formatKubPrice,
+  npcSalvageGold,
+  readSharedMarket,
+  readWalletSave,
+  shortAddress,
+  suggestKubPrice,
+  writeSharedMarket,
+  writeWalletSave,
+} from '@/config/economy'
 import {
   applyClassSelection,
   createInitialGameState,
@@ -49,6 +58,7 @@ import type {
   AnimController,
   AnimatedProp,
   AoeWarning,
+  BuyOrder,
   ClassId,
   EnemyEntity,
   EnemyType,
@@ -59,6 +69,7 @@ import type {
   ItemInstance,
   MapLayerFlags,
   MarketFilter,
+  MarketListing,
   MarketTab,
   MaterialKey,
   ModalId,
@@ -172,7 +183,10 @@ export class GameEngine {
 
   private rafId = 0
   private lastTime = 0
-  private marketIntervalId: number | null = null
+  private onStorageSync = (e: StorageEvent): void => {
+    if (e.key !== SHARED_MARKET_STORAGE_KEY) return
+    this.reloadSharedMarketFromStorage()
+  }
   private readonly activeTimeouts = new Set<number>()
   private readonly listeners = new Set<SnapshotListener>()
   private disposed = false
@@ -280,7 +294,7 @@ export class GameEngine {
       hp: this.state.hp,
       maxHp: this.state.maxHp,
       gold: this.state.gold,
-      kub: this.state.kub,
+      walletAddress: this.state.walletAddress,
       autoFire: this.state.autoFire,
       soundEnabled: this.state.soundEnabled,
       mats: { ...this.state.mats },
@@ -291,6 +305,7 @@ export class GameEngine {
       marketFocusUid: this.state.marketFocusUid,
       marketFilter: { ...this.state.marketFilter },
       marketListings: this.state.marketListings.slice(),
+      buyOrders: this.state.buyOrders.slice(),
       marketHistory: this.state.marketHistory.slice(),
       questIndex: this.state.questIndex,
       questCounts: { ...this.state.questCounts },
@@ -351,21 +366,7 @@ export class GameEngine {
     this.buildPlayerMesh()
     this.populateFrontierEnemies()
 
-    this.marketIntervalId = window.setInterval(() => {
-      if (this.disposed) return
-      tickMarketSimulation(this.state, {
-        applyIconUrl: (tplId) => getBakedIconUrl(tplId),
-        onSale: (itemName, buyer, netKub) => {
-          this.audio.play('coin')
-          this.pushFeed(
-            `ขายออกแล้ว: ${itemName} ให้ ${buyer} รับสุทธิ +${netKub.toFixed(2)} KUB (Escrow 2%)`,
-            'text-[#7ee2b4] font-semibold',
-          )
-        },
-        onChanged: () => this.emit(),
-      })
-    }, 8000)
-
+    window.addEventListener('storage', this.onStorageSync)
     this.lastTime = performance.now()
     this.rafId = window.requestAnimationFrame(this.animate)
     this.emit()
@@ -688,19 +689,104 @@ export class GameEngine {
     this.emit()
   }
 
+  private persistMarketBook(): void {
+    writeSharedMarket(this.state.marketListings, this.state.buyOrders)
+  }
+
+  private persistWalletProfile(): void {
+    const addr = this.state.walletAddress
+    if (!addr || !this.state.started) return
+    writeWalletSave(addr, {
+      playerName: this.state.playerName,
+      level: this.state.level,
+      xp: this.state.xp,
+      xpNext: this.state.xpNext,
+      statPts: this.state.statPts,
+      gold: this.state.gold,
+      mats: { ...this.state.mats },
+      gridItems: this.state.gridItems.map((it) => ({ ...it })),
+      updatedAt: Date.now(),
+    })
+  }
+
+  private tagOwnershipFlags(): void {
+    const me = this.state.walletAddress?.toLowerCase() ?? null
+    for (const l of this.state.marketListings) {
+      l.isMine = Boolean(me && l.sellerAddress && l.sellerAddress.toLowerCase() === me)
+    }
+    for (const b of this.state.buyOrders) {
+      b.isMine = Boolean(me && b.buyerAddress && b.buyerAddress.toLowerCase() === me)
+    }
+  }
+
+  private reloadSharedMarketFromStorage(): void {
+    const shared = readSharedMarket()
+    if (!shared) return
+    this.state.marketListings = shared.listings
+    this.state.buyOrders = shared.buyOrders
+    this.state.marketListings.forEach((l) => applyIconUrlToItem(l.item))
+    this.tagOwnershipFlags()
+    this.emit()
+  }
+
+  /** Binds wallet address as player identity, loads wallet-scoped save & recalculates market ownership. */
+  public syncWalletIdentity(address: string | null): void {
+    const prev = this.state.walletAddress?.toLowerCase() ?? null
+    const next = address?.toLowerCase() ?? null
+    this.state.walletAddress = address
+    this.reloadSharedMarketFromStorage()
+    this.tagOwnershipFlags()
+
+    if (address && prev !== next && this.state.started) {
+      const saved = readWalletSave(address)
+      if (saved) {
+        this.state.playerName = saved.playerName || this.state.playerName
+        this.state.level = saved.level || 1
+        this.state.xp = saved.xp || 0
+        this.state.xpNext = saved.xpNext || 100
+        this.state.statPts = saved.statPts || 0
+        this.state.gold = saved.gold
+        this.state.mats = { ...this.state.mats, ...saved.mats }
+        this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
+        this.syncAllItemIconUrls()
+      }
+    }
+    this.emit()
+  }
+
   public startGame(classId: ClassId, playerName: string): void {
     this.audio.init()
     applyClassSelection(this.state, classId, true)
-    this.syncAllItemIconUrls()
     const trimmed = playerName.trim()
     if (trimmed) this.state.playerName = trimmed
+
+    // Restore per-wallet save if this wallet has played before
+    if (this.state.walletAddress) {
+      const saved = readWalletSave(this.state.walletAddress)
+      if (saved) {
+        this.state.level = saved.level || 1
+        this.state.xp = saved.xp || 0
+        this.state.xpNext = saved.xpNext || 100
+        this.state.statPts = saved.statPts || 0
+        this.state.gold = saved.gold
+        this.state.mats = { ...this.state.mats, ...saved.mats }
+        this.state.gridItems = saved.gridItems.map((it) => ({ ...it }))
+      }
+    }
+
+    this.syncAllItemIconUrls()
+    this.tagOwnershipFlags()
     this.buildPlayerMesh()
     this.snapCamFollow()
     this.state.started = true
+    this.persistWalletProfile()
     this.audio.play('levelup')
     const clsName = CLASSES[this.state.classId]?.name || this.state.classId
+    const idTag = this.state.walletAddress
+      ? `🆔 ${shortAddress(this.state.walletAddress)}`
+      : 'โหมด Guest (เชื่อม Wallet เพื่อซื้อขาย P2P)'
     this.pushFeed(
-      `ยินดีต้อนรับ ${this.state.playerName} (${clsName}) สู่ Sunhaven Citadel — กด [I] จัดกระเป๋า Tetris & สวมใส่อุปกรณ์ 3D หรือ [B] เปิดตลาด KUB`,
+      `ยินดีต้อนรับ ${this.state.playerName} (${clsName}) · ${idTag} — ฟาร์มของแล้วตั้งขาย/ตั้งรับ KUB อิสระที่ตลาด [B]`,
       'text-[#f2d69b]',
     )
     this.emit()
@@ -718,6 +804,10 @@ export class GameEngine {
     this.activeModal = null
     this.state.paused = false
     this.emit()
+  }
+
+  public notify(msg: string, colorClass = 'text-[#e5989b]'): void {
+    this.pushFeed(msg, colorClass)
   }
 
   public toggleSound(): void {
@@ -772,12 +862,14 @@ export class GameEngine {
     const cur = this.state.questCounts[q.key] || 0
     if (cur < q.target) return
     this.state.gold += q.rewardGold
-    this.state.kub += q.rewardKub
     if (q.rewardSeal) this.state.mats.seal += q.rewardSeal
     this.state.questIndex += 1
     this.gainXp(q.rewardXp)
     this.audio.play('levelup')
-    this.pushFeed(`🎁 รับรางวัลเควส "${q.title}" เรียบร้อย!`, 'text-emerald-300 font-bold')
+    this.pushFeed(
+      `🎁 รับรางวัลเควส "${q.title}" (+${q.rewardGold} G, +${q.rewardXp} XP)`,
+      'text-emerald-300 font-bold',
+    )
     this.emit()
   }
 
@@ -845,6 +937,7 @@ export class GameEngine {
             baseAtk: (r.baseAtk || 38) + bonusAtk,
             baseCrit: r.baseCrit || 0.15,
             tradable: r.tradable,
+            origin: r.tradable ? 'craft' : 'soulbound',
             visualColor: r.bowColor || 0x10b981,
             bowColor: r.bowColor || 0x10b981,
             multishot: r.multishot || 1,
@@ -854,8 +947,9 @@ export class GameEngine {
         applyIconUrlToItem(item)
         const res = this.addItemToPlayerPack(item)
         if (res.ok) {
+          this.persistWalletProfile()
           this.pushFeed(
-            `หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) เก็บเข้ากระเป๋า Tetris แล้ว`,
+            `หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) — สวมใส่หรือขายตลาด KUB [B] ได้เลย`,
             'text-[#7ee2b4] font-semibold',
           )
         }
@@ -987,6 +1081,20 @@ export class GameEngine {
     this.emit()
   }
 
+  public salvageItemForGold(itemUid: string): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const [removed] = this.state.gridItems.splice(idx, 1)
+    const goldGain = npcSalvageGold(removed.rarity, removed.plus, removed.qty)
+    this.state.gold += goldGain
+    this.audio.play('coin')
+    this.pushFeed(
+      `ย่อย ${removed.name} ให้ NPC รับ +${goldGain} Gold (ไม่เกี่ยวกับ KUB)`,
+      'text-[#f3d48c]',
+    )
+    this.emit()
+  }
+
   public openMarketForItem(itemUid: string): void {
     this.state.marketFocusUid = itemUid
     this.state.marketTab = 'sell'
@@ -1004,16 +1112,22 @@ export class GameEngine {
     this.emit()
   }
 
-  public buyListing(listingId: string): void {
+  /** Completes a market purchase AFTER the real KUB on-chain tx confirms. */
+  public completeMarketBuyOnChain(
+    listingId: string,
+    kubPaidLabel: string,
+    txHash: string,
+  ): boolean {
     const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
-    if (idx < 0) return
+    if (idx < 0) return false
     const listing = this.state.marketListings[idx]
-    if (this.state.kub < listing.price) {
-      this.pushFeed('ยอด KUB ไม่พอซื้อรายการนี้', 'text-[#e5989b]')
-      return
-    }
 
-    const copy: ItemInstance = { ...listing.item, uid: makeUid('buy'), tradable: true }
+    const copy: ItemInstance = {
+      ...listing.item,
+      uid: makeUid('buy'),
+      tradable: true,
+      origin: 'market',
+    }
     applyIconUrlToItem(copy)
     const res = this.addItemToPlayerPack(copy, true)
     if (!res.ok) {
@@ -1021,14 +1135,15 @@ export class GameEngine {
         `กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`,
         'text-[#e5989b]',
       )
-      return
+      return false
     }
     if (copy.matKey && this.state.mats[copy.matKey] !== undefined) {
       this.state.mats[copy.matKey] += copy.qty || 1
     }
 
-    this.state.kub -= listing.price
     this.state.marketListings.splice(idx, 1)
+    this.persistMarketBook()
+    this.persistWalletProfile()
     const itemName = listing.item.name
     this.state.marketHistory.unshift({
       id: makeUid('hist'),
@@ -1037,40 +1152,80 @@ export class GameEngine {
       counterparty: listing.seller,
       amount: -listing.price,
       time: new Date().toLocaleTimeString(),
+      txHash,
     })
     this.audio.play('coin')
     this.pushFeed(
-      `ซื้อ ${itemName} เข้ากระเป๋า Tetris สำเร็จ (-${listing.price.toFixed(1)} KUB)`,
+      `⛓️ ซื้อ ${itemName} สำเร็จ (-${kubPaidLabel} KUB จริง) — สวมใส่หรือขายต่อได้ทันที`,
       'text-[#7ee2b4] font-semibold',
     )
     this.emit()
+    return true
   }
 
-  public listGridItem(itemUid: string, rawPrice: number): void {
+  /** Pack-space + listing check before sending a real KUB market tx. */
+  public canReceiveMarketBuy(listingId: string): {
+    ok: boolean
+    reason?: string
+    listing?: MarketListing
+  } {
+    const listing = this.state.marketListings.find((x) => x.id === listingId)
+    if (!listing) return { ok: false, reason: 'รายการหมดแล้ว' }
+    if (listing.isMine) return { ok: false, reason: 'ไม่สามารถซื้อรายการของตัวเองได้', listing }
+    const spot = findFreeSpot(this.state.gridItems, listing.item)
+    if (!spot) {
+      return {
+        ok: false,
+        reason: `กระเป๋าเต็ม (${listing.item.w}×${listing.item.h}) — จัด [I] ก่อน`,
+        listing,
+      }
+    }
+    return { ok: true, listing }
+  }
+
+  public listGridItem(itemUid: string, rawPriceKub: number): void {
+    if (!this.state.walletAddress) {
+      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอน KUB เข้ากระเป๋าคุณได้', 'text-[#e5989b]')
+      return
+    }
     const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
     if (idx < 0) return
-    const [it] = this.state.gridItems.splice(idx, 1)
-    const suggest = Math.max(
-      5,
-      Math.round((it.suggestPrice || 20) * (it.qty || 1) * (1 + (it.plus || 0) * 0.2)),
+    const it = this.state.gridItems[idx]
+
+    if (!it.tradable) {
+      this.pushFeed('ไอเทม Starter / Soulbound ขายบนตลาด KUB ไม่ได้ (ย่อยเป็น Gold ได้)', 'text-[#e5989b]')
+      return
+    }
+
+    const [removed] = this.state.gridItems.splice(idx, 1)
+    const suggest = suggestKubPrice(removed.suggestPrice, removed.qty, removed.plus)
+    const price = Math.max(
+      0.0001,
+      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : suggest) * 10000) /
+        10000,
     )
-    const price = Math.max(1, Number.isFinite(rawPrice) ? rawPrice : suggest)
-    const displayName = `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}`
+    const displayName = `${removed.name}${removed.plus ? ` +${removed.plus}` : ''}${removed.qty > 1 ? ` ×${removed.qty}` : ''}`
     this.state.marketListings.unshift({
       id: makeUid('mkt'),
-      seller: this.state.playerName,
+      seller: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
+      sellerAddress: this.state.walletAddress,
       sellerClass: this.state.classId,
-      item: it,
+      item: removed,
       name: displayName,
       price,
       suggest,
       isMine: true,
       createdAt: Date.now(),
     })
+    this.persistMarketBook()
+    this.persistWalletProfile()
     this.state.marketFocusUid = null
     this.advanceQuest('marketListed', 1)
     this.audio.play('coin')
-    this.pushFeed(`ตั้งขาย ${displayName} ราคา ${price.toFixed(1)} KUB บนตลาด KUB แล้ว`, 'text-[#7ee2b4]')
+    this.pushFeed(
+      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price)} KUB บนตลาด P2P แล้ว (เงินเข้ากระเป๋า ${shortAddress(this.state.walletAddress)})`,
+      'text-[#7ee2b4]',
+    )
     this.state.marketTab = 'mine'
     this.emit()
   }
@@ -1079,32 +1234,47 @@ export class GameEngine {
     matKey: MaterialKey,
     tplId: string,
     rawQty: number,
-    rawPrice: number,
-    unitSuggest: number,
+    rawPriceKub: number,
+    unitSuggestKub: number,
   ): void {
+    if (!this.state.walletAddress) {
+      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอน KUB เข้ากระเป๋าคุณได้', 'text-[#e5989b]')
+      return
+    }
     const have = this.state.mats[matKey] || 0
     if (have <= 0) return
     const qty = Math.max(1, Math.min(have, Math.floor(rawQty) || 1))
-    const price = Math.max(1, Number.isFinite(rawPrice) ? rawPrice : unitSuggest * qty)
+    const fallback = Math.round(unitSuggestKub * qty * 100) / 100
+    const price = Math.max(
+      0.0001,
+      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : fallback) * 10000) /
+        10000,
+    )
     this.state.mats[matKey] -= qty
-    const inst = createItemInstance(tplId, { qty })
+    const inst = createItemInstance(tplId, { qty, tradable: true, origin: 'farm' })
     if (!inst) return
     applyIconUrlToItem(inst)
     const displayName = `${inst.name}${qty > 1 ? ` ×${qty}` : ''}`
     this.state.marketListings.unshift({
       id: makeUid('mkt'),
-      seller: this.state.playerName,
+      seller: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
+      sellerAddress: this.state.walletAddress,
       sellerClass: this.state.classId,
       item: inst,
       name: displayName,
       price,
-      suggest: unitSuggest * qty,
+      suggest: fallback,
       isMine: true,
       createdAt: Date.now(),
     })
+    this.persistMarketBook()
+    this.persistWalletProfile()
     this.advanceQuest('marketListed', 1)
     this.audio.play('coin')
-    this.pushFeed(`ตั้งขาย ${displayName} ราคา ${price.toFixed(1)} KUB บนตลาด KUB แล้ว`, 'text-[#7ee2b4]')
+    this.pushFeed(
+      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price)} KUB บนตลาด P2P แล้ว`,
+      'text-[#7ee2b4]',
+    )
     this.state.marketTab = 'mine'
     this.emit()
   }
@@ -1123,7 +1293,113 @@ export class GameEngine {
       }
     }
     this.state.marketListings.splice(idx, 1)
+    this.persistMarketBook()
+    this.persistWalletProfile()
     this.emit()
+  }
+
+  /** Post a P2P Buy Order (ตั้งรับซื้อ) for any catalog item at any KUB price. */
+  public postBuyOrder(templateId: string, rawQty: number, rawPriceKub: number): void {
+    if (!this.state.walletAddress) {
+      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งรับซื้อ เพื่อระบุตัวตนผู้รับซื้อ', 'text-[#e5989b]')
+      return
+    }
+    const tpl = ITEM_TEMPLATES[templateId]
+    if (!tpl) return
+    const qty = Math.max(1, Math.min(99, Math.floor(rawQty) || 1))
+    const priceKub = Math.max(
+      0.0001,
+      Math.round((Number.isFinite(rawPriceKub) && rawPriceKub > 0 ? rawPriceKub : 0.05) * 10000) /
+        10000,
+    )
+    const order: BuyOrder = {
+      id: makeUid('bid'),
+      buyer: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
+      buyerAddress: this.state.walletAddress,
+      templateId: tpl.templateId,
+      itemName: tpl.name,
+      rarity: tpl.rarity,
+      qty,
+      priceKub,
+      isMine: true,
+      createdAt: Date.now(),
+    }
+    this.state.buyOrders.unshift(order)
+    this.persistMarketBook()
+    this.audio.play('coin')
+    this.pushFeed(
+      `ตั้งรับซื้อ ${tpl.name}${qty > 1 ? ` ×${qty}` : ''} ราคา ${formatKubPrice(priceKub)} KUB แล้ว`,
+      'text-[#7dd3fc]',
+    )
+    this.state.marketTab = 'bids'
+    this.emit()
+  }
+
+  public cancelBuyOrder(orderId: string): void {
+    const idx = this.state.buyOrders.findIndex((x) => x.id === orderId)
+    if (idx < 0) return
+    this.state.buyOrders.splice(idx, 1)
+    this.persistMarketBook()
+    this.emit()
+  }
+
+  /** Fulfill someone else's Buy Order using a matching tradable item from bag or pouch. */
+  public fulfillBuyOrder(orderId: string): boolean {
+    if (!this.state.walletAddress) {
+      this.pushFeed('เชื่อม KUB Wallet ก่อนขายให้คำสั่งรับซื้อ', 'text-[#e5989b]')
+      return false
+    }
+    const idx = this.state.buyOrders.findIndex((x) => x.id === orderId)
+    if (idx < 0) return false
+    const order = this.state.buyOrders[idx]
+    if (order.isMine) {
+      this.pushFeed('ไม่สามารถขายให้คำสั่งรับซื้อของตัวเองได้', 'text-[#e5989b]')
+      return false
+    }
+
+    const tpl = ITEM_TEMPLATES[order.templateId]
+    // 1) Check pouch material first if it's a material template
+    if (tpl?.matKey && (this.state.mats[tpl.matKey] || 0) >= order.qty) {
+      this.state.mats[tpl.matKey] -= order.qty
+    } else {
+      // 2) Otherwise look for a matching tradable item in Tetris bag
+      const bagIdx = this.state.gridItems.findIndex(
+        (it) => it.templateId === order.templateId && it.tradable && (it.qty || 1) >= order.qty,
+      )
+      if (bagIdx < 0) {
+        this.pushFeed(
+          `ไม่มี ${order.itemName} (Tradable ×${order.qty}) ในกระเป๋าสำหรับส่งมอบ`,
+          'text-[#e5989b]',
+        )
+        return false
+      }
+      const found = this.state.gridItems[bagIdx]
+      if ((found.qty || 1) > order.qty) {
+        found.qty -= order.qty
+      } else {
+        this.state.gridItems.splice(bagIdx, 1)
+      }
+    }
+
+    this.state.buyOrders.splice(idx, 1)
+    this.persistMarketBook()
+    this.persistWalletProfile()
+    this.state.marketHistory.unshift({
+      id: makeUid('bidfill'),
+      type: 'SELL',
+      name: `${order.itemName}${order.qty > 1 ? ` ×${order.qty}` : ''}`,
+      counterparty: order.buyer,
+      amount: order.priceKub,
+      time: new Date().toLocaleTimeString(),
+    })
+    this.advanceQuest('marketListed', 1)
+    this.audio.play('coin')
+    this.pushFeed(
+      `🤝 ส่งมอบ ${order.itemName} ให้ ${order.buyer} ที่ราคา ${formatKubPrice(order.priceKub)} KUB แล้ว (Escrow on-chain Phase 2)`,
+      'text-[#7ee2b4] font-semibold',
+    )
+    this.emit()
+    return true
   }
 
   public drawAtlasMap(
@@ -1420,15 +1696,15 @@ export class GameEngine {
     if (Math.random() < chance) {
       const pool = pools[e.type] || pools.goblin
       const tplId = pool[Math.floor(Math.random() * pool.length)]
-      const inst = createItemInstance(tplId)
-      if (inst) {
-        const res = this.addItemToPlayerPack(inst)
-        if (res.ok) {
-          this.pushFeed(
-            `🎒 ดรอปไอเทม: ${inst.icon || ''} ${inst.name} เข้ากระเป๋า Tetris!`,
-            'text-[#8ecae6] font-semibold',
-          )
-        }
+      const inst = createItemInstance(tplId, { tradable: true, origin: 'farm' })
+      if (!inst) return
+      const res = this.addItemToPlayerPack(inst)
+      if (res.ok) {
+        this.persistWalletProfile()
+        this.pushFeed(
+          `🎒 ดรอปไอเทม: ${inst.icon || ''} ${inst.name} — สวมใส่หรือตั้งขาย KUB ที่ตลาด [B] ได้เลย!`,
+          'text-[#7ee2b4] font-semibold',
+        )
       }
     }
   }
@@ -1464,7 +1740,7 @@ export class GameEngine {
         this.state.mats.mythril += 1
         this.advanceQuest('mythrilMined', 1)
         this.pushFeed(
-          '💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 (⛓️ TRADABLE!)',
+          '💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 — ขายในตลาด KUB [B] ได้เลย!',
           'text-sky-300 font-bold',
         )
       }
@@ -1474,21 +1750,13 @@ export class GameEngine {
       this.advanceQuest('bossKills', 1)
       this.audio.play('levelup')
       this.pushFeed(
-        '🔥 โค่น World Boss Elder Wyvern! รับ Dragonheart Core (⛓️ TRADABLE!)',
+        '🔥 โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) — คราฟต์หรือขายตลาด KUB [B] ได้เลย!',
         'text-amber-300 font-bold',
       )
-      if (Math.random() < 0.35) {
-        const drop = createItemInstance('wpn_dragon_bow', { baseAtk: 90, baseCrit: 0.4 })
-        if (drop && this.addItemToPlayerPack(drop).ok) {
-          this.pushFeed(
-            '🌟 JACKPOT! บอสดรอป Sunforged Dragonbow (MYTHIC • ⛓️ TRADABLE) เข้ากระเป๋า Tetris!',
-            'text-amber-200 font-bold',
-          )
-        }
-      }
     }
 
     this.tryDropLootFromEnemy(e)
+    this.persistWalletProfile()
     e.despawnIn = 0.9
 
     if (e.type !== 'wyvern') {
@@ -1538,12 +1806,13 @@ export class GameEngine {
       this.state.mats.mythril += 1
       this.gainXp(45)
       this.advanceQuest('mythrilMined', 1)
-      this.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril (⛓️ TRADABLE)', 'text-sky-300')
+      this.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril', 'text-sky-300')
       this.pushFeed(
-        '💎 ขุดได้ Mythril Ore (⛓️ Tradable) — เอาไปคราฟต์หรือขายในตลาด KUB [B] ได้เลย!',
+        '💎 ขุดได้ Mythril Ore — เอาไปคราฟต์หรือตั้งขายในตลาด KUB [B] ได้เลย!',
         'text-sky-300',
       )
     }
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -2197,9 +2466,10 @@ export class GameEngine {
         l.showLevel = want
         const isPrompt = want === 2
         const isMarker = want === 1
+        const clickable = !!l.onInteract
         l.el.className = `world-poi world-poi--${l.kind}${isMarker ? ' world-poi--marker' : ''}${
           isPrompt ? ' world-poi--prompt' : ''
-        }`
+        }${clickable ? ' world-poi--clickable' : ''}`
         if (l.kind === 'landmark') {
           l.el.replaceChildren()
           const title = document.createElement('span')
@@ -2257,10 +2527,10 @@ export class GameEngine {
     this.disposed = true
 
     if (this.rafId) window.cancelAnimationFrame(this.rafId)
-    if (this.marketIntervalId !== null) window.clearInterval(this.marketIntervalId)
     for (const id of this.activeTimeouts) window.clearTimeout(id)
     this.activeTimeouts.clear()
 
+    window.removeEventListener('storage', this.onStorageSync)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('mousemove', this.onMouseMove)

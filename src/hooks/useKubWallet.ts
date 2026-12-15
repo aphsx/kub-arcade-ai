@@ -31,6 +31,11 @@ import {
 } from '@/config/chains'
 import { KUB_MAINNET_CONTRACTS, USDT_ABI, USDT_DECIMALS } from '@/config/contracts'
 import {
+  DEFAULT_MARKET_RECIPIENT,
+  formatKubPrice,
+  kubPriceToWei,
+} from '@/config/economy'
+import {
   formatKub,
   formatUsdt,
   formatWeb3Error,
@@ -193,6 +198,59 @@ export function useKubWallet() {
   }, [switchChainAsync])
 
   /**
+   * Settle a P2P KUB Market purchase in real KUB directly to the seller's wallet address
+   * (falls back to DEFAULT_MARKET_RECIPIENT for Genesis listings).
+   */
+  const payMarketBuy = useCallback(
+    async (
+      kubPrice: number,
+      itemLabel: string,
+      recipientAddress?: string,
+    ): Promise<(LastTxRecord & { kubPaid: string }) | null> => {
+      if (!address || !publicClient || !walletClient) {
+        setErrorMessage('Connect a KUB wallet first.')
+        return null
+      }
+      const kubPaid = formatKubPrice(kubPrice)
+      const value = kubPriceToWei(kubPrice)
+      const to =
+        recipientAddress && /^0x[a-fA-F0-9]{40}$/.test(recipientAddress)
+          ? (recipientAddress as Address)
+          : DEFAULT_MARKET_RECIPIENT
+      setErrorMessage(null)
+      setTxBusyLabel(`Buying ${itemLabel} (${kubPaid} KUB)…`)
+      try {
+        const safeName = itemLabel.replace(/[^\w\s-]/g, '').slice(0, 28) || 'item'
+        const memo = `VerdantRealms:P2P:Buy:${safeName}:${kubPaid}KUB`
+        const { hash } = await sendKubLegacyTransaction({
+          publicClient,
+          walletClient,
+          account: address as Address,
+          to,
+          value,
+          data: stringToHex(memo),
+        })
+        const record: LastTxRecord & { kubPaid: string } = {
+          hash,
+          label: `Buy ${safeName} · ${kubPaid} KUB`,
+          explorerUrl: getKubScanTxUrl(hash, ACTIVE_KUB_CHAIN.id),
+          timestamp: Date.now(),
+          kubPaid,
+        }
+        setLastTx(record)
+        void refreshBalances()
+        return record
+      } catch (err) {
+        setErrorMessage(formatWeb3Error(err))
+        return null
+      } finally {
+        setTxBusyLabel(null)
+      }
+    },
+    [address, publicClient, walletClient, refreshBalances],
+  )
+
+  /**
    * Phase 1 live KUB Chain verification: sends a 0-value legacy self-tx with game memo data.
    * Confirms chain ID 96 + live eth_gasPrice + type: "legacy" end-to-end.
    */
@@ -324,6 +382,7 @@ export function useKubWallet() {
     switchToActiveChain,
     refreshBalances,
     sendChainCheckIn,
+    payMarketBuy,
     executeSwapKubToUsdt,
   }
 }

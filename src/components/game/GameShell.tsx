@@ -57,6 +57,11 @@ export function GameShell() {
     }
   }, [])
 
+  // Wallet address = player identity: sync save & market order ownership whenever wallet changes
+  useEffect(() => {
+    engineRef.current?.syncWalletIdentity(kubWallet.address ?? null)
+  }, [kubWallet.address])
+
   // Keep HUD-mounted refs synced when GameHud mounts after StartScreen closes
   useEffect(() => {
     const engine = engineRef.current
@@ -82,6 +87,31 @@ export function GameShell() {
     [],
   )
 
+  const handleOpenWallet = useCallback(() => {
+    window.dispatchEvent(new Event('vr:open-wallet'))
+  }, [])
+
+  const handleBuyListingOnChain = useCallback(
+    async (listingId: string) => {
+      const engine = engineRef.current
+      if (!engine) return false
+      const check = engine.canReceiveMarketBuy(listingId)
+      if (!check.ok || !check.listing) {
+        engine.notify(check.reason || 'ซื้อไม่ได้')
+        return false
+      }
+      // Send real KUB directly to the seller's wallet address
+      const paid = await kubWallet.payMarketBuy(
+        check.listing.price,
+        check.listing.item.name,
+        check.listing.sellerAddress,
+      )
+      if (!paid) return false
+      return engine.completeMarketBuyOnChain(listingId, paid.kubPaid, paid.hash)
+    },
+    [kubWallet],
+  )
+
   return (
     <>
       <canvas ref={canvasRef} className="game-canvas" />
@@ -104,7 +134,14 @@ export function GameShell() {
             selectedClassId={snapshot.classId}
             previewHelpers={previewHelpers}
             assetsReady={snapshot.assetsReady}
+            walletConnected={kubWallet.isConnected}
+            walletOnChain={kubWallet.isOnActiveChain}
+            shortAddress={kubWallet.shortAddress}
+            kubBalanceFormatted={kubWallet.kubBalanceFormatted}
+            nativeSymbol={kubWallet.chain.nativeCurrency.symbol}
+            walletError={kubWallet.errorMessage}
             onSelectClass={(cid) => engineRef.current?.selectClass(cid)}
+            onOpenWallet={handleOpenWallet}
             onStartGame={(cid, name) => engineRef.current?.startGame(cid, name)}
           />
 
@@ -163,6 +200,7 @@ export function GameShell() {
             onAutoPack={() => engineRef.current?.autoPackPack()}
             onUseItem={(uid) => engineRef.current?.useItem(uid)}
             onDropItem={(uid) => engineRef.current?.dropItem(uid)}
+            onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
             onOpenMarket={() => engineRef.current?.openModal('market')}
@@ -172,9 +210,11 @@ export function GameShell() {
             open={snapshot.activeModal === 'market'}
             snapshot={snapshot}
             onChainWallet={{
+              isConnected: kubWallet.isConnected,
               isOnActiveChain: kubWallet.isOnActiveChain,
               isMainnet: kubWallet.isMainnet,
               kubBalanceFormatted: kubWallet.kubBalanceFormatted,
+              kubBalanceNumber: kubWallet.kubBalanceNumber,
               usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
               nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
               chainId: kubWallet.chain.id,
@@ -182,6 +222,7 @@ export function GameShell() {
               txBusyLabel: kubWallet.txBusyLabel,
               errorMessage: kubWallet.errorMessage,
               lastTx: kubWallet.lastTx,
+              onOpenWallet: handleOpenWallet,
               onSwapKubToUsdt: kubWallet.executeSwapKubToUsdt,
             }}
             onChainMarket={{
@@ -203,12 +244,17 @@ export function GameShell() {
             onClose={() => engineRef.current?.closeModal()}
             onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
             onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
-            onBuyListing={(id) => engineRef.current?.buyListing(id)}
-            onListGridItem={(uid, price) => engineRef.current?.listGridItem(uid, price)}
-            onListPouchMaterial={(matKey, tplId, qty, price, suggest) =>
-              engineRef.current?.listPouchMaterial(matKey, tplId, qty, price, suggest)
+            onBuyListingOnChain={handleBuyListingOnChain}
+            onListGridItem={(uid, priceKub) => engineRef.current?.listGridItem(uid, priceKub)}
+            onListPouchMaterial={(matKey, tplId, qty, priceKub, suggestKub) =>
+              engineRef.current?.listPouchMaterial(matKey, tplId, qty, priceKub, suggestKub)
             }
             onCancelListing={(id) => engineRef.current?.cancelListing(id)}
+            onPostBuyOrder={(tplId, qty, priceKub) =>
+              engineRef.current?.postBuyOrder(tplId, qty, priceKub)
+            }
+            onCancelBuyOrder={(id) => engineRef.current?.cancelBuyOrder(id)}
+            onFulfillBuyOrder={(id) => engineRef.current?.fulfillBuyOrder(id)}
           />
 
           <AtlasModal

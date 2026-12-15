@@ -1,5 +1,7 @@
+import { readSharedMarket } from '@/config/economy'
 import {
   CLASSES,
+  createInitialBuyOrders,
   createInitialMarketListings,
   createItemInstance,
   ITEM_TEMPLATES,
@@ -20,6 +22,7 @@ export const UNARMED_WEAPON: ItemInstance = {
   icon: '✊',
   desc: 'ต่อสู้ด้วยมือเปล่า',
   tradable: false,
+  origin: 'starter',
   suggestPrice: 0,
   visualColor: 0x92400e,
   emissiveColor: 0x000000,
@@ -61,7 +64,7 @@ export function buildEquipmentForClass(classId: ClassId): EquipmentState {
   for (const slotId of Object.keys(eq) as EquipmentSlotId[]) {
     const tplId = cls.starterEquipment[slotId]
     if (tplId && ITEM_TEMPLATES[tplId]) {
-      const inst = createItemInstance(tplId)
+      const inst = createItemInstance(tplId, { tradable: false, origin: 'starter' })
       if (inst) {
         inst.bowColor = inst.visualColor || 0x92400e
         eq[slotId] = inst
@@ -95,7 +98,7 @@ export function applyClassSelection(
   if (resetPack) {
     state.gridItems = []
     for (const tplId of cls.starterPack) {
-      const inst = createItemInstance(tplId)
+      const inst = createItemInstance(tplId, { tradable: false, origin: 'starter' })
       if (inst) addItemToGrid(state.gridItems, inst)
     }
   }
@@ -105,6 +108,7 @@ export function applyClassSelection(
 }
 
 export function createInitialGameState(): GameState {
+  const shared = readSharedMarket()
   const state: GameState = {
     started: false,
     paused: false,
@@ -120,7 +124,7 @@ export function createInitialGameState(): GameState {
     hp: 120,
     maxHp: 120,
     gold: 160,
-    kub: 350.0,
+    walletAddress: null,
     autoFire: false,
     soundEnabled: true,
     mats: { wood: 2, iron: 2, rune: 0, mythril: 0, seal: 0, core: 0 },
@@ -129,8 +133,14 @@ export function createInitialGameState(): GameState {
     gridItems: [],
     marketTab: 'buy',
     marketFocusUid: null,
-    marketFilter: { query: '', category: 'all', rarity: 'all', sort: 'price_asc' },
-    marketListings: createInitialMarketListings(),
+    marketFilter: {
+      query: '',
+      category: 'all',
+      rarity: 'all',
+      sort: 'price_asc',
+    },
+    marketListings: shared?.listings ?? createInitialMarketListings(),
+    buyOrders: shared?.buyOrders ?? createInitialBuyOrders(),
     marketHistory: [],
     questIndex: 0,
     questCounts: {

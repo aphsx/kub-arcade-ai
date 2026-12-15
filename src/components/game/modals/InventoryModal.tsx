@@ -2,6 +2,7 @@
 
 import { Backpack } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { CLASSES } from '@/game/data/catalog'
 import {
@@ -43,6 +44,7 @@ interface InventoryModalProps {
   onAutoPack: () => void
   onUseItem: (itemUid: string) => void
   onDropItem: (itemUid: string) => void
+  onSalvageItem: (itemUid: string) => void
   onSellItem: (itemUid: string) => void
   onAllocateStat: (key: StatKey) => void
   onOpenMarket: () => void
@@ -120,6 +122,7 @@ export function InventoryModal({
   onAutoPack,
   onUseItem,
   onDropItem,
+  onSalvageItem,
   onSellItem,
   onAllocateStat,
   onOpenMarket,
@@ -650,7 +653,7 @@ export function InventoryModal({
                 </span>
               ) : (
                 <span className="font-mono-code text-[9.5px] text-[#7c7264]">
-                  {Math.floor(snapshot.gold)} G · {snapshot.kub.toFixed(1)} KUB
+                  {Math.floor(snapshot.gold)} G · {shortAddress(snapshot.walletAddress)}
                 </span>
               )}
             </div>
@@ -902,7 +905,7 @@ export function InventoryModal({
                         </span>
                       )}
                       <span className={selItem.tradable ? 'text-[#7ee2b4]' : 'text-[#8a7f70]'}>
-                        {selItem.tradable ? '⛓️ Tradable' : 'Soulbound'}
+                        {selItem.tradable ? '⛓️ Tradable · ตลาด KUB' : 'Soulbound'}
                       </span>
                     </div>
                   </div>
@@ -1006,9 +1009,21 @@ export function InventoryModal({
                   <button
                     type="button"
                     onClick={() => onSellItem(selItem.uid)}
-                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-semibold text-[#7ee2b4] border-[#52c997]/45"
+                    className="rpg-btn-brass px-2.5 py-1 text-[10.5px] font-bold"
                   >
-                    Sell on Market
+                    ขายบนตลาด KUB
+                  </button>
+                )}
+                {resolvedSelection.source === 'grid' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRef(null)
+                      onSalvageItem(selItem.uid)
+                    }}
+                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] text-[#f3d48c]"
+                  >
+                    ย่อย +{npcSalvageGold(selItem.rarity, selItem.plus, selItem.qty)} G
                   </button>
                 )}
                 {resolvedSelection.source === 'grid' &&

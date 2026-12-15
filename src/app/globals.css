@@ -449,6 +449,15 @@ dialog.rpg-dialog::backdrop {
   box-shadow: none;
 }
 
+.world-poi--landmark.world-poi--prompt.world-poi--clickable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.world-poi--landmark.world-poi--clickable:hover .world-poi__title {
+  color: #fff8e8;
+}
+
 .world-poi--landmark .world-poi__title {
   font-size: 13px;
   font-weight: 700;

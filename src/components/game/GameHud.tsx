@@ -18,6 +18,7 @@ import {
   Wind,
 } from 'lucide-react'
 import type { RefObject } from 'react'
+import { shortAddress } from '@/config/economy'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import type { GameUISnapshot, ModalId, StatKey } from '@/game/types'
 
@@ -279,26 +280,18 @@ export function GameHud({
               title={
                 onChainWallet?.isOnActiveChain
                   ? `Live on-chain ${onChainWallet.nativeSymbol} balance (Chain ID ${onChainWallet.chainId})`
-                  : 'Demo KUB — Connect KUB Wallet for live on-chain balance'
+                  : 'Connect KUB Wallet to buy Farming Pass & trade on Market'
               }
             >
-              {onChainWallet?.isOnActiveChain ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80]" />
-              ) : (
-                <svg
-                  className="w-3.5 h-3.5 text-[#49c691]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <polygon points="12 2 21 12 12 22 3 12 12 2" fill="currentColor" fillOpacity="0.22" />
-                </svg>
-              )}
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  onChainWallet?.isOnActiveChain ? 'bg-[#4ade80]' : 'bg-[#7c7264]'
+                }`}
+              />
               <span className="font-mono-code text-[11.5px] font-bold text-[#7ee2b4]">
                 {onChainWallet?.isOnActiveChain
                   ? `${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol}`
-                  : `${snapshot.kub.toFixed(1)} KUB`}
+                  : '— KUB'}
               </span>
             </div>
             {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
@@ -314,6 +307,13 @@ export function GameHud({
                 </div>
               </>
             )}
+            <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
+            <span
+              className="font-mono-code text-[10.5px] text-[#c9bda8]"
+              title={snapshot.walletAddress || 'Guest (Connect wallet for identity & P2P trading)'}
+            >
+              🆔 {shortAddress(snapshot.walletAddress)}
+            </span>
           </div>
 
           <div className="flex items-center gap-1">

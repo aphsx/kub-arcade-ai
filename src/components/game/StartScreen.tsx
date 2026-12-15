@@ -13,7 +13,14 @@ interface StartScreenProps {
   selectedClassId: ClassId
   previewHelpers: PreviewHelpers | null
   assetsReady: boolean
+  walletConnected: boolean
+  walletOnChain: boolean
+  shortAddress: string | null
+  kubBalanceFormatted: string | null
+  nativeSymbol: string
+  walletError: string | null
   onSelectClass: (classId: ClassId) => void
+  onOpenWallet: () => void
   onStartGame: (classId: ClassId, playerName: string) => void
 }
 
@@ -22,7 +29,14 @@ export function StartScreen({
   selectedClassId,
   previewHelpers,
   assetsReady,
+  walletConnected,
+  walletOnChain,
+  shortAddress,
+  kubBalanceFormatted,
+  nativeSymbol,
+  walletError,
   onSelectClass,
+  onOpenWallet,
   onStartGame,
 }: StartScreenProps) {
   const [playerName, setPlayerName] = useState(CLASSES[selectedClassId].defaultName)
@@ -80,7 +94,6 @@ export function StartScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, assetsReady, previewHelpers])
 
-  // Update autoRotate flag when active class changes
   useEffect(() => {
     for (const cid of CLASS_ORDER) {
       const p = previewsRef.current[cid]
@@ -100,18 +113,16 @@ export function StartScreen({
     <div className="fixed inset-0 z-30 flex flex-col items-center justify-between py-6 sm:py-8 px-4 overflow-y-auto bg-gradient-to-b from-[#0c0a08]/85 via-[#0c0a08]/60 to-[#0c0a08]/95">
       <div className="text-center space-y-1.5 max-w-2xl pt-8 sm:pt-6">
         <div className="font-display text-[10px] sm:text-[11px] tracking-[0.38em] text-[#cfa969] uppercase">
-          KUB Chain Frontier · KayKit Adventurers
+          KUB Chain Open-World ARPG · P2P Free Market
         </div>
         <h1 className="font-display text-3xl sm:text-5xl font-black tracking-[0.12em] text-[#f5e7c9] drop-shadow-[0_4px_24px_rgba(0,0,0,0.92)]">
           VERDANT REALMS
         </h1>
-        <p className="text-[11px] sm:text-xs text-[#d9cebc] max-w-lg mx-auto leading-relaxed">
-          เลือกสายอาชีพ Adventurer ของคุณ · จัดกระเป๋า Tetris &amp; สวมใส่อุปกรณ์แบบ Real-Time 3D ·
-          ซื้อขายไอเทมและสินค้าบนตลาด KUB
+        <p className="text-[11px] sm:text-xs text-[#d9cebc] max-w-xl mx-auto leading-relaxed">
+          เชื่อมกระเป๋า KUB เพื่อใช้เป็นตัวตน &amp; เซฟตัวละคร · ออกฟาร์มของฟรี แล้วตั้งขาย / ตั้งรับซื้อกันเองเป็น KUB จริงได้อิสระ
         </p>
       </div>
 
-      {/* Class Selection */}
       <div className="w-full max-w-5xl my-3 rpg-window p-4 sm:p-5 space-y-3">
         <div className="text-[10px] font-display uppercase tracking-[0.18em] text-[#cfa969] font-bold">
           Select Your Class (5 Adventurers)
@@ -165,7 +176,6 @@ export function StartScreen({
           })}
         </div>
 
-        {/* Selected Class Details */}
         <div className="space-y-2 text-xs">
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span
@@ -216,7 +226,6 @@ export function StartScreen({
           </div>
         </div>
 
-        {/* Name Input & Enter Button */}
         <div className="rpg-slot p-2.5 space-y-2 max-w-md mx-auto w-full">
           <label
             htmlFor="player-name-input"
@@ -234,24 +243,64 @@ export function StartScreen({
               setPlayerName(e.target.value)
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') onStartGame(selectedClassId, playerName)
+              if (e.key === 'Enter' && walletConnected) onStartGame(selectedClassId, playerName)
             }}
             placeholder="ชื่อตัวละคร"
             className="w-full bg-[#0d0b09] border border-[#b89862]/40 px-3 py-1.5 text-center text-sm font-semibold tracking-wider text-[#f5efe4] rounded-sm focus:border-[#e4c68b] focus:outline-none"
           />
-          <button
-            type="button"
-            onClick={() => onStartGame(selectedClassId, playerName)}
-            className="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase"
-          >
-            Enter Frontier
-          </button>
+
+          <div className="rounded-sm border border-[#b89862]/25 bg-[#0d0b09]/80 px-2.5 py-2 text-[10px] text-[#c9bda8] space-y-1">
+            <div className="flex items-center justify-between font-display uppercase tracking-wider text-[#cfa969] text-[9px]">
+              <span>Player Identity (Wallet)</span>
+              <span className="font-mono-code text-[#7ee2b4]">
+                {walletConnected ? shortAddress : 'ยังไม่เชื่อมต่อ'}
+              </span>
+            </div>
+            {!walletConnected ? (
+              <p>เชื่อมกระเป๋าก่อนเข้าเล่น เพื่อระบุตัวตนผู้เล่น เซฟของตามกระเป๋า และรับเงิน KUB ตรงเข้ากระเป๋าเมื่อขายของออก</p>
+            ) : !walletOnChain ? (
+              <p className="text-[#fca5a5]">สลับเครือข่ายเป็น KUB Mainnet (96) ที่ปุ่ม Wallet ด้านบนก่อนซื้อขาย</p>
+            ) : (
+              <p className="text-[#7ee2b4]">
+                พร้อมเล่นฟรี · ยอด {kubBalanceFormatted ?? '—'} {nativeSymbol} · ซื้อขาย P2P ตั้งราคาเองได้อิสระ
+              </p>
+            )}
+            {walletError && <p className="text-[#fca5a5]">{walletError}</p>}
+          </div>
+
+          {!walletConnected ? (
+            <button
+              type="button"
+              onClick={onOpenWallet}
+              className="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.16em] uppercase"
+            >
+              Connect KUB Wallet เพื่อเข้าเล่น
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onStartGame(selectedClassId, playerName)}
+              className="rpg-btn-brass w-full py-2.5 font-display text-sm font-extrabold tracking-[0.18em] uppercase"
+            >
+              Enter Frontier
+            </button>
+          )}
+
+          {!walletConnected && (
+            <button
+              type="button"
+              onClick={() => onStartGame(selectedClassId, playerName)}
+              className="w-full py-1 text-[10px] font-medium text-[#8f8576] hover:text-[#d8ccb8] transition"
+            >
+              เข้าดูโลกแบบ Guest (ซื้อขายต้องเชื่อม Wallet)
+            </button>
+          )}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-center gap-3 text-[10.5px] text-[#b8ab96] font-mono-code">
         <span>[WASD] เดิน</span> · <span>[SPACE] Dash</span> ·{' '}
-        <span>[I] กระเป๋า Tetris &amp; สวมใส่ 3D</span> · <span>[B] ตลาด KUB</span> ·{' '}
+        <span>[I] กระเป๋า Tetris &amp; สวมใส่ 3D</span> · <span>[B] ตลาด KUB P2P</span> ·{' '}
         <span>[C] ตีเหล็ก</span> · <span>[Q] แผนที่</span>
       </div>
     </div>
