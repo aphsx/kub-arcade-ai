@@ -1,0 +1,2036 @@
+import * as THREE from 'three'
+import {
+  getSharedAssetLibrary,
+  makeAnimController,
+  type AssetLibrary,
+  type ClonedCharacter,
+} from '@/game/assets/assetLoader'
+import {
+  applyIconUrlToItem,
+  bakeAllTemplateIcons,
+  getBakedIconUrl,
+} from '@/game/assets/itemIconBaker'
+import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
+import { CLASSES, createItemInstance, makeUid } from '@/game/data/catalog'
+import { QUEST_CHAIN } from '@/game/data/quests'
+import { FORGE_RECIPES } from '@/game/data/recipes'
+import { getZoneAt, ZONES } from '@/game/data/zones'
+import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
+import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
+import {
+  buildEmeraldMeadow,
+  buildIroncragMines,
+  buildSunhavenCitadel,
+  buildTerrain,
+  buildWhisperingRuins,
+  buildWyvernSanctum,
+  type WorldBuilderContext,
+} from '@/game/rendering/world/biomes'
+import { createSeededNoise, SCATTER_SEED } from '@/game/rendering/world/noise'
+import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
+import { growWilds } from '@/game/rendering/world/wilds'
+import { AudioSynth } from '@/game/systems/audio'
+import { tickMarketSimulation } from '@/game/systems/marketSim'
+import {
+  applyClassSelection,
+  createInitialGameState,
+  syncEquippedWeaponRef,
+} from '@/game/systems/state'
+import {
+  computePlayerStats,
+  getPlayerAtk,
+  getPlayerCrit,
+  getPlayerDef,
+  getPlayerMaxHp,
+  getPlayerSpeed,
+} from '@/game/systems/stats'
+import { addItemToGrid, autoPackGrid, canPlace, findFreeSpot } from '@/game/systems/tetris'
+import type {
+  AnimController,
+  AnimatedProp,
+  AoeWarning,
+  ClassId,
+  EnemyEntity,
+  EnemyType,
+  EquipmentSlotId,
+  FeedEntry,
+  GameState,
+  GameUISnapshot,
+  ItemInstance,
+  MapLayerFlags,
+  MarketFilter,
+  MarketTab,
+  MaterialKey,
+  ModalId,
+  ParticleEntity,
+  ProjectileEntity,
+  QuestCounts,
+  ResourceKind,
+  ResourceNode,
+  RiverPoint,
+  StatKey,
+  TreasureChest,
+  WorldLabelEntry,
+  WorldObstacle,
+} from '@/game/types'
+import { resolveCollisions } from './collision'
+import {
+  createEnemyEntity,
+  createResourceNodeEntity,
+  createTreasureChestEntity,
+} from './entities'
+
+export interface GameEngineDomRefs {
+  worldUiLayer: HTMLDivElement | null
+  hurtVignette: HTMLDivElement | null
+  minimapCanvas: HTMLCanvasElement | null
+  coordsEl: HTMLSpanElement | null
+  dashFillEl: HTMLDivElement | null
+}
+
+export interface PreviewHelpers {
+  cloneChar: (key: string) => ClonedCharacter | null
+  cloneWeaponModel: (key: string) => THREE.Object3D | null
+  sharedRigAnimations: THREE.AnimationClip[]
+  assetsReady: boolean
+}
+
+const CAM_ZOOM_MIN = 5.5
+const CAM_ZOOM_MAX = 40
+const MELEE_RANGE = 2.45
+const MELEE_DOT = 0.45
+const SHOOT_HIT_DOT = 0.15
+
+type SnapshotListener = (snapshot: GameUISnapshot) => void
+
+export class GameEngine {
+  public readonly state: GameState
+  private readonly assets: AssetLibrary
+  private readonly audio = new AudioSynth()
+  private readonly canvas: HTMLCanvasElement
+  private readonly renderer: THREE.WebGLRenderer
+  private readonly scene: THREE.Scene
+  private readonly camera: THREE.PerspectiveCamera
+  private readonly textures: ProceduralTextures
+  private readonly waterMat: THREE.MeshPhongMaterial
+  private readonly trunkMat: THREE.MeshStandardMaterial
+  private readonly river: RiverPoint[]
+
+  private domRefs: GameEngineDomRefs = {
+    worldUiLayer: null,
+    hurtVignette: null,
+    minimapCanvas: null,
+    coordsEl: null,
+    dashFillEl: null,
+  }
+
+  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly mouseNDC = new THREE.Vector2(0, 0)
+  private readonly aimPoint = new THREE.Vector3(0, 0, 38)
+  private readonly camFollow = new THREE.Vector3(0, 0, 42)
+  private camZoom = 11
+  private camFollowReady = false
+
+  private readonly worldObstacles: WorldObstacle[] = []
+  private readonly animatedProps: AnimatedProp[] = []
+  private readonly worldLabels: WorldLabelEntry[] = []
+  private readonly resourceNodes: ResourceNode[] = []
+  private readonly treasureChests: TreasureChest[] = []
+  private readonly enemies: EnemyEntity[] = []
+  private readonly projectiles: ProjectileEntity[] = []
+  private readonly aoeWarnings: AoeWarning[] = []
+  private readonly particles: ParticleEntity[] = []
+
+  private readonly playerGroup = new THREE.Group()
+  private playerModelRoot: THREE.Object3D | null = null
+  private playerLegL: THREE.Mesh | null = null
+  private playerLegR: THREE.Mesh | null = null
+  private playerMixer: THREE.AnimationMixer | null = null
+  private playerAnim: AnimController | null = null
+  private playerAnimIdleDelay = 0
+  private groundDecalTex: THREE.CanvasTexture | null = null
+
+  private readonly keys: Record<string, boolean> = Object.create(null)
+  private mouseDown = false
+  private activeModal: ModalId = null
+  private assetsReady = false
+  private assetStatusText = 'Loading world assets…'
+  private feed: FeedEntry[] = []
+  private lastZoneId = -1
+  private lastEventSec = -1
+  private lastHealHudTick = 0
+  private revision = 0
+
+  private rafId = 0
+  private lastTime = 0
+  private marketIntervalId: number | null = null
+  private readonly activeTimeouts = new Set<number>()
+  private readonly listeners = new Set<SnapshotListener>()
+  private disposed = false
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
+    this.state = createInitialGameState()
+    this.assets = getSharedAssetLibrary()
+    this.textures = createProceduralTextures()
+    this.waterMat = createWaterMaterial(this.textures.ripple)
+    this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 })
+
+    const noiseForRiver = createSeededNoise(SCATTER_SEED)
+    this.river = generateRiverPoints(noiseForRiver)
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.04
+
+    this.scene = new THREE.Scene()
+    this.scene.background = new THREE.Color(0x8bc6e8)
+    this.scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068)
+
+    this.camera = new THREE.PerspectiveCamera(
+      48,
+      window.innerWidth / window.innerHeight,
+      0.35,
+      280,
+    )
+
+    const hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x4b6b3c, 1.45)
+    this.scene.add(hemiLight)
+
+    const sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
+    sunLight.position.set(42, 68, 36)
+    sunLight.castShadow = true
+    sunLight.shadow.mapSize.width = 2048
+    sunLight.shadow.mapSize.height = 2048
+    sunLight.shadow.camera.near = 10
+    sunLight.shadow.camera.far = 190
+    const d = 78
+    sunLight.shadow.camera.left = -d
+    sunLight.shadow.camera.right = d
+    sunLight.shadow.camera.top = d
+    sunLight.shadow.camera.bottom = -d
+    sunLight.shadow.bias = -0.0005
+    this.scene.add(sunLight)
+
+    this.bindEvents()
+  }
+
+  public setDomRefs(refs: Partial<GameEngineDomRefs>): void {
+    this.domRefs = { ...this.domRefs, ...refs }
+    if (this.domRefs.worldUiLayer) {
+      for (const label of this.worldLabels) {
+        if (label.el && !label.el.parentNode) {
+          this.domRefs.worldUiLayer.appendChild(label.el)
+        }
+      }
+    }
+  }
+
+  public subscribe(listener: SnapshotListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private emit(): void {
+    if (this.disposed) return
+    this.revision += 1
+    const snap = this.getSnapshot()
+    for (const listener of this.listeners) {
+      listener(snap)
+    }
+  }
+
+  public getSnapshot(): GameUISnapshot {
+    const pos = this.playerGroup.position
+    const currentZone = getZoneAt(pos.x, pos.z)
+    return {
+      started: this.state.started,
+      paused: this.state.paused,
+      assetsReady: this.assetsReady,
+      assetStatusText: this.assetStatusText,
+      activeModal: this.activeModal,
+      classId: this.state.classId,
+      playerName: this.state.playerName,
+      level: this.state.level,
+      xp: this.state.xp,
+      xpNext: this.state.xpNext,
+      statPts: this.state.statPts,
+      stats: { ...this.state.stats },
+      computedStats: computePlayerStats(this.state),
+      hp: this.state.hp,
+      maxHp: this.state.maxHp,
+      gold: this.state.gold,
+      kub: this.state.kub,
+      autoFire: this.state.autoFire,
+      soundEnabled: this.state.soundEnabled,
+      mats: { ...this.state.mats },
+      equipment: { ...this.state.equipment },
+      equipped: { ...this.state.equipped },
+      gridItems: this.state.gridItems.map((it) => ({ ...it })),
+      marketTab: this.state.marketTab,
+      marketFocusUid: this.state.marketFocusUid,
+      marketFilter: { ...this.state.marketFilter },
+      marketListings: this.state.marketListings.slice(),
+      marketHistory: this.state.marketHistory.slice(),
+      questIndex: this.state.questIndex,
+      questCounts: { ...this.state.questCounts },
+      currentZone,
+      activeEvent: this.state.activeEvent
+        ? {
+            zoneId: this.state.activeEvent.zoneId,
+            name: this.state.activeEvent.name,
+            x: this.state.activeEvent.x,
+            z: this.state.activeEvent.z,
+            timeLeft: this.state.activeEvent.timeLeft,
+          }
+        : null,
+      bossInfo: this.state.bossActive
+        ? {
+            name: this.state.bossActive.name,
+            hp: this.state.bossActive.hp,
+            maxHp: this.state.bossActive.maxHp,
+          }
+        : null,
+      feed: this.feed.slice(),
+      revision: this.revision,
+    }
+  }
+
+  public getPreviewHelpers(): PreviewHelpers {
+    return {
+      cloneChar: this.assets.cloneChar,
+      cloneWeaponModel: this.assets.cloneWeaponModel,
+      sharedRigAnimations: this.assets.sharedRigAnimations,
+      assetsReady: this.assetsReady,
+    }
+  }
+
+  public async bootstrap(): Promise<void> {
+    try {
+      await this.assets.preloadAll((text) => {
+        if (this.disposed) return
+        this.assetStatusText = text
+        this.emit()
+      })
+    } catch (err) {
+      console.warn('Asset preload issue', err)
+    }
+    if (this.disposed) return
+
+    try {
+      bakeAllTemplateIcons(this.assets.cloneWeaponModel)
+      this.syncAllItemIconUrls()
+    } catch (bakeErr) {
+      console.warn('Item icon bake issue', bakeErr)
+    }
+
+    this.assetsReady = true
+    this.assetStatusText = ''
+
+    this.buildWorld()
+    this.buildPlayerMesh()
+    this.populateFrontierEnemies()
+
+    this.marketIntervalId = window.setInterval(() => {
+      if (this.disposed) return
+      tickMarketSimulation(this.state, {
+        applyIconUrl: (tplId) => getBakedIconUrl(tplId),
+        onSale: (itemName, buyer, netKub) => {
+          this.audio.play('coin')
+          this.pushFeed(
+            `ขายออกแล้ว: ${itemName} ให้ ${buyer} รับสุทธิ +${netKub.toFixed(2)} KUB (Escrow 2%)`,
+            'text-[#7ee2b4] font-semibold',
+          )
+        },
+        onChanged: () => this.emit(),
+      })
+    }, 8000)
+
+    this.lastTime = performance.now()
+    this.rafId = window.requestAnimationFrame(this.animate)
+    this.emit()
+  }
+
+  private scheduleTimeout(fn: () => void, ms: number): void {
+    const id = window.setTimeout(() => {
+      this.activeTimeouts.delete(id)
+      if (!this.disposed) fn()
+    }, ms)
+    this.activeTimeouts.add(id)
+  }
+
+  private syncAllItemIconUrls(): void {
+    this.state.gridItems.forEach((it) => applyIconUrlToItem(it))
+    ;(Object.keys(this.state.equipment) as EquipmentSlotId[]).forEach((slot) => {
+      applyIconUrlToItem(this.state.equipment[slot])
+    })
+    applyIconUrlToItem(this.state.equipped)
+    this.state.marketListings.forEach((l) => applyIconUrlToItem(l.item))
+  }
+
+  private buildWorld(): void {
+    const noise = createSeededNoise(SCATTER_SEED)
+    const builderCtx: WorldBuilderContext = {
+      scene: this.scene,
+      textures: this.textures,
+      waterMat: this.waterMat,
+      trunkMat: this.trunkMat,
+      river: this.river,
+      noise,
+      worldObstacles: this.worldObstacles,
+      animatedProps: this.animatedProps,
+      cloneAsset: this.assets.cloneAsset,
+      addObstacle: (x, z, r) => this.worldObstacles.push({ x, z, r }),
+      registerWorldLabel: (text, pos, onClick) => this.registerWorldLabel(text, pos, onClick),
+      spawnResourceNode: (kind, x, z, isEvent) => {
+        this.spawnResourceNode(kind, x, z, isEvent)
+      },
+      spawnTreasureChest: (x, z, gold, isEvent) => {
+        this.spawnTreasureChest(x, z, gold, isEvent)
+      },
+      openModal: (m) => this.openModal(m),
+      trySummonBoss: () => this.trySummonBoss(),
+    }
+
+    buildTerrain(builderCtx)
+    buildSunhavenCitadel(builderCtx)
+    buildEmeraldMeadow(builderCtx)
+    buildWhisperingRuins(builderCtx)
+    buildIroncragMines(builderCtx)
+    buildWyvernSanctum(builderCtx)
+    this.groundDecalTex = growWilds(
+      builderCtx,
+      this.renderer,
+      this.resourceNodes,
+      this.treasureChests,
+    )
+  }
+
+  private registerWorldLabel(
+    text: string,
+    pos: THREE.Vector3,
+    onClick: (() => void) | null,
+  ): void {
+    const el = document.createElement('button')
+    el.type = 'button'
+    el.className = 'world-label'
+    el.textContent = text
+    el.style.display = 'none'
+    if (onClick) {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation()
+        onClick()
+      })
+    }
+    if (this.domRefs.worldUiLayer) {
+      this.domRefs.worldUiLayer.appendChild(el)
+    }
+    this.worldLabels.push({
+      id: makeUid('lbl'),
+      text,
+      pos: pos.clone(),
+      onClick,
+      el,
+    })
+  }
+
+  private spawnResourceNode(
+    kind: ResourceKind,
+    x: number,
+    z: number,
+    isEvent = false,
+  ): ResourceNode {
+    const node = createResourceNodeEntity(this.scene, this.trunkMat, kind, x, z, isEvent)
+    this.resourceNodes.push(node)
+    return node
+  }
+
+  private spawnTreasureChest(
+    x: number,
+    z: number,
+    goldAmount: number,
+    isEvent = false,
+  ): TreasureChest {
+    const chest = createTreasureChestEntity(this.scene, x, z, goldAmount, isEvent)
+    this.treasureChests.push(chest)
+    return chest
+  }
+
+  private spawnEnemy(
+    type: EnemyType,
+    x: number,
+    z: number,
+    homeX?: number,
+    homeZ?: number,
+  ): EnemyEntity {
+    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ)
+    this.enemies.push(e)
+    if (type === 'wyvern') this.state.bossActive = e
+    return e
+  }
+
+  private populateFrontierEnemies(): void {
+    this.spawnEnemy('goblin', 38, 44)
+    this.spawnEnemy('goblin', 46, 38)
+    this.spawnEnemy('goblin', 40, 32)
+    this.spawnEnemy('goblin', 38, 18)
+    this.spawnEnemy('goblin', 46, 14)
+    this.spawnEnemy('chieftain', 45, 42)
+    this.spawnEnemy('moss_golem', -36, 22)
+    this.spawnEnemy('moss_golem', -48, 20)
+    this.spawnEnemy('moss_golem', -40, 10)
+    this.spawnEnemy('stone_golem', 34, -28)
+    this.spawnEnemy('stone_golem', 48, -34)
+    this.spawnEnemy('stone_golem', 44, -20)
+  }
+
+  private setPlayerAnim(
+    name: string,
+    opts?: { force?: boolean; loop?: boolean; lock?: number; speed?: number },
+  ): void {
+    if (!this.playerAnim) return
+    if (
+      name === 'idle' &&
+      (this.playerAnim.current() === 'walk' || this.playerAnim.current() === 'sprint')
+    ) {
+      if (this.playerAnimIdleDelay < 0.14 && !opts?.force) return
+    }
+    if (this.playerAnim.play(name, opts)) this.playerAnimIdleDelay = 0
+  }
+
+  private snapCamFollow(): void {
+    this.camFollow.copy(this.playerGroup.position)
+    this.camFollowReady = true
+  }
+
+  private buildPlayerMesh(): void {
+    const prevPos =
+      this.playerGroup.position.lengthSq() > 0.01
+        ? this.playerGroup.position.clone()
+        : new THREE.Vector3(0, 0, 42)
+
+    while (this.playerGroup.children.length) {
+      this.playerGroup.remove(this.playerGroup.children[0])
+    }
+    this.playerLegL = null
+    this.playerLegR = null
+    this.playerModelRoot = null
+    this.playerMixer = null
+    this.playerAnim = null
+
+    const cls = CLASSES[this.state.classId] || CLASSES.ranger
+    const packed = this.assets.cloneChar(cls.modelKey)
+    if (packed) {
+      const model = packed.root
+      model.scale.setScalar(1.05)
+      this.playerModelRoot = model
+      this.playerGroup.add(model)
+      applyEquipmentToCharacter(model, this.state.equipment, this.assets.cloneWeaponModel)
+      this.playerMixer = new THREE.AnimationMixer(model)
+      const actions = this.assets.bindSharedAnims(this.playerMixer, model)
+      this.playerAnim = makeAnimController(this.playerMixer, actions)
+      this.setPlayerAnim('idle', { force: true })
+    } else {
+      const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 })
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.75 })
+      this.playerLegL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.32), leatherMat)
+      this.playerLegL.position.set(-0.22, 0.38, 0)
+      this.playerGroup.add(this.playerLegL)
+      this.playerLegR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.75, 0.32), leatherMat)
+      this.playerLegR.position.set(0.22, 0.38, 0)
+      this.playerGroup.add(this.playerLegR)
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.48, 1.05, 8), tunicMat)
+      torso.position.y = 1.25
+      this.playerGroup.add(torso)
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), skinMat)
+      head.position.y = 2.05
+      this.playerGroup.add(head)
+    }
+
+    this.playerGroup.position.copy(prevPos)
+    if (!this.playerGroup.parent) this.scene.add(this.playerGroup)
+  }
+
+  private refreshPlayerAppearance(): void {
+    syncEquippedWeaponRef(this.state)
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    if (this.state.hp > this.state.maxHp) this.state.hp = this.state.maxHp
+    if (this.playerModelRoot) {
+      applyEquipmentToCharacter(
+        this.playerModelRoot,
+        this.state.equipment,
+        this.assets.cloneWeaponModel,
+      )
+    }
+  }
+
+  // =========================================================================
+  // PUBLIC COMMANDS (Called by React UI)
+  // =========================================================================
+
+  public selectClass(classId: ClassId): void {
+    applyClassSelection(this.state, classId, true)
+    this.syncAllItemIconUrls()
+    this.emit()
+  }
+
+  public startGame(classId: ClassId, playerName: string): void {
+    this.audio.init()
+    applyClassSelection(this.state, classId, true)
+    this.syncAllItemIconUrls()
+    const trimmed = playerName.trim()
+    if (trimmed) this.state.playerName = trimmed
+    this.buildPlayerMesh()
+    this.snapCamFollow()
+    this.state.started = true
+    this.audio.play('levelup')
+    const clsName = CLASSES[this.state.classId]?.name || this.state.classId
+    this.pushFeed(
+      `ยินดีต้อนรับ ${this.state.playerName} (${clsName}) สู่ Sunhaven Citadel — กด [I] จัดกระเป๋า Tetris & สวมใส่อุปกรณ์ 3D หรือ [B] เปิดตลาด KUB`,
+      'text-[#f2d69b]',
+    )
+    this.emit()
+  }
+
+  public openModal(modal: ModalId): void {
+    this.activeModal = modal
+    this.state.paused = modal !== null
+    this.mouseDown = false
+    this.emit()
+  }
+
+  public closeModal(): void {
+    if (this.activeModal === null && !this.state.paused) return
+    this.activeModal = null
+    this.state.paused = false
+    this.emit()
+  }
+
+  public toggleSound(): void {
+    this.state.soundEnabled = this.audio.toggle()
+    this.emit()
+  }
+
+  public toggleAutoFire(): void {
+    this.state.autoFire = !this.state.autoFire
+    this.emit()
+  }
+
+  public setVirtualKey(key: string, pressed: boolean): void {
+    this.keys[key.toLowerCase()] = pressed
+  }
+
+  public teleportToZone(zoneId: number): void {
+    const z = ZONES[zoneId]
+    if (!z) return
+    this.playerGroup.position.set(z.spawn.x, 0, z.spawn.z)
+    this.snapCamFollow()
+    this.spawnParticles(z.spawn.x, 1.2, z.spawn.z, 0x38bdf8, 12)
+    this.audio.play('dash')
+    this.pushFeed(`⚡ วาร์ปสู่ ${z.th}`, 'text-amber-200')
+    this.emit()
+  }
+
+  public teleportToActiveEvent(): void {
+    if (this.state.activeEvent) {
+      this.teleportToZone(this.state.activeEvent.zoneId)
+    }
+  }
+
+  public triggerDash(): void {
+    if (this.state.dashCd > 0 || this.state.paused || !this.state.started || this.state.dying) {
+      return
+    }
+    this.state.dashCd = this.state.dashMaxCd
+    this.state.dashTime = 0.18
+    this.state.invuln = 0.35
+    this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
+    this.audio.play('dash')
+    this.spawnParticles(this.playerGroup.position.x, 0.8, this.playerGroup.position.z, 0xfef08a, 8)
+  }
+
+  public allocateStat(key: StatKey): void {
+    if (this.state.statPts <= 0) return
+    this.state.statPts -= 1
+    this.state.stats[key] += 1
+    this.audio.play('loot')
+    this.emit()
+  }
+
+  public claimQuestReward(): void {
+    const q = QUEST_CHAIN[this.state.questIndex]
+    if (!q) return
+    const cur = this.state.questCounts[q.key] || 0
+    if (cur < q.target) return
+    this.state.gold += q.rewardGold
+    this.state.kub += q.rewardKub
+    if (q.rewardSeal) this.state.mats.seal += q.rewardSeal
+    this.state.questIndex += 1
+    this.gainXp(q.rewardXp)
+    this.audio.play('levelup')
+    this.pushFeed(`🎁 รับรางวัลเควส "${q.title}" เรียบร้อย!`, 'text-emerald-300 font-bold')
+    this.emit()
+  }
+
+  public enhanceWeapon(): void {
+    const w = this.state.equipped
+    if (w.plus >= 5) return
+    const enhIron = 2 + w.plus
+    const enhGold = 40 + w.plus * 30
+    if (this.state.mats.iron < enhIron || this.state.gold < enhGold) {
+      this.pushFeed(`วัตถุดิบไม่พอ: ต้องใช้ Iron ${enhIron} และ Gold ${enhGold} G`, 'text-[#e5989b]')
+      return
+    }
+    this.state.mats.iron -= enhIron
+    this.state.gold -= enhGold
+    w.plus += 1
+    this.refreshPlayerAppearance()
+    this.advanceQuest('enhances', 1)
+    this.audio.play('forge')
+    this.pushFeed(
+      `ตีบวก ${w.name} เป็น +${w.plus} สำเร็จ (ATK ${getPlayerAtk(this.state)})`,
+      'text-[#f3d48c] font-semibold',
+    )
+    this.emit()
+  }
+
+  public craftRecipe(recipeId: string): void {
+    const r = FORGE_RECIPES.find((x) => x.id === recipeId)
+    if (!r) return
+    const { gold, mats } = this.state
+    if (
+      gold < r.cost.gold ||
+      mats.wood < r.cost.wood ||
+      mats.iron < r.cost.iron ||
+      mats.rune < r.cost.rune ||
+      mats.mythril < r.cost.mythril ||
+      mats.core < r.cost.core
+    ) {
+      return
+    }
+    this.state.gold -= r.cost.gold
+    this.state.mats.wood -= r.cost.wood
+    this.state.mats.iron -= r.cost.iron
+    this.state.mats.rune -= r.cost.rune
+    this.state.mats.mythril -= r.cost.mythril
+    this.state.mats.core -= r.cost.core
+    this.audio.play('forge')
+
+    if (r.type === 'seal') {
+      this.state.mats.seal += 1
+      this.pushFeed(
+        'คราฟต์ Boss Summoning Seal สำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ',
+        'text-[#fca5a5]',
+      )
+    } else {
+      const bonusAtk = Math.random() < 0.15 + this.state.stats.luk * 0.04 ? 5 : 0
+      const tplMap: Record<string, string> = {
+        craft_elven_bow: 'wpn_elven_bow',
+        craft_mythril_bow: 'wpn_mythril_bow',
+        craft_dragon_bow: 'wpn_dragon_bow',
+      }
+      const tplId = tplMap[r.id]
+      const item = tplId
+        ? createItemInstance(tplId, {
+            name: bonusAtk ? `${r.name} [Fine]` : r.name,
+            baseAtk: (r.baseAtk || 38) + bonusAtk,
+            baseCrit: r.baseCrit || 0.15,
+            tradable: r.tradable,
+            visualColor: r.bowColor || 0x10b981,
+            bowColor: r.bowColor || 0x10b981,
+            multishot: r.multishot || 1,
+          })
+        : null
+      if (item) {
+        applyIconUrlToItem(item)
+        const res = this.addItemToPlayerPack(item)
+        if (res.ok) {
+          this.pushFeed(
+            `หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) เก็บเข้ากระเป๋า Tetris แล้ว`,
+            'text-[#7ee2b4] font-semibold',
+          )
+        }
+      }
+    }
+    this.emit()
+  }
+
+  public equipFromGrid(itemUid: string, targetSlot?: EquipmentSlotId): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const item = this.state.gridItems[idx]
+    const slot = targetSlot || item.slot
+    if (!slot || item.slot !== slot) {
+      this.pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]')
+      return
+    }
+    const prev = this.state.equipment[slot]
+    this.state.gridItems.splice(idx, 1)
+    if (prev) {
+      let placed = false
+      if (canPlace(this.state.gridItems, prev, item.gx, item.gy, false)) {
+        prev.gx = item.gx
+        prev.gy = item.gy
+        prev.rotated = false
+        this.state.gridItems.push(prev)
+        placed = true
+      } else {
+        const spot = findFreeSpot(this.state.gridItems, prev)
+        if (spot) {
+          prev.gx = spot.gx
+          prev.gy = spot.gy
+          prev.rotated = spot.rotated
+          this.state.gridItems.push(prev)
+          placed = true
+        }
+      }
+      if (!placed) {
+        this.state.gridItems.splice(idx, 0, item)
+        this.pushFeed('กระเป๋า Tetris ไม่มีพื้นที่ว่างพอสลับอุปกรณ์ชิ้นเดิม!', 'text-[#e5989b]')
+        return
+      }
+    }
+    this.state.equipment[slot] = item
+    this.refreshPlayerAppearance()
+    this.audio.play('loot')
+    this.pushFeed(
+      `สวมใส่ ${item.icon || ''} ${item.name} แล้ว (ATK ${getPlayerAtk(this.state)} · DEF ${getPlayerDef(this.state)})`,
+      'text-[#8ecae6]',
+    )
+    this.emit()
+  }
+
+  public unequipToGrid(
+    slotId: EquipmentSlotId,
+    targetGx?: number,
+    targetGy?: number,
+    preferredRot?: boolean,
+  ): void {
+    const item = this.state.equipment[slotId]
+    if (!item) return
+    let placed = false
+    if (typeof targetGx === 'number' && typeof targetGy === 'number') {
+      const tryRots = preferredRot ? [true, false] : [false, true]
+      for (const rot of tryRots) {
+        if (canPlace(this.state.gridItems, item, targetGx, targetGy, rot)) {
+          item.gx = targetGx
+          item.gy = targetGy
+          item.rotated = rot
+          this.state.gridItems.push(item)
+          placed = true
+          break
+        }
+      }
+    }
+    if (!placed) {
+      const spot = findFreeSpot(this.state.gridItems, item)
+      if (!spot) {
+        this.pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถถอดอุปกรณ์ออกได้', 'text-[#e5989b]')
+        return
+      }
+      item.gx = spot.gx
+      item.gy = spot.gy
+      item.rotated = spot.rotated
+      this.state.gridItems.push(item)
+    }
+    this.state.equipment[slotId] = null
+    this.refreshPlayerAppearance()
+    this.audio.play('hit')
+    this.pushFeed(`ถอด ${item.name} เก็บลงกระเป๋าแล้ว`, 'text-[#c8bba6]')
+    this.emit()
+  }
+
+  public moveGridItem(itemUid: string, gx: number, gy: number, rotated: boolean): void {
+    const item = this.state.gridItems.find((x) => x.uid === itemUid)
+    if (!item) return
+    if (!canPlace(this.state.gridItems, item, gx, gy, rotated, itemUid)) return
+    item.gx = gx
+    item.gy = gy
+    item.rotated = rotated
+    this.emit()
+  }
+
+  public autoPackPack(): void {
+    autoPackGrid(this.state.gridItems)
+    this.audio.play('loot')
+    this.emit()
+  }
+
+  public useItem(itemUid: string): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const item = this.state.gridItems[idx]
+    if (item.category !== 'consumable' && !(item.healAmount > 0)) return
+    const heal = item.healAmount || 60
+    this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
+    if (item.qty > 1) item.qty -= 1
+    else this.state.gridItems.splice(idx, 1)
+    this.audio.play('levelup')
+    this.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
+    this.emit()
+  }
+
+  public dropItem(itemUid: string): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const [removed] = this.state.gridItems.splice(idx, 1)
+    this.pushFeed(`ทิ้งไอเทม ${removed.name} ออกจากกระเป๋าแล้ว`, 'text-[#9e9384]')
+    this.emit()
+  }
+
+  public openMarketForItem(itemUid: string): void {
+    this.state.marketFocusUid = itemUid
+    this.state.marketTab = 'sell'
+    this.openModal('market')
+  }
+
+  public setMarketTab(tab: MarketTab): void {
+    this.state.marketTab = tab
+    if (tab !== 'sell') this.state.marketFocusUid = null
+    this.emit()
+  }
+
+  public setMarketFilter(partial: Partial<MarketFilter>): void {
+    this.state.marketFilter = { ...this.state.marketFilter, ...partial }
+    this.emit()
+  }
+
+  public buyListing(listingId: string): void {
+    const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
+    if (idx < 0) return
+    const listing = this.state.marketListings[idx]
+    if (this.state.kub < listing.price) {
+      this.pushFeed('ยอด KUB ไม่พอซื้อรายการนี้', 'text-[#e5989b]')
+      return
+    }
+
+    const copy: ItemInstance = { ...listing.item, uid: makeUid('buy'), tradable: true }
+    applyIconUrlToItem(copy)
+    const res = this.addItemToPlayerPack(copy, true)
+    if (!res.ok) {
+      this.pushFeed(
+        `กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`,
+        'text-[#e5989b]',
+      )
+      return
+    }
+    if (copy.matKey && this.state.mats[copy.matKey] !== undefined) {
+      this.state.mats[copy.matKey] += copy.qty || 1
+    }
+
+    this.state.kub -= listing.price
+    this.state.marketListings.splice(idx, 1)
+    const itemName = listing.item.name
+    this.state.marketHistory.unshift({
+      id: makeUid('hist'),
+      type: 'BUY',
+      name: itemName,
+      counterparty: listing.seller,
+      amount: -listing.price,
+      time: new Date().toLocaleTimeString(),
+    })
+    this.audio.play('coin')
+    this.pushFeed(
+      `ซื้อ ${itemName} เข้ากระเป๋า Tetris สำเร็จ (-${listing.price.toFixed(1)} KUB)`,
+      'text-[#7ee2b4] font-semibold',
+    )
+    this.emit()
+  }
+
+  public listGridItem(itemUid: string, rawPrice: number): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const [it] = this.state.gridItems.splice(idx, 1)
+    const suggest = Math.max(
+      5,
+      Math.round((it.suggestPrice || 20) * (it.qty || 1) * (1 + (it.plus || 0) * 0.2)),
+    )
+    const price = Math.max(1, Number.isFinite(rawPrice) ? rawPrice : suggest)
+    const displayName = `${it.name}${it.plus ? ` +${it.plus}` : ''}${it.qty > 1 ? ` ×${it.qty}` : ''}`
+    this.state.marketListings.unshift({
+      id: makeUid('mkt'),
+      seller: this.state.playerName,
+      sellerClass: this.state.classId,
+      item: it,
+      name: displayName,
+      price,
+      suggest,
+      isMine: true,
+      createdAt: Date.now(),
+    })
+    this.state.marketFocusUid = null
+    this.advanceQuest('marketListed', 1)
+    this.audio.play('coin')
+    this.pushFeed(`ตั้งขาย ${displayName} ราคา ${price.toFixed(1)} KUB บนตลาด KUB แล้ว`, 'text-[#7ee2b4]')
+    this.state.marketTab = 'mine'
+    this.emit()
+  }
+
+  public listPouchMaterial(
+    matKey: MaterialKey,
+    tplId: string,
+    rawQty: number,
+    rawPrice: number,
+    unitSuggest: number,
+  ): void {
+    const have = this.state.mats[matKey] || 0
+    if (have <= 0) return
+    const qty = Math.max(1, Math.min(have, Math.floor(rawQty) || 1))
+    const price = Math.max(1, Number.isFinite(rawPrice) ? rawPrice : unitSuggest * qty)
+    this.state.mats[matKey] -= qty
+    const inst = createItemInstance(tplId, { qty })
+    if (!inst) return
+    applyIconUrlToItem(inst)
+    const displayName = `${inst.name}${qty > 1 ? ` ×${qty}` : ''}`
+    this.state.marketListings.unshift({
+      id: makeUid('mkt'),
+      seller: this.state.playerName,
+      sellerClass: this.state.classId,
+      item: inst,
+      name: displayName,
+      price,
+      suggest: unitSuggest * qty,
+      isMine: true,
+      createdAt: Date.now(),
+    })
+    this.advanceQuest('marketListed', 1)
+    this.audio.play('coin')
+    this.pushFeed(`ตั้งขาย ${displayName} ราคา ${price.toFixed(1)} KUB บนตลาด KUB แล้ว`, 'text-[#7ee2b4]')
+    this.state.marketTab = 'mine'
+    this.emit()
+  }
+
+  public cancelListing(listingId: string): void {
+    const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
+    if (idx < 0) return
+    const l = this.state.marketListings[idx]
+    if (l.item.matKey && this.state.mats[l.item.matKey] !== undefined && l.item.category === 'goods') {
+      this.state.mats[l.item.matKey] += l.item.qty || 1
+    } else {
+      const res = this.addItemToPlayerPack({ ...l.item, uid: makeUid('ret') }, true)
+      if (!res.ok) {
+        this.pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถรับไอเทมคืนได้', 'text-[#e5989b]')
+        return
+      }
+    }
+    this.state.marketListings.splice(idx, 1)
+    this.emit()
+  }
+
+  public drawAtlasMap(
+    canvas: HTMLCanvasElement,
+    selectedZoneId: number,
+    hoveredZoneId: number,
+    layers: MapLayerFlags,
+  ): void {
+    drawWorldMapCanvas(canvas, {
+      river: this.river,
+      resourceNodes: this.resourceNodes,
+      enemies: this.enemies,
+      questIndex: this.state.questIndex,
+      activeEvent: this.state.activeEvent,
+      playerX: this.playerGroup.position.x,
+      playerZ: this.playerGroup.position.z,
+      playerYaw: this.playerGroup.rotation.y,
+      selectedZoneId,
+      hoveredZoneId,
+      layers,
+    })
+  }
+
+  // =========================================================================
+  // GAMEPLAY LOGIC (Combat, Loot, Quests, World Events)
+  // =========================================================================
+
+  private addItemToPlayerPack(item: ItemInstance, silent = false) {
+    applyIconUrlToItem(item)
+    const res = addItemToGrid(this.state.gridItems, item)
+    if (!res.ok && !silent) {
+      this.pushFeed(
+        `กระเป๋า Tetris เต็ม! ไม่สามารถเก็บ ${item.name} ได้ — กด [I] เพื่อจัดเรียงหรือขายของ`,
+        'text-[#e5989b]',
+      )
+    }
+    return res
+  }
+
+  private pushFeed(msg: string, colorClass = 'text-[#e6dccb]'): void {
+    const id = makeUid('feed')
+    this.feed = [{ id, msg, colorClass }, ...this.feed].slice(0, 4)
+    this.emit()
+    this.scheduleTimeout(() => {
+      const prevLen = this.feed.length
+      this.feed = this.feed.filter((f) => f.id !== id)
+      if (this.feed.length !== prevLen) this.emit()
+    }, 5800)
+  }
+
+  private spawnParticles(x: number, y: number, z: number, colorHex: number, count = 8): void {
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex })
+    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22)
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(geo, mat)
+      m.position.set(x, y, z)
+      this.scene.add(m)
+      this.particles.push({
+        mesh: m,
+        vx: (Math.random() - 0.5) * 8,
+        vy: 3 + Math.random() * 5,
+        vz: (Math.random() - 0.5) * 8,
+        life: 0.45 + Math.random() * 0.25,
+      })
+    }
+  }
+
+  private spawnFloatingText(
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    text: string,
+    colorClass = 'text-amber-300',
+  ): void {
+    const layer = this.domRefs.worldUiLayer
+    if (!layer) return
+    const v = new THREE.Vector3(worldX, worldY, worldZ).project(this.camera)
+    if (v.z > 1) return
+    const sx = (v.x * 0.5 + 0.5) * window.innerWidth
+    const sy = (-v.y * 0.5 + 0.5) * window.innerHeight
+    const el = document.createElement('div')
+    el.className = `dmg-float text-xs ${colorClass}`
+    el.textContent = text
+    el.style.left = `${sx}px`
+    el.style.top = `${sy}px`
+    layer.appendChild(el)
+
+    let t = 0
+    const step = () => {
+      if (this.disposed) {
+        el.remove()
+        return
+      }
+      t += 0.032
+      el.style.top = `${sy - t * 38}px`
+      el.style.opacity = `${Math.max(0, 1 - t)}`
+      if (t < 1) window.requestAnimationFrame(step)
+      else el.remove()
+    }
+    window.requestAnimationFrame(step)
+  }
+
+  private getFacingDir(): { x: number; z: number } {
+    const yaw = this.playerGroup.rotation.y
+    return { x: Math.sin(yaw), z: Math.cos(yaw) }
+  }
+
+  private facingDotToward(x: number, z: number): number {
+    const dx = x - this.playerGroup.position.x
+    const dz = z - this.playerGroup.position.z
+    const len = Math.hypot(dx, dz)
+    if (len < 0.0001) return 1
+    const f = this.getFacingDir()
+    return (f.x * dx + f.z * dz) / len
+  }
+
+  private nearestLivingEnemy(maxDist: number, minDot = -1): EnemyEntity | null {
+    let best: EnemyEntity | null = null
+    let bestD = maxDist
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      const d = Math.hypot(this.playerGroup.position.x - e.x, this.playerGroup.position.z - e.z)
+      if (d >= bestD) continue
+      if (minDot > -1 && this.facingDotToward(e.x, e.z) < minDot) continue
+      bestD = d
+      best = e
+    }
+    return best
+  }
+
+  private applyHitToEnemy(e: EnemyEntity, mul = 1): void {
+    const isCrit = Math.random() < getPlayerCrit(this.state)
+    const dmg = Math.round(
+      getPlayerAtk(this.state) * mul * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16),
+    )
+    e.hp -= dmg
+    this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 8 : 4)
+    this.spawnFloatingText(
+      e.x,
+      2.3,
+      e.z,
+      isCrit ? `💥 ${dmg}!` : `${dmg}`,
+      isCrit ? 'text-amber-300 text-sm' : 'text-white',
+    )
+    this.audio.play(isCrit ? 'crit' : 'hit')
+
+    const bar = e.mesh.getObjectByName('hpFill')
+    if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    if (eAnim && e.hp > 0) eAnim.play('hit', { force: true, loop: false, lock: 0.28 })
+    if (e.hp <= 0) this.handleEnemyKill(e)
+    else if (e.type === 'wyvern') this.emit()
+  }
+
+  private meleeStrike(): void {
+    const e = this.nearestLivingEnemy(MELEE_RANGE, MELEE_DOT)
+    this.setPlayerAnim('melee', { force: true, loop: false, lock: 0.42 })
+    this.audio.play('shoot')
+    if (e) this.applyHitToEnemy(e, 1.15)
+  }
+
+  private fireArrow(): void {
+    const front = this.nearestLivingEnemy(MELEE_RANGE, MELEE_DOT)
+    if (front) {
+      this.meleeStrike()
+      return
+    }
+
+    this.setPlayerAnim('shoot', { force: true, loop: false, lock: 0.32 })
+    const dx = this.aimPoint.x - this.playerGroup.position.x
+    const dz = this.aimPoint.z - this.playerGroup.position.z
+    const baseAngle = Math.atan2(dx, dz)
+    const w = this.state.equipment.weapon || this.state.equipped
+    const cls = CLASSES[this.state.classId]
+    const pStyle = cls?.projectileStyle || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' as const }
+    const count = w.multishot || 1
+    const spread = count > 1 ? 0.16 : 0
+    const color =
+      w.rarity === 'mythic'
+        ? 0xf59e0b
+        : w.rarity === 'epic'
+          ? 0x38bdf8
+          : w.emissiveColor || pStyle.color || 0xfef08a
+
+    for (let i = 0; i < count; i++) {
+      const ang = baseAngle + (i - (count - 1) / 2) * spread
+      let proj: THREE.Mesh
+      if (pStyle.shape === 'orb') {
+        proj = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
+          new THREE.MeshBasicMaterial({ color }),
+        )
+      } else if (pStyle.shape === 'slash' || pStyle.shape === 'axe') {
+        proj = new THREE.Mesh(
+          new THREE.TorusGeometry(0.45 * (pStyle.size || 1), 0.08, 6, 12, Math.PI * 0.85),
+          new THREE.MeshBasicMaterial({ color }),
+        )
+        proj.rotation.x = Math.PI / 2
+        proj.rotation.z = -ang - Math.PI * 0.4
+      } else {
+        proj = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
+          new THREE.MeshBasicMaterial({ color }),
+        )
+        proj.rotation.x = Math.PI / 2
+        proj.rotation.z = -ang
+      }
+      proj.position.set(
+        this.playerGroup.position.x + Math.sin(ang) * 0.9,
+        1.35,
+        this.playerGroup.position.z + Math.cos(ang) * 0.9,
+      )
+      this.scene.add(proj)
+      const spd = pStyle.speed || 34
+      this.projectiles.push({
+        mesh: proj,
+        vx: Math.sin(ang) * spd,
+        vz: Math.cos(ang) * spd,
+        life: pStyle.shape === 'slash' ? 0.55 : 0.95,
+        ax: Math.sin(ang),
+        az: Math.cos(ang),
+      })
+    }
+    this.audio.play('shoot')
+  }
+
+  private gainXp(amount: number): void {
+    this.state.xp += amount
+    while (this.state.xp >= this.state.xpNext) {
+      this.state.xp -= this.state.xpNext
+      this.state.level += 1
+      this.state.xpNext = Math.round(this.state.xpNext * 1.45)
+      this.state.maxHp = getPlayerMaxHp(this.state)
+      this.state.hp = this.state.maxHp
+      this.state.statPts += 2
+      this.audio.play('levelup')
+      this.spawnParticles(
+        this.playerGroup.position.x,
+        1.5,
+        this.playerGroup.position.z,
+        0xfbbf24,
+        16,
+      )
+      this.pushFeed(
+        `🎉 LEVEL UP! ขึ้นเลเวล ${this.state.level} (+20 Max HP, +2 Stat Points)`,
+        'text-amber-300 font-bold',
+      )
+    }
+    this.emit()
+  }
+
+  private advanceQuest(key: keyof QuestCounts, amount = 1): void {
+    this.state.questCounts[key] = (this.state.questCounts[key] || 0) + amount
+    this.emit()
+  }
+
+  private tryDropLootFromEnemy(e: EnemyEntity): void {
+    const pools: Record<EnemyType, string[]> = {
+      goblin: ['cons_hp_potion', 'good_spice', 'acc_lucky_charm', 'cloak_traveler'],
+      chieftain: ['wpn_knight_sword', 'off_iron_kite', 'good_silk', 'cons_elixir', 'body_emerald_mail'],
+      moss_golem: ['wpn_arcane_staff', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring'],
+      stone_golem: ['wpn_berserker_axe', 'head_mythril_crown', 'off_aegis_shield', 'good_gem'],
+      wyvern: [
+        'wpn_dragon_bow',
+        'wpn_sunforged_blade',
+        'body_dragonscale',
+        'head_wyvern_crest',
+        'cloak_wyvern_wings',
+        'acc_dragon_amulet',
+      ],
+    }
+    const chance =
+      e.type === 'wyvern'
+        ? 1.0
+        : e.type === 'chieftain'
+          ? 0.55
+          : e.type.includes('golem')
+            ? 0.42
+            : 0.25
+
+    if (Math.random() < chance) {
+      const pool = pools[e.type] || pools.goblin
+      const tplId = pool[Math.floor(Math.random() * pool.length)]
+      const inst = createItemInstance(tplId)
+      if (inst) {
+        const res = this.addItemToPlayerPack(inst)
+        if (res.ok) {
+          this.pushFeed(
+            `🎒 ดรอปไอเทม: ${inst.icon || ''} ${inst.name} เข้ากระเป๋า Tetris!`,
+            'text-[#8ecae6] font-semibold',
+          )
+        }
+      }
+    }
+  }
+
+  private handleEnemyKill(e: EnemyEntity): void {
+    if (e.dead) return
+    e.dead = true
+    this.spawnParticles(e.x, 1.2, e.z, 0xef4444, 14)
+    this.state.gold += e.gold
+    this.gainXp(e.xp)
+    this.spawnFloatingText(e.x, 2.2, e.z, `+${e.gold} G  +${e.xp} XP`, 'text-amber-300')
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
+
+    if (e.type === 'goblin' || e.type === 'chieftain') {
+      this.advanceQuest('goblinKills', 1)
+      const woodGain = e.type === 'chieftain' ? 2 : 1
+      this.state.mats.wood += woodGain
+      if (e.type === 'chieftain') {
+        this.state.mats.iron += 1
+        this.pushFeed(
+          `⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron (🔒 Soulbound)`,
+          'text-emerald-300',
+        )
+      }
+    } else if (e.type === 'moss_golem') {
+      this.state.mats.rune += 1
+      this.advanceQuest('runesMined', 1)
+      this.pushFeed('🔮 โกเล็มมอสดรอป Runestone +1 (🔒 Soulbound ใช้คราฟต์)', 'text-cyan-300')
+    } else if (e.type === 'stone_golem') {
+      this.state.mats.iron += 2
+      if (Math.random() < 0.3) {
+        this.state.mats.mythril += 1
+        this.advanceQuest('mythrilMined', 1)
+        this.pushFeed(
+          '💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 (⛓️ TRADABLE!)',
+          'text-sky-300 font-bold',
+        )
+      }
+    } else if (e.type === 'wyvern') {
+      this.state.bossActive = null
+      this.state.mats.core += 1
+      this.advanceQuest('bossKills', 1)
+      this.audio.play('levelup')
+      this.pushFeed(
+        '🔥 โค่น World Boss Elder Wyvern! รับ Dragonheart Core (⛓️ TRADABLE!)',
+        'text-amber-300 font-bold',
+      )
+      if (Math.random() < 0.35) {
+        const drop = createItemInstance('wpn_dragon_bow', { baseAtk: 90, baseCrit: 0.4 })
+        if (drop && this.addItemToPlayerPack(drop).ok) {
+          this.pushFeed(
+            '🌟 JACKPOT! บอสดรอป Sunforged Dragonbow (MYTHIC • ⛓️ TRADABLE) เข้ากระเป๋า Tetris!',
+            'text-amber-200 font-bold',
+          )
+        }
+      }
+    }
+
+    this.tryDropLootFromEnemy(e)
+    e.despawnIn = 0.9
+
+    if (e.type !== 'wyvern') {
+      this.scheduleTimeout(() => {
+        const alive = this.enemies.filter((x) => !x.dead).length
+        if (alive < 18) {
+          this.spawnEnemy(
+            e.type,
+            e.homeX + (Math.random() - 0.5) * 4,
+            e.homeZ + (Math.random() - 0.5) * 4,
+            e.homeX,
+            e.homeZ,
+          )
+        }
+      }, 11000)
+    }
+    this.emit()
+  }
+
+  private handleNodeHarvest(n: ResourceNode): void {
+    n.alive = false
+    n.mesh.visible = false
+    n.respawn = n.isEvent ? 999 : 16
+    this.spawnParticles(
+      n.x,
+      1.0,
+      n.z,
+      n.kind === 'mythril' ? 0x38bdf8 : n.kind === 'rune' ? 0x22d3ee : 0xa16207,
+      12,
+    )
+    this.audio.play('loot')
+
+    if (n.kind === 'wood') {
+      this.state.mats.wood += 2
+      this.gainXp(16)
+      this.spawnFloatingText(n.x, 1.8, n.z, '+2 🪵 Wood', 'text-emerald-300')
+    } else if (n.kind === 'iron') {
+      this.state.mats.iron += 2
+      this.gainXp(24)
+      this.spawnFloatingText(n.x, 1.8, n.z, '+2 🪨 Iron', 'text-stone-200')
+    } else if (n.kind === 'rune') {
+      this.state.mats.rune += 1
+      this.gainXp(30)
+      this.advanceQuest('runesMined', 1)
+      this.spawnFloatingText(n.x, 1.8, n.z, '+1 🔮 Runestone', 'text-cyan-300')
+    } else if (n.kind === 'mythril') {
+      this.state.mats.mythril += 1
+      this.gainXp(45)
+      this.advanceQuest('mythrilMined', 1)
+      this.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril (⛓️ TRADABLE)', 'text-sky-300')
+      this.pushFeed(
+        '💎 ขุดได้ Mythril Ore (⛓️ Tradable) — เอาไปคราฟต์หรือขายในตลาด KUB [B] ได้เลย!',
+        'text-sky-300',
+      )
+    }
+    this.emit()
+  }
+
+  public trySummonBoss(): void {
+    if (this.state.bossActive) {
+      this.pushFeed('🔥 Elder Wyvern อยู่ในสนามแล้ว!', 'text-rose-300')
+      return
+    }
+    if (this.state.mats.seal < 1) {
+      this.pushFeed(
+        '🔑 ต้องใช้ 1 Boss Seal! ไปคราฟต์ได้ที่โรงตีเหล็ก [C] หรือทำเควส #5',
+        'text-amber-300',
+      )
+      return
+    }
+    this.state.mats.seal -= 1
+    this.spawnEnemy('wyvern', -14, -49, -14, -45)
+    this.audio.play('boss')
+    this.pushFeed(
+      '🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!',
+      'text-rose-300 font-bold',
+    )
+    this.emit()
+  }
+
+  private triggerMythrilMeteorEvent(): void {
+    if (this.state.activeEvent) return
+    const spots = [
+      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 34, z: 28 },
+      { zoneId: 2, name: 'โบราณสถานตะวันตก', x: -32, z: 26 },
+      { zoneId: 3, name: 'เหมือง Ironcrag', x: 32, z: -28 },
+    ]
+    const spot = spots[Math.floor(Math.random() * spots.length)]
+
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.9, 2.4, 48, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+      }),
+    )
+    beam.position.set(spot.x, 24, spot.z)
+    this.scene.add(beam)
+
+    const nodes = [
+      this.spawnResourceNode('mythril', spot.x - 2.2, spot.z + 1.5, true),
+      this.spawnResourceNode('mythril', spot.x + 2.2, spot.z - 1.2, true),
+    ]
+    const chest = this.spawnTreasureChest(spot.x, spot.z, 110, true)
+    this.spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z)
+
+    this.state.activeEvent = { ...spot, timeLeft: 45, beamMesh: beam, nodes, chest }
+    this.lastEventSec = 45
+    this.pushFeed(
+      `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! รีบไปขุดแร่ ⛓️ Tradable!`,
+      'text-sky-300',
+    )
+    this.audio.play('boss')
+    this.emit()
+  }
+
+  private clearWorldEvent(): void {
+    if (!this.state.activeEvent) return
+    this.scene.remove(this.state.activeEvent.beamMesh)
+    this.state.activeEvent.nodes.forEach((n) => {
+      this.scene.remove(n.mesh)
+      const idx = this.resourceNodes.indexOf(n)
+      if (idx >= 0) this.resourceNodes.splice(idx, 1)
+    })
+    if (this.state.activeEvent.chest) {
+      this.scene.remove(this.state.activeEvent.chest.mesh)
+      const idx = this.treasureChests.indexOf(this.state.activeEvent.chest)
+      if (idx >= 0) this.treasureChests.splice(idx, 1)
+    }
+    this.state.activeEvent = null
+    this.state.eventTimer = 50
+    this.lastEventSec = -1
+    this.emit()
+  }
+
+  private damagePlayer(amount: number): void {
+    if (this.state.invuln > 0 || this.state.dying) return
+    const def = getPlayerDef(this.state)
+    const finalDmg = Math.max(1, Math.round(amount - def * 0.45))
+    this.state.hp = Math.max(0, this.state.hp - finalDmg)
+    this.state.invuln = 0.25
+    this.audio.play('hurt')
+    this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.28 })
+
+    const vig = this.domRefs.hurtVignette
+    if (vig) {
+      vig.style.opacity = '1'
+      this.scheduleTimeout(() => {
+        if (this.domRefs.hurtVignette) this.domRefs.hurtVignette.style.opacity = '0'
+      }, 160)
+    }
+    this.spawnFloatingText(
+      this.playerGroup.position.x,
+      2.3,
+      this.playerGroup.position.z,
+      `-${finalDmg}`,
+      'text-rose-400',
+    )
+
+    if (this.state.hp <= 0) {
+      this.state.dying = true
+      this.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
+      this.pushFeed(
+        '💀 พ่ายแพ้! ฟื้นคืนชีพที่น้ำพุเมือง Sunhaven (ไอเทมไม่หาย)',
+        'text-rose-300 font-bold',
+      )
+      this.scheduleTimeout(() => {
+        this.state.hp = this.state.maxHp
+        this.state.dying = false
+        this.playerGroup.position.set(0, 0, 42)
+        this.snapCamFollow()
+        this.setPlayerAnim('idle', { force: true })
+        this.emit()
+      }, 1300)
+    }
+    this.emit()
+  }
+
+  // =========================================================================
+  // INPUT & WINDOW EVENTS
+  // =========================================================================
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null
+    const tag = target?.tagName || ''
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (e.key === 'Escape') this.closeModal()
+      return
+    }
+    const k = e.key.toLowerCase()
+    this.keys[k] = true
+    if (!this.state.started) return
+    if (k === 'escape') {
+      if (this.activeModal) this.closeModal()
+    } else if (k === ' ') {
+      if (!this.activeModal) {
+        e.preventDefault()
+        this.triggerDash()
+      }
+    } else if (k === 'c') {
+      this.openModal(this.activeModal === 'forge' ? null : 'forge')
+    } else if (k === 'i') {
+      this.openModal(this.activeModal === 'inventory' ? null : 'inventory')
+    } else if (k === 'b') {
+      this.openModal(this.activeModal === 'market' ? null : 'market')
+    } else if (k === 'q') {
+      this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
+    } else if (k === 'm') {
+      this.toggleSound()
+    }
+  }
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keys[e.key.toLowerCase()] = false
+  }
+
+  private readonly onMouseMove = (e: MouseEvent): void => {
+    this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
+    this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+  }
+
+  private readonly onMouseDown = (e: MouseEvent): void => {
+    if (e.target === this.canvas) {
+      this.audio.init()
+      this.mouseDown = true
+    }
+  }
+
+  private readonly onMouseUp = (): void => {
+    this.mouseDown = false
+  }
+
+  private readonly onWheel = (e: WheelEvent): void => {
+    if (this.state.paused) return
+    this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, this.camZoom + e.deltaY * 0.012))
+  }
+
+  private readonly onResize = (): void => {
+    this.camera.aspect = window.innerWidth / window.innerHeight
+    this.camera.updateProjectionMatrix()
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+  }
+
+  private bindEvents(): void {
+    window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('mousemove', this.onMouseMove)
+    window.addEventListener('mousedown', this.onMouseDown)
+    window.addEventListener('mouseup', this.onMouseUp)
+    window.addEventListener('wheel', this.onWheel, { passive: true })
+    window.addEventListener('resize', this.onResize)
+  }
+
+  // =========================================================================
+  // MAIN 60FPS LOOP
+  // =========================================================================
+
+  private readonly animate = (now: number): void => {
+    if (this.disposed) return
+    this.rafId = window.requestAnimationFrame(this.animate)
+
+    const dt = Math.min(0.05, (now - this.lastTime) / 1000)
+    this.lastTime = now
+    const tSec = now * 0.001
+
+    // Environmental props animation
+    for (const p of this.animatedProps) {
+      if (p.kind === 'water') {
+        this.textures.ripple.offset.x = -(tSec * 0.05) % 1
+      } else if (p.kind === 'sway') {
+        p.mesh.rotation.z = Math.sin(tSec * 1.8 + (p.phase || 0)) * 0.05
+      } else if (p.kind === 'flame') {
+        const sc = 0.85 + Math.sin(tSec * 14 + (p.phase || 0)) * 0.22
+        p.mesh.scale.set(sc, 0.9 + Math.cos(tSec * 18 + (p.phase || 0)) * 0.25, sc)
+      } else if (p.kind === 'float') {
+        p.mesh.position.y = (p.baseY || 0) + Math.sin(tSec * 2.5 + (p.phase || 0)) * 0.28
+        p.mesh.rotation.y = tSec * 1.4
+      }
+    }
+
+    if (this.state.started && !this.state.paused) {
+      let mx = 0
+      let mz = 0
+      if (this.keys['w'] || this.keys['arrowup']) mz -= 1
+      if (this.keys['s'] || this.keys['arrowdown']) mz += 1
+      if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
+      if (this.keys['d'] || this.keys['arrowright']) mx += 1
+
+      if (this.state.dashCd > 0) this.state.dashCd = Math.max(0, this.state.dashCd - dt)
+      if (this.state.dashTime > 0) this.state.dashTime = Math.max(0, this.state.dashTime - dt)
+      if (this.state.invuln > 0) this.state.invuln = Math.max(0, this.state.invuln - dt)
+      if (this.domRefs.dashFillEl) {
+        this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
+      }
+
+      if (!this.state.dying && (mx !== 0 || mz !== 0)) {
+        const len = Math.hypot(mx, mz)
+        const spd = getPlayerSpeed(this.state) * (this.state.dashTime > 0 ? 2.6 : 1)
+        this.playerGroup.position.x += (mx / len) * spd * dt
+        this.playerGroup.position.z += (mz / len) * spd * dt
+        resolveCollisions(this.playerGroup.position, 0.65, this.river, this.worldObstacles)
+        this.playerAnimIdleDelay = 0
+        this.setPlayerAnim(this.state.dashTime > 0 ? 'sprint' : 'walk')
+        if (!this.playerAnim && this.playerLegL && this.playerLegR) {
+          this.playerLegL.rotation.x = Math.sin(tSec * 12) * 0.55
+          this.playerLegR.rotation.x = -Math.sin(tSec * 12) * 0.55
+        }
+      } else if (!this.state.dying) {
+        this.playerAnimIdleDelay += dt
+        this.setPlayerAnim('idle')
+        if (!this.playerAnim && this.playerLegL && this.playerLegR) {
+          this.playerLegL.rotation.x *= 0.85
+          this.playerLegR.rotation.x *= 0.85
+        }
+      }
+
+      // Mouse aim
+      this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+      if (this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)) {
+        const adx = this.aimPoint.x - this.playerGroup.position.x
+        const adz = this.aimPoint.z - this.playerGroup.position.z
+        if (adx * adx + adz * adz > 0.04) {
+          this.playerGroup.rotation.y = Math.atan2(adx, adz)
+        }
+      }
+
+      // Zone detection & Safe Zone healing
+      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+      if (curZone.id !== this.lastZoneId) {
+        this.lastZoneId = curZone.id
+        this.emit()
+      }
+      if (this.domRefs.coordsEl) {
+        this.domRefs.coordsEl.textContent = `${Math.round(this.playerGroup.position.x)}, ${Math.round(this.playerGroup.position.z)}`
+      }
+
+      if (curZone.id === 0 && this.state.hp < this.state.maxHp) {
+        this.state.hp = Math.min(this.state.maxHp, this.state.hp + 18 * dt)
+        if (now - this.lastHealHudTick > 140 || this.state.hp >= this.state.maxHp) {
+          this.lastHealHudTick = now
+          this.emit()
+        }
+      }
+
+      // Firing
+      this.state.fireCd = Math.max(0, this.state.fireCd - dt)
+      const wantsFire =
+        !this.state.dying &&
+        ((this.state.autoFire && curZone.id !== 0) || (this.mouseDown && curZone.id !== 0))
+      if (wantsFire && this.state.fireCd <= 0) {
+        this.fireArrow()
+        this.state.fireCd = Math.max(0.18, 0.36 - (this.state.stats.agi - 1) * 0.015)
+      }
+
+      // Treasure Chests
+      for (const c of this.treasureChests) {
+        if (!c.opened) {
+          const d = Math.hypot(
+            this.playerGroup.position.x - c.x,
+            this.playerGroup.position.z - c.z,
+          )
+          if (d < 2.2) {
+            c.opened = true
+            c.respawn = c.isEvent ? 999 : 35
+            c.lid.rotation.x = -1.1
+            this.state.gold += c.gold
+            this.gainXp(25)
+            this.audio.play('coin')
+            this.spawnParticles(c.x, 1.0, c.z, 0xfbbf24, 14)
+            this.spawnFloatingText(c.x, 2.0, c.z, `+${c.gold} G!`, 'text-amber-300')
+            this.pushFeed(`🎁 เปิดหีบสมบัติได้ +${c.gold} Gold!`, 'text-amber-300')
+            this.emit()
+          }
+        } else {
+          c.respawn -= dt
+          if (c.respawn <= 0) {
+            c.opened = false
+            c.lid.rotation.x = 0
+          }
+        }
+      }
+
+      // Resource Node Respawn
+      for (const n of this.resourceNodes) {
+        if (!n.alive) {
+          n.respawn -= dt
+          if (n.respawn <= 0) {
+            n.alive = true
+            n.hp = n.maxHp
+            n.mesh.visible = true
+          }
+        }
+      }
+
+      // Projectiles
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i]
+        p.mesh.position.x += p.vx * dt
+        p.mesh.position.z += p.vz * dt
+        p.life -= dt
+        let hit = false
+
+        for (let j = this.enemies.length - 1; j >= 0; j--) {
+          const e = this.enemies[j]
+          if (e.dead) continue
+          const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z)
+          if (d >= e.r + 0.55) continue
+          const tox = e.x - this.playerGroup.position.x
+          const toz = e.z - this.playerGroup.position.z
+          const len = Math.hypot(tox, toz) || 1
+          if ((p.ax * tox + p.az * toz) / len < SHOOT_HIT_DOT) continue
+          this.applyHitToEnemy(e, 1)
+          hit = true
+          break
+        }
+
+        if (!hit) {
+          for (const n of this.resourceNodes) {
+            if (!n.alive) continue
+            if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
+              n.hp -= getPlayerAtk(this.state)
+              this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4)
+              this.audio.play('hit')
+              if (n.hp <= 0) this.handleNodeHarvest(n)
+              hit = true
+              break
+            }
+          }
+        }
+
+        if (hit || p.life <= 0) {
+          this.scene.remove(p.mesh)
+          this.projectiles.splice(i, 1)
+        }
+      }
+
+      // Enemy AI & Boss AoE
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        const dx = this.playerGroup.position.x - e.x
+        const dz = this.playerGroup.position.z - e.z
+        const dist = Math.hypot(dx, dz)
+        const eAnim = e.mesh.userData.anim as AnimController | undefined
+
+        if (e.type === 'wyvern') {
+          const wL = e.mesh.getObjectByName('wingL')
+          const wR = e.mesh.getObjectByName('wingR')
+          if (wL && wR) {
+            wL.rotation.z = Math.sin(tSec * 6) * 0.45
+            wR.rotation.z = -Math.sin(tSec * 6) * 0.45
+          }
+          e.specialCd -= dt
+          if (e.specialCd <= 0 && dist < 28) {
+            e.specialCd = 4.2
+            const ring = new THREE.Mesh(
+              new THREE.RingGeometry(0.4, 4.2, 24),
+              new THREE.MeshBasicMaterial({
+                color: 0xef4444,
+                transparent: true,
+                opacity: 0.55,
+                side: THREE.DoubleSide,
+              }),
+            )
+            ring.rotation.x = -Math.PI / 2
+            ring.position.set(this.playerGroup.position.x, 0.12, this.playerGroup.position.z)
+            this.scene.add(ring)
+            this.aoeWarnings.push({
+              x: this.playerGroup.position.x,
+              z: this.playerGroup.position.z,
+              r: 4.2,
+              timer: 1.15,
+              maxTimer: 1.15,
+              dmg: 34,
+              mesh: ring,
+            })
+          }
+        }
+
+        if (dist < e.range && curZone.id !== 0) {
+          e.mesh.rotation.y = Math.atan2(dx, dz)
+          if (dist > e.r + 0.85) {
+            e.x += (dx / dist) * e.speed * dt
+            e.z += (dz / dist) * e.speed * dt
+            e.mesh.position.set(e.x, 0, e.z)
+            if (eAnim) eAnim.play(e.speed > 4.5 ? 'sprint' : 'walk')
+          } else {
+            e.atkCd -= dt
+            if (e.atkCd <= 0) {
+              e.atkCd = 1.15
+              if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.4 })
+              this.damagePlayer(e.dmg)
+            } else if (eAnim && !eAnim.locked()) {
+              eAnim.play('idle')
+            }
+          }
+        } else if (eAnim && !eAnim.locked()) {
+          eAnim.play('idle')
+        }
+      }
+
+      // Boss AoE Resolution
+      for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
+        const a = this.aoeWarnings[i]
+        a.timer -= dt
+        const pct = 1 - a.timer / a.maxTimer
+        a.mesh.scale.setScalar(0.6 + pct * 0.4)
+        if (a.timer <= 0) {
+          this.spawnParticles(a.x, 0.6, a.z, 0xf97316, 16)
+          if (Math.hypot(this.playerGroup.position.x - a.x, this.playerGroup.position.z - a.z) < a.r) {
+            this.damagePlayer(a.dmg)
+          }
+          this.scene.remove(a.mesh)
+          this.aoeWarnings.splice(i, 1)
+        }
+      }
+
+      // Dynamic World Event Countdown
+      if (this.state.activeEvent) {
+        this.state.activeEvent.timeLeft -= dt
+        const sec = Math.max(0, Math.ceil(this.state.activeEvent.timeLeft))
+        if (sec !== this.lastEventSec) {
+          this.lastEventSec = sec
+          this.emit()
+        }
+        if (this.state.activeEvent.timeLeft <= 0) this.clearWorldEvent()
+      } else {
+        this.state.eventTimer -= dt
+        if (this.state.eventTimer <= 0) this.triggerMythrilMeteorEvent()
+      }
+    }
+
+    // Character animation mixers always tick
+    this.playerAnim?.tick(dt)
+    this.playerMixer?.update(dt)
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i]
+      const eAnim = e.mesh.userData.anim as AnimController | undefined
+      const eMixer = e.mesh.userData.mixer as THREE.AnimationMixer | undefined
+      if (e.dead) {
+        e.despawnIn = (e.despawnIn || 0) - dt
+        eAnim?.tick(dt)
+        eMixer?.update(dt)
+        if (e.despawnIn <= 0) {
+          e.mesh.parent?.remove(e.mesh)
+          this.enemies.splice(i, 1)
+        }
+        continue
+      }
+      eAnim?.tick(dt)
+      eMixer?.update(dt)
+    }
+
+    // Particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i]
+      p.mesh.position.x += p.vx * dt
+      p.mesh.position.y += p.vy * dt
+      p.mesh.position.z += p.vz * dt
+      p.vy -= 14 * dt
+      p.life -= dt
+      p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.5))
+      if (p.life <= 0) {
+        this.scene.remove(p.mesh)
+        this.particles.splice(i, 1)
+      }
+    }
+
+    // Smooth Zoom-Aware Follow Camera
+    const zoomT = Math.max(
+      0,
+      Math.min(1, (this.camZoom - CAM_ZOOM_MIN) / (CAM_ZOOM_MAX - CAM_ZOOM_MIN)),
+    )
+    const heightMul = 0.28 + zoomT * 0.64
+    const backMul = 1.12 - zoomT * 0.34
+    const lookY = 1.55 * (1 - zoomT)
+    if (!this.camFollowReady) {
+      this.camFollow.copy(this.playerGroup.position)
+      this.camFollowReady = true
+    } else {
+      const k = 1 - Math.exp(-14 * dt)
+      this.camFollow.x += (this.playerGroup.position.x - this.camFollow.x) * k
+      this.camFollow.z += (this.playerGroup.position.z - this.camFollow.z) * k
+    }
+    this.camera.position.set(
+      this.camFollow.x,
+      Math.max(1.8, this.camZoom * heightMul),
+      this.camFollow.z + this.camZoom * backMul,
+    )
+    this.camera.lookAt(this.camFollow.x, lookY, this.camFollow.z)
+
+    // Project 3D Landmark Labels
+    for (const l of this.worldLabels) {
+      if (!l.el) continue
+      const v = l.pos.clone().project(this.camera)
+      const visible =
+        this.state.started &&
+        !this.state.paused &&
+        v.z < 1 &&
+        Math.abs(v.x) < 1.05 &&
+        Math.abs(v.y) < 1.05
+      l.el.style.display = visible ? 'block' : 'none'
+      if (visible) {
+        l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`
+        l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
+      }
+    }
+
+    if (this.state.started && this.domRefs.minimapCanvas) {
+      drawMinimap(this.domRefs.minimapCanvas, {
+        river: this.river,
+        resourceNodes: this.resourceNodes,
+        enemies: this.enemies,
+        questIndex: this.state.questIndex,
+        activeEvent: this.state.activeEvent,
+        playerX: this.playerGroup.position.x,
+        playerZ: this.playerGroup.position.z,
+        playerYaw: this.playerGroup.rotation.y,
+      })
+    }
+
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  public dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+
+    if (this.rafId) window.cancelAnimationFrame(this.rafId)
+    if (this.marketIntervalId !== null) window.clearInterval(this.marketIntervalId)
+    for (const id of this.activeTimeouts) window.clearTimeout(id)
+    this.activeTimeouts.clear()
+
+    window.removeEventListener('keydown', this.onKeyDown)
+    window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('mousemove', this.onMouseMove)
+    window.removeEventListener('mousedown', this.onMouseDown)
+    window.removeEventListener('mouseup', this.onMouseUp)
+    window.removeEventListener('wheel', this.onWheel)
+    window.removeEventListener('resize', this.onResize)
+
+    for (const l of this.worldLabels) l.el?.remove()
+    this.worldLabels.length = 0
+
+    this.groundDecalTex?.dispose()
+    this.waterMat.dispose()
+    this.trunkMat.dispose()
+    this.textures.dispose()
+    this.audio.dispose()
+    this.renderer.dispose()
+    this.listeners.clear()
+  }
+}

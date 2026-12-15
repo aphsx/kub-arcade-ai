@@ -1,0 +1,288 @@
+import * as THREE from 'three'
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { ASSET_URLS, CHAR_URLS, type CharAssetKey, type PropAssetKey } from './assetManifest'
+import type { AnimController } from '@/game/types'
+
+export interface ClonedCharacter {
+  root: THREE.Object3D
+  animations: THREE.AnimationClip[]
+}
+
+interface StoredCharGLTF {
+  scene: THREE.Group
+  animations: THREE.AnimationClip[]
+}
+
+function preparePropScene(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      mats.forEach((m) => {
+        const std = m as THREE.MeshStandardMaterial
+        if (std.map) std.map.colorSpace = THREE.SRGBColorSpace
+        m.side = THREE.FrontSide
+      })
+    }
+  })
+}
+
+function prepareCharScene(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      mats.forEach((m) => {
+        const std = m as THREE.MeshStandardMaterial
+        if (std.map) std.map.colorSpace = THREE.SRGBColorSpace
+      })
+    }
+  })
+}
+
+export function retargetClipToRoot(
+  clip: THREE.AnimationClip | null,
+  targetRoot: THREE.Object3D | null,
+): THREE.AnimationClip | null {
+  if (!clip || !targetRoot) return null
+  try {
+    const bySanitized: Record<string, string> = Object.create(null)
+    targetRoot.traverse((o) => {
+      const key = String(o.name || '').replace(/\./g, '')
+      if (key && !bySanitized[key]) bySanitized[key] = o.name
+    })
+    const tracks: THREE.KeyframeTrack[] = []
+    for (const src of clip.tracks) {
+      const dot = src.name.lastIndexOf('.')
+      if (dot < 0) continue
+      const nodePath = src.name.slice(0, dot)
+      const prop = src.name.slice(dot + 1)
+      const leaf = (nodePath.split('/').pop() || '')
+        .split('|')
+        .pop()
+        ?.replace(/\./g, '')
+      if (!leaf) continue
+      const realName = bySanitized[leaf]
+      if (!realName) continue
+      const track = src.clone()
+      track.name = `${realName}.${prop}`
+      tracks.push(track)
+    }
+    if (!tracks.length) return null
+    return new THREE.AnimationClip(clip.name, clip.duration, tracks)
+  } catch (err) {
+    console.warn('retargetClipToRoot failed', clip.name, err)
+    return null
+  }
+}
+
+export function makeAnimController(
+  mixer: THREE.AnimationMixer,
+  actions: Record<string, THREE.AnimationAction>,
+): AnimController {
+  let stateName = ''
+  let lock = 0
+  return {
+    actions,
+    mixer,
+    tick(dt: number) {
+      if (lock > 0) lock = Math.max(0, lock - dt)
+    },
+    locked() {
+      return lock > 0
+    },
+    current() {
+      return stateName
+    },
+    play(name, opts = {}) {
+      const action = actions[name]
+      if (!action) return false
+      const force = !!opts.force
+      const loop = opts.loop !== false
+      const lockFor = opts.lock || 0
+      if (!force && lock > 0) return false
+      if (!force && stateName === name && loop) return false
+      const prev = actions[stateName]
+      if (prev && prev !== action) prev.fadeOut(0.08)
+      action.reset()
+      action.setEffectiveTimeScale(opts.speed || 1)
+      action.setEffectiveWeight(1)
+      if (loop) {
+        action.setLoop(THREE.LoopRepeat, Infinity)
+        action.clampWhenFinished = false
+      } else {
+        action.setLoop(THREE.LoopOnce, 1)
+        action.clampWhenFinished = true
+      }
+      action.fadeIn(0.08).play()
+      stateName = name
+      if (lockFor > 0) lock = lockFor
+      return true
+    },
+  }
+}
+
+/** Singleton-friendly cacheable GLTF loader for Kenney props and KayKit characters/rigs. */
+export class AssetLibrary {
+  private readonly loader = new GLTFLoader()
+  private readonly propTemplates: Partial<Record<PropAssetKey, THREE.Group | null>> = {}
+  private readonly charGLTFs: Partial<Record<CharAssetKey, StoredCharGLTF | null>> = {}
+  private preloadPromise: Promise<void> | null = null
+  public sharedRigAnimations: THREE.AnimationClip[] = []
+  public ready = false
+
+  private loadGLTF(url: string): Promise<GLTF> {
+    return new Promise((resolve, reject) => {
+      this.loader.load(url, resolve, undefined, reject)
+    })
+  }
+
+  public preloadAll(onProgress?: (text: string) => void): Promise<void> {
+    if (this.ready) return Promise.resolve()
+    if (this.preloadPromise) return this.preloadPromise
+
+    this.preloadPromise = (async () => {
+      const propEntries = Object.entries(ASSET_URLS) as Array<[PropAssetKey, string]>
+      let doneProps = 0
+      await Promise.all(
+        propEntries.map(async ([key, url]) => {
+          try {
+            const gltf = await this.loadGLTF(url)
+            preparePropScene(gltf.scene)
+            this.propTemplates[key] = gltf.scene
+          } catch (err) {
+            console.warn('Prop asset failed', key, url, err)
+            this.propTemplates[key] = null
+          }
+          doneProps += 1
+          onProgress?.(`Loading props ${doneProps}/${propEntries.length}…`)
+        }),
+      )
+
+      const charEntries = Object.entries(CHAR_URLS) as Array<[CharAssetKey, string]>
+      let doneChars = 0
+      await Promise.all(
+        charEntries.map(async ([key, url]) => {
+          try {
+            const gltf = await this.loadGLTF(url)
+            prepareCharScene(gltf.scene)
+            this.charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] }
+          } catch (err) {
+            console.warn('Char asset failed', key, url, err)
+            this.charGLTFs[key] = null
+          }
+          doneChars += 1
+          onProgress?.(`Loading KayKit adventurers ${doneChars}/${charEntries.length}…`)
+        }),
+      )
+
+      this.sharedRigAnimations = [
+        ...(this.charGLTFs.rig_general?.animations || []),
+        ...(this.charGLTFs.rig_movement?.animations || []),
+        ...(this.charGLTFs.animMelee?.animations || []),
+        ...(this.charGLTFs.animRanged?.animations || []),
+      ]
+      this.ready = true
+    })()
+
+    return this.preloadPromise
+  }
+
+  public cloneAsset = (key: PropAssetKey, scale = 1): THREE.Object3D | null => {
+    const src = this.propTemplates[key]
+    if (!src) return null
+    const clone = src.clone(true)
+    clone.scale.setScalar(scale)
+    return clone
+  }
+
+  public cloneChar = (key: string): ClonedCharacter | null => {
+    const data = this.charGLTFs[key as CharAssetKey]
+    if (!data) return null
+    const root = SkeletonUtils.clone(data.scene)
+    prepareCharScene(root)
+    return {
+      root,
+      animations: data.animations.length ? data.animations : this.sharedRigAnimations,
+    }
+  }
+
+  public cloneWeaponModel = (key: string): THREE.Object3D | null => {
+    const data = this.charGLTFs[key as CharAssetKey]
+    if (!data) return null
+    const root = data.scene.clone(true)
+    prepareCharScene(root)
+    return root
+  }
+
+  public getSharedAnimClips(): Record<string, THREE.AnimationClip | null> {
+    const clips: THREE.AnimationClip[] = []
+    for (const k of ['rig_movement', 'rig_general', 'animMelee', 'animRanged'] as const) {
+      const d = this.charGLTFs[k]
+      if (d?.animations) clips.push(...d.animations)
+    }
+    const by: Record<string, THREE.AnimationClip> = Object.create(null)
+    for (const c of clips) by[c.name] = c
+
+    const pick = (...names: string[]): THREE.AnimationClip | null => {
+      for (const n of names) if (by[n]) return by[n]
+      return null
+    }
+
+    return {
+      idle: pick('Idle_A', 'Idle_B', 'Ranged_Bow_Idle', 'Melee_Unarmed_Idle'),
+      walk: pick('Walking_A', 'Walking_B', 'Walking_C'),
+      sprint: pick('Running_A', 'Running_B'),
+      dash: pick('Jump_Full_Short', 'Jump_Start', 'Jump_Full_Long'),
+      shoot: pick(
+        'Ranged_Bow_Release',
+        'Ranged_Bow_Release_Up',
+        'Ranged_2H_Shoot',
+        'Ranged_1H_Shoot',
+      ),
+      aim: pick('Ranged_Bow_Aiming_Idle', 'Ranged_Bow_Draw', 'Ranged_2H_Aiming', 'Ranged_1H_Aiming'),
+      melee: pick(
+        'Melee_1H_Attack_Slice_Diagonal',
+        'Melee_1H_Attack_Chop',
+        'Melee_1H_Attack_Stab',
+        'Melee_2H_Attack_Slice',
+      ),
+      hit: pick('Hit_A', 'Hit_B', 'Melee_Block_Hit'),
+      death: pick('Death_A', 'Death_B'),
+      interact: pick('Interact', 'Use_Item', 'PickUp'),
+    }
+  }
+
+  public bindSharedAnims(
+    mixer: THREE.AnimationMixer,
+    targetRoot: THREE.Object3D,
+  ): Record<string, THREE.AnimationAction> {
+    const shared = this.getSharedAnimClips()
+    const actions: Record<string, THREE.AnimationAction> = {}
+    for (const [alias, clip] of Object.entries(shared)) {
+      if (!clip) continue
+      const adapted = retargetClipToRoot(clip, targetRoot) || clip
+      const action = mixer.clipAction(adapted)
+      action.enabled = true
+      action.clampWhenFinished = false
+      actions[alias] = action
+    }
+    return actions
+  }
+}
+
+let sharedAssetLibrary: AssetLibrary | null = null
+
+export function getSharedAssetLibrary(): AssetLibrary {
+  if (!sharedAssetLibrary) {
+    sharedAssetLibrary = new AssetLibrary()
+  }
+  return sharedAssetLibrary
+}

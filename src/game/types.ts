@@ -1,0 +1,456 @@
+import type * as THREE from 'three'
+
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'mythic'
+
+export type EquipmentSlotId =
+  | 'head'
+  | 'cloak'
+  | 'weapon'
+  | 'body'
+  | 'offhand'
+  | 'accessory'
+
+export type ItemCategory =
+  | 'weapon'
+  | 'armor'
+  | 'offhand'
+  | 'accessory'
+  | 'consumable'
+  | 'goods'
+
+export type WeaponModelKey = 'bow' | 'blade' | 'axe' | 'staff'
+export type OffhandModelKey = 'shield' | 'quiver' | 'tome'
+export type ClassId = 'knight' | 'barbarian' | 'mage' | 'ranger' | 'rogue'
+export type MaterialKey = 'wood' | 'iron' | 'rune' | 'mythril' | 'seal' | 'core'
+export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril'
+export type EnemyType = 'goblin' | 'chieftain' | 'moss_golem' | 'stone_golem' | 'wyvern'
+export type StatKey = 'str' | 'agi' | 'luk'
+export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | null
+export type MarketTab = 'buy' | 'sell' | 'mine' | 'history'
+export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
+
+export interface EquipmentSlotMeta {
+  id: EquipmentSlotId
+  label: string
+  th: string
+  icon: string
+}
+
+export interface ItemTemplate {
+  templateId: string
+  name: string
+  slot: EquipmentSlotId | null
+  category: ItemCategory
+  rarity: Rarity
+  w: number
+  h: number
+  icon: string
+  iconUrl?: string | null
+  desc: string
+  tradable: boolean
+  suggestPrice: number
+  visualColor: number
+  emissiveColor: number
+  baseAtk: number
+  baseDef: number
+  baseHp: number
+  baseCrit: number
+  baseSpd: number
+  multishot: number
+  weaponModel: WeaponModelKey | null
+  weaponScale: number
+  offhandModel: OffhandModelKey | null
+  stackable: boolean
+  maxStack: number
+  healAmount: number
+  matKey: MaterialKey | null
+}
+
+export interface ItemInstance extends ItemTemplate {
+  uid: string
+  qty: number
+  plus: number
+  gx: number
+  gy: number
+  rotated: boolean
+  bowColor?: number
+}
+
+export type EquipmentState = Record<EquipmentSlotId, ItemInstance | null>
+
+export interface ProjectileStyle {
+  color: number
+  speed: number
+  size: number
+  shape: 'slash' | 'axe' | 'orb' | 'arrow' | 'dagger'
+}
+
+export interface ClassDefinition {
+  id: ClassId
+  name: string
+  thTitle: string
+  role: string
+  color: string
+  accentHex: number
+  modelKey: ClassId
+  defaultName: string
+  desc: string
+  baseStats: {
+    str: number
+    agi: number
+    luk: number
+    maxHp: number
+    baseDef: number
+  }
+  projectileStyle: ProjectileStyle
+  starterEquipment: Record<EquipmentSlotId, string | null>
+  starterPack: string[]
+}
+
+export interface ZoneDefinition {
+  id: number
+  name: string
+  th: string
+  hint: string
+  color: string
+  mapColor: string
+  spawn: { x: number; z: number }
+  tier: string
+  desc: string
+}
+
+export interface RoadRect {
+  x: number
+  z: number
+  w: number
+  h: number
+  rot: number
+}
+
+export interface BridgeSpec {
+  x: number
+  z: number
+  rot: number
+  style: 'stone' | 'wood'
+}
+
+export interface RiverPoint {
+  x: number
+  z: number
+  nx: number
+  nz: number
+  hw: number
+  hwL: number
+  hwR: number
+  len: number
+}
+
+export interface QuestDefinition {
+  id: string
+  title: string
+  target: number
+  key: keyof QuestCounts
+  rewardGold: number
+  rewardXp: number
+  rewardKub: number
+  rewardSeal: number
+  zoneId: number
+  hint: string
+}
+
+export interface QuestCounts {
+  goblinKills: number
+  enhances: number
+  runesMined: number
+  mythrilMined: number
+  marketListed: number
+  bossKills: number
+}
+
+export interface ForgeRecipe {
+  id: string
+  name: string
+  desc: string
+  rarity: Rarity
+  tradable: boolean
+  cost: Record<'gold' | 'wood' | 'iron' | 'rune' | 'mythril' | 'core', number>
+  type: 'seal' | 'weapon'
+  baseAtk?: number
+  baseCrit?: number
+  bowColor?: number
+  multishot?: number
+}
+
+export interface MarketListing {
+  id: string
+  seller: string
+  sellerClass?: string
+  price: number
+  suggest: number
+  isMine: boolean
+  listedAt?: number
+  createdAt?: number
+  item: ItemInstance
+  name?: string
+}
+
+export interface MarketHistoryEntry {
+  id: string
+  type: 'BUY' | 'SELL'
+  name: string
+  counterparty: string
+  amount: number
+  time: string
+}
+
+export interface MarketFilter {
+  query: string
+  category: 'all' | ItemCategory
+  rarity: 'all' | Rarity
+  sort: MarketSort
+}
+
+export interface PlayerMaterials {
+  wood: number
+  iron: number
+  rune: number
+  mythril: number
+  seal: number
+  core: number
+}
+
+export interface PlayerStats {
+  str: number
+  agi: number
+  luk: number
+}
+
+export interface ComputedStats {
+  atk: number
+  def: number
+  maxHp: number
+  crit: number
+  spd: number
+}
+
+export interface ExtractedItemStats {
+  atk: number
+  def: number
+  maxHp: number
+  crit: number
+  spd: number
+  multishot: number
+  heal: number
+}
+
+export interface WorldEventInfo {
+  zoneId: number
+  name: string
+  x: number
+  z: number
+  timeLeft: number
+}
+
+export interface ActiveWorldEvent extends WorldEventInfo {
+  beamMesh: THREE.Mesh
+  nodes: ResourceNode[]
+  chest: TreasureChest
+}
+
+export interface WorldObstacle {
+  x: number
+  z: number
+  r: number
+}
+
+export interface AnimatedProp {
+  mesh: THREE.Object3D
+  kind: 'water' | 'sway' | 'flame' | 'float'
+  phase?: number
+  baseY?: number
+}
+
+export interface ResourceNode {
+  id: string
+  kind: ResourceKind
+  x: number
+  z: number
+  hp: number
+  maxHp: number
+  mesh: THREE.Group
+  alive: boolean
+  respawn: number
+  isEvent: boolean
+}
+
+export interface TreasureChest {
+  id: string
+  x: number
+  z: number
+  mesh: THREE.Group
+  lid: THREE.Mesh
+  opened: boolean
+  respawn: number
+  gold: number
+  isEvent: boolean
+}
+
+export interface AnimController {
+  actions: Record<string, THREE.AnimationAction>
+  mixer: THREE.AnimationMixer
+  tick: (dt: number) => void
+  locked: () => boolean
+  current: () => string
+  play: (
+    name: string,
+    opts?: { force?: boolean; loop?: boolean; lock?: number; speed?: number },
+  ) => boolean
+}
+
+export interface EnemyEntity {
+  id: string
+  type: EnemyType
+  name: string
+  x: number
+  z: number
+  homeX: number
+  homeZ: number
+  hp: number
+  maxHp: number
+  dmg: number
+  speed: number
+  xp: number
+  gold: number
+  r: number
+  range: number
+  atkCd: number
+  specialCd: number
+  mesh: THREE.Group
+  dead?: boolean
+  despawnIn?: number
+}
+
+export interface ProjectileEntity {
+  mesh: THREE.Mesh
+  vx: number
+  vz: number
+  life: number
+  ax: number
+  az: number
+}
+
+export interface AoeWarning {
+  x: number
+  z: number
+  r: number
+  timer: number
+  maxTimer: number
+  dmg: number
+  mesh: THREE.Mesh
+}
+
+export interface ParticleEntity {
+  mesh: THREE.Mesh
+  vx: number
+  vy: number
+  vz: number
+  life: number
+}
+
+export interface WorldLabelEntry {
+  id: string
+  text: string
+  pos: THREE.Vector3
+  onClick: (() => void) | null
+  el?: HTMLButtonElement
+}
+
+export interface FeedEntry {
+  id: string
+  msg: string
+  colorClass: string
+}
+
+export interface MapLayerFlags {
+  resources: boolean
+  enemies: boolean
+  waypoints: boolean
+}
+
+export interface GameState {
+  started: boolean
+  paused: boolean
+  classId: ClassId
+  playerName: string
+  level: number
+  xp: number
+  xpNext: number
+  statPts: number
+  stats: PlayerStats
+  baseMaxHp: number
+  baseDef: number
+  hp: number
+  maxHp: number
+  gold: number
+  kub: number
+  autoFire: boolean
+  soundEnabled: boolean
+  mats: PlayerMaterials
+  equipment: EquipmentState
+  equipped: ItemInstance
+  gridItems: ItemInstance[]
+  marketTab: MarketTab
+  marketFocusUid: string | null
+  marketFilter: MarketFilter
+  marketListings: MarketListing[]
+  marketHistory: MarketHistoryEntry[]
+  questIndex: number
+  questCounts: QuestCounts
+  dashCd: number
+  dashMaxCd: number
+  dashTime: number
+  fireCd: number
+  invuln: number
+  eventTimer: number
+  activeEvent: ActiveWorldEvent | null
+  bossActive: EnemyEntity | null
+  dying: boolean
+}
+
+export interface GameUISnapshot {
+  started: boolean
+  paused: boolean
+  assetsReady: boolean
+  assetStatusText: string
+  activeModal: ModalId
+  classId: ClassId
+  playerName: string
+  level: number
+  xp: number
+  xpNext: number
+  statPts: number
+  stats: PlayerStats
+  computedStats: ComputedStats
+  hp: number
+  maxHp: number
+  gold: number
+  kub: number
+  autoFire: boolean
+  soundEnabled: boolean
+  mats: PlayerMaterials
+  equipment: EquipmentState
+  equipped: ItemInstance
+  gridItems: ItemInstance[]
+  marketTab: MarketTab
+  marketFocusUid: string | null
+  marketFilter: MarketFilter
+  marketListings: MarketListing[]
+  marketHistory: MarketHistoryEntry[]
+  questIndex: number
+  questCounts: QuestCounts
+  currentZone: ZoneDefinition
+  activeEvent: WorldEventInfo | null
+  bossInfo: { name: string; hp: number; maxHp: number } | null
+  feed: FeedEntry[]
+  revision: number
+}

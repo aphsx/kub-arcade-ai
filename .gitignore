@@ -8,8 +8,12 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+.next
+out
 dist
 dist-ssr
+next-env.d.ts
+*.tsbuildinfo
 *.local
 .env
 .env.*

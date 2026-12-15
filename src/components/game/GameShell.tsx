@@ -1,0 +1,175 @@
+'use client'
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
+import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
+import { GameHud } from './GameHud'
+import { AtlasModal } from './modals/AtlasModal'
+import { ForgeModal } from './modals/ForgeModal'
+import { InventoryModal } from './modals/InventoryModal'
+import { MarketModal } from './modals/MarketModal'
+import { StartScreen } from './StartScreen'
+
+export function GameShell() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const worldUiRef = useRef<HTMLDivElement | null>(null)
+  const hurtVignetteRef = useRef<HTMLDivElement | null>(null)
+  const minimapRef = useRef<HTMLCanvasElement | null>(null)
+  const coordsRef = useRef<HTMLSpanElement | null>(null)
+  const dashFillRef = useRef<HTMLDivElement | null>(null)
+  const engineRef = useRef<GameEngine | null>(null)
+
+  const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
+  const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+
+    const engine = new GameEngine(canvas)
+    engineRef.current = engine
+    engine.setDomRefs({
+      worldUiLayer: worldUiRef.current,
+      hurtVignette: hurtVignetteRef.current,
+      minimapCanvas: minimapRef.current,
+      coordsEl: coordsRef.current,
+      dashFillEl: dashFillRef.current,
+    })
+
+    setSnapshot(engine.getSnapshot())
+    const unsub = engine.subscribe((next) => {
+      setSnapshot(next)
+      if (next.assetsReady) {
+        setPreviewHelpers((prev) => (prev?.assetsReady ? prev : engine.getPreviewHelpers()))
+      }
+    })
+
+    void engine.bootstrap()
+
+    return () => {
+      unsub()
+      engine.dispose()
+      if (engineRef.current === engine) engineRef.current = null
+    }
+  }, [])
+
+  // Keep HUD-mounted refs synced when GameHud mounts after StartScreen closes
+  useEffect(() => {
+    const engine = engineRef.current
+    if (!engine || !snapshot?.started) return
+    engine.setDomRefs({
+      worldUiLayer: worldUiRef.current,
+      hurtVignette: hurtVignetteRef.current,
+      minimapCanvas: minimapRef.current,
+      coordsEl: coordsRef.current,
+      dashFillEl: dashFillRef.current,
+    })
+  }, [snapshot?.started])
+
+  const handleDrawAtlasMap = useCallback(
+    (
+      canvas: HTMLCanvasElement,
+      selectedZoneId: number,
+      hoveredZoneId: number,
+      layers: MapLayerFlags,
+    ) => {
+      engineRef.current?.drawAtlasMap(canvas, selectedZoneId, hoveredZoneId, layers)
+    },
+    [],
+  )
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="game-canvas" />
+      <div ref={hurtVignetteRef} className="hurt-vignette" />
+      <div
+        ref={worldUiRef}
+        className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
+      />
+
+      {snapshot && !snapshot.assetsReady && (
+        <div className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rpg-frame px-4 py-1.5 text-[11px] font-mono-code text-[#d8ccb8]">
+          {snapshot.assetStatusText || 'Loading world assets…'}
+        </div>
+      )}
+
+      {snapshot && (
+        <>
+          <StartScreen
+            visible={!snapshot.started}
+            selectedClassId={snapshot.classId}
+            previewHelpers={previewHelpers}
+            assetsReady={snapshot.assetsReady}
+            onSelectClass={(cid) => engineRef.current?.selectClass(cid)}
+            onStartGame={(cid, name) => engineRef.current?.startGame(cid, name)}
+          />
+
+          <GameHud
+            snapshot={snapshot}
+            minimapRef={minimapRef}
+            coordsRef={coordsRef}
+            dashFillRef={dashFillRef}
+            onOpenModal={(m) => engineRef.current?.openModal(m)}
+            onToggleSound={() => engineRef.current?.toggleSound()}
+            onToggleAutoFire={() => engineRef.current?.toggleAutoFire()}
+            onDash={() => engineRef.current?.triggerDash()}
+            onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
+            onClaimQuest={() => engineRef.current?.claimQuestReward()}
+            onTeleportEvent={() => engineRef.current?.teleportToActiveEvent()}
+            onVirtualKey={(k, pressed) => engineRef.current?.setVirtualKey(k, pressed)}
+          />
+
+          <ForgeModal
+            open={snapshot.activeModal === 'forge'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onEnhance={() => engineRef.current?.enhanceWeapon()}
+            onCraft={(id) => engineRef.current?.craftRecipe(id)}
+          />
+
+          <InventoryModal
+            open={snapshot.activeModal === 'inventory'}
+            snapshot={snapshot}
+            previewHelpers={previewHelpers}
+            onClose={() => engineRef.current?.closeModal()}
+            onEquipFromGrid={(uid, slot) => engineRef.current?.equipFromGrid(uid, slot)}
+            onUnequipToGrid={(slot, gx, gy, rot) =>
+              engineRef.current?.unequipToGrid(slot, gx, gy, rot)
+            }
+            onMoveGridItem={(uid, gx, gy, rot) =>
+              engineRef.current?.moveGridItem(uid, gx, gy, rot)
+            }
+            onAutoPack={() => engineRef.current?.autoPackPack()}
+            onUseItem={(uid) => engineRef.current?.useItem(uid)}
+            onDropItem={(uid) => engineRef.current?.dropItem(uid)}
+            onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
+            onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
+            onOpenMarket={() => engineRef.current?.openModal('market')}
+          />
+
+          <MarketModal
+            open={snapshot.activeModal === 'market'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
+            onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
+            onBuyListing={(id) => engineRef.current?.buyListing(id)}
+            onListGridItem={(uid, price) => engineRef.current?.listGridItem(uid, price)}
+            onListPouchMaterial={(matKey, tplId, qty, price, suggest) =>
+              engineRef.current?.listPouchMaterial(matKey, tplId, qty, price, suggest)
+            }
+            onCancelListing={(id) => engineRef.current?.cancelListing(id)}
+          />
+
+          <AtlasModal
+            open={snapshot.activeModal === 'atlas'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
+            onDrawMap={handleDrawAtlasMap}
+          />
+        </>
+      )}
+    </>
+  )
+}

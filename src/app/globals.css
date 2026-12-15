@@ -1,0 +1,454 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --ui-ink: #12100e;
+  --ui-panel: #191613;
+  --ui-panel-2: #221e19;
+  --ui-brass: #b89862;
+  --ui-brass-dim: rgba(184, 152, 98, 0.34);
+  --ui-brass-strong: rgba(214, 180, 118, 0.65);
+  --ui-text: #efe8dc;
+  --ui-muted: #9e9384;
+  --ui-crimson: #b92b27;
+  --ui-emerald: #2ea875;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #14171a;
+  color: var(--ui-text);
+  font-family: var(--font-inter), var(--font-noto-thai), system-ui, sans-serif;
+  user-select: none;
+}
+
+.font-display {
+  font-family: var(--font-cinzel), var(--font-noto-thai), serif;
+}
+
+.font-mono-code {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle brass scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(12, 10, 8, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(184, 152, 98, 0.35);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 152, 98, 0.6);
+}
+
+/* App & Wallet Dock */
+.app-shell {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #14171a;
+}
+
+.wallet-dock {
+  position: fixed;
+  z-index: 50;
+  top: 0.65rem;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.wallet-dock > * {
+  pointer-events: auto;
+}
+
+.wallet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  max-width: 28rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 3px;
+  border: 1px solid rgba(184, 152, 98, 0.42);
+  background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(16, 14, 11, 0.97) 100%);
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(242, 218, 170, 0.12);
+  color: #efe8dc;
+  font-size: 0.72rem;
+}
+
+.wallet-bar button {
+  border: 1px solid rgba(184, 152, 98, 0.42);
+  background: linear-gradient(180deg, #28231d 0%, #1a1713 100%);
+  color: #efe3cc;
+  border-radius: 2px;
+  padding: 0.22rem 0.55rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.wallet-bar button:hover:not(:disabled) {
+  border-color: rgba(218, 186, 126, 0.8);
+  background: linear-gradient(180deg, #332c24 0%, #221d18 100%);
+}
+
+.wallet-bar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wallet-bar .addr {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-size: 0.72rem;
+  color: #f2d69b;
+}
+
+.wallet-bar .ok {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-size: 0.68rem;
+  color: #7ee2b4;
+}
+
+.wallet-bar .hint {
+  font-size: 0.64rem;
+  color: #9e9384;
+}
+
+/* 3D Game Canvas & Vignette */
+.game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.hurt-vignette {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: radial-gradient(circle at center, transparent 48%, rgba(185, 28, 28, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.14s ease-out;
+}
+
+/* Native Modal Dialogs */
+dialog.rpg-dialog {
+  padding: 0;
+  margin: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  max-width: calc(100vw - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow: visible;
+}
+
+dialog.rpg-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rpg-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.76);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Core RPG Ironwood & Brass Frame */
+.rpg-frame {
+  background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(17, 15, 12, 0.97) 100%);
+  border: 1px solid var(--ui-brass-dim);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.62),
+    inset 0 1px 0 rgba(242, 218, 170, 0.11),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+  border-radius: 3px;
+}
+
+/* Ornate Modal Window */
+.rpg-window {
+  position: relative;
+  background:
+    radial-gradient(ellipse at top, rgba(184, 152, 98, 0.06) 0%, transparent 55%),
+    linear-gradient(180deg, #1d1915 0%, #13110e 100%);
+  border: 1px solid rgba(184, 152, 98, 0.52);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.8),
+    inset 0 0 0 2px rgba(184, 152, 98, 0.14);
+  border-radius: 3px;
+}
+
+.rpg-window::before,
+.rpg-window::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.rpg-window::before {
+  top: -1px;
+  left: -1px;
+  border-top: 2px solid #d4b47c;
+  border-left: 2px solid #d4b47c;
+}
+
+.rpg-window::after {
+  bottom: -1px;
+  right: -1px;
+  border-bottom: 2px solid #d4b47c;
+  border-right: 2px solid #d4b47c;
+}
+
+/* Recessed RPG Slot */
+.rpg-slot {
+  background: linear-gradient(180deg, rgba(10, 9, 7, 0.92) 0%, rgba(20, 17, 14, 0.92) 100%);
+  border: 1px solid rgba(184, 152, 98, 0.34);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.75),
+    0 1px 0 rgba(255, 232, 188, 0.06);
+  border-radius: 3px;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+}
+
+.rpg-slot:hover {
+  border-color: rgba(218, 186, 126, 0.78);
+  background: linear-gradient(180deg, rgba(24, 20, 16, 0.95) 0%, rgba(30, 25, 20, 0.95) 100%);
+}
+
+.rpg-slot:active {
+  transform: translateY(1px);
+}
+
+/* Engraved Buttons */
+.rpg-btn-brass {
+  background: linear-gradient(180deg, #c9a25e 0%, #9b773b 100%);
+  border: 1px solid #e4c68b;
+  color: #16120c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 224, 0.4),
+    0 3px 10px rgba(0, 0, 0, 0.45);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: filter 0.12s ease, transform 0.1s ease;
+}
+
+.rpg-btn-brass:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.rpg-btn-brass:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rpg-btn-brass:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+.rpg-btn-iron {
+  background: linear-gradient(180deg, #28231d 0%, #1a1713 100%);
+  border: 1px solid rgba(184, 152, 98, 0.36);
+  color: #e6dccb;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.08);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.rpg-btn-iron:hover:not(:disabled) {
+  border-color: rgba(214, 180, 118, 0.75);
+  background: linear-gradient(180deg, #332c24 0%, #221d18 100%);
+}
+
+.rpg-btn-iron:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Sculpted Circular Compass Minimap */
+.minimap-bezel {
+  position: relative;
+  width: 146px;
+  height: 146px;
+  border-radius: 9999px;
+  padding: 4px;
+  background: radial-gradient(circle at 30% 25%, #8f7448 0%, #4d3d25 55%, #241c12 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.7),
+    inset 0 1px 2px rgba(255, 236, 195, 0.45),
+    0 0 0 1px rgba(10, 8, 6, 0.9);
+}
+
+.minimap-ring-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 1px solid rgba(12, 10, 8, 0.95);
+  box-shadow: inset 0 0 14px rgba(0, 0, 0, 0.85);
+  position: relative;
+}
+
+.compass-tick {
+  position: absolute;
+  font-family: var(--font-cinzel), serif;
+  font-size: 9px;
+  font-weight: 800;
+  color: #e7cf9d;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 4;
+  line-height: 1;
+}
+
+/* Gauge Bars */
+.rpg-bar-track {
+  background: #0c0a08;
+  border: 1px solid rgba(184, 152, 98, 0.32);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.rpg-bar-hp {
+  background: linear-gradient(180deg, #dc3a35 0%, #991b1b 55%, #7a1414 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 195, 195, 0.35);
+}
+
+.rpg-bar-xp {
+  background: linear-gradient(90deg, #9a6b24 0%, #dfb052 100%);
+}
+
+.rpg-bar-boss {
+  background: linear-gradient(180deg, #d94626 0%, #991b1b 60%, #5c0f0f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 170, 0.35);
+}
+
+/* Diegetic 3D World Labels */
+.dmg-float {
+  position: fixed;
+  pointer-events: none;
+  z-index: 15;
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-weight: 800;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.95), 0 0 1px #000;
+  transform: translate(-50%, -50%);
+}
+
+.world-label {
+  position: fixed;
+  pointer-events: auto;
+  z-index: 12;
+  transform: translate(-50%, -100%);
+  background: rgba(18, 15, 12, 0.9);
+  border: 1px solid rgba(184, 152, 98, 0.48);
+  color: #f0e6d2;
+  padding: 3px 9px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  transition: border-color 0.14s ease, transform 0.14s ease, background 0.14s ease;
+}
+
+.world-label:hover {
+  border-color: #e4c68b;
+  background: rgba(30, 24, 18, 0.96);
+  transform: translate(-50%, -108%);
+}
+
+/* Parchment Cartographic Map Surface */
+.parchment-frame {
+  background: #231c15;
+  border: 1px solid rgba(184, 152, 98, 0.45);
+  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.75);
+  border-radius: 2px;
+}
+
+/* Keycap badge */
+.keycap {
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 2px 4px;
+  background: rgba(10, 9, 7, 0.9);
+  border: 1px solid rgba(184, 152, 98, 0.35);
+  color: #c8b89b;
+  border-radius: 2px;
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-up {
+  animation: fadeUp 0.16s ease-out forwards;
+}
+
+@keyframes pulseBrass {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(214, 180, 118, 0.45),
+      0 0 10px rgba(214, 180, 118, 0.2);
+  }
+  50% {
+    box-shadow:
+      0 0 0 1px rgba(242, 212, 148, 0.85),
+      0 0 18px rgba(214, 180, 118, 0.45);
+  }
+}
+
+.event-glow {
+  animation: pulseBrass 2s ease-in-out infinite;
+}

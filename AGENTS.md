@@ -13,8 +13,9 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 
 | Layer | Choice |
 |-------|--------|
-| App | Vite + React + TypeScript |
-| 3D | Three.js (`src/components/GameCanvas.tsx`) |
+| App | Next.js (App Router) + React + TypeScript + Tailwind CSS |
+| 3D | Three.js (`src/game/engine/GameEngine.ts`, `src/game/rendering/`) |
+| Game UI | Modular React HUD & modals (`src/components/game/`) |
 | Wallet | wagmi + viem (injected + WalletConnect) |
 | Contracts | undecided — only when asked (`evmVersion: istanbul` if/when we compile) |
 
@@ -33,7 +34,7 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Mainnet writes: **legacy tx** (`type: "legacy"`) + `gasPrice` from chain — do not hard-code
 - Compile contracts with **`evmVersion: "istanbul"`** (Mainnet rejects PUSH0)
 - wagmi `pollingInterval` ≥ ~12s (public RPC rate limits)
-- Env: `VITE_WALLETCONNECT_PROJECT_ID` from https://cloud.reown.com — allow `localhost` + deploy origin
+- Env: `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` from https://cloud.reown.com — allow `localhost:3000` + deploy origin
 
 ## External kits (do not duplicate; open when needed)
 
@@ -55,4 +56,7 @@ Event reminder (when relevant): Mainnet `96` + playable game + contract + tx fro
 ```bash
 npm run dev
 npm run build
+npm run start
+npm run typecheck
+npm run lint
 ```
