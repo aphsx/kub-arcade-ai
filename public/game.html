@@ -1281,6 +1281,23 @@
     return entry;
   }
 
+  // Seeded RNG so the "random" scatter is the same every load (collisions stay stable).
+  // ponytail: change SCATTER_SEED for a different layout.
+  const SCATTER_SEED = 1337;
+  let _seed = SCATTER_SEED;
+  function srand() { _seed = (_seed + 0x6D2B79F5) | 0; let t = Math.imul(_seed ^ (_seed >>> 15), 1 | _seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }
+  const srange = (a, b) => a + srand() * (b - a);
+
+  // Dirt road corridors (also used to keep scatter off roads)
+  const ROADS = [
+    { x: 28, z: 40, w: 26, h: 4.6, rot: 0 },        // East Gate -> Meadow
+    { x: -28, z: 40, w: 26, h: 4.6, rot: 0 },       // West Gate -> Ruins path
+    { x: -42, z: 30, w: 4.6, h: 22, rot: 0 },       // Up into Ruins
+    { x: 0, z: 10, w: 5.0, h: 28, rot: 0 },         // North Gate -> Central Crossroads
+    { x: 20, z: -4, w: 38, h: 4.6, rot: 0.12 },     // Crossroads -> Mines
+    { x: -8, z: -16, w: 4.8, h: 24, rot: 0.25 }     // Crossroads -> Boss Bridge
+  ];
+
   // --- Base Ground & Biome Surfaces ---
   function buildTerrain() {
     // Main lush grass floor
@@ -1333,15 +1350,7 @@
 
     // Winding Dirt Roads connecting Citadel -> Meadow, Ruins, Mines, Boss Bridge
     const roadMat = new THREE.MeshStandardMaterial({ map: texDirt, roughness: 0.95 });
-    const roads = [
-      { x: 28, z: 40, w: 26, h: 4.6, rot: 0 },        // East Gate -> Meadow
-      { x: -28, z: 40, w: 26, h: 4.6, rot: 0 },       // West Gate -> Ruins path
-      { x: -42, z: 30, w: 4.6, h: 22, rot: 0 },       // Up into Ruins
-      { x: 0, z: 10, w: 5.0, h: 28, rot: 0 },         // North Gate -> Central Crossroads
-      { x: 20, z: -4, w: 38, h: 4.6, rot: 0.12 },     // Crossroads -> Mines
-      { x: -8, z: -16, w: 4.8, h: 24, rot: 0.25 }     // Crossroads -> Boss Bridge
-    ];
-    roads.forEach(r => {
+    ROADS.forEach(r => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.h), roadMat);
       m.rotation.x = -Math.PI / 2;
       m.rotation.z = r.rot;
@@ -1415,6 +1424,8 @@
   };
 
   function buildStylizedTree(x, z, scale = 1, autumn = false, variant = 0, rotY = 0) {
+    scale *= srange(0.82, 1.18);
+    rotY = srand() * Math.PI * 2;
     const keys = autumn ? TREE_FALL_KEYS : TREE_KEYS;
     const key = keys[((variant % keys.length) + keys.length) % keys.length];
     const modelScale = DESIGN.treeRoad * scale * (autumn ? 1.05 : 1);
@@ -1423,7 +1434,7 @@
       m.position.set(x, 0, z);
       m.rotation.y = rotY;
       scene.add(m);
-      animatedProps.push({ mesh: m, kind: 'sway', phase: variant * 0.55 });
+      animatedProps.push({ mesh: m, kind: 'sway', phase: srand() * 6.28 });
       addObstacle(x, z, 0.7 * scale);
       return m;
     }
@@ -1455,18 +1466,6 @@
     scene.add(m);
     addObstacle(x, z, Math.min(2.8, scale * 0.4));
     return m;
-  }
-
-  /** Evenly spaced trees along a line (road allee). */
-  function plantAllee(x0, z0, x1, z1, count, scale = 1, sideOffset = 0, axis = 'x') {
-    for (let i = 0; i < count; i++) {
-      const t = count === 1 ? 0.5 : i / (count - 1);
-      let x = x0 + (x1 - x0) * t;
-      let z = z0 + (z1 - z0) * t;
-      if (axis === 'x') z += sideOffset;
-      else x += sideOffset;
-      buildStylizedTree(x, z, scale, i % 5 === 0, i, t * Math.PI);
-    }
   }
 
   function placeTownPiece(parent, key, x, y, z, rotY, scale) {
@@ -1504,6 +1503,181 @@
     g.rotation.y = rotY;
     scene.add(g);
     addObstacle(x, z, 2.2);
+  }
+
+  // --- Organic wilds: noise-driven forests, water pools, worn dirt (same tree models) ---
+  // One seeded noise field decides where woods grow, so you get forest masses with ragged
+  // edges, clearings, lone trees in fields and same-species stands — no rows or rings.
+  const _lattice = Array.from({ length: 1024 }, () => srand());
+  function vnoise(x, z) {
+    const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+    const h = (i, j) => _lattice[(Math.imul(i, 73856093) ^ Math.imul(j, 19349663)) & 1023];
+    const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+    const a = h(xi, zi), b = h(xi + 1, zi), c = h(xi, zi + 1), d = h(xi + 1, zi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  const fbm = (x, z) => vnoise(x, z) * 0.65 + vnoise(x * 2.3 + 17, z * 2.3 + 9) * 0.35;
+  const smooth = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+  function roadDist(x, z) {
+    let best = Infinity;
+    for (const r of ROADS) {
+      const a = x - r.x, b = r.z - z, c = Math.cos(r.rot), s = Math.sin(r.rot);
+      const u = Math.abs(a * c + b * s) - r.w / 2, v = Math.abs(b * c - a * s) - r.h / 2;
+      best = Math.min(best, Math.hypot(Math.max(u, 0), Math.max(v, 0)));
+    }
+    return best;
+  }
+  const riverDist = (z) => (z > -11.4 ? z + 11.4 : z < -20.6 ? -20.6 - z : 0);
+  const CLEARINGS = [[46, 40, 10], [46, 18, 9], [40, 32, 4]]; // goblin camps + spawns stay open
+
+  // Big set-piece areas that own their ground (town, ruins, quarry, crater, river)
+  function inLandmark(x, z, pad) {
+    return Math.abs(x) > WORLD_HALF - 3 || Math.abs(z) > WORLD_HALF - 3
+      || (x > -21 - pad && x < 21 + pad && z > 20 - pad && z < 60 + pad)
+      || riverDist(z) < 1.2 + pad
+      || Math.hypot(x + 14, z + 45) < 26 + pad
+      || Math.hypot(x + 42, z - 18) < 21 + pad
+      || (x > 18 - pad && x < 66 + pad && z > -53 - pad && z < -3 + pad);
+  }
+  function isClear(x, z, pad) {
+    return !(inLandmark(x, z, pad)
+      || roadDist(x, z) < 1.4 + pad
+      || CLEARINGS.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + pad)
+      || ZONES.some(zn => Math.hypot(x - zn.spawn.x, z - zn.spawn.z) < 5 + pad)
+      || worldObstacles.some(o => Math.hypot(x - o.x, z - o.z) < o.r + 1.2 + pad)
+      || resourceNodes.some(n => Math.hypot(x - n.x, z - n.z) < 2.4 + pad)
+      || treasureChests.some(c => Math.hypot(x - c.x, z - c.z) < 2.4 + pad));
+  }
+
+  const pools = [];
+  function forestDensity(x, z) {
+    let d = fbm(x * 0.05, z * 0.05);                          // forest masses ~20u across
+    d += (vnoise(x * 0.22 + 40, z * 0.22 + 40) - 0.5) * 0.16; // ragged edges
+    d -= 0.3 * Math.exp(-roadDist(x, z) / 3.5);               // roads run through clearer ground
+    d += 0.16 * Math.exp(-riverDist(z) / 4);                  // riverside woods
+    for (const p of pools) d += 0.12 * Math.exp(-Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r) / 4);
+    if (x > 22 && z > -8) d += 0.07;                          // Emerald Meadow is the wooded zone
+    return d;
+  }
+
+  function blobGeo(r) {
+    // Circle with a wobbly edge so pools don't read as perfect discs
+    const g = new THREE.CircleGeometry(r, 28);
+    const pos = g.attributes.position;
+    const k = [srange(0.1, 0.22), srand() * 6, srange(0.06, 0.14), srand() * 6, srange(0.03, 0.07), srand() * 6];
+    for (let i = 1; i < pos.count; i++) {
+      const a = Math.atan2(pos.getY(i), pos.getX(i));
+      const f = 1 + k[0] * Math.sin(a * 2 + k[1]) + k[2] * Math.sin(a * 3 + k[3]) + k[4] * Math.sin(a * 7 + k[5]);
+      pos.setXY(i, pos.getX(i) * f, pos.getY(i) * f);
+    }
+    return g;
+  }
+
+  function growWilds() {
+    // 1) Water pools sit in "wet" hollows of their own noise, never in a grid
+    const poolMat = new THREE.MeshStandardMaterial({ color: 0x2a9fd6, roughness: 0.12, metalness: 0.3, transparent: true, opacity: 0.9 });
+    for (let gx = -WORLD_HALF; gx < WORLD_HALF; gx += 7) {
+      for (let gz = -WORLD_HALF; gz < WORLD_HALF; gz += 7) {
+        const x = gx + srand() * 7, z = gz + srand() * 7, r = srange(2.0, 3.8);
+        if (fbm(x * 0.045 + 300, z * 0.045 + 300) < 0.6 || srand() < 0.35) continue;
+        if (pools.some(p => Math.hypot(x - p.x, z - p.z) < 14) || !isClear(x, z, r + 2)) continue;
+        const m = new THREE.Mesh(blobGeo(r), poolMat);
+        const sx = srange(0.75, 1.4);
+        m.rotation.x = -Math.PI / 2;
+        m.rotation.z = srand() * Math.PI * 2;
+        m.scale.set(sx, 1 / sx, 1);
+        m.position.set(x, 0.02, z);
+        m.receiveShadow = true;
+        scene.add(m);
+        const ax = r * sx, az = r / sx, rz = m.rotation.z;   // ellipse half-axes; local x points (cos rz, -sin rz)
+        pools.push({ x, z, r: Math.max(ax, az) });
+        // Collision: a row of circles along the long axis covers the stretched pool
+        const long = ax > az ? [Math.cos(rz), -Math.sin(rz)] : [Math.sin(rz), Math.cos(rz)];
+        const reach = Math.abs(ax - az), thin = Math.min(ax, az);
+        for (const t of [-1, 0, 1]) addObstacle(x + long[0] * t * reach, z + long[1] * t * reach, thin * 0.95);
+        // Reeds bunched on one side of the shore
+        const arc = srand() * Math.PI * 2, n = 3 + Math.floor(srand() * 4);
+        for (let i = 0; i < n; i++) {
+          const a = arc + srange(-1.1, 1.1), t = a + rz;
+          const rr = srange(1.1, 1.35) / Math.hypot(Math.cos(t) / ax, Math.sin(t) / az);
+          plantBush(x + Math.cos(a) * rr, z + Math.sin(a) * rr, srange(1.0, 1.6), 1 + 2 * Math.floor(srand() * 3));
+        }
+      }
+    }
+
+    // 2) Trees + edge undergrowth from forest density on a jittered grid
+    const CELL = 2.4;
+    for (let gx = -WORLD_HALF; gx < WORLD_HALF; gx += CELL) {
+      for (let gz = -WORLD_HALF; gz < WORLD_HALF; gz += CELL) {
+        const x = gx + srand() * CELL, z = gz + srand() * CELL;
+        const p = smooth(0.5, 0.68, forestDensity(x, z));
+        const roll = srand();
+        if ((roll < p || roll > 0.993) && isClear(x, z, 0.3)) {   // >0.993: lone trees out in the fields
+          const species = Math.floor(fbm(x * 0.045 + 200, z * 0.045 + 200) * 16 + srand() * 2.5); // neighbours share species
+          const autumn = fbm(x * 0.035 + 500, z * 0.035 + 500) > 0.63 && srand() < 0.75;
+          buildStylizedTree(x, z, 0.8 + 0.35 * p, autumn, species);
+        } else if (p > 0.08 && p < 0.6 && srand() < 0.22 && isClear(x, z, -0.6)) {
+          plantBush(x, z, srange(1.2, 2.1), Math.floor(srand() * 8));
+        }
+      }
+    }
+
+    // 3) Ground paint: leaf litter under woods, worn dirt in clearings / road edges / shores
+    paintGround();
+  }
+
+  function paintGround() {
+    const S = 2048, W = WORLD_HALF * 2, k = S / W;
+    const px = v => (v + WORLD_HALF) * k;
+    const mk = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+    const blob = (ctx, x, z, r, rgb, a) => {
+      const X = px(x), Y = px(z), R = r * k;
+      const g = ctx.createRadialGradient(X, Y, 0, X, Y, R);
+      g.addColorStop(0, `rgba(${rgb},${a})`);
+      g.addColorStop(0.55, `rgba(${rgb},${a * 0.75})`);
+      g.addColorStop(1, `rgba(${rgb},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(X - R, Y - R, R * 2, R * 2);
+    };
+
+    const out = mk(), ctx = out.getContext('2d');
+    const mask = mk(), mctx = mask.getContext('2d');
+    for (let x = -WORLD_HALF; x < WORLD_HALF; x += 1.3) {
+      for (let z = -WORLD_HALF; z < WORLD_HALF; z += 1.3) {
+        if (riverDist(z) < 1.5) continue;
+        const jx = x + srand() * 1.3, jz = z + srand() * 1.3;
+        const f = smooth(0.42, 0.7, forestDensity(jx, jz)) * smooth(WORLD_HALF - 1, WORLD_HALF - 6, Math.max(Math.abs(jx), Math.abs(jz)));
+        if (f > 0.02) blob(ctx, jx, jz, 2.4, '52,62,28', 0.28 * f);           // dark leaf litter
+
+        let w = fbm(jx * 0.11 + 700, jz * 0.11 + 700) - 0.25 * f;              // bare earth in open ground
+        const rd = roadDist(jx, jz);
+        if (rd < 3) w += 0.2 * Math.exp(-rd / 0.9) * vnoise(jx * 0.6, jz * 0.6);   // frayed road edges
+        for (const [cx, cz, r] of CLEARINGS) w += 0.3 * smooth(r * 0.75, r * 0.2, Math.hypot(jx - cx, jz - cz)); // trampled camps
+        for (const p of pools) w += 0.4 * smooth(p.r + 2.2, p.r, Math.hypot(jx - p.x, jz - p.z));       // muddy shores
+        if (w > 0.68) blob(mctx, jx, jz, 1.0 + (w - 0.68) * 6, '255,255,255', Math.min(1, (w - 0.68) * 6));
+      }
+    }
+    // Fill the soft dirt mask with the same dirt texture the roads use
+    const pat = mctx.createPattern(texDirt.image, 'repeat');
+    pat.setTransform(new DOMMatrix().scale(0.37));
+    mctx.globalCompositeOperation = 'source-in';
+    mctx.fillStyle = pat;
+    mctx.fillRect(0, 0, S, S);
+    ctx.drawImage(mask, 0, 0);
+    for (const p of pools) blob(ctx, p.x, p.z, p.r + 0.9, '74,58,36', 0.7);   // wet dark rim right at the water
+
+    const tex = new THREE.CanvasTexture(out);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const decal = new THREE.Mesh(
+      new THREE.PlaneGeometry(W, W),
+      new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 1 })
+    );
+    decal.rotation.x = -Math.PI / 2;
+    decal.position.y = 0.01;   // above grass, below roads/floors (0.03+)
+    decal.receiveShadow = true;
+    scene.add(decal);
   }
 
   // --- Sunhaven Citadel — axial plaza town ---
@@ -1653,51 +1827,10 @@
       scene.add(wm);
       addObstacle(26, 58, 2.5);
     }
-
-    // 8) Tree frame OUTSIDE walls — allees along road axes only
-    // East road (town → meadow) both sides
-    plantAllee(20, 40, 36, 40, 4, 0.95, 4.5, 'x');
-    plantAllee(20, 40, 36, 40, 4, 0.95, -4.5, 'x');
-    // West road toward ruins
-    plantAllee(-20, 40, -36, 40, 4, 0.95, 4.5, 'x');
-    plantAllee(-20, 40, -36, 40, 4, 0.95, -4.5, 'x');
-    // North road toward wilds
-    plantAllee(0, 20, 0, 6, 3, 1.0, 4.2, 'z');
-    plantAllee(0, 20, 0, 6, 3, 1.0, -4.2, 'z');
-    // Soft corners outside towers (1 each)
-    [[-22, 22], [22, 22], [-22, 58], [22, 52]].forEach(([x, z], i) => {
-      buildStylizedTree(x, z, 1.0, i === 1, i + 20, i);
-    });
   }
 
   // --- Emerald Meadow — clearings + grove belts ---
   function buildEmeraldMeadow() {
-    // Road corridor from east gate must stay open
-    const onRoad = (x, z) => (x >= 17 && x <= 38 && Math.abs(z - 40) < 4.0);
-
-    // North grove (behind camp A) — arc opening toward road/camp
-    const groveN = [
-      [42, 54], [48, 56], [54, 54], [58, 50], [56, 46], [50, 48], [44, 50]
-    ];
-    groveN.forEach(([x, z], i) => {
-      if (onRoad(x, z)) return;
-      buildStylizedTree(x, z, 1.0, i % 4 === 0, i, i * 0.4);
-    });
-
-    // South grove (behind camp B)
-    const groveS = [
-      [42, 12], [48, 8], [54, 10], [58, 16], [54, 22], [48, 20], [42, 16]
-    ];
-    groveS.forEach(([x, z], i) => {
-      if (onRoad(x, z)) return;
-      buildStylizedTree(x, z, 0.95, false, i + 8, i * 0.5);
-    });
-
-    // Far east backdrop belt (parallax depth)
-    for (let i = 0; i < 5; i++) {
-      buildStylizedTree(62, 18 + i * 7, 1.1, i % 2 === 0, i + 16, i);
-    }
-
     // Camps in clearings — same recipe, mirrored composition
     const camps = [
       { x: 46, z: 40, rot: Math.PI },      // north camp, open to west/road
@@ -1736,7 +1869,6 @@
     const ruinStone = new THREE.MeshStandardMaterial({ map: texStone, color: 0x94a3b8, roughness: 0.88 });
     const cx = -42, cz = 18;
     const pillarR = 12;
-    const treeR = 21;
 
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
@@ -1767,14 +1899,6 @@
     animatedProps.push({ mesh: crystal, kind: 'float', baseY: 6.6, phase: 1.0 });
     addObstacle(cx, cz, 1.2);
 
-    // Trees only on outer arc — leave east approach (toward town) open
-    for (let i = 0; i < 9; i++) {
-      const ang = -Math.PI * 0.15 + (i / 8) * Math.PI * 1.3; // west-heavy arc
-      const x = cx + Math.cos(ang) * treeR;
-      const z = cz + Math.sin(ang) * treeR;
-      if (x > -30) continue;
-      buildStylizedTree(x, z, 1.05, i % 5 === 0, i + 30, ang);
-    }
     [[-54, 26], [-55, 10], [-48, 32]].forEach(([x, z], i) => plantRock(x, z, 2.8, i, i * 0.4));
 
     [[-34, 22], [-50, 22], [-48, 10], [-34, 12]].forEach(([nx, nz]) => spawnResourceNode('rune', nx, nz));
@@ -3850,6 +3974,8 @@
     buildWhisperingRuins();
     buildIroncragMines();
     buildWyvernSanctum();
+    growWilds();
+    window.__dbg = { scene, renderer, camera }; // TEMP-DEBUG
     buildPlayerMesh();
     populateFrontierEnemies();
     if (window.lucide) lucide.createIcons();
