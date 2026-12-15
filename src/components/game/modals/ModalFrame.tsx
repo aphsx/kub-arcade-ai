@@ -8,8 +8,10 @@ interface ModalFrameProps {
   title: string
   subtitle: string
   icon: ReactNode
+  /** Fixed width cap (dialog is still `w-[calc(100vw-1.5rem)]`). */
   maxWidthClass?: string
-  maxHeightClass?: string
+  /** Fixed panel height — content scrolls inside; does not grow with items. */
+  heightClass?: string
   children: ReactNode
   dialogRef?: RefObject<HTMLDialogElement | null>
   /** Return true to prevent native Escape dismissal (e.g. during an active drag). */
@@ -23,7 +25,7 @@ export function ModalFrame({
   subtitle,
   icon,
   maxWidthClass = 'max-w-3xl',
-  maxHeightClass = 'max-h-[82vh]',
+  heightClass = 'h-[min(82vh,calc(100dvh-1.5rem))]',
   children,
   dialogRef: externalRef,
   shouldPreventCancel,
@@ -95,21 +97,23 @@ export function ModalFrame({
         onClose()
       }}
     >
-      <div className={`rpg-window fade-up w-full ${maxHeightClass} flex flex-col overflow-hidden`}>
-        <div className="flex items-center justify-between px-3.5 py-2 border-b border-[#b89862]/30 bg-[#14110e]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-sm border border-[#b89862]/45 bg-[#221c15] flex items-center justify-center shrink-0">
+      <div
+        className={`rpg-window fade-up flex w-full ${heightClass} flex-col overflow-hidden`}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-[#b89862]/30 bg-[#14110e] px-3.5 py-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-[#b89862]/45 bg-[#221c15]">
               {icon}
             </div>
             <div className="min-w-0">
               <h1
                 id={titleId}
-                className="font-display text-xs sm:text-sm font-bold tracking-[0.12em] text-[#f2dfb8] uppercase truncate"
+                className="font-display truncate text-xs font-bold uppercase tracking-[0.12em] text-[#f2dfb8] sm:text-sm"
               >
                 {title}
               </h1>
               {subtitle ? (
-                <p className="text-[10px] text-[#9e9384] truncate">{subtitle}</p>
+                <p className="truncate text-[10px] text-[#9e9384]">{subtitle}</p>
               ) : null}
             </div>
           </div>
@@ -117,12 +121,12 @@ export function ModalFrame({
             type="button"
             onClick={onClose}
             aria-label={`Close ${title}`}
-            className="rpg-btn-iron px-2 py-0.5 text-[10px] font-mono-code shrink-0"
+            className="rpg-btn-iron shrink-0 px-2 py-0.5 font-mono-code text-[10px]"
           >
             ESC
           </button>
         </div>
-        {children}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
       </div>
     </dialog>
   )

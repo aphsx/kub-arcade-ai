@@ -79,9 +79,9 @@ export function AtlasModal({
       subtitle="คลิกที่หมุดดินแดนบนแผนที่เพื่อดูรายละเอียดหรือวาร์ปเดินทางทันที"
       icon={<Compass className="h-4 w-4 text-[#cfa969]" />}
       maxWidthClass="max-w-4xl"
-      maxHeightClass="max-h-[88vh]"
+      heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
     >
-      <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 min-h-[480px]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
         {/* Left: Interactive Parchment World Map */}
         <div className="lg:col-span-7 p-4 bg-[#14110e] flex flex-col gap-2.5 border-b lg:border-b-0 lg:border-r border-[#b89862]/20">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">

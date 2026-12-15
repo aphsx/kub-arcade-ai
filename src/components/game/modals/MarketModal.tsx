@@ -275,7 +275,7 @@ export function MarketModal({
       subtitle={`${snapshot.kub.toFixed(1)} KUB · ค่าธรรมเนียม 2%`}
       icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
       maxWidthClass="max-w-[26rem]"
-      maxHeightClass="max-h-[68vh]"
+      heightClass="h-[min(68vh,calc(100dvh-1.5rem))]"
     >
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left nav */}

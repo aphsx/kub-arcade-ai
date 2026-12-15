@@ -561,10 +561,10 @@ export function InventoryModal({
       subtitle="ลากจัดของ · [R] หมุน"
       icon={<Backpack className="h-3.5 w-3.5 text-[#8ecae6]" />}
       maxWidthClass="max-w-3xl"
-      maxHeightClass="max-h-[78vh]"
+      heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >
-      <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#b89862]/20">
+      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[#b89862]/20 overflow-y-auto md:grid-cols-12 md:divide-x md:divide-y-0">
         {/* Left Pane: 3D Paperdoll + Stats */}
         <div className="md:col-span-5 p-3 space-y-2.5 bg-[#161310] flex flex-col">
           <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#b89862]/20">

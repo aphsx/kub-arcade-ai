@@ -44,9 +44,9 @@ export function ForgeModal({ open, snapshot, onClose, onEnhance, onCraft }: Forg
       subtitle="ตีบวกอาวุธด้วยวัตถุดิบ Soulbound หรือหลอมอาวุธ Tradable สำหรับตลาด KUB"
       icon={<Hammer className="h-4 w-4 text-[#d8a263]" />}
       maxWidthClass="max-w-4xl"
-      maxHeightClass="max-h-[86vh]"
+      heightClass="h-[min(86vh,calc(100dvh-1.5rem))]"
     >
-      <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-[#b89862]/20">
+      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[#b89862]/20 overflow-y-auto md:grid-cols-12 md:divide-x md:divide-y-0">
         {/* Left Pane: Enhancement & Materials */}
         <div className="md:col-span-5 p-4 space-y-4 bg-[#161310]">
           <div className="space-y-2.5">
