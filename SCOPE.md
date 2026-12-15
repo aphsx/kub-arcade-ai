@@ -24,6 +24,8 @@
 
 ## Change log
 
+- 2026-12-15: Phase 2 contracts live on KUB Mainnet (96) — VerdantRelicNFT `0x6e0044EBfE54A948629CCFd9d4467570AC54EB26`, VerdantMarketplace `0xD74Fae0dCEb449Fa5D014CFf17b747E9bf3cA30F`; Vercel env set to `mainnet`
+
 - 2026-12-15: Merged `origin/thep-dev` (`bad3d9b`: Solana Passport + Verdant NFT/Marketplace contracts + USDT Boss Seal); resolved `MarketModal.tsx` conflict; added micro-pricing (`0.0000001 KUB` / `0.000001 USDT`) & KUB/USDT P2P direct settlement
 - 2026-12-15: Wallet-as-Identity + Free Farming + Open P2P Market (Sell Listings + Buy Orders)
 - 2026-12-15: Phase 1 KUB Chain (`96`) wallet, Multicall3, legacy tx, KUBLERX swap, Next.js App Router refactor
