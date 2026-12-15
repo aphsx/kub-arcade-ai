@@ -1633,18 +1633,70 @@
           for (let i = 0; i < names.length; i++) if (by[names[i]]) return by[names[i]];
           return null;
         };
+        const shootBow = pick('Ranged_Bow_Release', 'Ranged_Bow_Release_Up', 'Ranged_2H_Shoot', 'Ranged_1H_Shoot');
+        const meleeBlade = pick('Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Slice_Horizontal', 'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Stab');
         return {
-          idle: pick('Idle_A', 'Idle_B', 'Ranged_Bow_Idle', 'Melee_Unarmed_Idle'),
+          idle: pick('Idle_A', 'Idle_B', 'Melee_Unarmed_Idle'),
+          idle_bow: pick('Ranged_Bow_Idle', 'Idle_A', 'Idle_B'),
+          idle_2h: pick('Melee_2H_Idle', 'Idle_A', 'Idle_B'),
           walk: pick('Walking_A', 'Walking_B', 'Walking_C'),
           sprint: pick('Running_A', 'Running_B'),
           dash: pick('Jump_Full_Short', 'Jump_Start', 'Jump_Full_Long'),
-          shoot: pick('Ranged_Bow_Release', 'Ranged_Bow_Release_Up', 'Ranged_2H_Shoot', 'Ranged_1H_Shoot'),
+          // Weapon-specific attacks (player uses these via getWeaponCombatProfile)
+          shoot_bow: shootBow,
+          shoot_magic: pick('Ranged_Magic_Shoot', 'Ranged_Magic_Spellcasting', 'Ranged_Magic_Raise', 'Ranged_1H_Shoot'),
+          melee_blade: meleeBlade,
+          melee_stab: pick('Melee_1H_Attack_Stab', 'Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop'),
+          melee_axe: pick('Melee_2H_Attack_Chop', 'Melee_2H_Attack_Slice', 'Melee_2H_Attack_Spin', 'Melee_1H_Attack_Chop'),
+          melee_unarmed: pick('Melee_Unarmed_Attack_Punch_A', 'Melee_Unarmed_Attack_Kick', 'Melee_1H_Attack_Chop'),
+          // Legacy aliases (enemies / fallbacks)
+          shoot: shootBow,
           aim: pick('Ranged_Bow_Aiming_Idle', 'Ranged_Bow_Draw', 'Ranged_2H_Aiming', 'Ranged_1H_Aiming'),
-          melee: pick('Melee_1H_Attack_Slice_Diagonal', 'Melee_1H_Attack_Chop', 'Melee_1H_Attack_Stab', 'Melee_2H_Attack_Slice'),
+          melee: meleeBlade,
           hit: pick('Hit_A', 'Hit_B', 'Melee_Block_Hit'),
           death: pick('Death_A', 'Death_B'),
           interact: pick('Interact', 'Use_Item', 'PickUp')
         };
+      }
+
+      function getEquippedWeaponModel() {
+        const w = (state.equipment && state.equipment.weapon) || state.equipped;
+        if (!w || w.uid === 'unarmed' || !w.weaponModel) return null;
+        return w.weaponModel;
+      }
+
+      /** Combat + idle aliases keyed off equipped weaponModel (bow/blade/axe/staff). */
+      function getWeaponCombatProfile() {
+        const model = getEquippedWeaponModel();
+        if (model === 'bow') {
+          return { mode: 'ranged', attack: 'shoot_bow', attackLock: 0.34, idle: 'idle_bow', rangedFallback: false };
+        }
+        if (model === 'staff') {
+          return { mode: 'ranged', attack: 'shoot_magic', attackLock: 0.44, idle: 'idle', rangedFallback: false };
+        }
+        if (model === 'axe') {
+          return { mode: 'melee', attack: 'melee_axe', attackLock: 0.52, idle: 'idle_2h', rangedFallback: true };
+        }
+        if (model === 'blade') {
+          const w = (state.equipment && state.equipment.weapon) || state.equipped;
+          const isDagger = !!(w && /dagger|knife/i.test(String(w.templateId || '') + ' ' + String(w.name || '')));
+          return {
+            mode: 'melee',
+            attack: isDagger ? 'melee_stab' : 'melee_blade',
+            attackLock: isDagger ? 0.34 : 0.42,
+            idle: 'idle',
+            rangedFallback: true
+          };
+        }
+        return { mode: 'melee', attack: 'melee_unarmed', attackLock: 0.36, idle: 'idle', rangedFallback: false };
+      }
+
+      function getProjectileStyleForWeapon(weaponModel, cls) {
+        if (weaponModel === 'bow') return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' };
+        if (weaponModel === 'staff') return { color: 0xc084fc, speed: 27, size: 0.44, shape: 'orb' };
+        if (weaponModel === 'axe') return { color: 0xf97316, speed: 22, size: 0.58, shape: 'axe' };
+        if (weaponModel === 'blade') return { color: 0x60a5fa, speed: 24, size: 0.55, shape: 'slash' };
+        return (cls && cls.projectileStyle) || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' };
       }
 
       function bindSharedAnims(mixer, targetRoot) {
@@ -2588,7 +2640,8 @@
 
       function setPlayerAnim(name, opts) {
         if (!playerAnim) return;
-        if (name === 'idle' && (playerAnim.current() === 'walk' || playerAnim.current() === 'sprint')) {
+        const isIdle = name === 'idle' || name === 'idle_bow' || name === 'idle_2h';
+        if (isIdle && (playerAnim.current() === 'walk' || playerAnim.current() === 'sprint')) {
           if (playerAnimIdleDelay < 0.14 && !(opts && opts.force)) return;
         }
         if (playerAnim.play(name, opts)) playerAnimIdleDelay = 0;
@@ -2628,7 +2681,7 @@
           playerMixer = new THREE.AnimationMixer(model);
           playerActions = bindSharedAnims(playerMixer, model);
           playerAnim = makeAnimController(playerMixer, playerActions);
-          setPlayerAnim('idle', { force: true });
+          setPlayerAnim(getWeaponCombatProfile().idle, { force: true });
         } else {
           // Fallback primitives if chars failed to load
           const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
@@ -2654,6 +2707,12 @@
         if (state.hp > state.maxHp) state.hp = state.maxHp;
         if (playerModelRoot && CAT) {
           CAT.applyEquipmentToCharacter(playerModelRoot, state.classId, state.equipment, cloneWeaponModel);
+        }
+        if (playerAnim && !playerAnim.locked() && !state.dying) {
+          const idleName = getWeaponCombatProfile().idle;
+          if (playerAnim.current() === 'idle' || playerAnim.current() === 'idle_bow' || playerAnim.current() === 'idle_2h') {
+            setPlayerAnim(idleName, { force: true });
+          }
         }
         if (invPreview3D) {
           invPreview3D.updateEquipment(state.equipment, cloneWeaponModel);
@@ -2943,29 +3002,19 @@
         else if (e.type === 'wyvern') updateHUD();
       }
 
-      function meleeStrike() {
+      function meleeStrike(profile) {
+        const combat = profile || getWeaponCombatProfile();
         // Only the foe in front of the swing — never snap-turn to hit behind
         const e = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
-        setPlayerAnim('melee', { force: true, loop: false, lock: 0.42 });
+        setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock });
         playSfx('shoot');
         if (e) applyHitToEnemy(e, 1.15);
       }
 
-      function fireArrow() {
-        // Close + facing target → melee. Close but facing away → still shoot where you aim.
-        const front = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
-        if (front) {
-          meleeStrike();
-          return;
-        }
-
-        setPlayerAnim('shoot', { force: true, loop: false, lock: 0.32 });
+      function spawnWeaponProjectiles(pStyle, w) {
         const dx = aimPoint.x - playerGroup.position.x;
         const dz = aimPoint.z - playerGroup.position.z;
         const baseAngle = Math.atan2(dx, dz);
-        const w = (state.equipment && state.equipment.weapon) || state.equipped;
-        const cls = (CAT && CAT.CLASSES[state.classId]) || null;
-        const pStyle = (cls && cls.projectileStyle) || { color: 0xfef08a, speed: 34, size: 1, shape: 'arrow' };
         const count = (w && w.multishot) || 1;
         const spread = count > 1 ? 0.16 : 0;
         const color = (w && w.rarity === 'mythic') ? 0xf59e0b
@@ -3002,12 +3051,36 @@
             mesh: proj,
             vx: Math.sin(ang) * spd,
             vz: Math.cos(ang) * spd,
-            life: pStyle.shape === 'slash' ? 0.55 : 0.95,
+            life: pStyle.shape === 'slash' || pStyle.shape === 'axe' ? 0.55 : 0.95,
             ax: Math.sin(ang),
             az: Math.cos(ang)
           });
         }
         playSfx('shoot');
+      }
+
+      function fireArrow() {
+        const combat = getWeaponCombatProfile();
+        const weaponModel = getEquippedWeaponModel();
+        const w = (state.equipment && state.equipment.weapon) || state.equipped;
+        const cls = (CAT && CAT.CLASSES[state.classId]) || null;
+        const pStyle = getProjectileStyleForWeapon(weaponModel, cls);
+        const front = nearestLivingEnemy(MELEE_RANGE, MELEE_DOT);
+
+        // Melee weapons (blade/axe/fists): swing when in range; optional ranged wave when far
+        if (combat.mode === 'melee') {
+          if (front || !combat.rangedFallback) {
+            meleeStrike(combat);
+            return;
+          }
+          setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock });
+          spawnWeaponProjectiles(pStyle, w);
+          return;
+        }
+
+        // Ranged weapons (bow/staff): always use that weapon's attack anim — never force sword melee
+        setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock });
+        spawnWeaponProjectiles(pStyle, w);
       }
 
       function gainXp(amount) {
@@ -4854,7 +4927,7 @@
             }
           } else if (!state.dying) {
             playerAnimIdleDelay += dt;
-            setPlayerAnim('idle');
+            setPlayerAnim(getWeaponCombatProfile().idle);
             if (!playerAnim && playerLegL && playerLegR) {
               playerLegL.rotation.x *= 0.85;
               playerLegR.rotation.x *= 0.85;
@@ -5139,7 +5212,7 @@
             state.dying = false;
             playerGroup.position.set(0, 0, 42);
             snapCamFollow();
-            setPlayerAnim('idle', { force: true });
+            setPlayerAnim(getWeaponCombatProfile().idle, { force: true });
             updateHUD();
           }, 1300);
         }
