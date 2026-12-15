@@ -3,6 +3,7 @@ import { makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader
 import { makeUid } from '@/game/data/catalog'
 import type {
   EnemyEntity,
+  EnemyRole,
   EnemyType,
   ResourceKind,
   ResourceNode,
@@ -13,6 +14,7 @@ export const ENEMY_CONFIGS: Record<
   EnemyType,
   {
     name: string
+    role: EnemyRole
     hp: number
     dmg: number
     speed: number
@@ -20,75 +22,116 @@ export const ENEMY_CONFIGS: Record<
     gold: number
     r: number
     range: number
+    preferredRange: number
     vision: number
     leash: number
     patrolR: number
+    windup: number
+    atkInterval: number
+    poise: number
+    flying: boolean
+    specialCd: number
   }
 > = {
   goblin: {
     name: 'Goblin Scout',
+    role: 'skirmisher',
     hp: 65,
     dmg: 9,
-    speed: 5.0,
+    speed: 5.2,
     xp: 32,
     gold: 18,
-    r: 0.9,
-    range: 2.15,
+    r: 0.72,
+    range: 2.0,
+    preferredRange: 0,
     vision: 12.5,
     leash: 22,
     patrolR: 3.6,
+    windup: 0.28,
+    atkInterval: 1.05,
+    poise: 0.1,
+    flying: false,
+    specialCd: 99,
   },
   chieftain: {
     name: 'Goblin Chieftain',
-    hp: 220,
+    role: 'bruiser',
+    hp: 230,
     dmg: 16,
     speed: 4.5,
     xp: 95,
     gold: 55,
-    r: 1.35,
-    range: 2.55,
+    r: 1.1,
+    range: 2.65,
+    preferredRange: 0,
     vision: 14.5,
-    leash: 26,
-    patrolR: 4.2,
+    leash: 25,
+    patrolR: 4.0,
+    windup: 0.42,
+    atkInterval: 1.35,
+    poise: 0.55,
+    flying: false,
+    specialCd: 5.5,
   },
   moss_golem: {
     name: 'Moss Golem',
-    hp: 155,
-    dmg: 15,
-    speed: 3.6,
+    role: 'caster',
+    hp: 150,
+    dmg: 14,
+    speed: 3.5,
     xp: 68,
     gold: 34,
-    r: 1.35,
-    range: 2.45,
-    vision: 13.5,
-    leash: 20,
-    patrolR: 4.0,
+    r: 1.1,
+    range: 12.0,
+    preferredRange: 8.5,
+    vision: 15.0,
+    leash: 24,
+    patrolR: 3.8,
+    windup: 0.46,
+    atkInterval: 1.65,
+    poise: 0.4,
+    flying: false,
+    specialCd: 6.5,
   },
   stone_golem: {
     name: 'Ironcrag Golem',
-    hp: 250,
+    role: 'bruiser',
+    hp: 265,
     dmg: 22,
-    speed: 3.4,
+    speed: 3.25,
     xp: 105,
     gold: 52,
-    r: 1.45,
-    range: 2.65,
-    vision: 14,
+    r: 1.25,
+    range: 2.85,
+    preferredRange: 0,
+    vision: 14.0,
     leash: 22,
-    patrolR: 3.8,
+    patrolR: 3.6,
+    windup: 0.56,
+    atkInterval: 1.7,
+    poise: 0.85,
+    flying: false,
+    specialCd: 6.2,
   },
   wyvern: {
     name: 'ELDER WYVERN',
-    hp: 1050,
+    role: 'boss',
+    hp: 1150,
     dmg: 30,
-    speed: 5.6,
+    speed: 5.8,
     xp: 420,
     gold: 220,
-    r: 4.8,
-    range: 5.6,
-    vision: 32,
-    leash: 48,
-    patrolR: 10,
+    r: 3.4,
+    range: 5.2,
+    preferredRange: 0,
+    vision: 30,
+    leash: 32,
+    patrolR: 7.5,
+    windup: 0.52,
+    atkInterval: 1.45,
+    poise: 1.0,
+    flying: true,
+    specialCd: 4.2,
   },
 }
 
@@ -314,22 +357,31 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
   }
 
   if (type !== 'wyvern') {
+    const barGroup = new THREE.Group()
+    barGroup.name = 'hpBarGroup'
+    barGroup.position.y = type === 'chieftain' ? 3.15 : type.includes('golem') ? 3.35 : 2.55
+
     const barBg = new THREE.Mesh(
       new THREE.PlaneGeometry(1.5, 0.2),
       new THREE.MeshBasicMaterial({ color: 0x09090b, side: THREE.DoubleSide }),
     )
-    barBg.position.y = type === 'chieftain' ? 3.1 : type.includes('golem') ? 3.3 : 2.55
-    barBg.rotation.x = -0.7
-    g.add(barBg)
+    barBg.rotation.x = -0.65
+    barGroup.add(barBg)
 
+    const fillGeo = new THREE.PlaneGeometry(1.42, 0.14)
+    fillGeo.translate(0.71, 0, 0)
+    const fillColor =
+      type === 'chieftain' ? 0xf59e0b : type === 'moss_golem' ? 0x22d3ee : 0xef4444
     const barFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.42, 0.14),
-      new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide }),
+      fillGeo,
+      new THREE.MeshBasicMaterial({ color: fillColor, side: THREE.DoubleSide }),
     )
-    barFill.position.set(0, barBg.position.y, 0.02)
-    barFill.rotation.x = -0.7
+    barFill.position.set(-0.71, 0, 0.02)
+    barFill.rotation.x = -0.65
     barFill.name = 'hpFill'
-    g.add(barFill)
+    barGroup.add(barFill)
+
+    g.add(barGroup)
   }
 
   return g
@@ -343,6 +395,7 @@ export function createEnemyEntity(
   z: number,
   homeX?: number,
   homeZ?: number,
+  isEvent = false,
 ): EnemyEntity {
   const cfg = ENEMY_CONFIGS[type]
   const mesh = createEnemyMesh(type, assets)
@@ -353,6 +406,7 @@ export function createEnemyEntity(
   return {
     id: makeUid('mob'),
     type,
+    role: cfg.role,
     name: cfg.name,
     x,
     z,
@@ -366,15 +420,26 @@ export function createEnemyEntity(
     gold: cfg.gold,
     r: cfg.r,
     range: cfg.range,
+    preferredRange: cfg.preferredRange,
     vision: cfg.vision,
     leash: cfg.leash,
     patrolR: cfg.patrolR,
+    windup: cfg.windup,
+    atkInterval: cfg.atkInterval,
+    poise: cfg.poise,
+    flying: cfg.flying,
     aiState: 'patrol',
     patrolTx: x,
     patrolTz: z,
     think: 0.4 + Math.random() * 1.2,
-    atkCd: 0.8,
-    specialCd: 3.5,
+    atkCd: 0.5,
+    specialCd: cfg.specialCd * (0.65 + Math.random() * 0.35),
+    recoverTimer: 0,
+    pendingAtk: null,
+    kbX: 0,
+    kbZ: 0,
+    phase: 1,
+    isEvent,
     mesh,
   }
 }

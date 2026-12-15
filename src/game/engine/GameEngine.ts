@@ -81,12 +81,14 @@ import type {
   ProjectileEntity,
   ProjectileStyle,
   QuestCounts,
+  Rarity,
   ResourceKind,
   ResourceNode,
   RiverPoint,
   StatKey,
   TreasureChest,
   WeaponModelKey,
+  WorldDropEntity,
   WorldLabelEntry,
   WorldObstacle,
 } from '@/game/types'
@@ -114,10 +116,10 @@ export interface PreviewHelpers {
 
 const CAM_ZOOM_MIN = 5.5
 const CAM_ZOOM_MAX = 40
-const SHOOT_HIT_DOT = 0.15
 const MOVE_WALK_MULT = 0.48
 const MOVE_RUN_MULT = 1.05
 const MOVE_DASH_MULT = 2.4
+const PLAYER_RADIUS = 0.65
 /** World units/sec where walk/run clips look correct at timeScale 1 */
 const WALK_CYCLE_SPD = 6.2
 const RUN_CYCLE_SPD = 12.8
@@ -150,6 +152,11 @@ export class GameEngine {
   private readonly mouseNDC = new THREE.Vector2(0, 0)
   private readonly aimPoint = new THREE.Vector3(0, 0, 38)
   private readonly camFollow = new THREE.Vector3(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+  private readonly enemyPosScratch = new THREE.Vector3()
+  private dashDirX = 0
+  private dashDirZ = 1
+  private playerKbX = 0
+  private playerKbZ = 0
   private camZoom = 11
   private camFollowReady = false
 
@@ -163,6 +170,14 @@ export class GameEngine {
   private readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
   private readonly aoeWarnings: AoeWarning[] = []
   private readonly particles: ParticleEntity[] = []
+  private readonly worldDrops: WorldDropEntity[] = []
+  private readonly enemyFlashTimers = new Map<string, number>()
+
+  private camShake = 0
+  private killStreak = 0
+  private killStreakTimer = 0
+  private combatIdleTimer = 0
+  private perfectDodgeBuff = 0
 
   private readonly playerGroup = new THREE.Group()
   private playerModelRoot: THREE.Object3D | null = null
@@ -537,8 +552,9 @@ export class GameEngine {
     z: number,
     homeX?: number,
     homeZ?: number,
+    isEvent = false,
   ): EnemyEntity {
-    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ)
+    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ, isEvent)
     this.enemies.push(e)
     if (type === 'wyvern') this.state.bossActive = e
     return e
@@ -981,9 +997,26 @@ export class GameEngine {
     if (this.state.dashCd > 0 || this.state.paused || !this.state.started || this.state.dying) {
       return
     }
+    // Lock dash vector: current movement keys if held, else facing direction
+    let mx = 0
+    let mz = 0
+    if (this.keys['w'] || this.keys['arrowup']) mz -= 1
+    if (this.keys['s'] || this.keys['arrowdown']) mz += 1
+    if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
+    if (this.keys['d'] || this.keys['arrowright']) mx += 1
+    const len = Math.hypot(mx, mz)
+    if (len > 0.01) {
+      this.dashDirX = mx / len
+      this.dashDirZ = mz / len
+    } else {
+      const yaw = this.playerGroup.rotation.y
+      this.dashDirX = Math.sin(yaw)
+      this.dashDirZ = Math.cos(yaw)
+    }
+
     this.state.dashCd = this.state.dashMaxCd
     this.state.dashTime = 0.18
-    this.state.invuln = 0.35
+    this.state.invuln = 0.36
     this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
     this.audio.play('dash')
     this.spawnParticles(this.playerGroup.position.x, 0.8, this.playerGroup.position.z, 0xfef08a, 8)
@@ -1715,9 +1748,157 @@ export class GameEngine {
     return new THREE.Vector3(e.x + Math.sin(yaw) * 3.2, 4.2, e.z + Math.cos(yaw) * 3.2)
   }
 
+  private disposeObject3D(obj: THREE.Object3D): void {
+    this.scene.remove(obj)
+    obj.traverse((child) => {
+      const m = child as THREE.Mesh
+      if (m.geometry) m.geometry.dispose()
+      if (m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material]
+        mats.forEach((mat) => mat.dispose())
+      }
+    })
+  }
+
+  private clearEnemyPendingAttack(e: EnemyEntity): void {
+    if (e.pendingAtk?.telegraph) {
+      this.disposeObject3D(e.pendingAtk.telegraph)
+    }
+    e.pendingAtk = null
+  }
+
+  private alertNearbyAllies(source: EnemyEntity, radius = 9.5): void {
+    for (const ally of this.enemies) {
+      if (ally === source || ally.dead || ally.aiState !== 'patrol') continue
+      if (Math.hypot(ally.x - source.x, ally.z - source.z) <= radius) {
+        ally.aiState = 'chase'
+      }
+    }
+  }
+
+  private spawnGroundRingAoe(opts: {
+    x: number
+    z: number
+    r: number
+    timer: number
+    dmg: number
+    color: number
+    fxColor?: number
+    knockback?: number
+    hitLabel?: string
+    sourceId?: string
+  }): void {
+    const group = new THREE.Group()
+    group.position.set(opts.x, 0.08, opts.z)
+
+    const border = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(0.2, opts.r - 0.22), opts.r, 32),
+      new THREE.MeshBasicMaterial({
+        color: opts.color,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    border.rotation.x = -Math.PI / 2
+    group.add(border)
+
+    const fill = new THREE.Mesh(
+      new THREE.CircleGeometry(opts.r, 32),
+      new THREE.MeshBasicMaterial({
+        color: opts.color,
+        transparent: true,
+        opacity: 0.26,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    fill.rotation.x = -Math.PI / 2
+    fill.scale.setScalar(0.05)
+    group.add(fill)
+
+    this.scene.add(group)
+    this.aoeWarnings.push({
+      x: opts.x,
+      z: opts.z,
+      r: opts.r,
+      timer: opts.timer,
+      maxTimer: opts.timer,
+      dmg: opts.dmg,
+      mesh: group,
+      fillMesh: fill,
+      kind: 'ring',
+      knockback: opts.knockback,
+      hitLabel: opts.hitLabel,
+      fxColor: opts.fxColor ?? opts.color,
+      sourceId: opts.sourceId,
+    })
+  }
+
+  private spawnEnemyMeleeTelegraph(
+    e: EnemyEntity,
+    range: number,
+    arcAngle: number,
+    colorHex: number,
+  ): THREE.Mesh {
+    const outerR = Math.max(1.2, range)
+    const innerR = Math.max(0.3, e.r * 0.45)
+    const geo = new THREE.RingGeometry(innerR, outerR, 18, 1, -arcAngle / 2, arcAngle)
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(e.x, 0.09, e.z)
+    mesh.rotation.order = 'YXZ'
+    mesh.rotation.y = e.mesh.rotation.y - Math.PI / 2
+    mesh.rotation.x = -Math.PI / 2
+    this.scene.add(mesh)
+    return mesh
+  }
+
+  private spawnEnemyProjectile(
+    e: EnemyEntity,
+    dirX: number,
+    dirZ: number,
+    speed: number,
+    dmg: number,
+    color: number,
+    radius = 0.42,
+  ): void {
+    const len = Math.hypot(dirX, dirZ) || 1
+    const nx = dirX / len
+    const nz = dirZ / len
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(radius, 10, 10),
+      new THREE.MeshBasicMaterial({ color }),
+    )
+    const spawnDist = e.r + 0.5
+    orb.position.set(e.x + nx * spawnDist, 1.45, e.z + nz * spawnDist)
+    this.scene.add(orb)
+    this.projectiles.push({
+      mesh: orb,
+      vx: nx * speed,
+      vz: nz * speed,
+      life: 1.85,
+      ax: nx,
+      az: nz,
+      owner: 'enemy',
+      dmg,
+      radius,
+      color,
+    })
+    this.audio.play('shoot')
+  }
+
   private startWyvernFireBreath(e: EnemyEntity): void {
     const eAnim = e.mesh.userData.anim as AnimController | undefined
-    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: 1.05 })
+    const castTime = e.phase === 2 ? 0.92 : 1.05
+    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime + 0.2 })
     this.audio.play('boss')
 
     const px = this.playerGroup.position.x
@@ -1727,17 +1908,22 @@ export class GameEngine {
     const len = Math.hypot(dx, dz) || 1
     const dirX = dx / len
     const dirZ = dz / len
-    const breathLen = Math.min(18, Math.max(10, len + 2))
-    const midX = e.x + dirX * (breathLen * 0.55)
-    const midZ = e.z + dirZ * (breathLen * 0.55)
+    e.mesh.rotation.y = Math.atan2(dirX, dirZ)
 
-    // Tip near mouth, wide end toward player
+    // Start cone from front of dragon mouth, not body center
+    const startOffset = e.r * 0.65
+    const startX = e.x + dirX * startOffset
+    const startZ = e.z + dirZ * startOffset
+    const breathLen = Math.min(16, Math.max(9.5, len - startOffset + 3.0))
+    const midX = startX + dirX * (breathLen * 0.5)
+    const midZ = startZ + dirZ * (breathLen * 0.5)
+
     const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(3.8, breathLen, 18, 1, true),
+      new THREE.ConeGeometry(3.6, breathLen, 18, 1, true),
       new THREE.MeshBasicMaterial({
         color: 0xf97316,
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.28,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -1748,7 +1934,7 @@ export class GameEngine {
       new THREE.Vector3(-dirX, 0, -dirZ).normalize(),
     )
     cone.quaternion.copy(quat)
-    cone.position.set(e.x + dirX * (breathLen * 0.5), 1.5, e.z + dirZ * (breathLen * 0.5))
+    cone.position.set(midX, 1.35, midZ)
     this.scene.add(cone)
 
     const mouth = this.getWyvernMouthWorld(e)
@@ -1757,20 +1943,114 @@ export class GameEngine {
     this.aoeWarnings.push({
       x: midX,
       z: midZ,
-      r: 4.2,
-      timer: 1.05,
-      maxTimer: 1.05,
-      dmg: 38,
+      r: 3.6,
+      timer: castTime,
+      maxTimer: castTime,
+      dmg: Math.round(e.dmg * 1.35),
       mesh: cone,
       kind: 'breath',
-      fromX: e.x,
-      fromZ: e.z,
+      fromX: startX,
+      fromZ: startZ,
       fromY: mouth.y,
       dirX,
       dirZ,
       length: breathLen,
       emitAcc: 0,
+      sourceId: e.id,
+      hitLabel: '🔥 พ่นไฟ!',
     })
+
+    // Lock Wyvern in place during breath windup so it never flies away from its own cone
+    e.aiState = 'windup'
+    e.pendingAtk = {
+      kind: 'breath',
+      timer: castTime,
+      maxTimer: castTime,
+      dirX,
+      dirZ,
+      range: breathLen,
+      dmg: Math.round(e.dmg * 1.35),
+    }
+  }
+
+  private startWyvernMeteorBarrage(e: EnemyEntity): void {
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    const castTime = e.phase === 2 ? 1.05 : 1.22
+    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime })
+    this.audio.play('boss')
+
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    const dx = px - e.x
+    const dz = pz - e.z
+    const len = Math.hypot(dx, dz) || 1
+    e.mesh.rotation.y = Math.atan2(dx, dz)
+
+    const ringCount = e.phase === 2 ? 3 : 2
+    const dmg = Math.round(e.dmg * 1.25)
+    for (let i = 0; i < ringCount; i++) {
+      let tx = px
+      let tz = pz
+      if (i > 0) {
+        const ang = (Math.PI * 2 * i) / ringCount + Math.random() * 0.9
+        const rad = 3.8 + Math.random() * 2.8
+        tx = px + Math.cos(ang) * rad
+        tz = pz + Math.sin(ang) * rad
+      }
+      this.spawnGroundRingAoe({
+        x: tx,
+        z: tz,
+        r: 3.5,
+        timer: castTime + i * 0.14,
+        dmg,
+        color: 0xf97316,
+        fxColor: 0xef4444,
+        hitLabel: '☄️ อุกกาบาตไฟ!',
+        sourceId: e.id,
+      })
+    }
+
+    e.aiState = 'windup'
+    e.pendingAtk = {
+      kind: 'meteor',
+      timer: 0.72,
+      maxTimer: 0.72,
+      dirX: dx / len,
+      dirZ: dz / len,
+      range: 24,
+      dmg,
+    }
+  }
+
+  private startWyvernWingGust(e: EnemyEntity): void {
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    const castTime = e.phase === 2 ? 0.85 : 1.0
+    if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: castTime + 0.15 })
+    this.audio.play('boss')
+
+    this.spawnGroundRingAoe({
+      x: e.x,
+      z: e.z,
+      r: 6.4,
+      timer: castTime,
+      dmg: Math.round(e.dmg * 0.95),
+      color: 0xfbbf24,
+      fxColor: 0xf97316,
+      knockback: 18,
+      hitLabel: '💨 กระพือปีก!',
+      sourceId: e.id,
+    })
+
+    e.aiState = 'windup'
+    e.pendingAtk = {
+      kind: 'gust',
+      timer: castTime,
+      maxTimer: castTime,
+      dirX: 0,
+      dirZ: 1,
+      range: 6.4,
+      dmg: Math.round(e.dmg * 0.95),
+    }
   }
 
   private spawnFloatingText(
@@ -1858,32 +2138,284 @@ export class GameEngine {
     this.slashArcs.push({ mesh, life: 0.14, maxLife: 0.14 })
   }
 
-  private applyHitToEnemy(e: EnemyEntity, mul = 1): void {
-    const isCrit = Math.random() < getPlayerCrit(this.state)
+  private triggerCamShake(amount: number): void {
+    this.camShake = Math.min(0.85, Math.max(this.camShake, amount))
+  }
+
+  private triggerPerfectDodge(label = '⚡ หลบได้!'): void {
+    this.perfectDodgeBuff = 1.8
+    this.state.dashCd = Math.max(0, this.state.dashCd - 0.55)
+    this.audio.play('dash')
+    this.spawnParticles(
+      this.playerGroup.position.x,
+      1.1,
+      this.playerGroup.position.z,
+      0x38bdf8,
+      10,
+    )
+    this.spawnFloatingText(
+      this.playerGroup.position.x,
+      2.4,
+      this.playerGroup.position.z,
+      label,
+      'text-sky-300 font-bold',
+    )
+  }
+
+  private flashEnemyMesh(e: EnemyEntity): void {
+    e.mesh.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || !m.material) return
+      const mats = Array.isArray(m.material) ? m.material : [m.material]
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial
+        if (!std.emissive) continue
+        if (std.userData._origEmissive === undefined) {
+          std.userData._origEmissive = std.emissive.getHex()
+          std.userData._origEmissiveInt = std.emissiveIntensity ?? 0
+        }
+        std.emissive.setHex(0xffffff)
+        std.emissiveIntensity = 0.65
+      }
+    })
+    this.enemyFlashTimers.set(e.id, 0.09)
+  }
+
+  private restoreEnemyFlash(e: EnemyEntity): void {
+    e.mesh.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || !m.material) return
+      const mats = Array.isArray(m.material) ? m.material : [m.material]
+      for (const mat of mats) {
+        const std = mat as THREE.MeshStandardMaterial
+        if (!std.emissive || std.userData._origEmissive === undefined) continue
+        std.emissive.setHex(std.userData._origEmissive as number)
+        std.emissiveIntensity = (std.userData._origEmissiveInt as number) ?? 0
+      }
+    })
+  }
+
+  private rarityBeamColor(rarity: Rarity): number {
+    if (rarity === 'mythic') return 0xf97316
+    if (rarity === 'epic') return 0xc084fc
+    if (rarity === 'rare') return 0x38bdf8
+    if (rarity === 'uncommon') return 0x34d399
+    return 0xe2e8f0
+  }
+
+  private rarityFeedColor(rarity: Rarity): string {
+    if (rarity === 'mythic') return 'text-orange-300 font-bold'
+    if (rarity === 'epic') return 'text-purple-300 font-semibold'
+    if (rarity === 'rare') return 'text-sky-300 font-semibold'
+    if (rarity === 'uncommon') return 'text-emerald-300'
+    return 'text-[#e6dccb]'
+  }
+
+  private spawnWorldDrop(opts: {
+    kind: 'gold' | 'hp_orb' | 'item'
+    x: number
+    z: number
+    amount?: number
+    item?: ItemInstance
+    spread?: number
+  }): void {
+    const group = new THREE.Group()
+    const ang = Math.random() * Math.PI * 2
+    const spd = (opts.spread ?? 3.6) * (0.55 + Math.random() * 0.65)
+    const vx = Math.cos(ang) * spd
+    const vz = Math.sin(ang) * spd
+    const vy = opts.kind === 'item' ? 6.2 + Math.random() * 1.8 : 4.8 + Math.random() * 1.6
+
+    if (opts.kind === 'gold') {
+      const coin = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.24, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xfbbf24,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.75,
+          metalness: 0.7,
+          roughness: 0.2,
+        }),
+      )
+      group.add(coin)
+    } else if (opts.kind === 'hp_orb') {
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 10, 10),
+        new THREE.MeshStandardMaterial({
+          color: 0xf43f5e,
+          emissive: 0xe11d48,
+          emissiveIntensity: 0.9,
+          roughness: 0.2,
+        }),
+      )
+      group.add(orb)
+    } else if (opts.item) {
+      const col = this.rarityBeamColor(opts.item.rarity)
+      const isHigh = opts.item.rarity === 'epic' || opts.item.rarity === 'mythic'
+      const isRare = opts.item.rarity === 'rare' || isHigh
+
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(isHigh ? 0.38 : 0.3, 0),
+        new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.85,
+          metalness: 0.4,
+          roughness: 0.2,
+        }),
+      )
+      group.add(gem)
+
+      // Ground halo ring
+      const halo = new THREE.Mesh(
+        new THREE.RingGeometry(0.35, isHigh ? 0.85 : 0.6, 20),
+        new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: isHigh ? 0.65 : 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      )
+      halo.rotation.x = -Math.PI / 2
+      halo.position.y = -0.32
+      group.add(halo)
+
+      // Vertical rarity light pillar (taller & brighter for Rare / Epic / Mythic)
+      if (opts.item.rarity !== 'common') {
+        const beamH = opts.item.rarity === 'mythic' ? 7.5 : opts.item.rarity === 'epic' ? 5.5 : isRare ? 3.8 : 2.2
+        const beamR = opts.item.rarity === 'mythic' ? 0.24 : opts.item.rarity === 'epic' ? 0.18 : 0.12
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(beamR * 0.45, beamR, beamH, 10, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: isHigh ? 0.38 : 0.24,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        )
+        beam.position.y = beamH * 0.5 - 0.3
+        group.add(beam)
+      }
+    }
+
+    group.position.set(opts.x, 0.8, opts.z)
+    this.scene.add(group)
+    this.worldDrops.push({
+      id: makeUid('drp'),
+      kind: opts.kind,
+      x: opts.x,
+      y: 0.8,
+      z: opts.z,
+      vx,
+      vy,
+      vz,
+      amount: opts.amount,
+      item: opts.item,
+      mesh: group,
+      age: 0,
+      maxAge: opts.kind === 'item' ? 50 : 28,
+    })
+  }
+
+  private rollFarmedItem(tplId: string, tier: number): ItemInstance | null {
+    const inst = createItemInstance(tplId, { tradable: true, origin: 'farm' })
+    if (!inst) return null
+    applyIconUrlToItem(inst)
+
+    // Roll bonus quality / pre-enhance on gear based on LUK + monster tier
+    if (inst.slot) {
+      const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.012
+      const roll = Math.random()
+      const masterworkChance = Math.min(0.22, 0.03 + tier * 0.03 + lukBonus * 0.6)
+      const fineChance = Math.min(0.45, 0.14 + tier * 0.05 + lukBonus)
+
+      if (roll < masterworkChance) {
+        inst.name = `${inst.name} [Masterwork]`
+        if (inst.baseAtk > 0) inst.baseAtk = Math.round(inst.baseAtk * 1.18) + 2
+        if (inst.baseDef > 0) inst.baseDef = Math.round(inst.baseDef * 1.18) + 1
+        if (inst.baseHp > 0) inst.baseHp = Math.round(inst.baseHp * 1.18)
+        inst.plus = Math.min(2, tier >= 3 ? 2 : 1)
+      } else if (roll < masterworkChance + fineChance) {
+        inst.name = `${inst.name} [Fine]`
+        if (inst.baseAtk > 0) inst.baseAtk = Math.round(inst.baseAtk * 1.09) + 1
+        if (inst.baseDef > 0) inst.baseDef = Math.round(inst.baseDef * 1.09) + 1
+        if (inst.baseHp > 0) inst.baseHp = Math.round(inst.baseHp * 1.08)
+        if (Math.random() < 0.45) inst.plus = 1
+      }
+    }
+    return inst
+  }
+
+  private applyHitToEnemy(e: EnemyEntity, mul = 1, isMelee = false): void {
+    this.combatIdleTimer = 0
+    const critChance = getPlayerCrit(this.state) + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
+    const isCrit = Math.random() < Math.min(0.95, critChance)
     const dmg = Math.round(
       getPlayerAtk(this.state) * mul * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16),
     )
     e.hp -= dmg
-    this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 8 : 4)
+    this.flashEnemyMesh(e)
+    if (isCrit) this.triggerCamShake(0.14)
+    this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 9 : 4)
     this.spawnFloatingText(
       e.x,
-      2.3,
+      e.type === 'wyvern' ? 4.2 : 2.3,
       e.z,
       isCrit ? `💥 ${dmg}!` : `${dmg}`,
-      isCrit ? 'text-amber-300 text-sm' : 'text-white',
+      isCrit ? 'text-amber-300 text-sm font-bold' : 'text-white',
     )
     this.audio.play(isCrit ? 'crit' : 'hit')
 
     const bar = e.mesh.getObjectByName('hpFill')
     if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+
+    // Poise-aware hit reaction: bosses & heavy golems cannot be stunlocked out of attacks
     const eAnim = e.mesh.userData.anim as AnimController | undefined
-    if (eAnim && e.hp > 0) eAnim.play('hit', { force: true, loop: false, lock: 0.28 })
-    if (e.hp <= 0) this.handleEnemyKill(e)
-    else {
-      // Hit pulls aggro even outside vision
-      if (e.aiState === 'patrol' || e.aiState === 'return') e.aiState = 'chase'
-      if (e.type === 'wyvern') this.emit()
+    const canFlinch = e.hp > 0 && e.aiState !== 'windup' && Math.random() > e.poise
+    if (eAnim && canFlinch) {
+      eAnim.play('hit', { force: true, loop: false, lock: 0.22 })
     }
+
+    // Light melee knockback scaled by (1 - poise) so skirmishers don't clip into player
+    if (isMelee && e.hp > 0 && e.poise < 0.95) {
+      const kx = e.x - this.playerGroup.position.x
+      const kz = e.z - this.playerGroup.position.z
+      const klen = Math.hypot(kx, kz) || 1
+      const kbStrength = (isCrit ? 8.5 : 5.5) * (1 - e.poise)
+      e.kbX += (kx / klen) * kbStrength
+      e.kbZ += (kz / klen) * kbStrength
+    }
+
+    if (e.hp <= 0) {
+      this.handleEnemyKill(e)
+      return
+    }
+
+    // Wyvern Phase 2 Enrage at <= 50% HP
+    if (e.type === 'wyvern' && e.phase === 1 && e.hp <= e.maxHp * 0.5) {
+      e.phase = 2
+      e.specialCd = Math.min(e.specialCd, 1.2)
+      this.audio.play('boss')
+      this.triggerCamShake(0.45)
+      this.spawnParticles(e.x, 3.0, e.z, 0xf97316, 26)
+      this.pushFeed(
+        '🔥 ELDER WYVERN เข้าสู่โหมดคลั่ง! (Phase 2 — โจมตีเร็วขึ้น & ฝนไฟ 3 วง!)',
+        'text-rose-300 font-bold',
+      )
+    }
+
+    // Hit pulls aggro (unless enemy is actively evading past its leash) + alerts nearby pack
+    const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
+    const inSafe = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z).id === 0
+    if (!inSafe) {
+      if (e.aiState === 'patrol' || (e.aiState === 'return' && homeDist < e.leash * 0.85)) {
+        e.aiState = 'chase'
+      }
+      this.alertNearbyAllies(e, 9.5)
+    }
+    if (e.type === 'wyvern') this.emit()
   }
 
   private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
@@ -1901,7 +2433,7 @@ export class GameEngine {
 
     const targets = this.enemiesInMeleeArc(combat.range, combat.minDot, combat.maxTargets)
     for (const e of targets) {
-      this.applyHitToEnemy(e, combat.dmgMul)
+      this.applyHitToEnemy(e, combat.dmgMul, true)
     }
 
     // Melee weapons can also chop trees / mine ore & rune nodes within reach
@@ -1967,8 +2499,11 @@ export class GameEngine {
         life: Math.max(0.25, maxRange / spd),
         ax: Math.sin(ang),
         az: Math.cos(ang),
+        owner: 'player',
+        dmg: dmgMul,
+        radius: pStyle.shape === 'orb' ? 0.52 : 0.45,
+        color,
       })
-      proj.userData.dmgMul = dmgMul
     }
     this.audio.play('shoot')
   }
@@ -2020,53 +2555,169 @@ export class GameEngine {
     this.emit()
   }
 
-  private tryDropLootFromEnemy(e: EnemyEntity): void {
-    const pools: Record<EnemyType, string[]> = {
-      goblin: ['cons_hp_potion', 'good_spice', 'acc_lucky_charm', 'cloak_traveler'],
-      chieftain: ['wpn_knight_sword', 'off_iron_kite', 'good_silk', 'cons_elixir', 'body_emerald_mail'],
-      moss_golem: ['wpn_arcane_staff', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring'],
-      stone_golem: ['wpn_berserker_axe', 'head_mythril_crown', 'off_aegis_shield', 'good_gem'],
-      wyvern: [
-        'wpn_dragon_bow',
-        'wpn_sunforged_blade',
-        'body_dragonscale',
-        'head_wyvern_crest',
-        'cloak_wyvern_wings',
-        'acc_dragon_amulet',
-      ],
+  private tryDropLootFromEnemy(e: EnemyEntity, goldMult = 1): void {
+    // 1) Physical Gold Coin burst (all enemies pop coins onto the ground!)
+    const totalGold = Math.round(e.gold * goldMult)
+    const coinCount =
+      e.type === 'wyvern' ? 6 : e.type === 'chieftain' || e.type === 'stone_golem' ? 3 : 2
+    const perCoin = Math.max(1, Math.round(totalGold / coinCount))
+    for (let i = 0; i < coinCount; i++) {
+      this.spawnWorldDrop({
+        kind: 'gold',
+        x: e.x,
+        z: e.z,
+        amount: i === coinCount - 1 ? Math.max(1, totalGold - perCoin * (coinCount - 1)) : perCoin,
+        spread: e.type === 'wyvern' ? 6.5 : 3.2,
+      })
     }
-    const chance =
+
+    // 2) Health Orbs — keeps combat flow smooth without constant trips back to town
+    const hpRatio = this.state.hp / Math.max(1, this.state.maxHp)
+    if (e.type === 'wyvern') {
+      for (let i = 0; i < 2; i++) {
+        this.spawnWorldDrop({
+          kind: 'hp_orb',
+          x: e.x,
+          z: e.z,
+          amount: Math.round(this.state.maxHp * 0.35),
+          spread: 5.5,
+        })
+      }
+    } else {
+      const orbChance =
+        e.type === 'chieftain' || e.type === 'stone_golem'
+          ? hpRatio < 0.85
+            ? 0.85
+            : 0.45
+          : hpRatio < 0.7
+            ? 0.42
+            : 0.22
+      if (Math.random() < orbChance) {
+        this.spawnWorldDrop({
+          kind: 'hp_orb',
+          x: e.x,
+          z: e.z,
+          amount: Math.round(this.state.maxHp * 0.2),
+          spread: 3.0,
+        })
+      }
+    }
+
+    // 3) Class-inclusive tiered equipment & item drops with LUK scaling
+    const pools: Record<EnemyType, { tier: number; common: string[]; rare: string[] }> = {
+      goblin: {
+        tier: 1,
+        common: ['cons_hp_potion', 'good_spice', 'cloak_traveler', 'acc_lucky_charm'],
+        rare: ['wpn_elven_bow', 'wpn_knight_sword', 'off_iron_kite', 'wpn_shadow_fang'],
+      },
+      chieftain: {
+        tier: 2,
+        common: ['wpn_knight_sword', 'wpn_elven_bow', 'off_iron_kite', 'good_silk', 'cons_elixir'],
+        rare: ['body_emerald_mail', 'wpn_runeblade', 'off_wind_quiver', 'acc_ruby_ring'],
+      },
+      moss_golem: {
+        tier: 2,
+        common: ['wpn_arcane_staff', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring', 'cons_elixir'],
+        rare: ['wpn_runeblade', 'off_star_grimoire', 'cloak_astral_mantle', 'wpn_shadow_fang'],
+      },
+      stone_golem: {
+        tier: 3,
+        common: ['wpn_berserker_axe', 'good_gem', 'cons_elixir', 'body_emerald_mail'],
+        rare: [
+          'head_mythril_crown',
+          'off_aegis_shield',
+          'body_mythril_plate',
+          'wpn_titan_cleaver',
+          'wpn_astral_staff',
+          'acc_kub_signet',
+        ],
+      },
+      wyvern: {
+        tier: 4,
+        common: [
+          'wpn_titan_cleaver',
+          'wpn_astral_staff',
+          'body_mythril_plate',
+          'off_star_grimoire',
+          'acc_kub_signet',
+        ],
+        rare: [
+          'wpn_dragon_bow',
+          'wpn_sunforged_blade',
+          'body_dragonscale',
+          'head_wyvern_crest',
+          'cloak_wyvern_wings',
+          'acc_dragon_amulet',
+        ],
+      },
+    }
+
+    const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.008
+    const table = pools[e.type] || pools.goblin
+    const baseChance =
       e.type === 'wyvern'
         ? 1.0
         : e.type === 'chieftain'
-          ? 0.55
-          : e.type.includes('golem')
-            ? 0.42
-            : 0.25
+          ? 0.65
+          : e.type === 'stone_golem'
+            ? 0.55
+            : e.type === 'moss_golem'
+              ? 0.48
+              : 0.34
 
-    if (Math.random() < chance) {
-      const pool = pools[e.type] || pools.goblin
-      const tplId = pool[Math.floor(Math.random() * pool.length)]
-      const inst = createItemInstance(tplId, { tradable: true, origin: 'farm' })
-      if (!inst) return
-      const res = this.addItemToPlayerPack(inst)
-      if (res.ok) {
-        this.persistWalletProfile()
-        this.pushFeed(
-          `🎒 ดรอปไอเทม: ${inst.icon || ''} ${inst.name} — สวมใส่หรือตั้งขาย KUB ที่ตลาด [B] ได้เลย!`,
-          'text-[#7ee2b4] font-semibold',
-        )
-      }
+    // Wyvern guarantees 2 items (1 Mythic + 1 Epic/Mythic) in a dramatic loot fountain!
+    const rolls = e.type === 'wyvern' ? 2 : 1
+    for (let r = 0; r < rolls; r++) {
+      if (Math.random() >= Math.min(0.95, baseChance + lukBonus) && e.type !== 'wyvern') continue
+      const rareChance = e.type === 'wyvern' ? (r === 0 ? 1.0 : 0.45) : Math.min(0.55, 0.25 + lukBonus)
+      const pickList = Math.random() < rareChance ? table.rare : table.common
+      const tplId = pickList[Math.floor(Math.random() * pickList.length)]
+      const inst = this.rollFarmedItem(tplId, table.tier)
+      if (!inst) continue
+      this.spawnWorldDrop({
+        kind: 'item',
+        x: e.x,
+        z: e.z,
+        item: inst,
+        spread: e.type === 'wyvern' ? 6.0 : 3.4,
+      })
     }
   }
 
   private handleEnemyKill(e: EnemyEntity): void {
     if (e.dead) return
     e.dead = true
-    this.spawnParticles(e.x, 1.2, e.z, 0xef4444, 14)
-    this.state.gold += e.gold
-    this.gainXp(e.xp)
-    this.spawnFloatingText(e.x, 2.2, e.z, `+${e.gold} G  +${e.xp} XP`, 'text-amber-300')
+    this.clearEnemyPendingAttack(e)
+    this.restoreEnemyFlash(e)
+    this.enemyFlashTimers.delete(e.id)
+
+    // Cancel any unfinished AoE telegraphs belonging to the slain enemy
+    for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
+      if (this.aoeWarnings[i].sourceId === e.id) {
+        this.disposeObject3D(this.aoeWarnings[i].mesh)
+        this.aoeWarnings.splice(i, 1)
+      }
+    }
+
+    // Kill Streak Momentum (+8% XP & Gold per streak, up to +40% at x5+)
+    this.killStreak = this.killStreakTimer > 0 ? this.killStreak + 1 : 1
+    this.killStreakTimer = 7.5
+    const streakBonus = Math.min(0.4, Math.max(0, this.killStreak - 1) * 0.08)
+    const xpGain = Math.round(e.xp * (1 + streakBonus))
+
+    this.spawnParticles(e.x, 1.2, e.z, 0xef4444, e.type === 'wyvern' ? 32 : 14)
+    if (e.type === 'wyvern') this.triggerCamShake(0.65)
+    else if (e.role === 'bruiser') this.triggerCamShake(0.22)
+
+    this.gainXp(xpGain)
+    const streakTag = this.killStreak >= 2 ? `  🔥×${this.killStreak}` : ''
+    this.spawnFloatingText(
+      e.x,
+      e.type === 'wyvern' ? 4.2 : 2.3,
+      e.z,
+      `+${xpGain} XP${streakTag}`,
+      this.killStreak >= 3 ? 'text-amber-300 font-bold' : 'text-amber-200',
+    )
     const eAnim = e.mesh.userData.anim as AnimController | undefined
     if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
 
@@ -2077,7 +2728,7 @@ export class GameEngine {
       if (e.type === 'chieftain') {
         this.state.mats.iron += 1
         this.pushFeed(
-          `⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron (🔒 Soulbound)`,
+          `⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron — เดินเก็บของดรอปบนพื้นได้เลย!`,
           'text-emerald-300',
         )
       }
@@ -2087,7 +2738,7 @@ export class GameEngine {
       this.pushFeed('🔮 โกเล็มมอสดรอป Runestone +1 (🔒 Soulbound ใช้คราฟต์)', 'text-cyan-300')
     } else if (e.type === 'stone_golem') {
       this.state.mats.iron += 2
-      if (Math.random() < 0.3) {
+      if (Math.random() < 0.35 + Math.max(0, this.state.stats.luk - 1) * 0.008) {
         this.state.mats.mythril += 1
         this.advanceQuest('mythrilMined', 1)
         this.pushFeed(
@@ -2101,16 +2752,16 @@ export class GameEngine {
       this.advanceQuest('bossKills', 1)
       this.audio.play('levelup')
       this.pushFeed(
-        '🔥 โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) — คราฟต์หรือขายตลาด KUB [B] ได้เลย!',
+        '🔥 โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) + น้ำพุไอเทม Mythic บนพื้น!',
         'text-amber-300 font-bold',
       )
     }
 
-    this.tryDropLootFromEnemy(e)
+    this.tryDropLootFromEnemy(e, 1 + streakBonus)
     this.persistWalletProfile()
     e.despawnIn = 0.9
 
-    if (e.type !== 'wyvern') {
+    if (e.type !== 'wyvern' && !e.isEvent) {
       this.scheduleTimeout(() => {
         const alive = this.enemies.filter((x) => !x.dead).length
         if (alive < 18) {
@@ -2215,7 +2866,7 @@ export class GameEngine {
       this.spawnResourceNode('mythril', spot.x + 2.2, spot.z - 1.2, true),
     ]
     const chest = this.spawnTreasureChest(spot.x, spot.z, 110, true)
-    this.spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z)
+    this.spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z, true)
 
     this.state.activeEvent = { ...spot, timeLeft: 45, beamMesh: beam, nodes, chest }
     this.lastEventSec = 45
@@ -2246,14 +2897,24 @@ export class GameEngine {
     this.emit()
   }
 
-  private damagePlayer(amount: number): void {
+  private damagePlayer(amount: number, knockback?: { fromX: number; fromZ: number; force: number }): void {
     if (this.state.invuln > 0 || this.state.dying) return
+    this.combatIdleTimer = 0
     const def = getPlayerDef(this.state)
     const finalDmg = Math.max(1, Math.round(amount - def * 0.45))
     this.state.hp = Math.max(0, this.state.hp - finalDmg)
-    this.state.invuln = 0.25
+    this.state.invuln = 0.28
     this.audio.play('hurt')
-    this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.28 })
+    this.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
+    this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
+
+    if (knockback && knockback.force > 0) {
+      const kx = this.playerGroup.position.x - knockback.fromX
+      const kz = this.playerGroup.position.z - knockback.fromZ
+      const klen = Math.hypot(kx, kz) || 1
+      this.playerKbX += (kx / klen) * knockback.force
+      this.playerKbZ += (kz / klen) * knockback.force
+    }
 
     const vig = this.domRefs.hurtVignette
     if (vig) {
@@ -2280,6 +2941,9 @@ export class GameEngine {
       this.scheduleTimeout(() => {
         this.state.hp = this.state.maxHp
         this.state.dying = false
+        this.state.invuln = 1.5
+        this.playerKbX = 0
+        this.playerKbZ = 0
         this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
         this.playerGroup.rotation.y = Math.PI
         this.snapCamFollow()
@@ -2406,21 +3070,35 @@ export class GameEngine {
       if (this.state.dashCd > 0) this.state.dashCd = Math.max(0, this.state.dashCd - dt)
       if (this.state.dashTime > 0) this.state.dashTime = Math.max(0, this.state.dashTime - dt)
       if (this.state.invuln > 0) this.state.invuln = Math.max(0, this.state.invuln - dt)
+      if (this.perfectDodgeBuff > 0) this.perfectDodgeBuff = Math.max(0, this.perfectDodgeBuff - dt)
+      if (this.killStreakTimer > 0) {
+        this.killStreakTimer = Math.max(0, this.killStreakTimer - dt)
+        if (this.killStreakTimer === 0) this.killStreak = 0
+      }
+      this.combatIdleTimer += dt
       if (this.domRefs.dashFillEl) {
         this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
       }
 
       const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown)
+      const dashing = !this.state.dying && this.state.dashTime > 0
+      const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
 
-      if (!this.state.dying && (mx !== 0 || mz !== 0)) {
-        const len = Math.hypot(mx, mz)
+      if (dashing || hasMoveInput) {
         const sprinting = !!this.keys['shift']
-        const dashing = this.state.dashTime > 0
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
-        const spd = getPlayerSpeed(this.state) * gaitMult
-        this.playerGroup.position.x += (mx / len) * spd * dt
-        this.playerGroup.position.z += (mz / len) * spd * dt
-        resolveCollisions(this.playerGroup.position, 0.65, this.river, this.worldObstacles)
+        const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
+        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost
+        let dirX = this.dashDirX
+        let dirZ = this.dashDirZ
+        if (!dashing) {
+          const len = Math.hypot(mx, mz) || 1
+          dirX = mx / len
+          dirZ = mz / len
+        }
+        this.playerGroup.position.x += dirX * spd * dt
+        this.playerGroup.position.z += dirZ * spd * dt
+        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles)
         this.playerAnimIdleDelay = 0
         const useRunAnim = dashing || sprinting
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
@@ -2441,10 +3119,25 @@ export class GameEngine {
         }
       }
 
+      // Apply & decay player knockback (e.g., Wyvern wing gust / Golem quake)
+      if (Math.abs(this.playerKbX) > 0.05 || Math.abs(this.playerKbZ) > 0.05) {
+        this.playerGroup.position.x += this.playerKbX * dt
+        this.playerGroup.position.z += this.playerKbZ * dt
+        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles)
+        const damp = Math.exp(-9 * dt)
+        this.playerKbX *= damp
+        this.playerKbZ *= damp
+      } else {
+        this.playerKbX = 0
+        this.playerKbZ = 0
+      }
+
       // Aim point for shots; face move dir while walking so anim matches travel
       this.raycaster.setFromCamera(this.mouseNDC, this.camera)
       this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)
-      if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
+      if (!this.state.dying && dashing) {
+        this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
@@ -2467,6 +3160,18 @@ export class GameEngine {
       if (curZone.id === 0 && this.state.hp < this.state.maxHp) {
         this.state.hp = Math.min(this.state.maxHp, this.state.hp + 18 * dt)
         if (now - this.lastHealHudTick > 140 || this.state.hp >= this.state.maxHp) {
+          this.lastHealHudTick = now
+          this.emit()
+        }
+      } else if (
+        curZone.id !== 0 &&
+        !this.state.dying &&
+        this.combatIdleTimer >= 6.0 &&
+        this.state.hp < this.state.maxHp
+      ) {
+        // Gentle out-of-combat breather regen so roaming between camps feels smooth
+        this.state.hp = Math.min(this.state.maxHp, this.state.hp + this.state.maxHp * 0.03 * dt)
+        if (now - this.lastHealHudTick > 250 || this.state.hp >= this.state.maxHp) {
           this.lastHealHudTick = now
           this.emit()
         }
@@ -2493,12 +3198,56 @@ export class GameEngine {
             c.opened = true
             c.respawn = c.isEvent ? 999 : 35
             c.lid.rotation.x = -1.1
-            this.state.gold += c.gold
             this.gainXp(25)
             this.audio.play('coin')
-            this.spawnParticles(c.x, 1.0, c.z, 0xfbbf24, 14)
-            this.spawnFloatingText(c.x, 2.0, c.z, `+${c.gold} G!`, 'text-amber-300')
-            this.pushFeed(`🎁 เปิดหีบสมบัติได้ +${c.gold} Gold!`, 'text-amber-300')
+            this.spawnParticles(c.x, 1.0, c.z, 0xfbbf24, 16)
+
+            // Pop gold coins out of the chest
+            const coins = c.isEvent ? 4 : 3
+            const per = Math.max(1, Math.round(c.gold / coins))
+            for (let ci = 0; ci < coins; ci++) {
+              this.spawnWorldDrop({
+                kind: 'gold',
+                x: c.x,
+                z: c.z,
+                amount: ci === coins - 1 ? Math.max(1, c.gold - per * (coins - 1)) : per,
+                spread: 3.4,
+              })
+            }
+
+            // Treasure chests also drop real tradable gear/consumables onto the ground!
+            const dropChance = c.isEvent ? 1.0 : 0.52
+            if (Math.random() < dropChance) {
+              const chestPool = c.isEvent
+                ? [
+                    'wpn_mythril_bow',
+                    'wpn_runeblade',
+                    'wpn_titan_cleaver',
+                    'wpn_astral_staff',
+                    'body_mythril_plate',
+                    'cloak_astral_mantle',
+                    'acc_kub_signet',
+                  ]
+                : [
+                    'cons_hp_potion',
+                    'cons_elixir',
+                    'acc_lucky_charm',
+                    'acc_ruby_ring',
+                    'wpn_elven_bow',
+                    'wpn_knight_sword',
+                    'wpn_shadow_fang',
+                    'off_wind_quiver',
+                    'good_silk',
+                    'good_gem',
+                  ]
+              const tplId = chestPool[Math.floor(Math.random() * chestPool.length)]
+              const inst = this.rollFarmedItem(tplId, c.isEvent ? 3 : 2)
+              if (inst) {
+                this.spawnWorldDrop({ kind: 'item', x: c.x, z: c.z, item: inst, spread: 3.0 })
+              }
+            }
+
+            this.pushFeed('🎁 เปิดหีบสมบัติ! ทองและของรางวัลกระเด็นออกมาบนพื้นแล้ว', 'text-amber-300')
             this.emit()
           }
         } else {
@@ -2522,7 +3271,7 @@ export class GameEngine {
         }
       }
 
-      // Projectiles
+      // Projectiles (player arrows/orbs + enemy rune bolts)
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i]
         p.mesh.position.x += p.vx * dt
@@ -2530,128 +3279,415 @@ export class GameEngine {
         p.life -= dt
         let hit = false
 
-        for (let j = this.enemies.length - 1; j >= 0; j--) {
-          const e = this.enemies[j]
-          if (e.dead) continue
-          const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z)
-          if (d >= e.r + 0.55) continue
-          const tox = e.x - this.playerGroup.position.x
-          const toz = e.z - this.playerGroup.position.z
-          const len = Math.hypot(tox, toz) || 1
-          if ((p.ax * tox + p.az * toz) / len < SHOOT_HIT_DOT) continue
-          this.applyHitToEnemy(e, (p.mesh.userData.dmgMul as number | undefined) || 1)
-          hit = true
-          break
-        }
-
-        if (!hit) {
-          for (const n of this.resourceNodes) {
-            if (!n.alive) continue
-            if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
-              n.hp -= getPlayerAtk(this.state)
-              this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4)
-              this.audio.play('hit')
-              if (n.hp <= 0) this.handleNodeHarvest(n)
+        if (p.owner === 'player') {
+          for (let j = this.enemies.length - 1; j >= 0; j--) {
+            const e = this.enemies[j]
+            if (e.dead) continue
+            const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z)
+            if (d < e.r + p.radius) {
+              this.applyHitToEnemy(e, p.dmg || 1, false)
               hit = true
               break
+            }
+          }
+
+          if (!hit) {
+            for (const n of this.resourceNodes) {
+              if (!n.alive) continue
+              if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
+                n.hp -= getPlayerAtk(this.state)
+                this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4)
+                this.audio.play('hit')
+                if (n.hp <= 0) this.handleNodeHarvest(n)
+                hit = true
+                break
+              }
+            }
+          }
+        } else {
+          // Enemy projectile: blocked by Safe Zone, hits player if not dashing/invuln
+          const pZone = getZoneAt(p.mesh.position.x, p.mesh.position.z)
+          if (pZone.id === 0) {
+            hit = true
+          } else {
+            const pd = Math.hypot(
+              p.mesh.position.x - this.playerGroup.position.x,
+              p.mesh.position.z - this.playerGroup.position.z,
+            )
+            if (pd < PLAYER_RADIUS + p.radius) {
+              this.spawnParticles(p.mesh.position.x, 1.2, p.mesh.position.z, p.color ?? 0x22d3ee, 8)
+              if (this.state.invuln > 0) {
+                this.triggerPerfectDodge('⚡ หลบเวทย์ได้!')
+              } else {
+                this.damagePlayer(p.dmg)
+              }
+              hit = true
             }
           }
         }
 
         if (hit || p.life <= 0) {
-          this.scene.remove(p.mesh)
+          this.disposeObject3D(p.mesh)
           this.projectiles.splice(i, 1)
         }
       }
 
-      // Enemy AI — vision / chase / leash return / idle patrol
+      // Enemy AI — distinct archetypes, telegraphed windups, collision, leash & boss phases
+      const inSafe = curZone.id === 0
+      const pPos = this.playerGroup.position
+
       for (const e of this.enemies) {
         if (e.dead) continue
-        const dx = this.playerGroup.position.x - e.x
-        const dz = this.playerGroup.position.z - e.z
+        const dx = pPos.x - e.x
+        const dz = pPos.z - e.z
         const dist = Math.hypot(dx, dz)
         const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
         const eAnim = e.mesh.userData.anim as AnimController | undefined
-        const inSafe = curZone.id === 0
+        const cdMul = e.type === 'wyvern' && e.phase === 2 ? 0.78 : 1.0
 
-        if (e.type === 'wyvern') {
-          e.specialCd -= dt
-          // Fire breath while chasing / attacking at mid range
-          if (
-            e.specialCd <= 0 &&
-            (e.aiState === 'chase' || e.aiState === 'attack') &&
-            dist < e.vision &&
-            dist > 3.5
-          ) {
-            e.specialCd = 5.2
-            this.startWyvernFireBreath(e)
-          }
+        // Tick cooldowns
+        if (e.atkCd > 0) e.atkCd = Math.max(0, e.atkCd - dt)
+        if (e.specialCd > 0) e.specialCd = Math.max(0, e.specialCd - dt)
+
+        // Apply & decay knockback velocity
+        if (Math.abs(e.kbX) > 0.05 || Math.abs(e.kbZ) > 0.05) {
+          this.enemyPosScratch.set(e.x + e.kbX * dt, 0, e.z + e.kbZ * dt)
+          resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, {
+            flying: e.flying,
+            avoidSafeZone: true,
+          })
+          e.x = this.enemyPosScratch.x
+          e.z = this.enemyPosScratch.z
+          e.mesh.position.set(e.x, 0, e.z)
+          const damp = Math.exp(-10 * dt)
+          e.kbX *= damp
+          e.kbZ *= damp
+        } else {
+          e.kbX = 0
+          e.kbZ = 0
         }
 
-        // State transitions
-        if (inSafe) {
-          if (e.aiState === 'chase' || e.aiState === 'attack' || homeDist > 1.4) e.aiState = 'return'
-          else e.aiState = 'patrol'
-        } else if (e.aiState === 'chase' || e.aiState === 'attack') {
-          if (dist > e.vision * 1.45 || homeDist > e.leash) e.aiState = 'return'
-          else if (dist <= e.range) e.aiState = 'attack'
-          else e.aiState = 'chase'
-        } else if (e.aiState === 'return') {
-          if (homeDist < 1.25) {
-            e.aiState = 'patrol'
-            e.think = 0.2
-          } else if (!inSafe && dist < e.vision * 0.75 && homeDist < e.leash * 0.85) {
-            e.aiState = 'chase'
-          }
-        } else if (dist < e.vision) {
-          e.aiState = dist <= e.range ? 'attack' : 'chase'
-        }
-
-        const moveToward = (tx: number, tz: number, spdMul: number, run: boolean) => {
+        const moveToward = (tx: number, tz: number, spdMul: number, run: boolean, faceTarget = true) => {
           const mx = tx - e.x
           const mz = tz - e.z
           const md = Math.hypot(mx, mz) || 1
-          e.x += (mx / md) * e.speed * spdMul * dt
-          e.z += (mz / md) * e.speed * spdMul * dt
+          const step = e.speed * spdMul * dt
+          const nx = e.x + (mx / md) * Math.min(step, md)
+          const nz = e.z + (mz / md) * Math.min(step, md)
+          this.enemyPosScratch.set(nx, 0, nz)
+          resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, {
+            flying: e.flying,
+            avoidSafeZone: true,
+          })
+          e.x = this.enemyPosScratch.x
+          e.z = this.enemyPosScratch.z
           e.mesh.position.set(e.x, 0, e.z)
-          e.mesh.rotation.y = Math.atan2(mx, mz)
+          if (faceTarget && md > 0.05) {
+            e.mesh.rotation.y = Math.atan2(mx, mz)
+          }
           if (eAnim && !eAnim.locked()) {
-            eAnim.play(run || e.speed > 4.5 ? 'sprint' : 'walk', {
-              speed: run ? 1.15 : 0.9,
+            eAnim.play(run || e.speed * spdMul > 4.4 ? 'sprint' : 'walk', {
+              speed: run ? 1.15 : 0.92,
             })
           }
         }
 
-        if (e.aiState === 'chase') {
-          moveToward(this.playerGroup.position.x, this.playerGroup.position.z, 1, true)
-        } else if (e.aiState === 'attack') {
-          e.mesh.rotation.y = Math.atan2(dx, dz)
-          if (dist > e.r + 0.85) {
-            moveToward(this.playerGroup.position.x, this.playerGroup.position.z, 0.85, false)
-          } else {
-            e.atkCd -= dt
-            if (e.atkCd <= 0) {
-              e.atkCd = e.type === 'wyvern' ? 1.45 : 1.15
-              if (eAnim) {
-                eAnim.play('melee', {
-                  force: true,
-                  loop: false,
-                  lock: e.type === 'wyvern' ? 0.7 : 0.4,
-                })
-              }
+        // Safe zone immediately cancels combat & sends enemy home
+        if (inSafe || this.state.dying) {
+          if (e.aiState === 'windup') this.clearEnemyPendingAttack(e)
+          if (e.aiState !== 'patrol' && homeDist > 1.4) e.aiState = 'return'
+          else if (homeDist <= 1.4) e.aiState = 'patrol'
+        }
+
+        // 1) WINDUP: committed to attack — stands ground so player can dodge!
+        if (e.aiState === 'windup' && e.pendingAtk) {
+          const pa = e.pendingAtk
+          pa.timer -= dt
+          // Ranged caster slightly tracks during first half of windup, then locks aim
+          if (pa.kind === 'ranged' && pa.timer > pa.maxTimer * 0.45 && dist > 0.1) {
+            pa.dirX = dx / dist
+            pa.dirZ = dz / dist
+            e.mesh.rotation.y = Math.atan2(dx, dz)
+          }
+          if (pa.telegraph) {
+            const mat = (pa.telegraph as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+            if (mat) {
+              const pct = 1 - Math.max(0, pa.timer) / Math.max(0.01, pa.maxTimer)
+              mat.opacity = 0.22 + pct * 0.48
+            }
+          }
+
+          if (pa.timer <= 0) {
+            if (pa.kind === 'melee') {
+              // Check if player is STILL in strike range & front arc when swing lands
+              const curDx = pPos.x - e.x
+              const curDz = pPos.z - e.z
+              const curDist = Math.hypot(curDx, curDz)
+              const inReach = curDist <= pa.range + PLAYER_RADIUS
+              const dot = curDist > 0.01 ? (curDx * pa.dirX + curDz * pa.dirZ) / curDist : 1
+              const inArc = curDist <= e.r + 0.85 || dot >= 0.15
+
               if (e.type === 'wyvern') {
                 const mouth = this.getWyvernMouthWorld(e)
-                this.spawnFireStream(mouth.x, mouth.y, mouth.z, dx, dz, 8, 10)
-                this.spawnParticles(this.playerGroup.position.x, 1.2, this.playerGroup.position.z, 0xf97316, 10)
-                this.audio.play('hit')
+                this.spawnFireStream(mouth.x, mouth.y, mouth.z, pa.dirX, pa.dirZ, 10, 11)
               }
-              this.damagePlayer(e.dmg)
+
+              if (inReach && inArc && !inSafe) {
+                if (this.state.invuln > 0) {
+                  this.triggerPerfectDodge('⚡ หลบได้!')
+                } else {
+                  this.damagePlayer(pa.dmg)
+                }
+              }
+            } else if (pa.kind === 'ranged') {
+              this.spawnEnemyProjectile(e, pa.dirX, pa.dirZ, 14.5, pa.dmg, 0x22d3ee, 0.42)
+            }
+            // AoE attacks (slam/breath/meteor/gust) resolve in aoeWarnings
+            this.clearEnemyPendingAttack(e)
+            e.aiState = 'recover'
+            e.recoverTimer = e.type === 'wyvern' ? 0.35 * cdMul : e.role === 'bruiser' ? 0.34 : 0.2
+          }
+          continue
+        }
+
+        // 2) RECOVER: brief post-attack pause (punish window)
+        if (e.aiState === 'recover') {
+          e.recoverTimer -= dt
+          if (eAnim && !eAnim.locked()) eAnim.play('idle')
+          if (e.recoverTimer <= 0) {
+            e.aiState = dist <= e.range ? 'attack' : 'chase'
+          }
+          continue
+        }
+
+        // 3) State Transitions
+        if (!inSafe && !this.state.dying) {
+          if (e.aiState === 'chase' || e.aiState === 'attack') {
+            if (dist > e.vision * 1.55 || homeDist > e.leash) {
+              e.aiState = 'return'
+            } else if (dist <= e.range) {
+              e.aiState = 'attack'
+            } else {
+              e.aiState = 'chase'
+            }
+          } else if (e.aiState === 'return') {
+            if (homeDist < 1.35) {
+              e.aiState = 'patrol'
+              e.think = 0.25
+            } else if (dist < e.vision * 0.7 && homeDist < e.leash * 0.75) {
+              e.aiState = 'chase'
+            }
+          } else if (dist < e.vision) {
+            e.aiState = dist <= e.range ? 'attack' : 'chase'
+            this.alertNearbyAllies(e, 8.5)
+          }
+        }
+
+        // 4) Special Abilities (Boss, Bruisers, Casters) while in combat
+        if ((e.aiState === 'chase' || e.aiState === 'attack') && e.specialCd <= 0 && !inSafe) {
+          if (e.type === 'wyvern' && dist < e.vision) {
+            if (dist <= 5.8 && Math.random() < 0.45) {
+              e.specialCd = 5.4 * cdMul
+              this.startWyvernWingGust(e)
+              continue
+            } else if (dist >= 4.2 && dist <= 16.5 && Math.random() < 0.58) {
+              e.specialCd = 5.0 * cdMul
+              this.startWyvernFireBreath(e)
+              continue
+            } else {
+              e.specialCd = 5.6 * cdMul
+              this.startWyvernMeteorBarrage(e)
+              continue
+            }
+          } else if (e.type === 'chieftain' && dist <= 4.4) {
+            const wind = 0.92
+            e.specialCd = 6.2
+            e.atkCd = Math.max(e.atkCd, 0.9)
+            e.mesh.rotation.y = Math.atan2(dx, dz)
+            if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
+            this.audio.play('swing')
+            this.spawnGroundRingAoe({
+              x: e.x + (dx / (dist || 1)) * 1.1,
+              z: e.z + (dz / (dist || 1)) * 1.1,
+              r: 3.6,
+              timer: wind,
+              dmg: Math.round(e.dmg * 1.55),
+              color: 0xf59e0b,
+              fxColor: 0xf97316,
+              hitLabel: '🪓 ทุบพื้น!',
+              sourceId: e.id,
+            })
+            e.aiState = 'windup'
+            e.pendingAtk = {
+              kind: 'slam',
+              timer: wind,
+              maxTimer: wind,
+              dirX: dx / (dist || 1),
+              dirZ: dz / (dist || 1),
+              range: 3.6,
+              dmg: Math.round(e.dmg * 1.55),
+            }
+            continue
+          } else if (e.type === 'stone_golem' && dist <= 5.0) {
+            const wind = 1.08
+            e.specialCd = 6.6
+            e.atkCd = Math.max(e.atkCd, 1.0)
+            e.mesh.rotation.y = Math.atan2(dx, dz)
+            if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
+            this.audio.play('boss')
+            this.spawnGroundRingAoe({
+              x: e.x,
+              z: e.z,
+              r: 4.6,
+              timer: wind,
+              dmg: Math.round(e.dmg * 1.5),
+              color: 0xef4444,
+              fxColor: 0x94a3b8,
+              knockback: 12,
+              hitLabel: '💥 แผ่นดินไหว!',
+              sourceId: e.id,
+            })
+            e.aiState = 'windup'
+            e.pendingAtk = {
+              kind: 'slam',
+              timer: wind,
+              maxTimer: wind,
+              dirX: dx / (dist || 1),
+              dirZ: dz / (dist || 1),
+              range: 4.6,
+              dmg: Math.round(e.dmg * 1.5),
+            }
+            continue
+          } else if (e.type === 'moss_golem' && dist <= 4.0) {
+            const wind = 0.95
+            e.specialCd = 6.8
+            e.atkCd = Math.max(e.atkCd, 0.9)
+            e.mesh.rotation.y = Math.atan2(dx, dz)
+            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: wind })
+            this.spawnGroundRingAoe({
+              x: e.x,
+              z: e.z,
+              r: 3.8,
+              timer: wind,
+              dmg: Math.round(e.dmg * 1.35),
+              color: 0x22d3ee,
+              fxColor: 0x22d3ee,
+              knockback: 10,
+              hitLabel: '🔮 คลื่นรูน!',
+              sourceId: e.id,
+            })
+            e.aiState = 'windup'
+            e.pendingAtk = {
+              kind: 'slam',
+              timer: wind,
+              maxTimer: wind,
+              dirX: dx / (dist || 1),
+              dirZ: dz / (dist || 1),
+              range: 3.8,
+              dmg: Math.round(e.dmg * 1.35),
+            }
+            continue
+          }
+        }
+
+        // 5) Movement & Basic Attack Execution
+        if (e.aiState === 'chase') {
+          moveToward(pPos.x, pPos.z, e.type === 'wyvern' && e.phase === 2 ? 1.15 : 1.0, true)
+        } else if (e.aiState === 'attack') {
+          e.mesh.rotation.y = Math.atan2(dx, dz)
+
+          if (e.role === 'caster') {
+            // Ranged caster: backs away if player is too close, fires Rune Bolts at range
+            if (dist < e.preferredRange - 2.6 && dist > 2.8) {
+              const awayX = e.x - (dx / (dist || 1)) * 3
+              const awayZ = e.z - (dz / (dist || 1)) * 3
+              moveToward(awayX, awayZ, 0.65, false, false)
+              e.mesh.rotation.y = Math.atan2(dx, dz)
+            }
+            if (e.atkCd <= 0) {
+              const dirX = dx / (dist || 1)
+              const dirZ = dz / (dist || 1)
+              if (dist <= 2.75) {
+                // Close-range staff slap
+                e.atkCd = 1.25
+                if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45 })
+                e.aiState = 'windup'
+                e.pendingAtk = {
+                  kind: 'melee',
+                  timer: 0.36,
+                  maxTimer: 0.36,
+                  dirX,
+                  dirZ,
+                  range: 2.6,
+                  dmg: Math.round(e.dmg * 0.85),
+                }
+              } else {
+                // Ranged Rune Bolt
+                e.atkCd = e.atkInterval
+                if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15 })
+                this.spawnParticles(e.x + dirX * 1.0, 1.6, e.z + dirZ * 1.0, 0x22d3ee, 5)
+                e.aiState = 'windup'
+                e.pendingAtk = {
+                  kind: 'ranged',
+                  timer: e.windup,
+                  maxTimer: e.windup,
+                  dirX,
+                  dirZ,
+                  range: e.range,
+                  dmg: e.dmg,
+                }
+              }
+            } else if (eAnim && !eAnim.locked() && dist >= e.preferredRange - 2.6) {
+              eAnim.play('idle')
+            }
+          } else {
+            // Melee enemies & Boss bite
+            const strikeReach = e.range
+            if (dist > strikeReach * 0.92) {
+              moveToward(pPos.x, pPos.z, 0.85, false)
+            } else if (e.atkCd <= 0) {
+              const dirX = dx / (dist || 1)
+              const dirZ = dz / (dist || 1)
+              const wind = e.windup * cdMul
+              e.atkCd = e.atkInterval * cdMul
+              if (eAnim) {
+                const animName =
+                  e.type === 'chieftain' || e.type === 'stone_golem' ? 'melee_axe' : 'melee'
+                eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2 })
+              }
+              const showTelegraph = e.type !== 'goblin'
+              const telegraph = showTelegraph
+                ? this.spawnEnemyMeleeTelegraph(
+                    e,
+                    strikeReach + 0.35,
+                    e.type === 'wyvern' ? Math.PI * 0.72 : Math.PI * 0.65,
+                    e.type === 'wyvern' ? 0xf97316 : 0xef4444,
+                  )
+                : null
+              e.aiState = 'windup'
+              e.pendingAtk = {
+                kind: 'melee',
+                timer: wind,
+                maxTimer: wind,
+                dirX,
+                dirZ,
+                range: strikeReach + 0.35,
+                dmg: e.dmg,
+                telegraph,
+              }
             } else if (eAnim && !eAnim.locked()) {
               eAnim.play('idle')
             }
           }
         } else if (e.aiState === 'return') {
-          moveToward(e.homeX, e.homeZ, 0.72, false)
+          moveToward(e.homeX, e.homeZ, 0.82, false)
+          // Regenerate HP while returning home so leashed monsters reset cleanly
+          if (e.hp < e.maxHp) {
+            e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.14 * dt)
+            const bar = e.mesh.getObjectByName('hpFill')
+            if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+            if (e.type === 'wyvern') this.emit()
+          }
         } else {
           // Patrol: wander near home, face travel dir
           e.think -= dt
@@ -2666,21 +3702,77 @@ export class GameEngine {
           if (pd > 0.45) {
             moveToward(e.patrolTx, e.patrolTz, 0.42, false)
           } else if (eAnim && !eAnim.locked()) {
-            eAnim.play(e.type === 'wyvern' ? 'idle' : 'idle')
-            e.mesh.rotation.y += dt * 0.7
+            eAnim.play('idle')
+            e.mesh.rotation.y += dt * 0.55
           }
         }
       }
 
-      // Boss AoE Resolution (ring / fire breath)
+      // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard
+      for (let i = 0; i < this.enemies.length; i++) {
+        const a = this.enemies[i]
+        if (a.dead) continue
+        // Billboard HP bar toward south-facing camera
+        const barGroup = a.mesh.getObjectByName('hpBarGroup')
+        if (barGroup) barGroup.rotation.y = -a.mesh.rotation.y
+
+        if (!a.flying) {
+          for (let j = i + 1; j < this.enemies.length; j++) {
+            const b = this.enemies[j]
+            if (b.dead || b.flying) continue
+            const sdx = b.x - a.x
+            const sdz = b.z - a.z
+            const minD = a.r + b.r + 0.15
+            const d2 = sdx * sdx + sdz * sdz
+            if (d2 < minD * minD && d2 > 0.0001) {
+              const d = Math.sqrt(d2)
+              const push = (minD - d) * 0.5
+              const nx = sdx / d
+              const nz = sdz / d
+              a.x -= nx * push
+              a.z -= nz * push
+              b.x += nx * push
+              b.z += nz * push
+              a.mesh.position.set(a.x, 0, a.z)
+              b.mesh.position.set(b.x, 0, b.z)
+            }
+          }
+        }
+
+        // Prevent player & enemy from overlapping (skip while player is dashing through)
+        if (!dashing && !this.state.dying) {
+          const pdx = pPos.x - a.x
+          const pdz = pPos.z - a.z
+          const minPD = a.r + PLAYER_RADIUS
+          const pd2 = pdx * pdx + pdz * pdz
+          if (pd2 < minPD * minPD && pd2 > 0.0001) {
+            const pd = Math.sqrt(pd2)
+            const overlap = minPD - pd
+            const nx = pdx / pd
+            const nz = pdz / pd
+            const enemyShare = a.poise >= 0.9 ? 0 : 0.35
+            const playerShare = 1 - enemyShare
+            pPos.x += nx * overlap * playerShare
+            pPos.z += nz * overlap * playerShare
+            if (enemyShare > 0) {
+              a.x -= nx * overlap * enemyShare
+              a.z -= nz * overlap * enemyShare
+              a.mesh.position.set(a.x, 0, a.z)
+            }
+            resolveCollisions(pPos, PLAYER_RADIUS, this.river, this.worldObstacles)
+          }
+        }
+      }
+
+      // Boss & Monster AoE Resolution (ground rings + fire breath cone)
       for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
         const a = this.aoeWarnings[i]
         a.timer -= dt
-        const pct = 1 - a.timer / a.maxTimer
+        const pct = Math.min(1, Math.max(0, 1 - a.timer / Math.max(0.01, a.maxTimer)))
 
         if (a.kind === 'breath' && a.dirX != null && a.dirZ != null) {
           a.emitAcc = (a.emitAcc || 0) + dt
-          if (a.emitAcc >= 0.07) {
+          if (a.emitAcc >= 0.065) {
             a.emitAcc = 0
             const mouthX = a.fromX ?? a.x
             const mouthZ = a.fromZ ?? a.z
@@ -2688,7 +3780,11 @@ export class GameEngine {
             this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 6, 18)
           }
           const mat = (a.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial
-          if (mat?.opacity != null) mat.opacity = 0.22 + pct * 0.35
+          if (mat?.opacity != null) mat.opacity = 0.2 + pct * 0.42
+        } else if (a.fillMesh) {
+          a.fillMesh.scale.setScalar(Math.max(0.05, pct))
+          const mat = a.fillMesh.material as THREE.MeshBasicMaterial
+          if (mat?.opacity != null) mat.opacity = 0.18 + pct * 0.38
         } else {
           a.mesh.scale.setScalar(0.6 + pct * 0.4)
         }
@@ -2700,32 +3796,150 @@ export class GameEngine {
             const mouthY = a.fromY ?? 2.5
             this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 28, 22)
             this.spawnParticles(a.x, 1.2, a.z, 0xef4444, 22)
-            // Cone hit: along breath axis within length + lateral radius
-            const pdx = this.playerGroup.position.x - mouthX
-            const pdz = this.playerGroup.position.z - mouthZ
+            const pdx = pPos.x - mouthX
+            const pdz = pPos.z - mouthZ
             const along = pdx * a.dirX + pdz * a.dirZ
             const lat = Math.hypot(pdx - a.dirX * along, pdz - a.dirZ * along)
-            const halfWidth = 1.2 + (along / a.length) * 3.2
-            if (along > 0.5 && along < a.length && lat < halfWidth) {
-              this.damagePlayer(a.dmg)
-              this.spawnFloatingText(
-                this.playerGroup.position.x,
-                2.4,
-                this.playerGroup.position.z,
-                'พ่นไฟ!',
-                'text-orange-400',
-              )
+            const halfWidth = 0.85 + (Math.max(0, along) / a.length) * 2.85
+            if (along >= -0.4 && along <= a.length + 0.4 && lat <= halfWidth + PLAYER_RADIUS * 0.5) {
+              if (this.state.invuln > 0) {
+                this.triggerPerfectDodge('⚡ หลบไฟได้!')
+              } else {
+                this.damagePlayer(a.dmg)
+                if (a.hitLabel) {
+                  this.spawnFloatingText(pPos.x, 2.5, pPos.z, a.hitLabel, 'text-orange-400')
+                }
+              }
             }
           } else {
-            this.spawnParticles(a.x, 0.6, a.z, 0xf97316, 16)
-            if (
-              Math.hypot(this.playerGroup.position.x - a.x, this.playerGroup.position.z - a.z) < a.r
-            ) {
-              this.damagePlayer(a.dmg)
+            this.spawnParticles(a.x, 0.7, a.z, a.fxColor ?? 0xf97316, 18)
+            if (a.r >= 3.5) this.triggerCamShake(0.26)
+            if (Math.hypot(pPos.x - a.x, pPos.z - a.z) < a.r + PLAYER_RADIUS * 0.35) {
+              if (this.state.invuln > 0) {
+                this.triggerPerfectDodge('⚡ หลบได้!')
+              } else {
+                this.damagePlayer(
+                  a.dmg,
+                  a.knockback ? { fromX: a.x, fromZ: a.z, force: a.knockback } : undefined,
+                )
+                if (a.hitLabel) {
+                  this.spawnFloatingText(pPos.x, 2.5, pPos.z, a.hitLabel, 'text-amber-300')
+                }
+              }
             }
           }
-          this.scene.remove(a.mesh)
+          this.disposeObject3D(a.mesh)
           this.aoeWarnings.splice(i, 1)
+        }
+      }
+
+      // Physical World Drops: bounce physics, hover/spin, magnetic pickup & full-bag persistence
+      for (let i = this.worldDrops.length - 1; i >= 0; i--) {
+        const d = this.worldDrops[i]
+        d.age += dt
+
+        // Arc bounce until settled on ground
+        if (d.y > 0.48 || d.vy > 0) {
+          d.x += d.vx * dt
+          d.z += d.vz * dt
+          d.y += d.vy * dt
+          d.vy -= 18 * dt
+          if (d.y <= 0.48) {
+            d.y = 0.48
+            if (Math.abs(d.vy) > 1.8) {
+              d.vy = -d.vy * 0.35
+              d.vx *= 0.5
+              d.vz *= 0.5
+            } else {
+              d.vy = 0
+              d.vx = 0
+              d.vz = 0
+            }
+          }
+        }
+
+        const dx = pPos.x - d.x
+        const dz = pPos.z - d.z
+        const dist = Math.hypot(dx, dz)
+
+        // Magnetic pull for gold & HP orbs (and settled items when walking close)
+        const magnetR = d.kind === 'item' ? 2.8 : 4.8
+        const pickupR = d.kind === 'item' ? 1.35 : 1.25
+        if (!this.state.dying && d.age > 0.25 && dist < magnetR && dist > 0.01) {
+          const pullSpd = d.kind === 'item' ? 11 : 16
+          d.x += (dx / dist) * pullSpd * dt
+          d.z += (dz / dist) * pullSpd * dt
+        }
+
+        const hoverY = d.y + (d.vy === 0 ? Math.sin(tSec * 4.2 + i) * 0.14 : 0)
+        d.mesh.position.set(d.x, hoverY, d.z)
+        d.mesh.rotation.y += dt * (d.kind === 'item' ? 1.8 : 2.8)
+
+        let collected = false
+        if (!this.state.dying && d.age > 0.22 && dist < pickupR) {
+          if (d.kind === 'gold') {
+            const gain = d.amount || 5
+            this.state.gold += gain
+            this.audio.play('coin')
+            this.spawnFloatingText(d.x, 1.7, d.z, `+${gain} G`, 'text-amber-300')
+            this.emit()
+            collected = true
+          } else if (d.kind === 'hp_orb') {
+            const heal = d.amount || 25
+            this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
+            this.audio.play('loot')
+            this.spawnParticles(pPos.x, 1.2, pPos.z, 0xf43f5e, 8)
+            this.spawnFloatingText(pPos.x, 2.2, pPos.z, `+${heal} HP`, 'text-rose-300 font-bold')
+            this.emit()
+            collected = true
+          } else if (d.kind === 'item' && d.item) {
+            const res = this.addItemToPlayerPack(d.item, true)
+            if (res.ok) {
+              this.persistWalletProfile()
+              this.audio.play(
+                d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot',
+              )
+              this.spawnParticles(d.x, 1.1, d.z, this.rarityBeamColor(d.item.rarity), 12)
+              this.spawnFloatingText(
+                pPos.x,
+                2.5,
+                pPos.z,
+                `${d.item.icon || '🎒'} ${d.item.name}`,
+                this.rarityFeedColor(d.item.rarity),
+              )
+              this.pushFeed(
+                `🎒 เก็บได้ ${d.item.icon || ''} ${d.item.name} — สวมใส่ [I] หรือตั้งขาย KUB [B] ได้เลย!`,
+                this.rarityFeedColor(d.item.rarity),
+              )
+              this.emit()
+              collected = true
+            } else if (!d.nextWarnAt || now >= d.nextWarnAt) {
+              d.nextWarnAt = now + 3500
+              this.pushFeed(
+                `กระเป๋าเต็ม! ${d.item.name} ยังวางอยู่บนพื้น — กด [I] เคลียร์ช่องแล้วมาเก็บได้`,
+                'text-[#e5989b]',
+              )
+            }
+          }
+        }
+
+        if (collected || d.age >= d.maxAge) {
+          this.disposeObject3D(d.mesh)
+          this.worldDrops.splice(i, 1)
+        }
+      }
+
+      // Tick enemy hit-flash timers
+      if (this.enemyFlashTimers.size > 0) {
+        for (const [id, rem] of this.enemyFlashTimers.entries()) {
+          const next = rem - dt
+          if (next <= 0) {
+            this.enemyFlashTimers.delete(id)
+            const target = this.enemies.find((en) => en.id === id)
+            if (target) this.restoreEnemyFlash(target)
+          } else {
+            this.enemyFlashTimers.set(id, next)
+          }
         }
       }
 
@@ -2812,9 +4026,18 @@ export class GameEngine {
       this.camFollow.x += (this.playerGroup.position.x - this.camFollow.x) * k
       this.camFollow.z += (this.playerGroup.position.z - this.camFollow.z) * k
     }
+    let shakeX = 0
+    let shakeY = 0
+    if (this.camShake > 0.005) {
+      shakeX = (Math.random() - 0.5) * this.camShake
+      shakeY = (Math.random() - 0.5) * this.camShake * 0.7
+      this.camShake *= Math.exp(-16 * dt)
+    } else {
+      this.camShake = 0
+    }
     this.camera.position.set(
-      this.camFollow.x,
-      Math.max(1.8, this.camZoom * heightMul),
+      this.camFollow.x + shakeX,
+      Math.max(1.8, this.camZoom * heightMul) + shakeY,
       this.camFollow.z + this.camZoom * backMul,
     )
     this.camera.lookAt(this.camFollow.x, lookY, this.camFollow.z)
@@ -2948,6 +4171,9 @@ export class GameEngine {
     window.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('resize', this.onResize)
 
+    for (const d of this.worldDrops) this.disposeObject3D(d.mesh)
+    this.worldDrops.length = 0
+    this.enemyFlashTimers.clear()
     for (const l of this.worldLabels) l.el?.remove()
     this.worldLabels.length = 0
 

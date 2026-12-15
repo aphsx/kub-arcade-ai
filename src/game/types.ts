@@ -332,11 +332,26 @@ export interface AnimController {
   ) => boolean
 }
 
-export type EnemyAiState = 'patrol' | 'chase' | 'attack' | 'return'
+export type EnemyAiState = 'patrol' | 'chase' | 'attack' | 'windup' | 'recover' | 'return'
+
+export type EnemyRole = 'skirmisher' | 'bruiser' | 'caster' | 'boss'
+
+export interface PendingEnemyAttack {
+  kind: 'melee' | 'ranged' | 'slam' | 'breath' | 'meteor' | 'gust'
+  timer: number
+  maxTimer: number
+  dirX: number
+  dirZ: number
+  range: number
+  dmg: number
+  /** Optional ground telegraph mesh cleaned up when attack resolves or enemy dies */
+  telegraph?: THREE.Object3D | null
+}
 
 export interface EnemyEntity {
   id: string
   type: EnemyType
+  role: EnemyRole
   name: string
   x: number
   z: number
@@ -348,20 +363,40 @@ export interface EnemyEntity {
   speed: number
   xp: number
   gold: number
+  /** Physical body radius (matches model footprint) */
   r: number
-  /** Melee / hit engagement radius */
+  /** Attack engagement distance (center-to-center) */
   range: number
+  /** Preferred stand-off range for ranged casters (0 for melee) */
+  preferredRange: number
   /** Spot player distance */
   vision: number
   /** Max chase distance from home before returning */
   leash: number
   patrolR: number
+  /** Seconds before melee/ranged hit actually connects (dodge window) */
+  windup: number
+  /** Cooldown between basic attacks */
+  atkInterval: number
+  /** Resistance to hit-flinch & knockback (0 = flinches easily, 1 = immune) */
+  poise: number
+  /** Flying enemies ignore river and small ground obstacles */
+  flying: boolean
   aiState: EnemyAiState
   patrolTx: number
   patrolTz: number
   think: number
   atkCd: number
   specialCd: number
+  recoverTimer: number
+  pendingAtk: PendingEnemyAttack | null
+  /** Knockback velocity applied by player melee hits */
+  kbX: number
+  kbZ: number
+  /** Boss phase (1 = normal, 2 = enraged <= 50% HP) */
+  phase: 1 | 2
+  /** Whether spawned by a temporary world event (should not respawn forever) */
+  isEvent?: boolean
   mesh: THREE.Group
   dead?: boolean
   despawnIn?: number
@@ -374,6 +409,10 @@ export interface ProjectileEntity {
   life: number
   ax: number
   az: number
+  owner: 'player' | 'enemy'
+  dmg: number
+  radius: number
+  color?: number
 }
 
 export interface AoeWarning {
@@ -386,6 +425,14 @@ export interface AoeWarning {
   mesh: THREE.Object3D
   /** Ground ring vs dragon fire-breath cone */
   kind?: 'ring' | 'breath'
+  /** Optional inner fill mesh for telegraph progress */
+  fillMesh?: THREE.Mesh
+  /** Knockback impulse applied to player if hit */
+  knockback?: number
+  /** Floating label on hit */
+  hitLabel?: string
+  /** Color for explosion particles */
+  fxColor?: number
   fromX?: number
   fromZ?: number
   fromY?: number
@@ -393,6 +440,8 @@ export interface AoeWarning {
   dirZ?: number
   length?: number
   emitAcc?: number
+  /** Source enemy id so telegraph can be cancelled if non-persistent caster dies */
+  sourceId?: string
 }
 
 export interface ParticleEntity {
@@ -401,6 +450,28 @@ export interface ParticleEntity {
   vy: number
   vz: number
   life: number
+}
+
+export type WorldDropKind = 'gold' | 'hp_orb' | 'item'
+
+export interface WorldDropEntity {
+  id: string
+  kind: WorldDropKind
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  /** Gold amount or HP heal amount */
+  amount?: number
+  /** Equipment/consumable/goods instance for 'item' drops */
+  item?: ItemInstance
+  mesh: THREE.Group
+  age: number
+  maxAge: number
+  /** Throttle full-bag warning per drop */
+  nextWarnAt?: number
 }
 
 export type WorldPoiKind = 'landmark' | 'interact'

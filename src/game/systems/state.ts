@@ -152,7 +152,7 @@ export function createInitialGameState(): GameState {
       bossKills: 0,
     },
     dashCd: 0,
-    dashMaxCd: 2.2,
+    dashMaxCd: 1.7,
     dashTime: 0,
     fireCd: 0,
     invuln: 0,

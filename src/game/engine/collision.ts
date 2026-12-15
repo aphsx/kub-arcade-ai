@@ -2,16 +2,51 @@ import type * as THREE from 'three'
 import { BRIDGE_W, BRIDGES, WORLD_HALF } from '@/game/data/zones'
 import type { RiverPoint, WorldObstacle } from '@/game/types'
 
+export interface CollisionOptions {
+  /** Flying entities ignore river and ground obstacles but stay in world bounds */
+  flying?: boolean
+  /** Keep enemies outside Sunhaven Citadel safe zone */
+  avoidSafeZone?: boolean
+}
+
+const SAFE_MIN_X = -19.5
+const SAFE_MAX_X = 19.5
+const SAFE_MIN_Z = 21.5
+const SAFE_MAX_Z = 58.5
+
 export function resolveCollisions(
   pos: THREE.Vector3,
   radius: number,
   river: RiverPoint[],
   worldObstacles: WorldObstacle[],
+  opts?: CollisionOptions,
 ): void {
-  pos.x = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.x))
-  pos.z = Math.max(-WORLD_HALF + 2, Math.min(WORLD_HALF - 2, pos.z))
+  const pad = Math.max(2, radius + 0.5)
+  pos.x = Math.max(-WORLD_HALF + pad, Math.min(WORLD_HALF - pad, pos.x))
+  pos.z = Math.max(-WORLD_HALF + pad, Math.min(WORLD_HALF - pad, pos.z))
 
-  // Bridges: walkable over the water, rails keep player on deck
+  // Keep enemies out of Sunhaven Citadel safe zone
+  if (opts?.avoidSafeZone) {
+    const minX = SAFE_MIN_X - radius
+    const maxX = SAFE_MAX_X + radius
+    const minZ = SAFE_MIN_Z - radius
+    const maxZ = SAFE_MAX_Z + radius
+    if (pos.x > minX && pos.x < maxX && pos.z > minZ && pos.z < maxZ) {
+      const dLeft = pos.x - minX
+      const dRight = maxX - pos.x
+      const dBottom = pos.z - minZ
+      const dTop = maxZ - pos.z
+      const m = Math.min(dLeft, dRight, dBottom, dTop)
+      if (m === dLeft) pos.x = minX
+      else if (m === dRight) pos.x = maxX
+      else if (m === dBottom) pos.z = minZ
+      else pos.z = maxZ
+    }
+  }
+
+  if (opts?.flying) return
+
+  // Bridges: walkable over the water, rails keep entities on deck
   let onDeck = false
   for (const b of BRIDGES) {
     const dx = pos.x - b.x
@@ -42,7 +77,7 @@ export function resolveCollisions(
     }
     const p = river[bi]
     const d = Math.sqrt(bd)
-    const lim = p.hw - 0.4
+    const lim = p.hw - 0.4 + radius * 0.4
     if (d < lim) {
       const sd = (pos.x - p.x) * p.nx + (pos.z - p.z) * p.nz >= 0 ? 1 : -1
       const k = d > 0.01 ? lim / d : 0
