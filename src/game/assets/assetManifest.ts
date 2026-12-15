@@ -82,6 +82,7 @@ export const CHAR_URLS = {
   chieftain: '/models/kaykit/Skeleton_Warrior.glb',
   moss_golem: '/models/kaykit/Skeleton_Mage.glb',
   stone_golem: '/models/kaykit/Skeleton_Rogue.glb',
+  wyvern: '/models/quaternius/Dragon_Evolved.glb',
   bow: '/models/kaykit/bow_withString.gltf',
   blade: '/models/kaykit/Skeleton_Blade.gltf',
   axe: '/models/kaykit/Skeleton_Axe.gltf',

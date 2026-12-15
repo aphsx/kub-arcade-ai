@@ -84,11 +84,11 @@ export const ENEMY_CONFIGS: Record<
     speed: 5.6,
     xp: 420,
     gold: 220,
-    r: 2.6,
-    range: 3.4,
-    vision: 28,
-    leash: 42,
-    patrolR: 7.5,
+    r: 4.8,
+    range: 5.6,
+    vision: 32,
+    leash: 48,
+    patrolR: 10,
   },
 }
 
@@ -201,45 +201,87 @@ export function createTreasureChestEntity(
   return { id: makeUid('chest'), x, z, mesh: g, lid, opened: false, respawn: 0, gold: goldAmount, isEvent }
 }
 
+const WYVERN_ANIM_ALIASES: Record<string, string[]> = {
+  idle: ['Flying_Idle'],
+  walk: ['Fast_Flying', 'Flying_Idle'],
+  sprint: ['Fast_Flying', 'Flying_Idle'],
+  // Quaternius pack has no fire-breath clip — Punch = rear-up windup, Headbutt = bite
+  melee: ['Headbutt', 'Punch'],
+  breath: ['Punch', 'Headbutt'],
+  hit: ['HitReact'],
+  death: ['Death'],
+}
+
 export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Group {
   const g = new THREE.Group()
-  const charKey = type === 'wyvern' ? null : type
+  const packed = assets.cloneChar(type)
 
-  if (charKey) {
-    const packed = assets.cloneChar(charKey)
-    if (packed) {
-      const model = packed.root
-      const scale = type === 'chieftain' ? 1.32 : type.includes('golem') ? 1.38 : 0.96
-      model.scale.setScalar(scale)
+  if (packed) {
+    const model = packed.root
+    const scale =
+      type === 'wyvern' ? 6.2 : type === 'chieftain' ? 1.32 : type.includes('golem') ? 1.38 : 0.96
+    model.scale.setScalar(scale)
 
-      if (type === 'moss_golem' || type === 'stone_golem') {
-        model.traverse((o) => {
-          const mesh = o as THREE.Mesh
-          if (!mesh.isMesh || !mesh.material) return
-          const wasArray = Array.isArray(mesh.material)
-          const src: THREE.Material[] = Array.isArray(mesh.material)
-            ? mesh.material
-            : [mesh.material]
-          const mapped = src.map((m) => {
-            const c = m.clone() as THREE.MeshStandardMaterial
-            if (c.color) {
-              if (type === 'moss_golem') c.color.offsetHSL(0.3, 0.25, -0.05)
-              else c.color.setHex(0x94a3b8)
+    if (type === 'wyvern') {
+      // Quaternius Dragon Evolved → brighter crimson last-boss look
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh
+        if (!mesh.isMesh || !mesh.material) return
+        const wasArray = Array.isArray(mesh.material)
+        const src: THREE.Material[] = Array.isArray(mesh.material)
+          ? mesh.material
+          : [mesh.material]
+        const mapped = src.map((m) => {
+          const c = m.clone() as THREE.MeshStandardMaterial
+          const name = (m.name || '').toLowerCase()
+          if (c.color) {
+            if (name.includes('horn')) c.color.setHex(0xfde68a)
+            else if (name.includes('secondary')) c.color.setHex(0xfbbf24)
+            else if (name.includes('eye_white') || name.includes('eye white')) c.color.setHex(0xfef3c7)
+            else if (name.includes('eye_black') || name.includes('eye black')) c.color.setHex(0x0f172a)
+            else {
+              c.color.setHex(0xb91c1c)
+              c.emissive?.setHex(0x7f1d1d)
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.35
             }
-            return c
-          })
-          mesh.material = wasArray ? mapped : mapped[0]
+          }
+          return c
         })
-      }
+        mesh.material = wasArray ? mapped : mapped[0]
+      })
+      model.position.y = 1.1
+    } else if (type === 'moss_golem' || type === 'stone_golem') {
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh
+        if (!mesh.isMesh || !mesh.material) return
+        const wasArray = Array.isArray(mesh.material)
+        const src: THREE.Material[] = Array.isArray(mesh.material)
+          ? mesh.material
+          : [mesh.material]
+        const mapped = src.map((m) => {
+          const c = m.clone() as THREE.MeshStandardMaterial
+          if (c.color) {
+            if (type === 'moss_golem') c.color.offsetHSL(0.3, 0.25, -0.05)
+            else c.color.setHex(0x94a3b8)
+          }
+          return c
+        })
+        mesh.material = wasArray ? mapped : mapped[0]
+      })
+    }
 
-      g.add(model)
-      const mixer = new THREE.AnimationMixer(model)
-      const actions = assets.bindSharedAnims(mixer, model)
-      const anim = makeAnimController(mixer, actions)
-      g.userData.mixer = mixer
-      g.userData.anim = anim
-      anim.play('idle', { force: true })
+    g.add(model)
+    const mixer = new THREE.AnimationMixer(model)
+    const actions =
+      type === 'wyvern'
+        ? assets.bindClipAnims(mixer, packed.animations, WYVERN_ANIM_ALIASES)
+        : assets.bindSharedAnims(mixer, model)
+    const anim = makeAnimController(mixer, actions)
+    g.userData.mixer = mixer
+    g.userData.anim = anim
+    anim.play('idle', { force: true })
 
+    if (type !== 'wyvern') {
       const rHand = model.getObjectByName('handslot.r') || model.getObjectByName('handslotr')
       const lHand = model.getObjectByName('handslot.l') || model.getObjectByName('handslotl')
       if (type === 'chieftain' && rHand) {
@@ -269,53 +311,6 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
         }
       }
     }
-  } else {
-    const scaleMat = new THREE.MeshStandardMaterial({
-      color: 0x7f1d1d,
-      roughness: 0.55,
-      flatShading: true,
-    })
-    const bellyMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.45,
-    })
-    const body = new THREE.Mesh(new THREE.ConeGeometry(1.6, 4.4, 7), scaleMat)
-    body.rotation.x = Math.PI / 2
-    body.position.y = 2.8
-    body.castShadow = true
-    g.add(body)
-
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 8), bellyMat)
-    chest.position.set(0, 2.5, 1.2)
-    g.add(chest)
-
-    const head = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.0, 2.0), scaleMat)
-    head.position.set(0, 3.6, 2.7)
-    head.castShadow = true
-    g.add(head)
-
-    ;[-0.5, 0.5].forEach((hx) => {
-      const horn = new THREE.Mesh(
-        new THREE.ConeGeometry(0.22, 1.3, 5),
-        new THREE.MeshStandardMaterial({ color: 0xfef08a }),
-      )
-      horn.position.set(hx, 4.3, 2.2)
-      horn.rotation.x = -0.5
-      g.add(horn)
-    })
-
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 2.2), scaleMat)
-    wingL.position.set(-2.6, 3.4, 0.2)
-    wingL.name = 'wingL'
-    wingL.castShadow = true
-    g.add(wingL)
-
-    const wingR = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 2.2), scaleMat)
-    wingR.position.set(2.6, 3.4, 0.2)
-    wingR.name = 'wingR'
-    wingR.castShadow = true
-    g.add(wingR)
   }
 
   if (type !== 'wyvern') {

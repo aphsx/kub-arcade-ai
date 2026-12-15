@@ -1669,6 +1669,110 @@ export class GameEngine {
     }
   }
 
+  /** Directed fire burst (dragon breath / impact sparks). */
+  private spawnFireStream(
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    count = 10,
+    speed = 14,
+  ): void {
+    const colors = [0xf97316, 0xef4444, 0xfbbf24, 0xfb923c]
+    const geo = new THREE.SphereGeometry(0.18, 5, 5)
+    const len = Math.hypot(dirX, dirZ) || 1
+    const nx = dirX / len
+    const nz = dirZ / len
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent: true,
+        opacity: 0.92,
+      })
+      const m = new THREE.Mesh(geo, mat)
+      m.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.6)
+      this.scene.add(m)
+      const spd = speed * (0.65 + Math.random() * 0.55)
+      this.particles.push({
+        mesh: m,
+        vx: nx * spd + (Math.random() - 0.5) * 4,
+        vy: 1.2 + Math.random() * 3.5,
+        vz: nz * spd + (Math.random() - 0.5) * 4,
+        life: 0.35 + Math.random() * 0.35,
+      })
+    }
+  }
+
+  private getWyvernMouthWorld(e: EnemyEntity): THREE.Vector3 {
+    const head = e.mesh.getObjectByName('Head')
+    if (head) {
+      const p = new THREE.Vector3()
+      head.getWorldPosition(p)
+      return p
+    }
+    const yaw = e.mesh.rotation.y
+    return new THREE.Vector3(e.x + Math.sin(yaw) * 3.2, 4.2, e.z + Math.cos(yaw) * 3.2)
+  }
+
+  private startWyvernFireBreath(e: EnemyEntity): void {
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: 1.05 })
+    this.audio.play('boss')
+
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    const dx = px - e.x
+    const dz = pz - e.z
+    const len = Math.hypot(dx, dz) || 1
+    const dirX = dx / len
+    const dirZ = dz / len
+    const breathLen = Math.min(18, Math.max(10, len + 2))
+    const midX = e.x + dirX * (breathLen * 0.55)
+    const midZ = e.z + dirZ * (breathLen * 0.55)
+
+    // Tip near mouth, wide end toward player
+    const cone = new THREE.Mesh(
+      new THREE.ConeGeometry(3.8, breathLen, 18, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xf97316,
+        transparent: true,
+        opacity: 0.3,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    const quat = new THREE.Quaternion()
+    quat.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(-dirX, 0, -dirZ).normalize(),
+    )
+    cone.quaternion.copy(quat)
+    cone.position.set(e.x + dirX * (breathLen * 0.5), 1.5, e.z + dirZ * (breathLen * 0.5))
+    this.scene.add(cone)
+
+    const mouth = this.getWyvernMouthWorld(e)
+    this.spawnFireStream(mouth.x, mouth.y, mouth.z, dirX, dirZ, 14, 16)
+
+    this.aoeWarnings.push({
+      x: midX,
+      z: midZ,
+      r: 4.2,
+      timer: 1.05,
+      maxTimer: 1.05,
+      dmg: 38,
+      mesh: cone,
+      kind: 'breath',
+      fromX: e.x,
+      fromZ: e.z,
+      fromY: mouth.y,
+      dirX,
+      dirZ,
+      length: breathLen,
+      emitAcc: 0,
+    })
+  }
+
   private spawnFloatingText(
     worldX: number,
     worldY: number,
@@ -2471,36 +2575,16 @@ export class GameEngine {
         const inSafe = curZone.id === 0
 
         if (e.type === 'wyvern') {
-          const wL = e.mesh.getObjectByName('wingL')
-          const wR = e.mesh.getObjectByName('wingR')
-          if (wL && wR) {
-            wL.rotation.z = Math.sin(tSec * 6) * 0.45
-            wR.rotation.z = -Math.sin(tSec * 6) * 0.45
-          }
           e.specialCd -= dt
-          if (e.specialCd <= 0 && e.aiState === 'chase' && dist < e.vision) {
-            e.specialCd = 4.2
-            const ring = new THREE.Mesh(
-              new THREE.RingGeometry(0.4, 4.2, 24),
-              new THREE.MeshBasicMaterial({
-                color: 0xef4444,
-                transparent: true,
-                opacity: 0.55,
-                side: THREE.DoubleSide,
-              }),
-            )
-            ring.rotation.x = -Math.PI / 2
-            ring.position.set(this.playerGroup.position.x, 0.12, this.playerGroup.position.z)
-            this.scene.add(ring)
-            this.aoeWarnings.push({
-              x: this.playerGroup.position.x,
-              z: this.playerGroup.position.z,
-              r: 4.2,
-              timer: 1.15,
-              maxTimer: 1.15,
-              dmg: 34,
-              mesh: ring,
-            })
+          // Fire breath while chasing / attacking at mid range
+          if (
+            e.specialCd <= 0 &&
+            (e.aiState === 'chase' || e.aiState === 'attack') &&
+            dist < e.vision &&
+            dist > 3.5
+          ) {
+            e.specialCd = 5.2
+            this.startWyvernFireBreath(e)
           }
         }
 
@@ -2547,8 +2631,20 @@ export class GameEngine {
           } else {
             e.atkCd -= dt
             if (e.atkCd <= 0) {
-              e.atkCd = 1.15
-              if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.4 })
+              e.atkCd = e.type === 'wyvern' ? 1.45 : 1.15
+              if (eAnim) {
+                eAnim.play('melee', {
+                  force: true,
+                  loop: false,
+                  lock: e.type === 'wyvern' ? 0.7 : 0.4,
+                })
+              }
+              if (e.type === 'wyvern') {
+                const mouth = this.getWyvernMouthWorld(e)
+                this.spawnFireStream(mouth.x, mouth.y, mouth.z, dx, dz, 8, 10)
+                this.spawnParticles(this.playerGroup.position.x, 1.2, this.playerGroup.position.z, 0xf97316, 10)
+                this.audio.play('hit')
+              }
               this.damagePlayer(e.dmg)
             } else if (eAnim && !eAnim.locked()) {
               eAnim.play('idle')
@@ -2576,16 +2672,57 @@ export class GameEngine {
         }
       }
 
-      // Boss AoE Resolution
+      // Boss AoE Resolution (ring / fire breath)
       for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
         const a = this.aoeWarnings[i]
         a.timer -= dt
         const pct = 1 - a.timer / a.maxTimer
-        a.mesh.scale.setScalar(0.6 + pct * 0.4)
+
+        if (a.kind === 'breath' && a.dirX != null && a.dirZ != null) {
+          a.emitAcc = (a.emitAcc || 0) + dt
+          if (a.emitAcc >= 0.07) {
+            a.emitAcc = 0
+            const mouthX = a.fromX ?? a.x
+            const mouthZ = a.fromZ ?? a.z
+            const mouthY = a.fromY ?? 2.5
+            this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 6, 18)
+          }
+          const mat = (a.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial
+          if (mat?.opacity != null) mat.opacity = 0.22 + pct * 0.35
+        } else {
+          a.mesh.scale.setScalar(0.6 + pct * 0.4)
+        }
+
         if (a.timer <= 0) {
-          this.spawnParticles(a.x, 0.6, a.z, 0xf97316, 16)
-          if (Math.hypot(this.playerGroup.position.x - a.x, this.playerGroup.position.z - a.z) < a.r) {
-            this.damagePlayer(a.dmg)
+          if (a.kind === 'breath' && a.dirX != null && a.dirZ != null && a.length) {
+            const mouthX = a.fromX ?? a.x
+            const mouthZ = a.fromZ ?? a.z
+            const mouthY = a.fromY ?? 2.5
+            this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 28, 22)
+            this.spawnParticles(a.x, 1.2, a.z, 0xef4444, 22)
+            // Cone hit: along breath axis within length + lateral radius
+            const pdx = this.playerGroup.position.x - mouthX
+            const pdz = this.playerGroup.position.z - mouthZ
+            const along = pdx * a.dirX + pdz * a.dirZ
+            const lat = Math.hypot(pdx - a.dirX * along, pdz - a.dirZ * along)
+            const halfWidth = 1.2 + (along / a.length) * 3.2
+            if (along > 0.5 && along < a.length && lat < halfWidth) {
+              this.damagePlayer(a.dmg)
+              this.spawnFloatingText(
+                this.playerGroup.position.x,
+                2.4,
+                this.playerGroup.position.z,
+                'พ่นไฟ!',
+                'text-orange-400',
+              )
+            }
+          } else {
+            this.spawnParticles(a.x, 0.6, a.z, 0xf97316, 16)
+            if (
+              Math.hypot(this.playerGroup.position.x - a.x, this.playerGroup.position.z - a.z) < a.r
+            ) {
+              this.damagePlayer(a.dmg)
+            }
           }
           this.scene.remove(a.mesh)
           this.aoeWarnings.splice(i, 1)

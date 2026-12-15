@@ -309,6 +309,36 @@ export class AssetLibrary {
     }
     return actions
   }
+
+  /** Bind a model's own clips to engine aliases (e.g. Quaternius Dragon). */
+  public bindClipAnims(
+    mixer: THREE.AnimationMixer,
+    clips: THREE.AnimationClip[],
+    aliasMap: Record<string, string[]>,
+  ): Record<string, THREE.AnimationAction> {
+    const byName: Record<string, THREE.AnimationClip> = Object.create(null)
+    for (const clip of clips) {
+      byName[clip.name] = clip
+      const short = clip.name.split('|').pop()?.trim()
+      if (short) byName[short] = clip
+    }
+    const actions: Record<string, THREE.AnimationAction> = {}
+    for (const [alias, names] of Object.entries(aliasMap)) {
+      let clip: THREE.AnimationClip | undefined
+      for (const n of names) {
+        if (byName[n]) {
+          clip = byName[n]
+          break
+        }
+      }
+      if (!clip) continue
+      const action = mixer.clipAction(clip)
+      action.enabled = true
+      action.clampWhenFinished = false
+      actions[alias] = action
+    }
+    return actions
+  }
 }
 
 let sharedAssetLibrary: AssetLibrary | null = null

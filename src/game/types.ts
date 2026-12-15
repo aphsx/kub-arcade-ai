@@ -383,7 +383,16 @@ export interface AoeWarning {
   timer: number
   maxTimer: number
   dmg: number
-  mesh: THREE.Mesh
+  mesh: THREE.Object3D
+  /** Ground ring vs dragon fire-breath cone */
+  kind?: 'ring' | 'breath'
+  fromX?: number
+  fromZ?: number
+  fromY?: number
+  dirX?: number
+  dirZ?: number
+  length?: number
+  emitAcc?: number
 }
 
 export interface ParticleEntity {

@@ -131,11 +131,11 @@ function CurrencyPick({
   allowUsdt: boolean
 }) {
   return (
-    <div className="flex shrink-0 overflow-hidden rounded-sm border border-[#b89862]/35">
+    <div className="flex shrink-0 overflow-hidden rounded-md border border-[#b89862]/40">
       <button
         type="button"
         onClick={() => onChange('KUB')}
-        className={`px-1.5 py-1 text-[9.5px] font-bold ${
+        className={`px-2.5 py-1.5 text-[11px] font-bold ${
           value === 'KUB' ? 'bg-[#12261e] text-[#7ee2b4]' : 'bg-[#0c0a08] text-[#7c7264]'
         }`}
       >
@@ -145,7 +145,7 @@ function CurrencyPick({
         <button
           type="button"
           onClick={() => onChange('USDT')}
-          className={`px-1.5 py-1 text-[9.5px] font-bold border-l border-[#b89862]/35 ${
+          className={`px-2.5 py-1.5 text-[11px] font-bold border-l border-[#b89862]/40 ${
             value === 'USDT' ? 'bg-[#122230] text-[#7dd3fc]' : 'bg-[#0c0a08] text-[#7c7264]'
           }`}
         >
@@ -156,26 +156,52 @@ function CurrencyPick({
   )
 }
 
+function relicToIconItem(relic: {
+  name: string
+  rarity: ItemInstance['rarity']
+  plusLevel?: number
+}): Partial<ItemInstance> {
+  const match = Object.values(ITEM_TEMPLATES).find(
+    (t) => t.name === relic.name || relic.name.startsWith(t.name),
+  )
+  if (match) {
+    return {
+      templateId: match.templateId,
+      name: relic.name,
+      rarity: relic.rarity,
+      icon: match.icon,
+      iconUrl: match.iconUrl,
+      plus: relic.plusLevel || 0,
+    }
+  }
+  return { name: relic.name, rarity: relic.rarity, icon: '⚔️', plus: relic.plusLevel || 0 }
+}
+
 function Thumb({
   item,
   hex,
   border,
   bg,
+  size = 'lg',
 }: {
   item: Partial<ItemInstance> | null | undefined
   hex: string
   border: string
   bg: string
+  size?: 'md' | 'lg'
 }) {
+  const box = size === 'lg' ? 'w-14 h-14' : 'w-11 h-11'
+  const img = size === 'lg' ? 'w-11 h-11' : 'w-9 h-9'
+  const emoji = size === 'lg' ? 'text-3xl' : 'text-2xl'
   return (
     <div
-      className={`relative w-8 h-8 shrink-0 rounded-sm border ${border} ${bg} flex items-center justify-center overflow-hidden`}
-      style={{ boxShadow: `inset 0 0 0 1px ${hex}33` }}
+      className={`relative ${box} shrink-0 rounded-md border ${border} ${bg} flex items-center justify-center overflow-hidden`}
+      style={{ boxShadow: `inset 0 0 0 1px ${hex}44` }}
     >
       <ItemIcon
         item={item}
-        imgClassName="w-6 h-6 object-contain pointer-events-none"
-        emojiClassName="text-sm leading-none pointer-events-none"
+        imgClassName={`${img} object-contain pointer-events-none`}
+        emojiClassName={`${emoji} leading-none pointer-events-none`}
       />
     </div>
   )
@@ -219,77 +245,71 @@ export function MarketModal({
   const usdtListingCount = allListings.filter((l) => l.currency === 'USDT').length
 
   const subtitleText = walletReady
-    ? `🆔 ${shortAddress(snapshot.walletAddress)} · ${onChainWallet!.kubBalanceFormatted} ${onChainWallet!.nativeSymbol}${
+    ? `${shortAddress(snapshot.walletAddress)} · ยอด ${onChainWallet!.kubBalanceFormatted} KUB${
         isMainnet ? ` · ${onChainWallet!.usdtBalanceFormatted} USDT` : ''
       }`
-    : 'เชื่อม KUB Wallet / MetaMask (Mainnet) เพื่อซื้อขาย'
+    : 'เชื่อมกระเป๋าก่อนซื้อขาย'
 
   const latestTx = onChainMarket?.lastTx ?? onChainWallet?.lastTx ?? null
+  const sellCount =
+    tradableGrid.length + availablePouch.length + (onChainMarket?.myRelics.length ?? 0)
 
   return (
     <ModalFrame
       open={open}
       onClose={onClose}
-      title="ตลาดกลาง KUB Blockchain (100% On-Chain)"
+      title="ตลาด KUB"
       subtitle={subtitleText}
       icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
-      maxWidthClass="max-w-xl"
-      heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-2xl"
+      heightClass="h-[min(82vh,calc(100dvh-1.5rem))]"
     >
-      {/* Payment rules + KUBLERX swap (Mainnet) */}
-      <div className="shrink-0 border-b border-[#b89862]/20 bg-[#12151c] px-2.5 py-1.5 space-y-1.5">
-        <div className="flex items-center justify-between gap-2 text-[10px]">
-          <button
-            type="button"
-            onClick={() => setHelpOpen((v) => !v)}
-            className="text-left text-[#c9bda8] hover:text-[#f2d69b] truncate"
-          >
-            เงินที่ใช้ซื้อขาย: <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
-            <b className="text-[#7dd3fc]">Bridged USDT</b> · ผู้ขายเป็นคนเลือกว่าจะรับสกุลไหน
-          </button>
-          <div className="flex items-center gap-1 shrink-0">
+      {/* Quick actions */}
+      <div className="shrink-0 border-b border-[#b89862]/20 bg-[#12151c] px-3 py-2 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11px] text-[#c9bda8] leading-snug">
+            จ่ายด้วย <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
+            <b className="text-[#7dd3fc]">USDT</b> ตามที่ผู้ขายตั้ง
+          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
             {isMainnet && onChainWallet?.isOnActiveChain && (
               <button
                 type="button"
                 onClick={() => setSwapOpen((v) => !v)}
-                className="flex items-center gap-1 rounded-sm border border-[#38bdf8]/35 bg-[#152433] px-2 py-0.5 text-[9.5px] font-semibold text-[#bae6fd]"
+                className="flex items-center gap-1 rounded-md border border-[#38bdf8]/40 bg-[#152433] px-2.5 py-1 text-[11px] font-semibold text-[#bae6fd]"
               >
-                <ArrowRightLeft className="h-2.5 w-2.5" />
-                <span>{swapOpen ? 'ซ่อน Swap' : 'แลก KUB→USDT'}</span>
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                <span>{swapOpen ? 'ปิดแลก' : 'แลก USDT'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => setHelpOpen((v) => !v)}
-              className="rounded-sm border border-[#b89862]/30 px-2 py-0.5 text-[9.5px] text-[#cfa969]"
+              className="rounded-md border border-[#b89862]/35 px-2.5 py-1 text-[11px] text-[#cfa969]"
             >
-              {helpOpen ? 'ซ่อนคู่มือ' : 'คู่มือ'}
+              {helpOpen ? 'ปิดวิธีใช้' : '? วิธีใช้'}
             </button>
           </div>
         </div>
 
         {helpOpen && (
-          <div className="rounded-sm border border-[#b89862]/25 bg-[#0d0b09]/90 px-2.5 py-2 text-[10px] text-[#c9bda8] space-y-1 leading-relaxed">
+          <div className="rounded-md border border-[#b89862]/25 bg-[#0d0b09]/90 px-3 py-2.5 text-[11px] text-[#c9bda8] space-y-1.5 leading-relaxed">
             <div>
-              <b className="text-[#7ee2b4]">1) เชื่อมกระเป๋า:</b> ปุ่ม Connect ด้านบน — ใช้{' '}
-              <b>KUB Wallet</b> (สแกน QR / WalletConnect) หรือ MetaMask / Rabby / OKX บน{' '}
-              <b>KUB Mainnet</b> ได้เลย
+              <b className="text-[#7ee2b4]">ซื้อของ</b> — กดซื้อ แล้วจ่ายตามสกุลเงินที่ติดป้ายราคา
             </div>
             <div>
-              <b className="text-[#f2d69b]">2) ตั้งขาย:</b> เลือกเองว่าจะรับ{' '}
-              <b className="text-[#7ee2b4]">KUB</b> หรือ <b className="text-[#7dd3fc]">USDT</b>{' '}
-              (ปุ่มสกุลเงินตอนตั้งขาย)
+              <b className="text-[#f2d69b]">ขายของ</b> — เลือกไอเทม ใส่ราคา เลือก KUB หรือ USDT
+              แล้วกดขาย
             </div>
             <div>
-              <b className="text-[#7dd3fc]">3) ซื้อ:</b> จ่ายตามสกุลที่ผู้ขายตั้งไว้ — รายการ KUB
-              จ่าย KUB · รายการ USDT จ่าย USDT (กด Approve USDT ครั้งแรกครั้งเดียว) · ถ้าขาด USDT
-              ใช้ปุ่มแลก KUB→USDT ด้านบน
+              <b className="text-[#7dd3fc]">ขาด USDT?</b> — กด «แลก USDT» ด้านบน เปลี่ยน KUB เป็น
+              USDT
             </div>
           </div>
         )}
 
         {swapOpen && onChainWallet?.isOnActiveChain && isMainnet && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <input
               type="number"
               min="0.0001"
@@ -297,85 +317,66 @@ export function MarketModal({
               value={swapKub}
               onChange={(e) => setSwapKub(e.target.value)}
               aria-label="จำนวน KUB สำหรับแลก USDT"
-              className={`${field} w-20 text-right`}
+              className={`${field} w-24 text-right text-[12px]`}
             />
-            <span className="font-mono-code text-[10px] text-[#9e9384] flex-1 truncate">
+            <span className="text-[11px] text-[#9e9384] flex-1 truncate">
               KUB →{' '}
               <strong className="text-[#7dd3fc]">
                 {onChainWallet.kubUsdtRate && Number.parseFloat(swapKub) > 0
                   ? `~${(Number.parseFloat(swapKub) * onChainWallet.kubUsdtRate).toFixed(4)} USDT`
                   : 'USDT'}
               </strong>
-              {onChainWallet.kubUsdtRate !== null && (
-                <span className="text-[#6f675c]">
-                  {' '}
-                  · 1 KUB ≈ {onChainWallet.kubUsdtRate.toFixed(3)}
-                </span>
-              )}
             </span>
             <button
               type="button"
               disabled={Boolean(onChainWallet.txBusyLabel)}
               onClick={() => void onChainWallet.onSwapKubToUsdt(swapKub)}
-              className="rpg-btn-brass h-6 px-2.5 text-[10px] font-bold shrink-0 disabled:opacity-50"
+              className="rpg-btn-brass h-8 px-3 text-[11px] font-bold shrink-0 disabled:opacity-50"
             >
-              {onChainWallet.txBusyLabel ? 'รอ tx…' : 'Swap'}
+              {onChainWallet.txBusyLabel ? 'รอ…' : 'แลกเลย'}
             </button>
           </div>
         )}
       </div>
 
-      {/* Pure On-Chain Navigation Tabs + Live Refresh */}
-      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#b89862]/20 bg-[#14110e] px-2.5 py-1.5">
-        <div className="flex gap-1 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setTab('browse')}
-            className={`px-2.5 py-1 text-[10.5px] font-bold rounded-sm border shrink-0 ${
-              tab === 'browse'
-                ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
-                : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
-            }`}
-          >
-            ⛓️ ตลาดซื้อขาย ({allListings.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('sell_bag')}
-            className={`px-2.5 py-1 text-[10.5px] font-bold rounded-sm border shrink-0 ${
-              tab === 'sell_bag'
-                ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
-                : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
-            }`}
-          >
-            ตั้งขาย (
-            {tradableGrid.length +
-              availablePouch.length +
-              (onChainMarket?.myRelics.length ?? 0)}
-            )
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('txs')}
-            className={`px-2.5 py-1 text-[10.5px] font-bold rounded-sm border shrink-0 ${
-              tab === 'txs'
-                ? 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
-                : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
-            }`}
-          >
-            กิจกรรมตลาด ({onChainMarket?.txs.length ?? 0})
-          </button>
+      {/* Tabs */}
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#b89862]/20 bg-[#14110e] px-3 py-2">
+        <div className="flex gap-1.5 overflow-x-auto">
+          {(
+            [
+              ['browse', `ซื้อของ (${allListings.length})`, tab === 'browse'],
+              ['sell_bag', `ขายของ (${sellCount})`, tab === 'sell_bag'],
+              ['txs', `ประวัติ (${onChainMarket?.txs.length ?? 0})`, tab === 'txs'],
+            ] as const
+          ).map(([id, label, active]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`px-3 py-1.5 text-[12px] font-bold rounded-md border shrink-0 ${
+                active
+                  ? id === 'browse'
+                    ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
+                    : id === 'sell_bag'
+                      ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
+                      : 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
+                  : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
         {onChainMarket && (
           <button
             type="button"
             disabled={onChainMarket.isListingsLoading}
             onClick={() => void onChainMarket.onRefresh()}
-            className="rpg-btn-iron px-2 py-1 text-[10px] text-[#7ee2b4] inline-flex items-center gap-1 shrink-0"
-            title="ดึงรายการล่าสุดจาก KUB Blockchain"
+            className="rpg-btn-iron px-2.5 py-1.5 text-[11px] text-[#7ee2b4] inline-flex items-center gap-1.5 shrink-0"
+            title="รีเฟรชรายการ"
           >
             <RefreshCw
-              className={`h-3 w-3 ${onChainMarket.isListingsLoading ? 'animate-spin' : ''}`}
+              className={`h-3.5 w-3.5 ${onChainMarket.isListingsLoading ? 'animate-spin' : ''}`}
             />
             <span>รีเฟรช</span>
           </button>
@@ -423,16 +424,15 @@ export function MarketModal({
           </div>
         ) : tab === 'browse' ? (
           <>
-            {/* 1-Click USDT Boss Seal Utility (Mainnet 96) */}
+            {/* Boss Seal shortcut */}
             {isMainnet && (
-              <div className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-bold text-[#fca5a5] truncate">
-                    🔑 Boss Summoning Seal (On-Chain)
-                  </div>
-                  <div className="text-[9.5px] font-mono-code text-[#7dd3fc]">
-                    0.05 Bridged USDT · ซื้อผ่าน Smart Contract
-                  </div>
+              <div className="rpg-slot px-3 py-2.5 flex items-center gap-3">
+                <div className="w-14 h-14 shrink-0 rounded-md border border-[#fca5a5]/40 bg-[#291414] flex items-center justify-center text-3xl">
+                  🔑
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] font-bold text-[#fca5a5]">ตราซัมมอนบอส</div>
+                  <div className="text-[11px] text-[#9e9384]">ใช้ซัมมอน Elder Wyvern · ราคา 0.05 USDT</div>
                 </div>
                 <button
                   type="button"
@@ -442,26 +442,26 @@ export function MarketModal({
                       ? void onChainMarket.onBuyBossSealUsdt()
                       : onChainWallet?.onOpenWallet()
                   }
-                  className="rpg-btn-brass h-7 px-2.5 text-[10px] font-bold shrink-0"
+                  className="rpg-btn-brass h-10 px-3 text-[12px] font-bold shrink-0"
                 >
-                  {onChainMarket.busyLabel ? '…' : 'Buy 0.05 USDT'}
+                  {onChainMarket.busyLabel ? '…' : 'ซื้อ 0.05 USDT'}
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   ['all', `ทั้งหมด (${allListings.length})`],
-                  ['KUB', `รับ KUB (${kubListingCount})`],
-                  ['USDT', `รับ USDT (${usdtListingCount})`],
+                  ['KUB', `ราคา KUB (${kubListingCount})`],
+                  ['USDT', `ราคา USDT (${usdtListingCount})`],
                 ] as const
               ).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setPayFilter(id)}
-                  className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
+                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md border ${
                     payFilter === id
                       ? id === 'USDT'
                         ? 'border-[#38bdf8] bg-[#122230] text-[#7dd3fc]'
@@ -480,18 +480,18 @@ export function MarketModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="ค้นหาชื่อไอเทม, #TokenID, หรือกระเป๋าเพื่อน (0x...)…"
-              className={`${field} w-full`}
+              placeholder="ค้นหาชื่อไอเทม…"
+              className={`${field} w-full text-[12px] py-1.5`}
             />
 
             {filteredListings.length === 0 ? (
-              <div className="rpg-slot p-5 text-center text-[11px] text-[#8f8576]">
+              <div className="rpg-slot p-6 text-center text-[12px] text-[#8f8576]">
                 {allListings.length === 0
-                  ? 'ยังไม่มีรายการขายบน Blockchain — ไปแท็บตั้งขายเพื่อลงขายชิ้นแรก'
+                  ? 'ยังไม่มีของขาย — ไปแท็บ «ขายของ» เพื่อลงขายชิ้นแรก'
                   : `ไม่มีรายการในหมวด ${payFilter === 'all' ? 'นี้' : payFilter}`}
               </div>
             ) : (
-              <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
+              <div className="space-y-2">
                 {filteredListings.map((l) => {
                   const st = RARITY_STYLE[l.relic.rarity] || RARITY_STYLE.common
                   const isMine =
@@ -505,41 +505,46 @@ export function MarketModal({
                   const bal = l.currency === 'USDT' ? usdtBal : kubBal
                   const canAfford = walletReady && bal >= priceNum
                   const buyLabel = !onChainMarket.isConnectedOnChain
-                    ? 'เชื่อม Wallet'
+                    ? 'เชื่อมกระเป๋า'
                     : !canAfford
                       ? l.currency === 'USDT'
                         ? 'USDT ไม่พอ'
                         : 'KUB ไม่พอ'
-                      : l.currency === 'USDT'
-                        ? 'ซื้อด้วย USDT'
-                        : 'ซื้อด้วย KUB'
+                      : 'ซื้อ'
 
                   return (
                     <div
                       key={l.listingId}
-                      className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#181511] hover:bg-[#1e1a14]"
+                      className="rpg-slot px-3 py-2.5 flex items-center gap-3"
                       style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
+                      <Thumb
+                        item={relicToIconItem(l.relic)}
+                        hex={st.hex}
+                        border={st.border}
+                        bg={st.bg}
+                      />
                       <div className="min-w-0 flex-1">
-                        <div className={`text-[11px] font-bold truncate ${st.text}`}>
-                          #{l.tokenId} {l.relic.name}
+                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
+                          {l.relic.name}
                           {l.relic.plusLevel > 0 ? ` +${l.relic.plusLevel}` : ''}
                         </div>
-                        <div className="font-mono-code text-[9.5px] text-[#9e9384] truncate">
-                          ผู้ขาย: {isMine ? 'คุณ' : shortAddress(l.seller)} · ATK {l.relic.atk}
+                        <div className="text-[11px] text-[#9e9384] truncate">
+                          ATK {l.relic.atk}
                           {l.relic.def > 0 ? ` · DEF ${l.relic.def}` : ''}
+                          {' · '}
+                          {isMine ? 'ของคุณ' : `ขายโดย ${shortAddress(l.seller)}`}
                         </div>
                         {!isMine && walletReady && !canAfford && (
-                          <div className="text-[9px] text-[#fca5a5]">
-                            ยอดคุณ {l.currency === 'USDT' ? usdtBal.toFixed(4) : kubBal.toFixed(6)}{' '}
-                            {l.currency}
-                            {l.currency === 'USDT' ? ' · ใช้ปุ่มแลก KUB→USDT ด้านบน' : ''}
+                          <div className="text-[10px] text-[#fca5a5]">
+                            ยอดไม่พอ
+                            {l.currency === 'USDT' ? ' — กด «แลก USDT» ด้านบน' : ''}
                           </div>
                         )}
                       </div>
-                      <div className="flex flex-col items-end gap-1 shrink-0">
+                      <div className="flex flex-col items-end gap-1.5 shrink-0">
                         <span
-                          className={`font-mono-code text-[10.5px] font-bold ${
+                          className={`text-[14px] font-bold ${
                             l.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
                           }`}
                         >
@@ -550,9 +555,9 @@ export function MarketModal({
                             type="button"
                             disabled={Boolean(onChainMarket.busyLabel)}
                             onClick={() => void onChainMarket.onCancelNftListing(l.listingId)}
-                            className="rpg-btn-iron h-6 px-2 text-[10px] text-[#e5989b]"
+                            className="rpg-btn-iron h-8 px-3 text-[11px] text-[#e5989b]"
                           >
-                            ยกเลิก
+                            ยกเลิกขาย
                           </button>
                         ) : (
                           <button
@@ -572,7 +577,7 @@ export function MarketModal({
                               }
                               void onChainMarket.onBuyNft(l)
                             }}
-                            className={`h-6 px-2.5 text-[10px] font-bold ${
+                            className={`h-8 px-3.5 text-[12px] font-bold ${
                               canAfford || !onChainMarket.isConnectedOnChain
                                 ? 'rpg-btn-brass'
                                 : 'rpg-btn-iron opacity-60'
@@ -589,13 +594,10 @@ export function MarketModal({
             )}
           </>
         ) : tab === 'sell_bag' ? (
-          <div className="space-y-2">
-            <div className="text-[10px] text-[#b8ab96] leading-relaxed">
-              Mint เป็น ERC-721 แล้วตั้งขายบนเชน — <b className="text-[#7ee2b4]">คุณเลือกเอง</b> ว่าจะรับ{' '}
-              <b className="text-[#7ee2b4]">KUB</b> หรือ <b className="text-[#7dd3fc]">USDT</b>{' '}
-              คนซื้อต้องจ่ายตามสกุลที่คุณเลือก · ต่ำสุด{' '}
-              <code className="text-[#7ee2b4]">0.0000001 KUB</code> /{' '}
-              <code className="text-[#7dd3fc]">0.000001 USDT</code>
+          <div className="space-y-2.5">
+            <div className="text-[12px] text-[#b8ab96] leading-relaxed">
+              เลือกของ → ใส่ราคา → เลือก <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
+              <b className="text-[#7dd3fc]">USDT</b> → กดขาย
             </div>
 
             {!onChainMarket.isConnectedOnChain ? (
@@ -620,6 +622,11 @@ export function MarketModal({
               </div>
             ) : (
               <div className="space-y-1.5">
+                {tradableGrid.length > 0 && (
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#e4c68b]">
+                    ไอเทมในกระเป๋า
+                  </div>
+                )}
                 {tradableGrid.map((it) => {
                   const st = RARITY_STYLE[it.rarity] || RARITY_STYLE.common
                   const pVal = bagPrices[it.uid] ?? '0.0001'
@@ -627,47 +634,55 @@ export function MarketModal({
                   return (
                     <div
                       key={it.uid}
-                      className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
-                      style={{ borderLeft: `2px solid ${st.hex}` }}
+                      className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
+                      style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
                       <Thumb item={it} hex={st.hex} border={st.border} bg={st.bg} />
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
+                      <div className="min-w-0 flex-1 basis-[8rem]">
+                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
                           {itemLabel(it)}
                         </div>
-                        <div className="text-[9px] text-[#8f8576]">Mint NFT + ตั้งขายบนเชน</div>
+                        <div className="text-[11px] text-[#8f8576]">ขายเป็น NFT บนเชน</div>
                       </div>
-                      <input
-                        type="number"
-                        min="0.0000001"
-                        step="any"
-                        value={pVal}
-                        onChange={(e) =>
-                          setBagPrices((prev) => ({ ...prev, [it.uid]: e.target.value }))
-                        }
-                        aria-label={`ราคาขาย ${it.name}`}
-                        className={`${field} w-20 text-right text-[#7ee2b4]`}
-                      />
-                      <CurrencyPick
-                        value={cVal}
-                        allowUsdt={isMainnet}
-                        onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [it.uid]: c }))}
-                      />
-                      <button
-                        type="button"
-                        disabled={Boolean(onChainMarket.busyLabel)}
-                        onClick={async () => {
-                          const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
-                          if (rec) setTab('browse')
-                        }}
-                        className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
-                      >
-                        ขายรับ {cVal}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                        <input
+                          type="number"
+                          min="0.0000001"
+                          step="any"
+                          value={pVal}
+                          onChange={(e) =>
+                            setBagPrices((prev) => ({ ...prev, [it.uid]: e.target.value }))
+                          }
+                          aria-label={`ราคาขาย ${it.name}`}
+                          className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                          placeholder="ราคา"
+                        />
+                        <CurrencyPick
+                          value={cVal}
+                          allowUsdt={isMainnet}
+                          onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [it.uid]: c }))}
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(onChainMarket.busyLabel)}
+                          onClick={async () => {
+                            const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
+                            if (rec) setTab('browse')
+                          }}
+                          className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                        >
+                          ขาย
+                        </button>
+                      </div>
                     </div>
                   )
                 })}
 
+                {availablePouch.length > 0 && (
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#7dd3fc] pt-1">
+                    แร่ / วัตถุดิบ
+                  </div>
+                )}
                 {availablePouch.map((p) => {
                   const tpl = ITEM_TEMPLATES[p.tplId]
                   const st = RARITY_STYLE[tpl?.rarity || 'common']
@@ -678,58 +693,62 @@ export function MarketModal({
                   return (
                     <div
                       key={key}
-                      className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
-                      style={{ borderLeft: `2px solid ${st.hex}` }}
+                      className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
+                      style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
                       <Thumb item={tpl} hex={st.hex} border={st.border} bg={st.bg} />
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
-                          {p.label} <span className="text-[#8f8576] font-normal">×{have}</span>
+                      <div className="min-w-0 flex-1 basis-[8rem]">
+                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
+                          {p.label}{' '}
+                          <span className="text-[#8f8576] font-normal text-[12px]">×{have}</span>
                         </div>
-                        <div className="text-[9px] text-[#8f8576]">Mint วัตถุดิบ + ตั้งขายบนเชน</div>
+                        <div className="text-[11px] text-[#8f8576]">ขายทีละ 1 ชิ้น</div>
                       </div>
-                      <input
-                        type="number"
-                        min="0.0000001"
-                        step="any"
-                        value={pVal}
-                        onChange={(e) =>
-                          setBagPrices((prev) => ({ ...prev, [key]: e.target.value }))
-                        }
-                        aria-label={`ราคาขาย ${p.label}`}
-                        className={`${field} w-20 text-right text-[#7ee2b4]`}
-                      />
-                      <CurrencyPick
-                        value={cVal}
-                        allowUsdt={isMainnet}
-                        onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [key]: c }))}
-                      />
-                      <button
-                        type="button"
-                        disabled={Boolean(onChainMarket.busyLabel)}
-                        onClick={async () => {
-                          const inst = createItemInstance(p.tplId, {
-                            qty: 1,
-                            tradable: true,
-                            origin: 'farm',
-                          })
-                          if (inst) {
-                            const rec = await onChainMarket.onMintAndListItem(inst, pVal, cVal)
-                            if (rec) setTab('browse')
+                      <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                        <input
+                          type="number"
+                          min="0.0000001"
+                          step="any"
+                          value={pVal}
+                          onChange={(e) =>
+                            setBagPrices((prev) => ({ ...prev, [key]: e.target.value }))
                           }
-                        }}
-                        className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
-                      >
-                        ขายรับ {cVal}
-                      </button>
+                          aria-label={`ราคาขาย ${p.label}`}
+                          className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                          placeholder="ราคา"
+                        />
+                        <CurrencyPick
+                          value={cVal}
+                          allowUsdt={isMainnet}
+                          onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [key]: c }))}
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(onChainMarket.busyLabel)}
+                          onClick={async () => {
+                            const inst = createItemInstance(p.tplId, {
+                              qty: 1,
+                              tradable: true,
+                              origin: 'farm',
+                            })
+                            if (inst) {
+                              const rec = await onChainMarket.onMintAndListItem(inst, pVal, cVal)
+                              if (rec) setTab('browse')
+                            }
+                          }}
+                          className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                        >
+                          ขาย
+                        </button>
+                      </div>
                     </div>
                   )
                 })}
 
                 {onChainMarket.myRelics.length > 0 && (
-                  <div className="pt-2 border-t border-[#b89862]/20 space-y-1.5">
-                    <div className="text-[9.5px] font-display uppercase tracking-wider text-[#7dd3fc] font-bold">
-                      NFT บนเชนที่ยังไม่ได้ตั้งขาย ({onChainMarket.myRelics.length})
+                  <div className="pt-2 border-t border-[#b89862]/20 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#c084fc]">
+                      NFT ของฉันที่ยังไม่ได้ขาย ({onChainMarket.myRelics.length})
                     </div>
                     {onChainMarket.myRelics.map((r) => {
                       const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
@@ -738,48 +757,57 @@ export function MarketModal({
                       return (
                         <div
                           key={r.tokenId}
-                          className="rpg-slot px-2.5 py-2 flex items-center justify-between gap-1.5"
-                          style={{ borderLeft: `2px solid ${st.hex}` }}
+                          className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
+                          style={{ borderLeft: `3px solid ${st.hex}` }}
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className={`text-[10.5px] font-bold truncate ${st.text}`}>
-                              #{r.tokenId} {r.name}
+                          <Thumb
+                            item={relicToIconItem(r)}
+                            hex={st.hex}
+                            border={st.border}
+                            bg={st.bg}
+                          />
+                          <div className="min-w-0 flex-1 basis-[8rem]">
+                            <div className={`text-[13px] font-bold truncate ${st.text}`}>
+                              {r.name}
                               {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
                             </div>
-                            <div className="font-mono-code text-[9px] text-[#8f8576]">
+                            <div className="text-[11px] text-[#8f8576]">
                               ATK {r.atk}
-                              {r.def > 0 ? ` · DEF ${r.def}` : ''} · ตั้งขายซ้ำได้เลย
+                              {r.def > 0 ? ` · DEF ${r.def}` : ''}
                             </div>
                           </div>
-                          <input
-                            type="number"
-                            min="0.0000001"
-                            step="any"
-                            value={pVal}
-                            onChange={(e) =>
-                              setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
-                            }
-                            aria-label={`ราคาตั้งขาย #${r.tokenId}`}
-                            className={`${field} w-20 text-right text-[#7ee2b4]`}
-                          />
-                          <CurrencyPick
-                            value={cVal}
-                            allowUsdt={isMainnet}
-                            onChange={(c) =>
-                              setNftCurrencies((prev) => ({ ...prev, [r.tokenId]: c }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            disabled={Boolean(onChainMarket.busyLabel)}
-                            onClick={async () => {
-                              const rec = await onChainMarket.onListNft(r.tokenId, pVal, cVal)
-                              if (rec) setTab('browse')
-                            }}
-                            className="rpg-btn-brass h-6 px-2 text-[10px] font-bold shrink-0"
-                          >
-                            ตั้งขายรับ {cVal}
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                            <input
+                              type="number"
+                              min="0.0000001"
+                              step="any"
+                              value={pVal}
+                              onChange={(e) =>
+                                setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
+                              }
+                              aria-label={`ราคาตั้งขาย #${r.tokenId}`}
+                              className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                              placeholder="ราคา"
+                            />
+                            <CurrencyPick
+                              value={cVal}
+                              allowUsdt={isMainnet}
+                              onChange={(c) =>
+                                setNftCurrencies((prev) => ({ ...prev, [r.tokenId]: c }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={Boolean(onChainMarket.busyLabel)}
+                              onClick={async () => {
+                                const rec = await onChainMarket.onListNft(r.tokenId, pVal, cVal)
+                                if (rec) setTab('browse')
+                              }}
+                              className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                            >
+                              ขาย
+                            </button>
+                          </div>
                         </div>
                       )
                     })}
@@ -790,11 +818,8 @@ export function MarketModal({
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="rpg-slot px-2.5 py-2 text-[10px] text-[#c9bda8] leading-relaxed">
-              <b className="text-[#e9d5ff]">ฟีดสาธารณะ · ทุกคนเห็นเหมือนกัน</b> — ดึง event
-              จริงจาก Smart Contract ตลาดกลาง (ตั้งขาย / ซื้อขาย / ยกเลิก / Boss Seal) ของ{' '}
-              <b className="text-[#7ee2b4]">ผู้เล่นทุกกระเป๋า</b> ไม่ใช่ประวัติส่วนตัว · กดคัดลอก
-              Tx Hash หรือเปิด KubScan ได้ทุกบรรทัด
+            <div className="text-[12px] text-[#c9bda8] leading-relaxed">
+              ประวัติซื้อขายบนเชนของทุกคน · กดดูบน KubScan ได้
             </div>
 
             <div className="flex flex-wrap gap-1">

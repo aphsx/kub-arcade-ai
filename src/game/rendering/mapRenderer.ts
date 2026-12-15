@@ -124,7 +124,7 @@ export function drawMinimap(
     if (e.dead) return
     mctx.fillStyle =
       e.type === 'wyvern' ? '#fb7185' : e.type === 'chieftain' ? '#fb923c' : '#dc2626'
-    const sz = e.type === 'wyvern' ? 4.2 : 2.1
+    const sz = e.type === 'wyvern' ? 7.5 : 2.1
     mctx.beginPath()
     mctx.arc(toM(e.x), toM(e.z), sz, 0, Math.PI * 2)
     mctx.fill()
@@ -317,7 +317,7 @@ export function drawWorldMapCanvas(
       const py = toY(e.z)
       ctx.fillStyle = e.type === 'wyvern' ? '#991b1b' : '#b91c1c'
       ctx.beginPath()
-      ctx.arc(px, py, e.type === 'wyvern' ? 6 : 2.8, 0, Math.PI * 2)
+      ctx.arc(px, py, e.type === 'wyvern' ? 9 : 2.8, 0, Math.PI * 2)
       ctx.fill()
       if (e.type === 'wyvern') {
         ctx.strokeStyle = '#fde68a'
