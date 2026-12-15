@@ -31,7 +31,6 @@ export interface OwnedOnChainRelic {
   critBps: number
   multishot: number
   isFine: boolean
-  solanaBlessed: boolean
   name: string
 }
 
@@ -76,7 +75,6 @@ export function useVerdantContracts() {
           critBps: Number(it.critBps),
           multishot: Number(it.multishot),
           isFine: it.isFine,
-          solanaBlessed: it.solanaBlessed,
           name: it.name,
         }
       })
@@ -132,7 +130,7 @@ export function useVerdantContracts() {
 
   /** Mint a forged tradable weapon directly as an ERC-721 NFT on KUB Chain. */
   const forgeMintNft = useCallback(
-    async (recipe: ForgeRecipe, solanaBlessed = false): Promise<LastTxRecord | null> => {
+    async (recipe: ForgeRecipe): Promise<LastTxRecord | null> => {
       if (!GAME_CONTRACTS.RELIC_NFT) {
         setErrorMessage('NFT contract not deployed yet.')
         return null
@@ -147,9 +145,8 @@ export function useVerdantContracts() {
       try {
         const templateId = RECIPE_TEMPLATE_IDS[recipe.id] || 101
         const rarityIdx = RARITY_TO_INDEX[recipe.rarity] ?? 1
-        const bonusAtk = solanaBlessed ? 5 : 0
-        const atk = (recipe.baseAtk || 38) + bonusAtk
-        const critBps = Math.round(((recipe.baseCrit || 0.15) + (solanaBlessed ? 0.05 : 0)) * 10000)
+        const atk = recipe.baseAtk || 38
+        const critBps = Math.round((recipe.baseCrit || 0.15) * 10000)
         const multishot = recipe.multishot || 1
 
         const { hash } = await writeKubLegacyContract({
@@ -159,17 +156,7 @@ export function useVerdantContracts() {
           address: GAME_CONTRACTS.RELIC_NFT,
           abi: VERDANT_RELIC_NFT_ABI,
           functionName: 'forgeMint',
-          args: [
-            templateId,
-            rarityIdx,
-            atk,
-            0,
-            critBps,
-            multishot,
-            solanaBlessed,
-            solanaBlessed,
-            solanaBlessed ? `${recipe.name} [Solana]` : recipe.name,
-          ],
+          args: [templateId, rarityIdx, atk, 0, critBps, multishot, false, false, recipe.name],
         })
 
         const rec = recordTx(hash, `Forged NFT: ${recipe.name}`)

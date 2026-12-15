@@ -1,6 +1,6 @@
 # SCOPE
 
-## Full Architecture — Wallet Identity · KUB & USDT P2P Market · Solana Cross-Chain
+## Full Architecture — Wallet Identity · KUB & USDT P2P Market
 
 ### 1. Identity (Wallet = Login)
 - **No separate password/SIWE login** (KUB Wallet is an ERC-1271 smart account — `eth_sendTransaction` only).
@@ -19,13 +19,10 @@
   - ERC-721 weapon minting & enhancing in Forge `[C]`, escrow listings in **KUB & USDT**, and **0.05 USDT Boss Summoning Seal**.
 - **KUBLERX Swap:** 1-tx `KUB → Bridged USDT` swap inside Wallet Hub & Market.
 
-### 4. Solana Cross-Chain Bonus (`+250 pts`)
-- `SolanaConnect` + `useSolanaPassport` (Phantom / Solflare) — Solana Memo Passport + `solanaBlessed` NFT forging flag.
-
 ## Change log
 
+- 2026-12-15: Removed Solana cross-chain bonus (UI, passport, forge aura) — KUB-only
 - 2026-12-15: Phase 2 contracts live on KUB Mainnet (96) — VerdantRelicNFT `0x6e0044EBfE54A948629CCFd9d4467570AC54EB26`, VerdantMarketplace `0xD74Fae0dCEb449Fa5D014CFf17b747E9bf3cA30F`; Vercel env set to `mainnet`
-
-- 2026-12-15: Merged `origin/thep-dev` (`bad3d9b`: Solana Passport + Verdant NFT/Marketplace contracts + USDT Boss Seal); resolved `MarketModal.tsx` conflict; added micro-pricing (`0.0000001 KUB` / `0.000001 USDT`) & KUB/USDT P2P direct settlement
+- 2026-12-15: Merged `origin/thep-dev` (`bad3d9b`: Verdant NFT/Marketplace contracts + USDT Boss Seal); resolved `MarketModal.tsx` conflict; added micro-pricing (`0.0000001 KUB` / `0.000001 USDT`) & KUB/USDT P2P direct settlement
 - 2026-12-15: Wallet-as-Identity + Free Farming + Open P2P Market (Sell Listings + Buy Orders)
 - 2026-12-15: Phase 1 KUB Chain (`96`) wallet, Multicall3, legacy tx, KUBLERX swap, Next.js App Router refactor

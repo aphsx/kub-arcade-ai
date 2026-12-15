@@ -23,7 +23,6 @@ export interface SerializedOnChainListing {
     critBps: number
     multishot: number
     isFine: boolean
-    solanaBlessed: boolean
     name: string
   }
 }
@@ -85,7 +84,6 @@ export async function GET() {
           critBps: Number(relic.critBps),
           multishot: Number(relic.multishot),
           isFine: relic.isFine,
-          solanaBlessed: relic.solanaBlessed,
           name: relic.name,
         },
       })

@@ -15,7 +15,7 @@ interface ForgeOnChainProps {
   busyLabel: string | null
   errorMessage: string | null
   lastTx: LastTxRecord | null
-  onForgeMintNft: (recipe: ForgeRecipe, solanaBlessed?: boolean) => Promise<LastTxRecord | null>
+  onForgeMintNft: (recipe: ForgeRecipe) => Promise<LastTxRecord | null>
   onEnhanceNft: (tokenId: string, name: string) => Promise<LastTxRecord | null>
 }
 
@@ -169,7 +169,6 @@ export function ForgeModal({
                         </div>
                         <div className="font-mono-code text-[9.5px] text-[#a89b86]">
                           ATK {r.atk} · CRT {(r.critBps / 100).toFixed(0)}%
-                          {r.solanaBlessed ? ' · ✨SOL' : ''}
                         </div>
                       </div>
                       <button
@@ -292,7 +291,7 @@ export function ForgeModal({
                           !onChainForge.isConnectedOnChain ||
                           Boolean(onChainForge.busyLabel)
                         }
-                        onClick={() => void onChainForge.onForgeMintNft(r, false)}
+                        onClick={() => void onChainForge.onForgeMintNft(r)}
                         className="rpg-btn-iron px-3 py-1.5 text-[10.5px] font-bold text-[#7ee2b4] border-[#2ea875]/50 inline-flex items-center justify-center gap-1"
                         title={
                           !onChainForge.contractsReady

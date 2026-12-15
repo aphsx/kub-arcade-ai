@@ -62,7 +62,6 @@ export async function GET(
           { trait_type: 'CRIT %', display_type: 'number', value: Number(relic.critBps) / 100 },
           { trait_type: 'Multishot', display_type: 'number', value: Number(relic.multishot) },
           { trait_type: 'Quality', value: relic.isFine ? 'Fine' : 'Standard' },
-          { trait_type: 'Solana Blessed', value: relic.solanaBlessed ? 'Yes' : 'No' },
           { trait_type: 'Network', value: ACTIVE_KUB_CHAIN.name },
         ],
       },

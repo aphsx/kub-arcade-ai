@@ -285,10 +285,6 @@ export function MarketModal({
               จ่าย KUB · รายการ USDT จ่าย USDT (กด Approve USDT ครั้งแรกครั้งเดียว) · ถ้าขาด USDT
               ใช้ปุ่มแลก KUB→USDT ด้านบน
             </div>
-            <div>
-              <b className="text-[#d8b4fe]">4) Solana:</b> ไม่ใช้จ่ายของในตลาด — เป็นโบนัส Forge
-              Aura (+ATK/CRIT) + proof บน Solscan ผ่านปุ่ม Solana มุมบน
-            </div>
           </div>
         )}
 
@@ -532,7 +528,6 @@ export function MarketModal({
                         <div className="font-mono-code text-[9.5px] text-[#9e9384] truncate">
                           ผู้ขาย: {isMine ? 'คุณ' : shortAddress(l.seller)} · ATK {l.relic.atk}
                           {l.relic.def > 0 ? ` · DEF ${l.relic.def}` : ''}
-                          {l.relic.solanaBlessed ? ' · ✨SOL Aura' : ''}
                         </div>
                         {!isMine && walletReady && !canAfford && (
                           <div className="text-[9px] text-[#fca5a5]">
