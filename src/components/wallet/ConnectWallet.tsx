@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ModalFrame } from '@/components/game/modals/ModalFrame'
-import { KUB_MAINNET_CONTRACTS } from '@/config/contracts'
 import { WALLETCONNECT_PROJECT_ID } from '@/config/wagmi'
 import { useKubWallet } from '@/hooks/useKubWallet'
 
@@ -166,11 +165,7 @@ export function ConnectWallet() {
         }
         icon={<Link2 className="h-4 w-4 text-[#ffd624]" />}
         maxWidthClass="max-w-md"
-        heightClass={
-          wallet.isConnected
-            ? 'h-[min(78vh,calc(100dvh-1.5rem))]'
-            : 'h-auto max-h-[min(82vh,calc(100dvh-1.5rem))]'
-        }
+        heightClass="h-auto max-h-[min(86vh,calc(100dvh-1.5rem))]"
       >
         <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#2a2f3d]/95">
           {wallet.errorMessage && (
@@ -292,13 +287,13 @@ export function ConnectWallet() {
           ) : (
             <>
               {/* Connected Account & Balances */}
-              <div className="rpg-slot p-3.5 space-y-3">
+              <div className="rpg-slot p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-display uppercase tracking-[0.14em] text-[#a89b86]">
-                      Connected via {wallet.activeConnectorName || 'Wallet'}
+                    <div className="text-[10px] font-display font-extrabold uppercase tracking-[0.14em] text-[#9aa5bd]">
+                      Connected · {wallet.activeConnectorName || 'Wallet'}
                     </div>
-                    <div className="font-mono-code text-xs font-bold text-[#f2d69b] truncate mt-0.5">
+                    <div className="font-mono-code text-xs font-extrabold text-[#ffd624] truncate mt-0.5">
                       {wallet.address}
                     </div>
                   </div>
@@ -306,12 +301,12 @@ export function ConnectWallet() {
                     <button
                       type="button"
                       onClick={() => void handleCopyAddress()}
-                      className="rpg-btn-iron p-1.5"
+                      className="stud-btn stud-btn-slate p-1.5"
                       title="Copy address"
                       aria-label="Copy wallet address"
                     >
                       {copied ? (
-                        <Check className="h-3.5 w-3.5 text-[#7ee2b4]" />
+                        <Check className="h-3.5 w-3.5 text-[#4ade80]" />
                       ) : (
                         <Copy className="h-3.5 w-3.5" />
                       )}
@@ -321,7 +316,7 @@ export function ConnectWallet() {
                         href={wallet.explorerAddressUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="rpg-btn-iron p-1.5 inline-flex items-center"
+                        className="stud-btn stud-btn-slate p-1.5 inline-flex items-center"
                         title="View on KubScan"
                         aria-label="View address on KubScan"
                       >
@@ -332,7 +327,7 @@ export function ConnectWallet() {
                       type="button"
                       disabled={wallet.isBalancesLoading}
                       onClick={() => void wallet.refreshBalances()}
-                      className="rpg-btn-iron p-1.5"
+                      className="stud-btn stud-btn-slate p-1.5"
                       title="Refresh on-chain balances"
                       aria-label="Refresh on-chain balances"
                     >
@@ -348,76 +343,92 @@ export function ConnectWallet() {
                     type="button"
                     disabled={wallet.isSwitching}
                     onClick={() => void wallet.switchToActiveChain()}
-                    className="rpg-btn-brass w-full py-2 text-xs font-bold"
+                    className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold stud-text-stroke-sm"
                   >
                     {wallet.isSwitching
                       ? 'Switching Network…'
-                      : `Switch Wallet to ${wallet.chain.name} (Chain ID ${wallet.chain.id})`}
+                      : `Switch to ${wallet.chain.name} (${wallet.chain.id})`}
                   </button>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 font-mono-code">
-                    <div className="rounded-sm border border-[#2ea875]/35 bg-[#101c16] px-3 py-2">
-                      <div className="text-[10px] text-[#8ab8a3]">
-                        Native {wallet.chain.nativeCurrency.symbol}
-                      </div>
-                      <div className="text-sm font-bold text-[#7ee2b4] mt-0.5">
-                        {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
+                    <div className="rounded-[8px] border-2 border-[#161820] bg-[#162b20] px-2.5 py-2 flex items-center gap-2.5">
+                      <img
+                        src="/stud-ui/icons_ink/kub_coin.svg"
+                        alt="KUB"
+                        draggable={false}
+                        className="w-7 h-7 object-contain shrink-0 pointer-events-none"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[9.5px] font-bold text-[#9aa5bd]">
+                          Native {wallet.chain.nativeCurrency.symbol}
+                        </div>
+                        <div className="text-xs font-extrabold text-[#4ade80] stud-text-stroke-sm truncate">
+                          {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
+                        </div>
                       </div>
                     </div>
-                    <div className="rounded-sm border border-[#38bdf8]/35 bg-[#101822] px-3 py-2">
-                      <div className="text-[10px] text-[#8db2c9]">
-                        Bridged USDT {wallet.isMainnet ? '(6 dec)' : '(Mainnet only)'}
-                      </div>
-                      <div className="text-sm font-bold text-[#7dd3fc] mt-0.5">
-                        {wallet.isMainnet ? `${wallet.usdtBalanceFormatted} USDT` : '—'}
+                    <div className="rounded-[8px] border-2 border-[#161820] bg-[#162538] px-2.5 py-2 flex items-center gap-2.5">
+                      <img
+                        src="/stud-ui/icons_ink/usdt_coin.svg"
+                        alt="USDT"
+                        draggable={false}
+                        className="w-7 h-7 object-contain shrink-0 pointer-events-none"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[9.5px] font-bold text-[#9aa5bd]">
+                          Bridged USDT
+                        </div>
+                        <div className="text-xs font-extrabold text-[#60a5fa] stud-text-stroke-sm truncate">
+                          {wallet.isMainnet ? `${wallet.usdtBalanceFormatted} USDT` : 'Mainnet only'}
+                        </div>
                       </div>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Phase 1 On-Chain Proof: Legacy Check-In */}
+              {/* On-Chain Check-In */}
               {wallet.isOnActiveChain && (
-                <div className="rpg-slot p-3.5 space-y-2.5">
+                <div className="rpg-slot p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-display uppercase tracking-[0.14em] text-[#cfa969] font-bold">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#7ee2b4]" />
-                      <span>Phase 1 · Verify On-Chain Connection</span>
-                    </div>
-                    <span className="font-mono-code text-[10px] text-[#9e9384]">0 KUB + gas</span>
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-display uppercase tracking-wider text-[#ffd624] font-extrabold stud-text-stroke-sm">
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#4ade80]" />
+                      <span>On-Chain Check-In</span>
+                    </span>
+                    <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#aeb8cc]">
+                      0 KUB + gas
+                    </span>
                   </div>
-                  <p className="text-[11px] text-[#b8ab96] leading-relaxed">
-                    Send a 0-KUB legacy transaction (
-                    <code className="font-mono-code text-[#e7c986]">type: 0</code> + live gas price)
-                    to verify end-to-end KUB Chain signing and get a live KubScan transaction hash.
+                  <p className="text-[11px] text-[#cfd7e8] leading-snug">
+                    ส่งธุรกรรมยืนยันตัวตนบน KUB Chain (Legacy Tx) เพื่อรับ KubScan Tx Hash
                   </p>
                   <button
                     type="button"
                     disabled={Boolean(wallet.txBusyLabel)}
                     onClick={() => void wallet.sendChainCheckIn()}
-                    className="rpg-btn-brass w-full py-2 text-xs font-extrabold flex items-center justify-center gap-1.5"
+                    className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold stud-text-stroke-sm flex items-center justify-center gap-1.5"
                   >
                     <Zap className="h-3.5 w-3.5" />
-                    <span>{wallet.txBusyLabel || 'Send KUB Frontier Check-In Tx'}</span>
+                    <span>{wallet.txBusyLabel || 'Send KUB Check-In Tx'}</span>
                   </button>
                 </div>
               )}
 
               {/* Built-In 1-Tx KUB -> USDT Swap via KUBLERX (Mainnet 96) */}
               {wallet.isMainnet && wallet.isOnActiveChain && (
-                <div className="rpg-slot p-3.5 space-y-2.5">
+                <div className="rpg-slot p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[10.5px] font-display uppercase tracking-[0.14em] text-[#7dd3fc] font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-display uppercase tracking-wider text-[#60a5fa] font-extrabold stud-text-stroke-sm">
                       <ArrowRightLeft className="h-3.5 w-3.5" />
-                      <span>KUBLERX Swap · KUB → USDT (1 Tx)</span>
-                    </div>
+                      <span>KUBLERX Swap · KUB → USDT</span>
+                    </span>
                     {wallet.kubUsdtRate !== null && (
-                      <span className="font-mono-code text-[10px] text-[#a89b86]">
+                      <span className="font-mono-code text-[10px] font-bold text-[#aeb8cc]">
                         1 KUB ≈ {wallet.kubUsdtRate.toFixed(3)} USDT
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <input
                       type="number"
                       min="0.01"
@@ -425,22 +436,24 @@ export function ConnectWallet() {
                       value={swapInput}
                       onChange={(e) => setSwapInput(e.target.value)}
                       aria-label="Amount of KUB to swap to USDT"
-                      className="flex-1 bg-[#0d0b09] border border-[#b89862]/40 px-2.5 py-1.5 font-mono-code text-xs text-[#7ee2b4] rounded-sm focus:border-[#e4c68b] focus:outline-none"
+                      className="flex-1 bg-[#161922] border-2 border-[#161820] px-2.5 py-1.5 font-mono-code text-xs font-bold text-[#4ade80] rounded-[7px] shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)] focus:border-[#2ca4ff] focus:outline-none"
                     />
                     {QUICK_SWAP_AMOUNTS.map((amt) => (
                       <button
                         key={amt}
                         type="button"
                         onClick={() => setSwapInput(amt)}
-                        className="rpg-btn-iron px-2 py-1.5 font-mono-code text-[10.5px]"
+                        className={`stud-btn px-2.5 py-1.5 font-mono-code text-[10.5px] font-extrabold stud-text-stroke-sm ${
+                          swapInput === amt ? 'stud-btn-blue' : 'stud-btn-slate'
+                        }`}
                       >
                         {amt}
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center justify-between text-[10.5px] font-mono-code text-[#a89b86]">
+                  <div className="flex items-center justify-between text-[10.5px] font-mono-code text-[#aeb8cc]">
                     <span>Pool 0.05% · Slippage 0.5%</span>
-                    <span className="text-[#7dd3fc]">
+                    <span className="font-bold text-[#60a5fa]">
                       Est. {estimatedUsdt ? `~${estimatedUsdt} USDT` : '—'}
                     </span>
                   </div>
@@ -448,21 +461,18 @@ export function ConnectWallet() {
                     type="button"
                     disabled={Boolean(wallet.txBusyLabel)}
                     onClick={() => void wallet.executeSwapKubToUsdt(swapInput)}
-                    className="rpg-btn-iron w-full py-2 text-xs font-bold text-[#7dd3fc] border-[#38bdf8]/45 hover:border-[#38bdf8]"
+                    className="stud-btn stud-btn-blue w-full py-2 text-xs font-extrabold stud-text-stroke-sm"
                   >
                     {wallet.txBusyLabel ? wallet.txBusyLabel : `Swap ${swapInput || '0'} KUB → USDT`}
                   </button>
-                  <div className="text-[9.5px] font-mono-code text-[#7e7568] truncate">
-                    USDT: {KUB_MAINNET_CONTRACTS.USDT}
-                  </div>
                 </div>
               )}
 
               {/* Confirmed Tx Receipt Banner */}
               {wallet.lastTx && (
-                <div className="rounded-sm border border-[#2ea875]/55 bg-[#12261e] px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="rounded-[8px] border-2 border-[#161820] bg-[#143321] px-3 py-2 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <div className="font-semibold text-[#7ee2b4] truncate">
+                    <div className="font-bold text-[#4ade80] truncate">
                       ✓ {wallet.lastTx.label}
                     </div>
                     <div className="font-mono-code text-[10px] text-[#a7d7c2] truncate mt-0.5">
@@ -473,7 +483,7 @@ export function ConnectWallet() {
                     href={wallet.lastTx.explorerUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-mono-code text-[#7ee2b4] shrink-0 inline-flex items-center gap-1"
+                    className="stud-btn stud-btn-green px-2.5 py-1 text-[10.5px] font-mono-code font-extrabold stud-text-stroke-sm shrink-0 inline-flex items-center gap-1"
                   >
                     <span>KubScan</span>
                     <ExternalLink className="h-3 w-3" />
@@ -482,19 +492,17 @@ export function ConnectWallet() {
               )}
 
               {/* Disconnect */}
-              <div className="flex justify-end pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    wallet.disconnect()
-                    setModalOpen(false)
-                  }}
-                  className="rpg-btn-iron px-3 py-1.5 text-xs text-[#e5989b] inline-flex items-center gap-1.5"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Disconnect Wallet</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  wallet.disconnect()
+                  setModalOpen(false)
+                }}
+                className="stud-btn stud-btn-pink w-full py-2 text-xs font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span>Disconnect Wallet</span>
+              </button>
             </>
           )}
         </div>
