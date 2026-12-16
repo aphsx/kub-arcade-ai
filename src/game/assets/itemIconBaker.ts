@@ -253,6 +253,7 @@ const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
   mat_rune: '/stud-ui/icons_ink/orb_ink.png',
   mat_mythril: '/stud-ui/icons_ink/gem_ink.png',
   mat_core: '/stud-ui/icons_ink/chest_ink.png',
+  mat_seal: '/stud-ui/icons_ink/key_ink.png',
   acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.png',
   acc_kub_signet: '/stud-ui/icons_ink/key_ink.png',
   acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.png',
@@ -273,6 +274,7 @@ export function getStudIconUrl(item: Partial<ItemInstance> | string | null | und
     if (item.matKey === 'rune') return '/stud-ui/icons_ink/orb_ink.png'
     if (item.matKey === 'iron') return '/stud-ui/icons_ink/gear_ink.png'
     if (item.matKey === 'wood') return '/stud-ui/icons_ink/torch_ink.png'
+    if (item.matKey === 'seal') return '/stud-ui/icons_ink/key_ink.png'
   }
   return null
 }

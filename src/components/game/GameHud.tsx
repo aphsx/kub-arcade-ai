@@ -507,7 +507,7 @@ export function GameHud({
               <div className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-white/10 group-hover:ring-[#2ca4ff]/70 transition" />
             </div>
           </button>
-          <div className="rpg-frame -mt-2.5 z-10 px-2.5 py-0.5 flex items-center gap-1.5 text-[10px]">
+          <div className="rpg-frame mt-1.5 z-10 px-2.5 py-0.5 min-w-[146px] flex items-center justify-center gap-1.5 text-[10px]">
             <span
               className="w-2 h-2 rounded-full border border-[#161820] shrink-0"
               style={{ backgroundColor: snapshot.currentZone.color }}
