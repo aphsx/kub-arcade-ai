@@ -27,13 +27,11 @@ import {
   Trees,
   Volume2,
   VolumeX,
-  Wallet,
   Warehouse,
   Wind,
   Zap,
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef, useState } from 'react'
-import { shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
@@ -166,7 +164,6 @@ interface GameHudProps {
 export function GameHud({
   snapshot,
   previewHelpers,
-  onChainWallet,
   minimapRef,
   coordsRef,
   dashFillRef,
@@ -516,7 +513,7 @@ export function GameHud({
       </div>
 
       {/* TOP-CENTER: Unified Stack (Region Nameplate + Ticker + Rift + World Event + Boss Bar) */}
-      <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
+      <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
         <div className="flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#14110e]/80 border border-[#b89862]/35">
           <span
             className="h-1.5 w-1.5 rotate-45 shrink-0"
@@ -588,70 +585,19 @@ export function GameHud({
         )}
       </div>
 
-      {/* TOP-RIGHT: Compact Currency + Quick Controls + Circular Minimap */}
+      {/* TOP-RIGHT: Gold Ledger + Quick Controls + Circular Minimap */}
       <div className="pointer-events-auto absolute top-3 right-3 flex items-start gap-2">
         <div className="flex flex-col items-end gap-1.5 pt-0.5">
-          <div className="rpg-frame px-2 py-1 flex items-center gap-2">
-            <div className="flex items-center gap-1" title="Gold (สกุลเงินในเกม)">
-              <img
-                src="/stud-ui/icons_ink/gold_coin.svg"
-                alt="Gold"
-                draggable={false}
-                className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
-              />
-              <span className="font-mono-code text-[11px] font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                {snapshot.gold.toLocaleString()} G
-              </span>
-            </div>
-            <div className="h-3 w-[2px] bg-[#161820]" />
-            <div
-              className="flex items-center gap-1"
-              title={
-                onChainWallet?.isOnActiveChain
-                  ? `Live on-chain ${onChainWallet.nativeSymbol} balance (Chain ID ${onChainWallet.chainId})`
-                  : 'Connect KUB Wallet to buy Farming Pass & trade on Market'
-              }
-            >
-              <img
-                src="/stud-ui/icons_ink/kub_coin.svg"
-                alt="KUB"
-                draggable={false}
-                className={`w-3.5 h-3.5 object-contain shrink-0 pointer-events-none ${
-                  onChainWallet?.isOnActiveChain ? '' : 'opacity-50 grayscale'
-                }`}
-              />
-              <span className="font-mono-code text-[11px] font-extrabold text-[#4ade80] stud-text-stroke-sm">
-                {onChainWallet?.isOnActiveChain
-                  ? `${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol}`
-                  : '— KUB'}
-              </span>
-            </div>
-            {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
-              <>
-                <div className="hidden lg:block h-3 w-[2px] bg-[#161820]" />
-                <div
-                  className="hidden lg:flex items-center gap-1"
-                  title="Live on-chain Bridged USDT balance on KUB Mainnet (6 decimals)"
-                >
-                  <img
-                    src="/stud-ui/icons_ink/usdt_coin.svg"
-                    alt="USDT"
-                    draggable={false}
-                    className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
-                  />
-                  <span className="font-mono-code text-[11px] font-extrabold text-[#60a5fa] stud-text-stroke-sm">
-                    {onChainWallet.usdtBalanceFormatted} USDT
-                  </span>
-                </div>
-              </>
-            )}
-            <div className="hidden xl:block h-3 w-[2px] bg-[#161820]" />
-            <span
-              className="hidden xl:inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border border-[#161820] text-[#cfd7e8]"
-              title={snapshot.walletAddress || 'Guest (Connect wallet for identity & P2P trading)'}
-            >
-              <Wallet className="h-3 w-3 text-[#c084fc]" />
-              <span>{shortAddress(snapshot.walletAddress)}</span>
+          {/* In-game Gold pill (on-chain KUB / USDT / Wallet live in Top-Center WalletBar) */}
+          <div className="rpg-frame px-2.5 py-1 flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
+            <img
+              src="/stud-ui/icons_ink/gold_coin.svg"
+              alt="Gold"
+              draggable={false}
+              className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+            />
+            <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              {snapshot.gold.toLocaleString()} G
             </span>
           </div>
 
@@ -808,7 +754,7 @@ export function GameHud({
           <div
             className={`${
               touchMode ? 'hidden lg:flex' : 'hidden sm:flex'
-            } items-center gap-2.5 px-3 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
+            } h-6 items-center gap-2.5 px-3 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
           >
             <span className="flex items-center gap-1" title="Timber (Soulbound)">
               <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
@@ -1004,7 +950,7 @@ export function GameHud({
               กระเป๋า
             </span>
             <span
-              className={`font-mono-code text-[9px] font-extrabold px-1.5 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${
+              className={`font-mono-code text-[8px] font-extrabold px-1 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${
                 packAlmostFull ? 'bg-[#ff3b5c] animate-pulse' : 'bg-[#ffd624]'
               }`}
               title={`ใช้พื้นที่กระเป๋า ${packUsedCells}/${TOTAL_CELLS} ช่อง`}
