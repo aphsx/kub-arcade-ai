@@ -2,21 +2,32 @@
 
 import {
   Crosshair,
+  EyeOff,
+  Flame,
   Gem,
+  Hammer,
   Hexagon,
   Home,
   KeyRound,
+  Link2,
   Map as MapIcon,
   Mountain,
   ScrollText,
   Shield,
+  ShieldPlus,
+  Skull,
+  Snowflake,
   Sparkles,
-  Target,
+  Sun,
+  Swords,
+  Timer,
   Trees,
   Volume2,
   VolumeX,
   Wallet,
   Warehouse,
+  Wind,
+  Zap,
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { shortAddress } from '@/config/economy'
@@ -36,6 +47,84 @@ const CLASS_AVATAR_BG: Record<ClassId, string> = {
   mage: 'linear-gradient(180deg, #b35cff 0%, #6818cc 100%)',
   ranger: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
   rogue: 'linear-gradient(180deg, #ff4785 0%, #c81058 100%)',
+}
+
+interface SkillVisualTheme {
+  bg: string
+  renderIcon: () => React.ReactNode
+}
+
+const SKILL_THEMES: Record<ClassId, [SkillVisualTheme, SkillVisualTheme, SkillVisualTheme]> = {
+  knight: [
+    {
+      bg: 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+      renderIcon: () => <Shield className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #22d3ee 0%, #0891b2 100%)',
+      renderIcon: () => <ShieldPlus className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #ffd624 0%, #d97706 100%)',
+      renderIcon: () => <Sun className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  barbarian: [
+    {
+      bg: 'linear-gradient(180deg, #fb923c 0%, #c2410c 100%)',
+      renderIcon: () => <Wind className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #ff4769 0%, #be123c 100%)',
+      renderIcon: () => <Flame className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #ef4444 0%, #991b1b 100%)',
+      renderIcon: () => <Hammer className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  mage: [
+    {
+      bg: 'linear-gradient(180deg, #fb923c 0%, #dc2626 100%)',
+      renderIcon: () => <Flame className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #38bdf8 0%, #0369a1 100%)',
+      renderIcon: () => <Snowflake className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #c084fc 0%, #7e22ce 100%)',
+      renderIcon: () => <Sparkles className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  ranger: [
+    {
+      bg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
+      renderIcon: () => <Crosshair className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #2dd4bf 0%, #0f766e 100%)',
+      renderIcon: () => <Wind className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #ffd624 0%, #d97706 100%)',
+      renderIcon: () => <Zap className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  rogue: [
+    {
+      bg: 'linear-gradient(180deg, #f472b6 0%, #be185d 100%)',
+      renderIcon: () => <Swords className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)',
+      renderIcon: () => <EyeOff className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #ff3b5c 0%, #9f1239 100%)',
+      renderIcon: () => <Zap className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
 }
 
 interface HudOnChainWallet {
@@ -100,7 +189,7 @@ export function GameHud({
         const latest = data.txs?.[0]
         if (alive && latest) {
           setTickerText(
-            `⛓️ KUB Mainnet: ${latest.kind || 'TRADE'} ${latest.itemName || 'Relic'}${latest.priceFormatted ? ` · ${latest.priceFormatted} ${latest.currency || 'KUB'}` : ''}`,
+            `KUB Mainnet: ${latest.kind || 'TRADE'} ${latest.itemName || 'Relic'}${latest.priceFormatted ? ` · ${latest.priceFormatted} ${latest.currency || 'KUB'}` : ''}`,
           )
         }
       } catch {
@@ -604,9 +693,31 @@ export function GameHud({
         })}
       </div>
 
-      {/* BOTTOM-CENTER: Materials Pouch & Action Hotbar */}
+      {/* BOTTOM-CENTER: Resource Bar, Materials Pouch & Action Hotbar */}
       <div className="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
-        <div className="hidden sm:flex items-center gap-3 px-3.5 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white">
+        {/* Top sub-row: Class Resource Bar + Materials Pouch */}
+        <div className="hidden sm:flex items-center gap-2">
+          {(() => {
+            const kit = CLASS_KITS[snapshot.classId]
+            const resPct = Math.max(
+              0,
+              Math.min(100, (snapshot.resource / Math.max(1, snapshot.maxResource)) * 100),
+            )
+            return (
+              <div className="relative w-44 h-6 rounded-[8px] bg-[#1b202b] border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden">
+                <div
+                  className="h-full transition-all duration-150"
+                  style={{ width: `${resPct}%`, backgroundColor: kit.resourceColor }}
+                />
+                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono-code font-extrabold text-white stud-text-stroke-sm">
+                  {kit.resourceLabel} {snapshot.resource}/{snapshot.maxResource}
+                  {snapshot.shieldHp > 0 ? ` · +${snapshot.shieldHp}` : ''}
+                </span>
+              </div>
+            )
+          })()}
+
+          <div className="flex items-center gap-3 px-3.5 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white">
           <span className="flex items-center gap-1" title="Timber (Soulbound)">
             <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
             <span className="stud-text-stroke-sm">{snapshot.mats.wood}</span>
@@ -631,6 +742,11 @@ export function GameHud({
             <KeyRound className="h-3.5 w-3.5 text-[#ff4769]" />
             <span className="stud-text-stroke-sm">{snapshot.mats.seal}</span>
           </span>
+          <span className="flex items-center gap-1 text-[#e879f9] font-extrabold" title="Arcane Dust (Salvage / Enhance)">
+            <Sparkles className="h-3.5 w-3.5 text-[#c084fc]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.arcaneDust}</span>
+          </span>
+          </div>
         </div>
 
         {/* Main Hotbar Dock */}
@@ -721,25 +837,54 @@ export function GameHud({
             </span>
           </button>
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault()
-              onVirtualKey('f', true)
-            }}
-            onPointerUp={() => onVirtualKey('f', false)}
-            onPointerLeave={() => onVirtualKey('f', false)}
-            onPointerCancel={() => onVirtualKey('f', false)}
-            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-            style={{ background: 'linear-gradient(180deg, #ff3b5c 0%, #d4113b 100%)' }}
-            title="โจมตี [F] / คลิกซ้าย"
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <Target className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
-            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-              ATK
-            </span>
-          </button>
+          {/* Class Q / E / R Active Skill Buttons (replaces legacy ATK button in Stud UI style) */}
+          {(() => {
+            const kit = CLASS_KITS[snapshot.classId]
+            const themes = SKILL_THEMES[snapshot.classId]
+            const locked = !snapshot.computedStats.hasWeaponMastery
+            return kit.skills.map((sk, idx) => {
+              const cd = snapshot.skillCds[sk.slot] || 0
+              const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
+              const onCd = cd > 0.05
+              const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
+              const theme = themes[idx]
+              return (
+                <button
+                  key={sk.key}
+                  type="button"
+                  onClick={() => onCastSkill?.(sk.slot)}
+                  disabled={onCd || locked}
+                  title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`}
+                  className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                    locked
+                      ? 'opacity-45 grayscale cursor-not-allowed'
+                      : onCd
+                        ? 'opacity-85 cursor-not-allowed'
+                        : 'hover:brightness-108 active:translate-y-[1px]'
+                  }`}
+                  style={{ background: theme.bg }}
+                >
+                  <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                  {onCd && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 bg-black/65 pointer-events-none z-10"
+                      style={{ height: `${cdPct}%` }}
+                    />
+                  )}
+                  {theme.renderIcon()}
+                  <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
+                    {sk.name.split(' ')[0]}
+                  </span>
+                  <span className="keycap absolute top-0.5 right-0.5 z-20">{sk.key}</span>
+                  {onCd && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                      {cd.toFixed(1)}
+                    </div>
+                  )}
+                </button>
+              )
+            })
+          })()}
 
           <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
 
@@ -850,84 +995,30 @@ export function GameHud({
       {(tickerText || snapshot.activeRift) && (
         <div className="pointer-events-none fixed top-2 left-1/2 z-30 -translate-x-1/2 flex flex-col items-center gap-1">
           {tickerText && (
-            <div className="px-3 py-0.5 rounded-full bg-[#161820]/90 border border-[#ffd624]/50 text-[10px] font-mono-code text-[#ffd624] shadow-md whitespace-nowrap">
-              {tickerText}
+            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#161820]/90 border-2 border-[#ffd624]/60 text-[10px] font-mono-code font-bold text-[#ffd624] shadow-[0_2px_0_#161820] whitespace-nowrap">
+              <Link2 className="h-3 w-3 text-[#ffd624]" />
+              <span>{tickerText}</span>
             </div>
           )}
           {snapshot.activeRift && (
-            <div className="px-3.5 py-1 rounded-[8px] bg-[#2e1065]/95 border-2 border-[#c084fc] text-[11px] font-mono-code text-[#f3e8ff] shadow-lg flex items-center gap-3">
-              <span className="font-bold text-[#e879f9]">
-                🌀 ABYSSAL RIFT T{snapshot.activeRift.tier}
+            <div className="px-3.5 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[11px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-3">
+              <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
+                <Sparkles className="h-3.5 w-3.5" />
+                ABYSSAL RIFT T{snapshot.activeRift.tier}
               </span>
-              <span>
-                ⏱ {Math.floor(snapshot.activeRift.timeLeft / 60)}:
+              <span className="inline-flex items-center gap-1">
+                <Timer className="h-3.5 w-3.5 text-[#38bdf8]" />
+                {Math.floor(snapshot.activeRift.timeLeft / 60)}:
                 {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
               </span>
-              <span>
-                💀 {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
+              <span className="inline-flex items-center gap-1">
+                <Skull className="h-3.5 w-3.5 text-[#ff8aa1]" />
+                {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
               </span>
             </div>
           )}
         </div>
       )}
-
-      {/* Class Q/E/R Active Skill Bar + Resource Bar */}
-      {(() => {
-        const kit = CLASS_KITS[snapshot.classId]
-        const resPct = Math.max(
-          0,
-          Math.min(100, (snapshot.resource / Math.max(1, snapshot.maxResource)) * 100),
-        )
-        return (
-          <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
-            <div className="w-52 h-3 rounded-full bg-[#161820] border-2 border-[#2a3142] overflow-hidden relative">
-              <div
-                className="h-full transition-all duration-150"
-                style={{ width: `${resPct}%`, backgroundColor: kit.resourceColor }}
-              />
-              <span className="absolute inset-0 flex items-center justify-center text-[8.5px] font-mono-code font-bold text-white drop-shadow">
-                {kit.resourceLabel} {snapshot.resource}/{snapshot.maxResource}
-                {snapshot.shieldHp > 0 ? ` · 🛡️${snapshot.shieldHp}` : ''}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              {kit.skills.map((sk) => {
-                const cd = snapshot.skillCds[sk.slot] || 0
-                const onCd = cd > 0.05
-                const locked = !snapshot.computedStats.hasWeaponMastery
-                return (
-                  <button
-                    key={sk.key}
-                    type="button"
-                    onClick={() => onCastSkill?.(sk.slot)}
-                    disabled={onCd || locked}
-                    title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (Cost: ${sk.cost} ${kit.resourceLabel})`}
-                    className={`stud-card relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer transition ${
-                      locked
-                        ? 'opacity-45 grayscale'
-                        : onCd
-                          ? 'opacity-70'
-                          : 'hover:brightness-110 active:translate-y-[1px]'
-                    }`}
-                    style={{ background: 'linear-gradient(180deg, #2d3446 0%, #1b202c 100%)' }}
-                  >
-                    <span className="text-lg leading-none">{sk.icon}</span>
-                    <span className="text-[8px] font-mono-code font-extrabold text-[#cfd7e8] mt-0.5 truncate max-w-[42px]">
-                      {sk.name.split(' ')[0]}
-                    </span>
-                    <span className="keycap absolute top-0.5 left-0.5 text-[8px]">{sk.key}</span>
-                    {onCd && (
-                      <div className="absolute inset-0 bg-black/70 flex items-center justify-center font-mono-code text-xs font-extrabold text-amber-300">
-                        {cd.toFixed(1)}
-                      </div>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        )
-      })()}
 
       {/* Mobile Virtual D-Pad */}
       <div className="sm:hidden pointer-events-auto fixed bottom-28 left-4 grid grid-cols-3 gap-1 w-28 h-28 opacity-80">
