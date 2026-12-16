@@ -69,8 +69,9 @@ export function createWaterMaterial(rippleTex: THREE.CanvasTexture): THREE.MeshP
     map: rippleTex,
     vertexColors: true,
     transparent: true,
-    shininess: 70,
-    specular: 0x6a8a99,
+    emissive: 0x0f4c75,
+    shininess: 85,
+    specular: 0xbbeeff,
     side: THREE.DoubleSide,
   })
 }
@@ -86,8 +87,8 @@ export function buildWaterGeometry(
   const nrm: number[] = []
   const idx: number[] = []
 
-  const deep = new THREE.Color(0x1d5c9c).convertSRGBToLinear()
-  const shallow = new THREE.Color(0x5aaed6).convertSRGBToLinear()
+  const deep = new THREE.Color(0x1e88e5).convertSRGBToLinear()
+  const shallow = new THREE.Color(0x64d8ff).convertSRGBToLinear()
   const c = new THREE.Color()
 
   for (let i = 0; i < rows; i++) {
