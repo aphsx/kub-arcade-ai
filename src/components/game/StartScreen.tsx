@@ -212,8 +212,9 @@ export function StartScreen({
           </div>
           <span className="relative z-10 shrink-0 inline-flex items-center gap-2 font-mono-code text-xs font-extrabold px-3 py-1.5 rounded-[7px] bg-[#1c202b] border-2 border-[#161820] text-white shadow-[0_2px_0_#161820]">
             <span
-              className={`h-2.5 w-2.5 rounded-full ${walletConnected ? (walletOnChain ? 'bg-[#4ade80]' : 'bg-[#ff5c7c]') : 'bg-[#ffd624]'
-                }`}
+              className={`h-2.5 w-2.5 rounded-full ${
+                walletConnected ? (walletOnChain ? 'bg-[#4ade80]' : 'bg-[#ff5c7c]') : 'bg-[#ffd624]'
+              }`}
             />
             {walletConnected && shortAddress ? shortAddress : 'KUB Mainnet · 96'}
           </span>
@@ -230,19 +231,21 @@ export function StartScreen({
                 <button
                   key={cid}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     onSelectClass(cid)
                     if (!manuallyEdited) setPlayerName(c.defaultName)
                   }}
                   style={{
                     boxShadow: active
-                      ? `0 0 26px ${theme.ringColor}, 0 4px 0 #161820`
+                      ? `0 0 26px ${theme.ringColor}, 0 5px 0 #161820`
                       : undefined,
                   }}
-                  className={`stud-card group flex flex-col overflow-hidden transition-all duration-150 text-left cursor-pointer ${active
-                      ? 'ring-2 ring-[#ffe600] -translate-y-0.5 brightness-110'
-                      : 'opacity-90 hover:opacity-100 hover:-translate-y-0.5'
-                    }`}
+                  className={`stud-card group flex flex-col overflow-hidden transition-all duration-150 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff] active:translate-y-0.5 active:brightness-95 ${
+                    active
+                      ? 'ring-[3px] ring-[#ffe600] -translate-y-1 brightness-110'
+                      : 'hover:-translate-y-1 hover:brightness-110 hover:ring-2 hover:ring-white/60'
+                  }`}
                 >
                   <div
                     className="relative w-full aspect-[3/3.9] min-h-[210px] sm:min-h-[245px] overflow-hidden"
@@ -429,8 +432,9 @@ export function StartScreen({
                       Player Identity
                     </span>
                     <span
-                      className={`font-mono-code font-bold ${walletConnected ? 'text-[#4ade80]' : 'text-[#9aa5bd]'
-                        }`}
+                      className={`font-mono-code font-bold ${
+                        walletConnected ? 'text-[#4ade80]' : 'text-[#9aa5bd]'
+                      }`}
                     >
                       {walletConnected ? shortAddress : 'ยังไม่เชื่อมต่อ'}
                     </span>
@@ -458,17 +462,18 @@ export function StartScreen({
                     <button
                       type="button"
                       onClick={onOpenWallet}
-                      className="stud-btn stud-btn-green w-full py-3 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2"
+                      className="stud-btn stud-btn-green w-full h-12 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
                     >
-                      <Wallet className="h-4 w-4" />
-                      Connect KUB Wallet
+                      <Wallet className="h-4 w-4 shrink-0" />
+                      <span>Connect KUB Wallet</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onStartGame(selectedClassId, playerName)}
-                      className="stud-btn stud-btn-blue w-full py-2 text-xs font-bold stud-text-stroke-sm"
+                      className="stud-btn stud-btn-slate w-full h-10 text-xs font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff]"
                     >
-                      เล่นแบบ Guest
+                      <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                      <span>เล่นแบบ Guest (ซื้อขายต้องเชื่อม Wallet)</span>
                     </button>
                   </>
                 ) : (
@@ -476,18 +481,18 @@ export function StartScreen({
                     <button
                       type="button"
                       onClick={() => onStartGame(selectedClassId, playerName)}
-                      className="stud-btn stud-btn-gold flex-1 py-3 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2"
+                      className="stud-btn stud-btn-gold flex-1 h-12 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
                     >
-                      <Play className="h-4 w-4 fill-current" />
-                      Enter Frontier
+                      <Play className="h-4 w-4 fill-current shrink-0" />
+                      <span>Enter Frontier</span>
                     </button>
                     <button
                       type="button"
                       onClick={onDisconnectWallet}
                       title="ออกจากระบบ / เปลี่ยนกระเป๋าใหม่"
-                      className="stud-btn stud-btn-pink shrink-0 px-4 py-3 text-xs font-extrabold inline-flex items-center gap-1.5 stud-text-stroke-sm"
+                      className="stud-btn stud-btn-pink shrink-0 h-12 px-4 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 stud-text-stroke-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
                     >
-                      <LogOut className="h-4 w-4" />
+                      <LogOut className="h-4 w-4 shrink-0" />
                       <span>Logout</span>
                     </button>
                   </div>
