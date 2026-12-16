@@ -2,6 +2,7 @@
 
 import { Backpack } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { CLASSES } from '@/game/data/catalog'
@@ -130,9 +131,15 @@ export function InventoryModal({
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null)
   const [pendingDiscardUid, setPendingDiscardUid] = useState<string | null>(null)
   const [dragVisual, setDragVisual] = useState<ActiveDragState | null>(null)
+  const [portalTarget, setPortalTarget] = useState<HTMLDialogElement | null>(null)
 
   const dragRef = useRef<ActiveDragState | null>(null)
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
   const boardRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    setPortalTarget(open ? dialogRef.current : null)
+  }, [open])
   const equipSlotRefs = useRef<Partial<Record<EquipmentSlotId, HTMLDivElement | null>>>({})
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const previewRef = useRef<CharacterPreview3D | null>(null)
@@ -387,12 +394,14 @@ export function InventoryModal({
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerUp)
     window.addEventListener('pointercancel', onPointerCancel)
+    window.addEventListener('blur', onPointerCancel)
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('contextmenu', onContextMenu)
     return () => {
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerUp)
       window.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('blur', onPointerCancel)
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('contextmenu', onContextMenu)
     }
@@ -558,6 +567,7 @@ export function InventoryModal({
     <ModalFrame
       open={open}
       onClose={handleClose}
+      dialogRef={dialogRef}
       title="Pack & Gear"
       subtitle="ลากจัดของ · [R] หมุน"
       icon={<Backpack className="h-4 w-4 text-[#ffd624]" />}
@@ -1076,29 +1086,34 @@ export function InventoryModal({
         </div>
       </div>
 
-      {/* Drag Ghost rendered inside the top-layer <dialog> */}
-      {dragVisual?.active && ghostDims && ghostStyle && (
-        <div
-          style={{
-            position: 'fixed',
-            pointerEvents: 'none',
-            zIndex: 9999,
-            left: dragVisual.clientX,
-            top: dragVisual.clientY,
-            width: Math.round(ghostDims.w * dragVisual.cellW),
-            height: Math.round(ghostDims.h * dragVisual.cellH),
-            background: ghostStyle.studBg,
-            transform: 'translate(-50%, -50%) scale(1.04)',
-          }}
-          className="stud-card flex flex-col items-center justify-center overflow-hidden"
-        >
-          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-          <ItemIcon item={dragVisual.item} showBurst imgClassName="w-8 h-8 object-contain" />
-          <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
-            {ghostDims.w}&times;{ghostDims.h}
-          </span>
-        </div>
-      )}
+      {/* Drag Ghost portaled directly into <dialog> so transform ancestors never offset position:fixed */}
+      {dragVisual?.active &&
+        ghostDims &&
+        ghostStyle &&
+        portalTarget &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              pointerEvents: 'none',
+              zIndex: 9999,
+              left: dragVisual.clientX,
+              top: dragVisual.clientY,
+              width: Math.round(ghostDims.w * dragVisual.cellW),
+              height: Math.round(ghostDims.h * dragVisual.cellH),
+              background: ghostStyle.studBg,
+              transform: 'translate(-50%, -50%) scale(1.04)',
+            }}
+            className="stud-card flex flex-col items-center justify-center overflow-hidden"
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <ItemIcon item={dragVisual.item} showBurst imgClassName="w-8 h-8 object-contain" />
+            <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
+              {ghostDims.w}&times;{ghostDims.h}
+            </span>
+          </div>,
+          portalTarget,
+        )}
     </ModalFrame>
   )
 }
