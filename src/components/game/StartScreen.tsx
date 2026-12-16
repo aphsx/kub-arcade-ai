@@ -261,7 +261,7 @@ export function StartScreen({
                       ref={(el) => {
                         canvasRefs.current[cid] = el
                       }}
-                      className="relative z-10 w-full h-full block pointer-events-none"
+                      className="relative z-10 w-full h-full block cursor-grab active:cursor-grabbing touch-none"
                     />
                     <span
                       className="pointer-events-none absolute top-2 left-2 z-20 font-display text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-[5px] border border-[#161820] text-white stud-text-stroke-sm leading-none"
