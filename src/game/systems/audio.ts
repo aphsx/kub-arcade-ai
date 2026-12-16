@@ -10,6 +10,8 @@ export type SfxType =
   | 'dash'
   | 'boss'
   | 'hurt'
+  | 'recall_start'
+  | 'recall_complete'
 
 /** Procedural Web Audio API sound effects (zero external audio files). */
 export class AudioSynth {
@@ -118,6 +120,24 @@ export class AudioSynth {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
         osc.start(now)
         osc.stop(now + 0.14)
+      } else if (type === 'recall_start') {
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(392, now)
+        osc.frequency.exponentialRampToValueAtTime(784, now + 0.45)
+        gain.gain.setValueAtTime(0.09, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5)
+        osc.start(now)
+        osc.stop(now + 0.5)
+      } else if (type === 'recall_complete') {
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(523.25, now)
+        osc.frequency.setValueAtTime(659.25, now + 0.07)
+        osc.frequency.setValueAtTime(783.99, now + 0.14)
+        osc.frequency.setValueAtTime(1046.5, now + 0.21)
+        gain.gain.setValueAtTime(0.13, now)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48)
+        osc.start(now)
+        osc.stop(now + 0.48)
       }
     } catch {
       // Audio playback blocked or closed

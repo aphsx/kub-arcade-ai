@@ -732,8 +732,30 @@ export function GameHud({
         })}
       </div>
 
-      {/* BOTTOM-CENTER: Single flex-col Dock Stack (Resource Bar + Materials + Hotbar) */}
+      {/* BOTTOM-CENTER: Single flex-col Dock Stack (Recall Channel + Resource Bar + Materials + Hotbar) */}
       <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+        {snapshot.recallChannelTime > 0 && (
+          <div className="rpg-frame px-3 py-1.5 w-64 flex flex-col gap-1">
+            <div className="flex items-center justify-between text-[10px] font-display font-extrabold text-white stud-text-stroke-sm">
+              <span className="inline-flex items-center gap-1 text-[#7dd3fc]">
+                <Home className="h-3.5 w-3.5 text-[#ffd624]" />
+                RECALLING TO SUNHAVEN
+              </span>
+              <span className="font-mono-code text-[#ffd624]">
+                {snapshot.recallChannelTime.toFixed(1)}s
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-[#161820] border border-[#2a3142] overflow-hidden">
+              <div
+                className="h-full transition-all duration-75"
+                style={{
+                  width: `${Math.min(100, Math.max(0, (1 - snapshot.recallChannelTime / Math.max(0.1, snapshot.recallChannelMax)) * 100))}%`,
+                  background: 'linear-gradient(90deg, #2ca4ff 0%, #ffd624 100%)',
+                }}
+              />
+            </div>
+          </div>
+        )}
         {/* Top sub-row: Class Resource Bar + Materials Pouch */}
         <div className="flex items-center gap-2">
           {(() => {

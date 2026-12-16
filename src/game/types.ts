@@ -709,6 +709,8 @@ export interface GameState {
   restBuffTime: number
   homeRecallCd: number
   homeRecallMaxCd: number
+  recallChannelTime: number
+  recallChannelMax: number
   marketTab: MarketTab
   marketFocusUid: string | null
   marketFilter: MarketFilter
@@ -775,6 +777,8 @@ export interface GameUISnapshot {
   restBuffTime: number
   homeRecallCd: number
   homeRecallMaxCd: number
+  recallChannelTime: number
+  recallChannelMax: number
   marketTab: MarketTab
   marketFocusUid: string | null
   marketFilter: MarketFilter

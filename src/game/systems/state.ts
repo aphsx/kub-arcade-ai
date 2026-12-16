@@ -205,6 +205,8 @@ export function createInitialGameState(): GameState {
     restBuffTime: 0,
     homeRecallCd: 0,
     homeRecallMaxCd: 25,
+    recallChannelTime: 0,
+    recallChannelMax: 2.5,
     marketTab: 'buy',
     marketFocusUid: null,
     marketFilter: {

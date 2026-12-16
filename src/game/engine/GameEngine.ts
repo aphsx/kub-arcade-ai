@@ -55,7 +55,9 @@ import {
 import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftManager'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
+import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
+import { RecallChannelVfx } from '@/game/rendering/recallVfx'
 import {
   buildEmeraldMeadow,
   buildIroncragMines,
@@ -188,6 +190,8 @@ export class GameEngine {
   public readonly adapters: GameAdapters = createDefaultAdapters()
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
   private readonly propInstancer = new PropInstancer()
+  private readonly recallVfx = new RecallChannelVfx()
+  private readonly combatVfx: CombatVfxManager
   private readonly targetFogColor = new THREE.Color(0x8bc6e8)
   private hitStopTimer = 0
   private dummyHits: Array<{ t: number; dmg: number }> = []
@@ -309,6 +313,7 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.04
 
     this.scene = new THREE.Scene()
+    this.combatVfx = new CombatVfxManager(this.scene)
     this.scene.background = new THREE.Color(0x8bc6e8)
     this.scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068)
 
@@ -420,6 +425,8 @@ export class GameEngine {
       restBuffTime: this.state.restBuffTime,
       homeRecallCd: this.state.homeRecallCd,
       homeRecallMaxCd: this.state.homeRecallMaxCd,
+      recallChannelTime: this.state.recallChannelTime,
+      recallChannelMax: this.state.recallChannelMax,
       marketTab: this.state.marketTab,
       marketFocusUid: this.state.marketFocusUid,
       marketFilter: { ...this.state.marketFilter },
@@ -918,34 +925,44 @@ export class GameEngine {
       if (slot === 0) {
         this.playerGroup.position.x += dirX * 3.2
         this.playerGroup.position.z += dirZ * 3.2
+        this.combatVfx.spawnShockwave(this.playerGroup.position.x, this.playerGroup.position.z, 0x60a5fa, 4.4, 0.36)
         hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 1.75, { kind: 'stun', dur: 1.2 })
         hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 0.01, { kind: 'armor_break', dur: 5 })
       } else if (slot === 1) {
         this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
         this.state.shieldTime = 4.0
+        this.combatVfx.spawnShockwave(px, pz, 0x38bdf8, 3.0, 0.35)
       } else {
         this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.28))
+        this.combatVfx.spawnPillar(px, pz, 0xfacc15, 2.2, 0.9)
+        this.combatVfx.spawnShockwave(px, pz, 0xfacc15, 6.8, 0.65)
         hitInRadius(px, pz, 6.5, 2.8, { kind: 'armor_break', dur: 6 })
       }
     } else if (cls === 'barbarian') {
       if (slot === 0) {
+        this.combatVfx.spawnShockwave(px, pz, 0xf97316, 5.4, 0.35)
+        this.spawnMeleeSlashArc(5.0, Math.PI * 1.95, 0xf97316)
         hitInRadius(px, pz, 5.2, 1.85)
       } else if (slot === 1) {
         this.state.warCryTime = 6.0
+        this.combatVfx.spawnShockwave(px, pz, 0xef4444, 6.4, 0.45)
         hitInRadius(px, pz, 6.0, 0.85, { kind: 'bleed', dur: 4, dps: computed.atk * 0.35 })
       } else {
         this.playerGroup.position.x += dirX * 4.5
         this.playerGroup.position.z += dirZ * 4.5
         this.triggerCamShake(0.42)
+        this.combatVfx.spawnExplosion(this.playerGroup.position.x, this.playerGroup.position.z, 0xdc2626, 5.2, 0.45)
         hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 6.0, 3.2, { kind: 'stun', dur: 1.4 })
       }
     } else if (cls === 'mage') {
       if (slot === 0) {
         const tx = px + dirX * Math.min(14, len)
         const tz = pz + dirZ * Math.min(14, len)
+        this.combatVfx.spawnExplosion(tx, tz, 0xf97316, 4.2, 0.4)
         this.spawnParticles(tx, 1.2, tz, 0xf97316, 18)
         hitInRadius(tx, tz, 4.5, 2.1, { kind: 'burn', dur: 3, dps: computed.atk * 0.45 })
       } else if (slot === 1) {
+        this.combatVfx.spawnShockwave(px, pz, 0x38bdf8, 5.8, 0.48)
         hitInRadius(px, pz, 5.5, 1.25, { kind: 'freeze', dur: 2.0 })
         this.playerGroup.position.x -= dirX * 4.5
         this.playerGroup.position.z -= dirZ * 4.5
@@ -953,6 +970,8 @@ export class GameEngine {
         const tx = px + dirX * Math.min(15, len)
         const tz = pz + dirZ * Math.min(15, len)
         this.triggerCamShake(0.45)
+        this.combatVfx.spawnSkyVolley(tx, tz, 6.5, 0xf97316, 12)
+        this.combatVfx.spawnExplosion(tx, tz, 0xc084fc, 5.5, 0.55)
         this.spawnParticles(tx, 2.0, tz, 0xc084fc, 28)
         hitInRadius(tx, tz, 6.8, 3.4, { kind: 'burn', dur: 4, dps: computed.atk * 0.5 })
       }
@@ -961,15 +980,18 @@ export class GameEngine {
         const w = this.state.equipment.weapon || this.state.equipped
         const count = 5 + Math.max(0, (w.multishot || 1) - 1)
         const baseAng = Math.atan2(dirX, dirZ)
+        this.combatVfx.spawnShockwave(px, pz, 0x4ade80, 2.6, 0.25)
         for (let i = 0; i < count; i++) {
           const ang = baseAng + (i - (count - 1) / 2) * 0.14
           const mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.07, 0.07, 1.35, 5),
+            new THREE.CylinderGeometry(0.08, 0.03, 1.45, 5),
             new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
           )
           mesh.rotation.x = Math.PI / 2
           mesh.rotation.z = -ang
-          mesh.position.set(px + Math.sin(ang), 1.35, pz + Math.cos(ang))
+          const sx = px + Math.sin(ang)
+          const sz = pz + Math.cos(ang)
+          mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
           this.scene.add(mesh)
           this.projectiles.push({
             mesh,
@@ -985,26 +1007,32 @@ export class GameEngine {
           })
         }
       } else if (slot === 1) {
+        this.combatVfx.spawnShockwave(px, pz, 0x2dd4bf, 4.8, 0.45)
         hitInRadius(px, pz, 4.8, 0.9, { kind: 'slow', dur: 3.5 })
         this.playerGroup.position.x -= dirX * 5.0
         this.playerGroup.position.z -= dirZ * 5.0
       } else {
         const tx = px + dirX * Math.min(16, len)
         const tz = pz + dirZ * Math.min(16, len)
+        this.combatVfx.spawnSkyVolley(tx, tz, 6.5, 0xfacc15, 18)
         this.spawnParticles(tx, 2.2, tz, 0xfacc15, 26)
         hitInRadius(tx, tz, 6.5, 3.1, { kind: 'armor_break', dur: 5 })
       }
     } else if (cls === 'rogue') {
       if (slot === 0) {
         this.state.comboPoints = Math.min(5, this.state.comboPoints + 2)
+        this.combatVfx.spawnXSlash(px + dirX * 1.8, pz + dirZ * 1.8, 0xec4899, 2.6)
         hitInRadius(px + dirX * 1.6, pz + dirZ * 1.6, 3.6, 1.9, { kind: 'bleed', dur: 4, dps: computed.atk * 0.4 })
       } else if (slot === 1) {
         this.state.stealthTime = 2.5
         this.perfectDodgeBuff = Math.max(this.perfectDodgeBuff, 2.5)
+        this.combatVfx.spawnExplosion(px, pz, 0xa855f7, 3.2, 0.4, 0.8)
       } else {
         this.state.invuln = Math.max(this.state.invuln, 1.1)
         const bonus = 1 + this.state.comboPoints * 0.25
         this.state.comboPoints = 0
+        this.combatVfx.spawnXSlash(px, pz, 0xf43f5e, 4.2)
+        this.combatVfx.spawnShockwave(px, pz, 0xf43f5e, 6.2, 0.42)
         hitInRadius(px, pz, 6.2, 2.9 * bonus, { kind: 'bleed', dur: 4, dps: computed.atk * 0.45 })
       }
     }
@@ -1337,6 +1365,7 @@ export class GameEngine {
 
     this.playerGroup.position.copy(prevPos)
     if (!this.playerGroup.parent) this.scene.add(this.playerGroup)
+    if (!this.recallVfx.group.parent) this.scene.add(this.recallVfx.group)
   }
 
   private refreshPlayerAppearance(): void {
@@ -1586,6 +1615,7 @@ export class GameEngine {
 
   public recallHome(): void {
     if (!this.state.started || this.state.dying) return
+    if (this.state.recallChannelTime > 0) return
     if (this.state.homeRecallCd > 0) {
       this.pushFeed(
         `🏠 วาร์ปกลับบ้านกำลังคูลดาวน์ (${Math.ceil(this.state.homeRecallCd)} วิ)`,
@@ -1595,15 +1625,48 @@ export class GameEngine {
     }
     this.activeModal = null
     this.state.paused = false
-    this.playerGroup.position.set(HOME_SPAWN.x, 0, HOME_SPAWN.z)
+    this.state.recallChannelTime = this.state.recallChannelMax
+    this.recallVfx.showAt(
+      this.playerGroup.position.x,
+      this.playerGroup.position.y,
+      this.playerGroup.position.z,
+    )
+    this.setPlayerAnim('shoot_magic', { force: true, loop: true, speed: 0.65 })
+    this.audio.play('recall_start')
+    this.pushFeed(
+      '✨ กำลังร่ายเวทย์วาร์ปกลับ Sunhaven (2.5 วิ — อย่าขยับหรือโดนโจมตี)',
+      'text-sky-300 font-semibold',
+    )
+    this.emit()
+  }
+
+  private cancelRecallChannel(reason?: string): void {
+    if (this.state.recallChannelTime <= 0) return
+    this.state.recallChannelTime = 0
+    this.recallVfx.hide()
+    this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
+    if (reason) this.pushFeed(reason, 'text-amber-300')
+    this.emit()
+  }
+
+  private completeRecallChannel(): void {
+    this.state.recallChannelTime = 0
+    this.recallVfx.hide()
+    const homeY = getWalkableHeight(HOME_SPAWN.x, HOME_SPAWN.z) + 0.05
+    this.playerGroup.position.set(HOME_SPAWN.x, homeY, HOME_SPAWN.z)
     this.playerGroup.rotation.y = -Math.PI / 2
+    this.playerKbX = 0
+    this.playerKbZ = 0
     this.snapCamFollow()
     this.state.homeRecallCd = this.state.homeRecallMaxCd
-    this.spawnParticles(HOME_SPAWN.x, 1.2, HOME_SPAWN.z, 0xfbbf24, 16)
-    this.audio.play('dash')
+    this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
+    // Golden-cyan arrival burst at Sunhaven Home
+    this.spawnParticles(HOME_SPAWN.x, 1.3, HOME_SPAWN.z, 0xffd624, 20)
+    this.spawnParticles(HOME_SPAWN.x, 1.6, HOME_SPAWN.z, 0x38bdf8, 16)
+    this.audio.play('recall_complete')
     this.pushFeed(
-      '🏠 วาร์ปกลับหน้าบ้านพัก Sunhaven แล้ว — คลิกตัวบ้านหรือกด [E] เพื่อเปิดคลัง',
-      'text-[#f2d69b]',
+      '🏠 วาร์ปกลับหน้าบ้านพัก Sunhaven สำเร็จ — คลิกตัวบ้านหรือกด [E] เพื่อเปิดคลัง',
+      'text-[#f2d69b] font-semibold',
     )
     this.emit()
   }
@@ -3554,6 +3617,7 @@ export class GameEngine {
     if (isCrit) {
       this.triggerCamShake(0.14)
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.032)
+      this.combatVfx.spawnShockwave(e.x, e.z, 0xfbbf24, Math.max(1.8, e.r * 1.4), 0.26)
     }
     this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 9 : 4)
     this.spawnFloatingText(
@@ -3596,6 +3660,8 @@ export class GameEngine {
       e.specialCd = Math.min(e.specialCd, 1.2)
       this.audio.play('boss')
       this.triggerCamShake(0.45)
+      this.combatVfx.spawnPillar(e.x, e.z, 0xf97316, 4.2, 1.1)
+      this.combatVfx.spawnExplosion(e.x, e.z, 0xf97316, 8.5, 0.65, 2.0)
       this.spawnParticles(e.x, 3.0, e.z, 0xf97316, 26)
       // Summon 2 Wyvern Whelps (fast skirmishers)
       this.spawnEnemy('goblin', e.x - 5, e.z + 3, e.homeX, e.homeZ, true)
@@ -3611,6 +3677,8 @@ export class GameEngine {
       e.specialCd = Math.min(e.specialCd, 0.9)
       this.audio.play('boss')
       this.triggerCamShake(0.55)
+      this.combatVfx.spawnPillar(e.x, e.z, 0xef4444, 5.0, 1.25)
+      this.combatVfx.spawnExplosion(e.x, e.z, 0xef4444, 10.5, 0.75, 2.2)
       this.spawnParticles(e.x, 3.4, e.z, 0xef4444, 34)
       this.pushFeed(
         '🌋 ELDER WYVERN Phase 3 ENRAGE (30% HP): โจมตีไวสุดขีด + วงไฟรอบสนาม!',
@@ -3755,6 +3823,8 @@ export class GameEngine {
       this.state.maxHp = getPlayerMaxHp(this.state)
       this.state.hp = this.state.maxHp
       this.audio.play('levelup')
+      this.combatVfx.spawnPillar(this.playerGroup.position.x, this.playerGroup.position.z, 0xffd624, 1.8, 1.0)
+      this.combatVfx.spawnShockwave(this.playerGroup.position.x, this.playerGroup.position.z, 0xffd624, 4.5, 0.55)
       this.spawnParticles(
         this.playerGroup.position.x,
         1.5,
@@ -4233,6 +4303,9 @@ export class GameEngine {
 
   private damagePlayer(amount: number, knockback?: { fromX: number; fromZ: number; force: number }): void {
     if (this.state.invuln > 0 || this.state.dying) return
+    if (this.state.recallChannelTime > 0) {
+      this.cancelRecallChannel('⚠️ การวาร์ปกลับบ้านถูกขัดจังหวะจากการโจมตี!')
+    }
     this.combatIdleTimer = 0
     const def = getPlayerDef(this.state)
     let rawAmt = amount
@@ -4539,8 +4612,9 @@ export class GameEngine {
     this.lastTime = now
     const tSec = now * 0.001
 
-    // Update GLSL wind sway, lava shader, and Canopy Occlusion Fade uniforms
+    // Update GLSL wind sway, lava shader, Canopy Occlusion Fade & 3D Combat VFX
     this.propInstancer.update(tSec, this.playerGroup.position, this.camera.position)
+    this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
 
     // Environmental props animation
     for (const p of this.animatedProps) {
@@ -4661,6 +4735,30 @@ export class GameEngine {
 
       const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
       const dashing = !this.state.dying && this.state.dashTime > 0
+
+      // Recall Channeling tick: cancels cleanly on movement, dash, or attack
+      if (this.state.recallChannelTime > 0) {
+        if (mx !== 0 || mz !== 0 || attacking || dashing) {
+          this.cancelRecallChannel('ยกเลิกการวาร์ปกลับบ้าน')
+        } else {
+          this.state.recallChannelTime = Math.max(0, this.state.recallChannelTime - dt)
+          const progress = 1 - this.state.recallChannelTime / Math.max(0.1, this.state.recallChannelMax)
+          this.recallVfx.showAt(
+            this.playerGroup.position.x,
+            this.playerGroup.position.y,
+            this.playerGroup.position.z,
+          )
+          this.recallVfx.update(dt, progress)
+          this.setPlayerAnim('shoot_magic', { loop: true, speed: 0.65 })
+          if (now - this.lastBuffHudTick > 90) {
+            this.lastBuffHudTick = now
+            this.emit()
+          }
+          if (this.state.recallChannelTime <= 0) {
+            this.completeRecallChannel()
+          }
+        }
+      }
       const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
 
       if (dashing || hasMoveInput) {
