@@ -398,105 +398,151 @@ export function StartScreen({
             </div>
 
             {/* Right: Name, Wallet Status & Play Actions */}
-            <div className="lg:col-span-5 rpg-slot p-4 sm:p-5 flex flex-col justify-between gap-3.5">
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="player-name-input"
-                    className="flex items-center gap-1.5 text-[11px] font-display font-extrabold uppercase tracking-[0.14em] text-[#9aa5bd] mb-1.5"
-                  >
-                    <User className="h-3.5 w-3.5 text-[#ffd624]" />
-                    Adventurer Name
-                  </label>
-                  <input
-                    id="player-name-input"
-                    type="text"
-                    maxLength={16}
-                    value={playerName}
-                    onChange={(e) => {
-                      setManuallyEdited(true)
-                      setPlayerName(e.target.value)
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && walletConnected) onStartGame(selectedClassId, playerName)
-                    }}
-                    placeholder="ชื่อตัวละคร"
-                    className="w-full bg-[#161922] border-[3px] border-[#161820] px-3 py-2 text-center text-base font-bold tracking-wider text-white rounded-[8px] shadow-[inset_0_3px_6px_rgba(0,0,0,0.45)] focus:border-[#2ca4ff] focus:outline-none"
-                  />
+            <div className="lg:col-span-5 rounded-[10px] border-[3px] border-[#161820] bg-[#222733] shadow-[inset_0_3px_6px_rgba(0,0,0,0.4),0_3px_0_#161820] flex flex-col overflow-hidden">
+              {/* Right Panel Header Banner */}
+              <div
+                className="relative px-4 py-2.5 border-b-[3px] border-[#161820] flex items-center justify-between gap-2 overflow-hidden shrink-0"
+                style={{
+                  background: !walletConnected
+                    ? 'linear-gradient(180deg, #2b59a8 0%, #1a366b 100%)'
+                    : walletOnChain
+                      ? 'linear-gradient(180deg, #1e7343 0%, #134a2b 100%)'
+                      : 'linear-gradient(180deg, #a83c17 0%, #61210d 100%)',
+                }}
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                <div className="relative z-10 flex items-center gap-2 min-w-0">
+                  <Wallet className="h-4 w-4 text-[#ffd624] shrink-0 drop-shadow-[0_1px_1px_#161820]" />
+                  <span className="font-display text-sm sm:text-base font-black tracking-wider uppercase stud-text-stroke truncate">
+                    {walletConnected ? 'Ready to Deploy' : 'Player Identity'}
+                  </span>
                 </div>
-
-                <div className="rounded-[9px] border-2 border-[#161820] bg-[#181c26] px-3.5 py-2.5 text-xs text-[#cfd7e8] space-y-1">
-                  <div className="flex items-center justify-between font-display uppercase tracking-wider text-[#ffd624] text-[10.5px] font-extrabold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Wallet className="h-3.5 w-3.5" />
-                      Player Identity
-                    </span>
-                    <span
-                      className={`font-mono-code font-bold ${
-                        walletConnected ? 'text-[#4ade80]' : 'text-[#9aa5bd]'
-                      }`}
-                    >
-                      {walletConnected ? shortAddress : 'ยังไม่เชื่อมต่อ'}
-                    </span>
-                  </div>
-                  {!walletConnected ? (
-                    <p className="leading-snug text-[#b8c2d6]">
-                      เชื่อมเพื่อเซฟตัวละครและซื้อขาย KUB
-                    </p>
-                  ) : !walletOnChain ? (
-                    <p className="text-[#ff5c7c] font-semibold leading-snug">
-                      สลับเครือข่ายเป็น KUB Mainnet (96) ที่ปุ่ม Wallet ด้านบนก่อนซื้อขาย
-                    </p>
-                  ) : (
-                    <p className="text-[#4ade80] font-semibold leading-snug">
-                      พร้อมเล่นฟรี · {kubBalanceFormatted ?? '—'} {nativeSymbol} · ซื้อขาย P2P อิสระ
-                    </p>
-                  )}
-                  {walletError && <p className="text-[#ff5c7c] font-semibold">{walletError}</p>}
-                </div>
+                <span
+                  className={`relative z-10 shrink-0 font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm shadow-[0_2px_0_#161820] ${
+                    walletConnected
+                      ? walletOnChain
+                        ? 'bg-[#16a34a]'
+                        : 'bg-[#ea580c]'
+                      : 'bg-[#363c4a]'
+                  }`}
+                >
+                  {walletConnected ? shortAddress : 'Guest / Offline'}
+                </span>
               </div>
 
-              <div className="space-y-2.5 pt-1">
-                {!walletConnected ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={onOpenWallet}
-                      className="stud-btn stud-btn-green w-full h-12 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
-                    >
-                      <Wallet className="h-4 w-4 shrink-0" />
-                      <span>Connect KUB Wallet</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onStartGame(selectedClassId, playerName)}
-                      className="stud-btn stud-btn-slate w-full h-10 text-xs font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff]"
-                    >
-                      <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-                      <span>เล่นแบบ Guest (ซื้อขายต้องเชื่อม Wallet)</span>
-                    </button>
-                  </>
-                ) : (
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => onStartGame(selectedClassId, playerName)}
-                      className="stud-btn stud-btn-gold flex-1 h-12 font-display text-base font-extrabold tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
-                    >
-                      <Play className="h-4 w-4 fill-current shrink-0" />
-                      <span>Enter Frontier</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onDisconnectWallet}
-                      title="ออกจากระบบ / เปลี่ยนกระเป๋าใหม่"
-                      className="stud-btn stud-btn-pink shrink-0 h-12 px-4 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 stud-text-stroke-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
-                    >
-                      <LogOut className="h-4 w-4 shrink-0" />
-                      <span>Logout</span>
-                    </button>
+              {/* Right Panel Body */}
+              <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="player-name-input"
+                        className="flex items-center gap-1.5 text-[10.5px] font-display font-extrabold uppercase tracking-[0.14em] text-[#9aa5bd]"
+                      >
+                        <User className="h-3.5 w-3.5 text-[#ffd624]" />
+                        Adventurer Name
+                      </label>
+                      <span className="font-mono-code text-[10px] font-bold text-[#7f8aa3]">
+                        {playerName.length}/16
+                      </span>
+                    </div>
+                    <input
+                      id="player-name-input"
+                      type="text"
+                      maxLength={16}
+                      value={playerName}
+                      onChange={(e) => {
+                        setManuallyEdited(true)
+                        setPlayerName(e.target.value)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && walletConnected) onStartGame(selectedClassId, playerName)
+                      }}
+                      placeholder="ชื่อตัวละคร"
+                      className="w-full bg-[#161922] border-[3px] border-[#161820] px-3 py-2 text-center text-base font-bold tracking-wider text-white rounded-[8px] shadow-[inset_0_3px_6px_rgba(0,0,0,0.45)] focus:border-[#2ca4ff] focus:outline-none"
+                    />
                   </div>
-                )}
+
+                  <div className="rounded-[8px] border-2 border-[#161820] bg-[#1a1e28] px-3 py-2 text-[11px] text-[#cfd7e8] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-display uppercase tracking-wider text-[10px] font-extrabold text-[#ffd624]">
+                        <span
+                          className={`w-2 h-2 rounded-full border border-[#161820] ${
+                            !walletConnected
+                              ? 'bg-[#646e82]'
+                              : walletOnChain
+                                ? 'bg-[#3be826] shadow-[0_0_6px_#3be826]'
+                                : 'bg-[#ff5c7c]'
+                          }`}
+                        />
+                        KUB Chain Status
+                      </span>
+                      {walletConnected && (
+                        <span className="font-mono-code text-[10.5px] font-extrabold text-[#4ade80]">
+                          {kubBalanceFormatted ?? '—'} {nativeSymbol}
+                        </span>
+                      )}
+                    </div>
+                    {!walletConnected ? (
+                      <p className="leading-snug text-[#aeb8cc]">
+                        เชื่อมกระเป๋าเพื่อเซฟตัวละครและซื้อขาย P2P บน KUB Mainnet
+                      </p>
+                    ) : !walletOnChain ? (
+                      <p className="text-[#ff6b8b] font-semibold leading-snug">
+                        สลับเครือข่ายเป็น KUB Mainnet (96) ที่ปุ่ม Wallet ด้านบนก่อนซื้อขาย
+                      </p>
+                    ) : (
+                      <p className="text-[#4ade80] font-semibold leading-snug">
+                        พร้อมเล่นฟรี · เซฟข้อมูล &amp; ซื้อขาย P2P ได้อิสระ
+                      </p>
+                    )}
+                    {walletError && <p className="text-[#ff6b8b] font-semibold">{walletError}</p>}
+                  </div>
+                </div>
+
+                {/* Primary + Secondary Launch Stack */}
+                <div className="space-y-2 pt-1">
+                  {!walletConnected ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onOpenWallet}
+                        className="stud-btn stud-btn-green relative overflow-hidden w-full h-[52px] font-display text-base sm:text-lg font-black tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
+                      >
+                        <Wallet className="h-5 w-5 shrink-0" />
+                        <span>Connect KUB Wallet</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onStartGame(selectedClassId, playerName)}
+                        className="stud-btn stud-btn-slate w-full h-9 text-[11.5px] font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff]"
+                      >
+                        <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                        <span>เล่นแบบ Guest (ซื้อขายต้องเชื่อม Wallet)</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onStartGame(selectedClassId, playerName)}
+                        className="stud-btn stud-btn-gold relative overflow-hidden w-full h-[52px] font-display text-base sm:text-lg font-black tracking-[0.12em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
+                      >
+                        <Play className="h-5 w-5 fill-current shrink-0" />
+                        <span>Enter Frontier</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onDisconnectWallet}
+                        title="ออกจากระบบ / เปลี่ยนกระเป๋าใหม่"
+                        className="stud-btn stud-btn-slate w-full h-9 text-[11.5px] font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 hover:!text-[#ff8aa1] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ff5c7c]"
+                      >
+                        <LogOut className="h-3.5 w-3.5 shrink-0 text-[#ff6b8b]" />
+                        <span>Disconnect / เปลี่ยนกระเป๋า</span>
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           </div>
