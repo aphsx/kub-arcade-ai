@@ -212,9 +212,8 @@ export function StartScreen({
           </div>
           <span className="relative z-10 shrink-0 inline-flex items-center gap-2 font-mono-code text-xs font-extrabold px-3 py-1.5 rounded-[7px] bg-[#1c202b] border-2 border-[#161820] text-white shadow-[0_2px_0_#161820]">
             <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                walletConnected ? (walletOnChain ? 'bg-[#4ade80]' : 'bg-[#ff5c7c]') : 'bg-[#ffd624]'
-              }`}
+              className={`h-2.5 w-2.5 rounded-full ${walletConnected ? (walletOnChain ? 'bg-[#4ade80]' : 'bg-[#ff5c7c]') : 'bg-[#ffd624]'
+                }`}
             />
             {walletConnected && shortAddress ? shortAddress : 'KUB Mainnet · 96'}
           </span>
@@ -240,11 +239,10 @@ export function StartScreen({
                       ? `0 0 26px ${theme.ringColor}, 0 4px 0 #161820`
                       : undefined,
                   }}
-                  className={`stud-card group flex flex-col overflow-hidden transition-all duration-150 text-left cursor-pointer ${
-                    active
+                  className={`stud-card group flex flex-col overflow-hidden transition-all duration-150 text-left cursor-pointer ${active
                       ? 'ring-2 ring-[#ffe600] -translate-y-0.5 brightness-110'
                       : 'opacity-90 hover:opacity-100 hover:-translate-y-0.5'
-                  }`}
+                    }`}
                 >
                   <div
                     className="relative w-full aspect-[3/3.9] min-h-[210px] sm:min-h-[245px] overflow-hidden"
@@ -415,16 +413,15 @@ export function StartScreen({
                       Player Identity
                     </span>
                     <span
-                      className={`font-mono-code font-bold ${
-                        walletConnected ? 'text-[#4ade80]' : 'text-[#9aa5bd]'
-                      }`}
+                      className={`font-mono-code font-bold ${walletConnected ? 'text-[#4ade80]' : 'text-[#9aa5bd]'
+                        }`}
                     >
                       {walletConnected ? shortAddress : 'ยังไม่เชื่อมต่อ'}
                     </span>
                   </div>
                   {!walletConnected ? (
                     <p className="leading-snug text-[#b8c2d6]">
-                      เชื่อมกระเป๋าเพื่อเซฟตัวละครและรับ KUB ตรงเข้ากระเป๋าเมื่อขายไอเทม
+                      เชื่อมเพื่อเซฟตัวละครและซื้อขาย KUB
                     </p>
                   ) : !walletOnChain ? (
                     <p className="text-[#ff5c7c] font-semibold leading-snug">
@@ -453,9 +450,9 @@ export function StartScreen({
                     <button
                       type="button"
                       onClick={() => onStartGame(selectedClassId, playerName)}
-                      className="stud-btn stud-btn-slate w-full py-2 text-xs font-bold stud-text-stroke-sm"
+                      className="stud-btn stud-btn-blue w-full py-2 text-xs font-bold stud-text-stroke-sm"
                     >
-                      เข้าดูโลกแบบ Guest (ซื้อขายต้องเชื่อม Wallet)
+                      เล่นแบบ Guest
                     </button>
                   </>
                 ) : (
