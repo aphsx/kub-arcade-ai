@@ -259,6 +259,7 @@ export class GameEngine {
   private virtualSprint = false
   private virtualAttack = false
   private touchMode = false
+  private touchAutoAim = true
   private pinchLastDist: number | null = null
   private activeModal: ModalId = null
   private assetsReady = false
@@ -1870,6 +1871,18 @@ export class GameEngine {
     }
   }
 
+  public setTouchAutoAim(enabled: boolean): void {
+    this.touchAutoAim = enabled
+  }
+
+  public getCameraZoom(): number {
+    return this.camZoom
+  }
+
+  public setCameraZoom(zoom: number): void {
+    this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, zoom))
+  }
+
   public interactNearestPoi(): boolean {
     if (!this.state.started || this.activeModal || this.state.paused) return false
     return this.tryInteractNearestPoi()
@@ -1879,21 +1892,23 @@ export class GameEngine {
     const px = this.playerGroup.position.x
     const py = this.playerGroup.position.y
     const pz = this.playerGroup.position.z
-    let best: EnemyEntity | null = null
-    let bestDistSq = 24 * 24
-    for (const e of this.enemies) {
-      if (e.dead) continue
-      const dx = e.mesh.position.x - px
-      const dz = e.mesh.position.z - pz
-      const d2 = dx * dx + dz * dz
-      if (d2 < bestDistSq) {
-        bestDistSq = d2
-        best = e
+    if (this.touchAutoAim) {
+      let best: EnemyEntity | null = null
+      let bestDistSq = 24 * 24
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        const dx = e.mesh.position.x - px
+        const dz = e.mesh.position.z - pz
+        const d2 = dx * dx + dz * dz
+        if (d2 < bestDistSq) {
+          bestDistSq = d2
+          best = e
+        }
       }
-    }
-    if (best) {
-      this.aimPoint.set(best.mesh.position.x, best.mesh.position.y, best.mesh.position.z)
-      return
+      if (best) {
+        this.aimPoint.set(best.mesh.position.x, best.mesh.position.y, best.mesh.position.z)
+        return
+      }
     }
     const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
     if (moveMag > 0.1) {

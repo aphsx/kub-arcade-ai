@@ -110,7 +110,7 @@ export interface ActiveRiftState {
   guardianSpawned: boolean
   completed: boolean
 }
-export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | null
+export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | 'settings' | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
 export type MarketCurrency = 'KUB' | 'USDT'

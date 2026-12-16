@@ -106,6 +106,7 @@ const SKILL_ARC_POSITIONS = [
 
 interface TouchControlsProps {
   snapshot: GameUISnapshot
+  scale?: number
   onVirtualMove: (dx: number, dz: number) => void
   onVirtualAttack: (pressed: boolean) => void
   onDash: () => void
@@ -115,6 +116,7 @@ interface TouchControlsProps {
 
 export function TouchControls({
   snapshot,
+  scale = 1,
   onVirtualMove,
   onVirtualAttack,
   onDash,
@@ -165,7 +167,10 @@ export function TouchControls({
   return (
     <>
       {/* BOTTOM-LEFT: Roblox-style Analog Thumbstick (outer ring = auto-sprint) */}
-      <div className="pointer-events-auto fixed bottom-6 left-5 sm:bottom-8 sm:left-8 z-30 touch-none select-none">
+      <div
+        className="pointer-events-auto fixed bottom-6 left-5 sm:bottom-8 sm:left-8 z-30 touch-none select-none origin-bottom-left"
+        style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
+      >
         <div
           ref={padRef}
           onPointerDown={(e) => {
@@ -231,7 +236,10 @@ export function TouchControls({
       </div>
 
       {/* BOTTOM-RIGHT: Roblox / ARPG Combat Cluster (Attack + Dash + Q/E/R Skill Arc) */}
-      <div className="pointer-events-none fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-52 h-52 sm:w-56 sm:h-56 touch-none select-none">
+      <div
+        className="pointer-events-none fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-52 h-52 sm:w-56 sm:h-56 touch-none select-none origin-bottom-right"
+        style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
+      >
         {/* Safe-town quick Interact button */}
         {inSafeTown && (
           <button

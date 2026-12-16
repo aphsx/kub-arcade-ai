@@ -4,7 +4,6 @@ import {
   Crosshair,
   EyeOff,
   Flame,
-  Gamepad2,
   Gem,
   Hammer,
   Hexagon,
@@ -14,6 +13,7 @@ import {
   Map as MapIcon,
   Mountain,
   ScrollText,
+  Settings,
   Shield,
   ShieldPlus,
   Skull,
@@ -157,7 +157,7 @@ interface GameHudProps {
   onVirtualAttack?: (pressed: boolean) => void
   onInteractPoi?: () => void
   touchMode?: boolean
-  onToggleTouchMode?: () => void
+  touchScale?: number
   onCastSkill?: (slot: 0 | 1 | 2) => void
 }
 
@@ -180,7 +180,7 @@ export function GameHud({
   onVirtualAttack,
   onInteractPoi,
   touchMode = false,
-  onToggleTouchMode,
+  touchScale = 1,
   onCastSkill,
 }: GameHudProps) {
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -621,19 +621,13 @@ export function GameHud({
             </button>
             <button
               type="button"
-              onClick={onToggleTouchMode}
-              title={
-                touchMode
-                  ? 'ปิดโหมด Touch / iPad (กลับไปใช้คีย์บอร์ด + เมาส์)'
-                  : 'เปิดโหมด Touch / iPad (จอยสติก + ปุ่มตี + Auto-Aim)'
-              }
-              aria-label="Toggle Touch Controls"
-              className={`stud-btn px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 ${
-                touchMode ? 'stud-btn-green' : 'stud-btn-slate'
-              }`}
+              onClick={() => onOpenModal('settings')}
+              title="ตั้งค่าเกม (จอยสติก iPad / เสียง / กล้อง)"
+              aria-label="Open Settings"
+              className="stud-btn stud-btn-slate px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
             >
-              <Gamepad2 className="h-3.5 w-3.5" />
-              <span>{touchMode ? 'Touch ON' : 'Touch'}</span>
+              <Settings className="h-3.5 w-3.5" />
+              <span>ตั้งค่า</span>
             </button>
             <button
               type="button"
@@ -1049,6 +1043,7 @@ export function GameHud({
       {touchMode && !snapshot.activeModal && (
         <TouchControls
           snapshot={snapshot}
+          scale={touchScale}
           onVirtualMove={(dx, dz) => onVirtualMove?.(dx, dz)}
           onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
           onDash={onDash}

@@ -10,6 +10,11 @@ import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
+import {
+  DEFAULT_GAME_SETTINGS,
+  type GameSettings,
+  SettingsModal,
+} from './modals/SettingsModal'
 import { StorageModal } from './modals/StorageModal'
 import { RewardOverlay } from './RewardOverlay'
 import { StartScreen } from './StartScreen'
@@ -25,44 +30,83 @@ export function GameShell() {
 
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
-  const [touchMode, setTouchMode] = useState(false)
+  const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS)
+  const [isTouchDevice, setIsTouchDevice] = useState(false)
+  const [cameraZoom, setCameraZoom] = useState(26)
   const kubWallet = useKubWallet()
   const verdantContracts = useVerdantContracts()
 
-  // Initialize Touch / iPad mode from saved preference or device pointer capability
+  const effectiveTouchMode =
+    settings.controlMode === 'touch'
+      ? true
+      : settings.controlMode === 'desktop'
+        ? false
+        : isTouchDevice
+
+  // Load saved game settings & detect touch capability on mount
   useEffect(() => {
+    const touchCapable = Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
+    )
+    setIsTouchDevice(touchCapable)
     try {
-      const saved = window.localStorage.getItem('vr_touch_controls')
-      if (saved === 'on') {
-        setTouchMode(true)
-        return
-      }
-      if (saved === 'off') {
-        setTouchMode(false)
-        return
+      const raw = window.localStorage.getItem('vr_game_settings')
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<GameSettings>
+        setSettings({
+          controlMode:
+            parsed.controlMode === 'auto' ||
+            parsed.controlMode === 'desktop' ||
+            parsed.controlMode === 'touch'
+              ? parsed.controlMode
+              : 'auto',
+          touchScale:
+            parsed.touchScale === 0.85 || parsed.touchScale === 1 || parsed.touchScale === 1.15
+              ? parsed.touchScale
+              : 1,
+          touchAutoAim: typeof parsed.touchAutoAim === 'boolean' ? parsed.touchAutoAim : true,
+        })
       }
     } catch {
       // Ignore storage access errors
     }
-    const isTouchDevice =
-      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
-    setTouchMode(Boolean(isTouchDevice))
   }, [])
 
   useEffect(() => {
-    engineRef.current?.setTouchMode(touchMode)
-  }, [touchMode])
+    engineRef.current?.setTouchMode(effectiveTouchMode)
+    engineRef.current?.setTouchAutoAim(settings.touchAutoAim)
+  }, [effectiveTouchMode, settings.touchAutoAim])
 
-  const handleToggleTouchMode = useCallback(() => {
-    setTouchMode((prev) => {
-      const next = !prev
+  useEffect(() => {
+    if (snapshot?.activeModal === 'settings' && engineRef.current) {
+      setCameraZoom(engineRef.current.getCameraZoom())
+    }
+  }, [snapshot?.activeModal])
+
+  const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch }
       try {
-        window.localStorage.setItem('vr_touch_controls', next ? 'on' : 'off')
+        window.localStorage.setItem('vr_game_settings', JSON.stringify(next))
       } catch {
         // Ignore storage errors
       }
       return next
     })
+  }, [])
+
+  const handleChangeZoom = useCallback((zoom: number) => {
+    engineRef.current?.setCameraZoom(zoom)
+    if (engineRef.current) {
+      setCameraZoom(engineRef.current.getCameraZoom())
+    }
+  }, [])
+
+  const handleResetZoom = useCallback(() => {
+    engineRef.current?.setCameraZoom(26)
+    if (engineRef.current) {
+      setCameraZoom(engineRef.current.getCameraZoom())
+    }
   }, [])
 
   useEffect(() => {
@@ -71,20 +115,6 @@ export function GameShell() {
 
     const engine = new GameEngine(canvas)
     engineRef.current = engine
-    engine.setTouchMode(
-      (() => {
-        try {
-          const saved = window.localStorage.getItem('vr_touch_controls')
-          if (saved === 'on') return true
-          if (saved === 'off') return false
-        } catch {
-          // Ignore storage errors
-        }
-        return Boolean(
-          window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
-        )
-      })(),
-    )
     engine.setDomRefs({
       worldUiLayer: worldUiRef.current,
       hurtVignette: hurtVignetteRef.current,
@@ -235,9 +265,22 @@ export function GameShell() {
             onVirtualMove={(dx, dz) => engineRef.current?.setVirtualMove(dx, dz)}
             onVirtualAttack={(pressed) => engineRef.current?.setVirtualAttack(pressed)}
             onInteractPoi={() => engineRef.current?.interactNearestPoi()}
-            touchMode={touchMode}
-            onToggleTouchMode={handleToggleTouchMode}
+            touchMode={effectiveTouchMode}
+            touchScale={settings.touchScale}
             onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
+          />
+
+          <SettingsModal
+            open={snapshot.activeModal === 'settings'}
+            onClose={() => engineRef.current?.closeModal()}
+            settings={settings}
+            effectiveTouchMode={effectiveTouchMode}
+            soundEnabled={snapshot.soundEnabled}
+            cameraZoom={cameraZoom}
+            onUpdateSettings={handleUpdateSettings}
+            onToggleSound={() => engineRef.current?.toggleSound()}
+            onChangeZoom={handleChangeZoom}
+            onResetZoom={handleResetZoom}
           />
 
           <ForgeModal
