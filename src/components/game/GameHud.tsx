@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Coins,
   Crosshair,
   Gem,
   Hexagon,
@@ -15,6 +16,7 @@ import {
   Trees,
   Volume2,
   VolumeX,
+  Wallet,
   Warehouse,
 } from 'lucide-react'
 import { type RefObject, useEffect, useRef } from 'react'
@@ -392,26 +394,17 @@ export function GameHud({
         )}
       </div>
 
-      {/* TOP-RIGHT: Currency Ledger + Sculpted Circular Minimap */}
+      {/* TOP-RIGHT: Stud Currency Ledger + Circular Minimap */}
       <div className="pointer-events-auto absolute top-3.5 right-3.5 flex items-start gap-2.5">
         <div className="flex flex-col items-end gap-1.5 pt-0.5">
-          <div className="rpg-frame px-2.5 py-1.5 flex items-center gap-3">
+          <div className="rpg-frame px-2.5 py-1.5 flex items-center gap-2.5">
             <div className="flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
-              <svg className="w-3.5 h-3.5 text-[#e6b95c]" viewBox="0 0 24 24" fill="currentColor">
-                <circle cx="12" cy="12" r="9" opacity="0.28" />
-                <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-                <path
-                  d="M12 8v8M9.5 10.5h5"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span className="font-mono-code text-[11.5px] font-bold text-[#f3d48c]">
-                {snapshot.gold} G
+              <Coins className="w-3.5 h-3.5 text-[#ffd624] drop-shadow-[0_1px_0_#161820]" />
+              <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                {snapshot.gold.toLocaleString()} G
               </span>
             </div>
-            <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
+            <div className="h-3.5 w-[2px] bg-[#161820]" />
             <div
               className="flex items-center gap-1.5"
               title={
@@ -421,11 +414,13 @@ export function GameHud({
               }
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  onChainWallet?.isOnActiveChain ? 'bg-[#4ade80]' : 'bg-[#7c7264]'
+                className={`h-2 w-2 rounded-full border border-[#161820] ${
+                  onChainWallet?.isOnActiveChain
+                    ? 'bg-[#3be826] shadow-[0_0_6px_#3be826]'
+                    : 'bg-[#646e82]'
                 }`}
               />
-              <span className="font-mono-code text-[11.5px] font-bold text-[#7ee2b4]">
+              <span className="font-mono-code text-xs font-extrabold text-[#4ade80] stud-text-stroke-sm">
                 {onChainWallet?.isOnActiveChain
                   ? `${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol}`
                   : '— KUB'}
@@ -433,34 +428,35 @@ export function GameHud({
             </div>
             {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
               <>
-                <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
+                <div className="h-3.5 w-[2px] bg-[#161820]" />
                 <div
                   className="flex items-center gap-1"
                   title="Live on-chain Bridged USDT balance on KUB Mainnet (6 decimals)"
                 >
-                  <span className="font-mono-code text-[11.5px] font-bold text-[#7dd3fc]">
+                  <span className="font-mono-code text-xs font-extrabold text-[#60a5fa] stud-text-stroke-sm">
                     {onChainWallet.usdtBalanceFormatted} USDT
                   </span>
                 </div>
               </>
             )}
-            <div className="h-3.5 w-[1px] bg-[#b89862]/25" />
+            <div className="h-3.5 w-[2px] bg-[#161820]" />
             <span
-              className="font-mono-code text-[10.5px] text-[#c9bda8]"
+              className="inline-flex items-center gap-1 font-mono-code text-[10.5px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border border-[#161820] text-[#cfd7e8]"
               title={snapshot.walletAddress || 'Guest (Connect wallet for identity & P2P trading)'}
             >
-              🆔 {shortAddress(snapshot.walletAddress)}
+              <Wallet className="h-3 w-3 text-[#c084fc]" />
+              <span>{shortAddress(snapshot.walletAddress)}</span>
             </span>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenModal('atlas')}
               title="เปิดแผนที่โลก & วาร์ป [Q]"
-              className="rpg-btn-iron px-2 py-1 text-[10px] font-semibold flex items-center gap-1 text-[#e6d5b8]"
+              className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
             >
-              <MapIcon className="h-3 w-3 text-[#cfa969]" />
+              <MapIcon className="h-3.5 w-3.5" />
               <span>แผนที่</span>
               <span className="keycap">Q</span>
             </button>
@@ -469,7 +465,9 @@ export function GameHud({
               onClick={onToggleSound}
               title="เปิด/ปิดเสียง [M]"
               aria-label="Toggle Sound"
-              className="rpg-btn-iron p-1.5 text-[#c8bba6] hover:text-white"
+              className={`stud-btn p-1.5 stud-text-stroke-sm ${
+                snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
+              }`}
             >
               {snapshot.soundEnabled ? (
                 <Volume2 className="h-3.5 w-3.5" />
@@ -480,30 +478,34 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Circular Brass Minimap */}
+        {/* Circular Stud Minimap */}
         <div className="flex flex-col items-center">
           <button
             type="button"
             onClick={() => onOpenModal('atlas')}
-            className="minimap-bezel cursor-pointer group border-0"
+            className="minimap-bezel cursor-pointer group"
             title="คลิกเพื่อเปิดแผนที่โลก [Q]"
             aria-label="Open Frontier World Map"
           >
-            <span className="compass-tick top-[2px] left-1/2 -translate-x-1/2">N</span>
-            <span className="compass-tick bottom-[2px] left-1/2 -translate-x-1/2 opacity-70">S</span>
-            <span className="compass-tick left-[4px] top-1/2 -translate-y-1/2 opacity-70">W</span>
-            <span className="compass-tick right-[4px] top-1/2 -translate-y-1/2 opacity-70">E</span>
+            <span className="compass-tick top-[1px] left-1/2 -translate-x-1/2 text-[#ffd624]">N</span>
+            <span className="compass-tick bottom-[1px] left-1/2 -translate-x-1/2 opacity-80">S</span>
+            <span className="compass-tick left-[3px] top-1/2 -translate-y-1/2 opacity-80">W</span>
+            <span className="compass-tick right-[3px] top-1/2 -translate-y-1/2 opacity-80">E</span>
             <div className="minimap-ring-inner">
               <canvas ref={minimapRef} width={164} height={164} className="w-full h-full block" />
-              <div className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-[#d4b47c]/20 group-hover:ring-[#e7c986]/60 transition" />
+              <div className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-white/10 group-hover:ring-[#2ca4ff]/70 transition" />
             </div>
           </button>
-          <div className="rpg-frame -mt-2.5 z-10 px-2.5 py-0.5 flex items-center gap-2 text-[9.5px]">
-            <span className="font-semibold text-[#e7cf9d] truncate max-w-[92px]">
+          <div className="rpg-frame -mt-2.5 z-10 px-2.5 py-0.5 flex items-center gap-1.5 text-[10px]">
+            <span
+              className="w-2 h-2 rounded-full border border-[#161820] shrink-0"
+              style={{ backgroundColor: snapshot.currentZone.color }}
+            />
+            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[96px]">
               {snapshot.currentZone.name}
             </span>
-            <span className="text-[#b89862]/40">|</span>
-            <span ref={coordsRef} className="font-mono-code text-[#a89b86]">
+            <span className="h-3 w-[1.5px] bg-[#161820]" />
+            <span ref={coordsRef} className="font-mono-code font-bold text-[#ffd624]">
               0, 42
             </span>
           </div>
