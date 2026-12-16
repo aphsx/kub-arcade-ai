@@ -1197,6 +1197,43 @@ export class GameEngine {
     this.emit()
   }
 
+  public withdrawAllFromStorage(): void {
+    if (!this.isNearHome()) {
+      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อเบิกของจากคลัง!', 'text-[#e5989b]')
+      return
+    }
+    const remaining: ItemInstance[] = []
+    let movedCount = 0
+    let blockedCount = 0
+
+    for (const item of this.state.storageItems) {
+      const clone: ItemInstance = { ...item }
+      const res = addItemToGrid(this.state.gridItems, clone)
+      if (res.ok) {
+        movedCount += 1
+      } else {
+        remaining.push(item)
+        blockedCount += 1
+      }
+    }
+
+    this.state.storageItems = remaining
+    if (movedCount > 0) {
+      this.audio.play('loot')
+      this.pushFeed(
+        blockedCount > 0
+          ? `🎒 เบิกของใส่กระเป๋า ${movedCount} ชิ้น (เหลือในคลัง ${blockedCount} ชิ้นเพราะกระเป๋าเต็ม)`
+          : `🎒 เบิกของจากคลังทั้งหมด ${movedCount} ชิ้นเรียบร้อย`,
+        'text-sky-300',
+      )
+      this.persistWalletProfile()
+      this.emit()
+    } else if (blockedCount > 0) {
+      this.audio.play('hit')
+      this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
+    }
+  }
+
   public upgradeStorage(): void {
     if (!this.isNearHome()) return
     const cur = getStorageTier(this.state.storageLevel)

@@ -313,6 +313,7 @@ export function GameShell() {
             onDepositItem={(uid) => engineRef.current?.depositItemToStorage(uid)}
             onWithdrawItem={(uid) => engineRef.current?.withdrawItemFromStorage(uid)}
             onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
+            onWithdrawAll={() => engineRef.current?.withdrawAllFromStorage()}
             onAutoPackPack={() => engineRef.current?.autoPackPack()}
             onAutoPackStorage={() => engineRef.current?.autoPackStorage()}
             onUpgradeStorage={() => engineRef.current?.upgradeStorage()}

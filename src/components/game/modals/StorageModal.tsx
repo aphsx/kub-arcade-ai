@@ -33,6 +33,7 @@ interface StorageModalProps {
   onDepositItem: (uid: string) => void
   onWithdrawItem: (uid: string) => void
   onDepositAll: (keepConsumables: boolean) => void
+  onWithdrawAll: () => void
   onAutoPackPack: () => void
   onAutoPackStorage: () => void
   onUpgradeStorage: () => void
@@ -136,7 +137,11 @@ function TetrisReadoutGrid({
                 type="button"
                 onClick={() => onSelect(item.uid)}
                 onDoubleClick={() => onDoubleClickItem(item.uid)}
-                title={`${item.name}${item.plus > 0 ? ` +${item.plus}` : ''} — ดับเบิลคลิกเพื่อย้าย`}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  onDoubleClickItem(item.uid)
+                }}
+                title={`${item.name}${item.plus > 0 ? ` +${item.plus}` : ''} — ดับเบิลคลิก หรือ คลิกขวา เพื่อย้ายทันที`}
                 style={{
                   left: `${(item.gx / cols) * 100}%`,
                   top: `${(item.gy / rows) * 100}%`,
@@ -195,6 +200,7 @@ export function StorageModal({
   onDepositItem,
   onWithdrawItem,
   onDepositAll,
+  onWithdrawAll,
   onAutoPackPack,
   onAutoPackStorage,
   onUpgradeStorage,
@@ -243,7 +249,7 @@ export function StorageModal({
       open={open}
       onClose={onClose}
       title="บ้านพัก & คลังเก็บของ Sunhaven"
-      subtitle={`คลังส่วนตัว Lv.${tier.level} ${tier.label} · ดับเบิลคลิกไอเทมเพื่อฝาก/เบิกทันที`}
+      subtitle={`คลังส่วนตัว Lv.${tier.level} ${tier.label} · ดับเบิลคลิก / คลิกขวา ที่ไอเทมเพื่อฝากหรือเบิกทันที`}
       icon={<Home className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #f59e0b 0%, #b45309 100%)"
       maxWidthClass="max-w-[1020px]"
@@ -424,13 +430,24 @@ export function StorageModal({
                   {storageUsed}/{tier.cells} · {storageItems.length} ชิ้น
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={onAutoPackStorage}
-                className="stud-btn stud-btn-slate px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
-              >
-                จัดเรียงคลัง
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={onWithdrawAll}
+                  disabled={storageItems.length === 0}
+                  className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  title="เบิกของจากคลังใส่กระเป๋าให้มากที่สุดเท่าที่ช่องว่างพอ"
+                >
+                  เบิกทั้งหมด
+                </button>
+                <button
+                  type="button"
+                  onClick={onAutoPackStorage}
+                  className="stud-btn stud-btn-slate px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                >
+                  จัดเรียงคลัง
+                </button>
+              </div>
             </div>
 
             {/* Category filter pills */}
