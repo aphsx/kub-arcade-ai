@@ -208,30 +208,31 @@ export function StorageModal({
   } | null>(null)
   const [filter, setFilter] = useState<StorageFilter>('all')
 
-  const tier = getStorageTier(snapshot.storageLevel)
+  const gridItems = snapshot.gridItems ?? []
+  const storageItems = snapshot.storageItems ?? []
+  const vaultGold = snapshot.vaultGold ?? 0
+  const restBuffTime = snapshot.restBuffTime ?? 0
+  const tier = getStorageTier(snapshot.storageLevel ?? 1)
   const nextTier = STORAGE_TIERS[tier.level] ?? null
-  const packUsed = useMemo(() => countUsedCells(snapshot.gridItems), [snapshot.gridItems])
-  const storageUsed = useMemo(
-    () => countUsedCells(snapshot.storageItems),
-    [snapshot.storageItems],
-  )
+  const packUsed = useMemo(() => countUsedCells(gridItems), [gridItems])
+  const storageUsed = useMemo(() => countUsedCells(storageItems), [storageItems])
 
   const resolvedSelected = useMemo(() => {
     if (selected?.source === 'pack') {
-      const it = snapshot.gridItems.find((x) => x.uid === selected.uid)
+      const it = gridItems.find((x) => x.uid === selected.uid)
       if (it) return { source: 'pack' as const, item: it }
     } else if (selected?.source === 'storage') {
-      const it = snapshot.storageItems.find((x) => x.uid === selected.uid)
+      const it = storageItems.find((x) => x.uid === selected.uid)
       if (it) return { source: 'storage' as const, item: it }
     }
-    if (snapshot.gridItems.length > 0) {
-      return { source: 'pack' as const, item: snapshot.gridItems[0] }
+    if (gridItems.length > 0) {
+      return { source: 'pack' as const, item: gridItems[0] }
     }
-    if (snapshot.storageItems.length > 0) {
-      return { source: 'storage' as const, item: snapshot.storageItems[0] }
+    if (storageItems.length > 0) {
+      return { source: 'storage' as const, item: storageItems[0] }
     }
     return null
-  }, [selected, snapshot.gridItems, snapshot.storageItems])
+  }, [selected, gridItems, storageItems])
 
   const selectedRarity = resolvedSelected
     ? RARITY_STYLE[resolvedSelected.item.rarity] || RARITY_STYLE.common
@@ -245,12 +246,12 @@ export function StorageModal({
       subtitle={`คลังส่วนตัว Lv.${tier.level} ${tier.label} · ดับเบิลคลิกไอเทมเพื่อฝาก/เบิกทันที`}
       icon={<Home className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #f59e0b 0%, #b45309 100%)"
-      maxWidthClass="max-w-[1060px]"
-      heightClass="h-[min(90vh,820px,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-[1020px]"
+      heightClass="h-[min(88vh,760px,calc(100dvh-1.5rem))]"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5 sm:p-4 bg-[#2f3442]/90">
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto lg:overflow-hidden p-3 sm:p-3.5 bg-[#2f3442]/90">
         {/* Top Home Services Strip: Rest Buff + Gold Safe + Vault Upgrade */}
-        <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-3 items-stretch">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-3 items-stretch shrink-0">
           {/* Rest at Home */}
           <div className="rpg-slot p-2.5 flex items-center justify-between gap-2.5">
             <div className="min-w-0">
@@ -259,8 +260,8 @@ export function StorageModal({
                 <span>พักผ่อนที่บ้าน</span>
               </div>
               <div className="text-[10.5px] text-[#cfd7e8] mt-0.5 leading-snug">
-                {snapshot.restBuffTime > 0
-                  ? `Well-Rested เหลือ ${formatRestTime(snapshot.restBuffTime)} (+15% XP, +10% SPD)`
+                {restBuffTime > 0
+                  ? `Well-Rested เหลือ ${formatRestTime(restBuffTime)} (+15% XP, +10% SPD)`
                   : 'ฮีลเต็ม 100% + บัฟ +15% XP & +10% ความเร็ว 5 นาที'}
               </div>
             </div>
@@ -281,7 +282,7 @@ export function StorageModal({
                 ตู้นิรภัย Gold
               </span>
               <span className="font-mono-code text-[10.5px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
-                <span className="text-[#ffd624]">{snapshot.vaultGold.toLocaleString()} G</span>
+                <span className="text-[#ffd624]">{vaultGold.toLocaleString()} G</span>
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1">
@@ -304,7 +305,7 @@ export function StorageModal({
               </button>
               <button
                 type="button"
-                disabled={snapshot.vaultGold < 100}
+                disabled={vaultGold < 100}
                 onClick={() => onWithdrawGold(100)}
                 className="stud-btn stud-btn-slate py-1 text-[10px] font-extrabold stud-text-stroke-sm"
               >
@@ -312,8 +313,8 @@ export function StorageModal({
               </button>
               <button
                 type="button"
-                disabled={snapshot.vaultGold <= 0}
-                onClick={() => onWithdrawGold(snapshot.vaultGold)}
+                disabled={vaultGold <= 0}
+                onClick={() => onWithdrawGold(vaultGold)}
                 className="stud-btn stud-btn-slate py-1 text-[10px] font-extrabold stud-text-stroke-sm"
               >
                 ถอนหมด
@@ -352,23 +353,23 @@ export function StorageModal({
         </div>
 
         {/* Side-by-side Backpack & Home Storage Grids */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 flex-1 min-h-0">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:flex-1 lg:min-h-0">
           {/* LEFT: Backpack */}
-          <div className="rpg-slot flex flex-col gap-2.5 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="rpg-slot flex flex-col gap-2 p-2.5 lg:min-h-0 lg:overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="font-display text-xs font-extrabold uppercase tracking-wider stud-text-stroke-sm">
                   กระเป๋าติดตัว ({GRID_COLS}×{GRID_ROWS})
                 </h2>
                 <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
-                  {packUsed}/{TOTAL_CELLS} · {snapshot.gridItems.length} ชิ้น
+                  {packUsed}/{TOTAL_CELLS} · {gridItems.length} ชิ้น
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => onDepositAll(true)}
-                  disabled={snapshot.gridItems.length === 0}
+                  disabled={gridItems.length === 0}
                   className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
                   title="ฝากของทั้งหมดเข้าคลัง ยกเว้นยาฟื้นเลือด"
                 >
@@ -377,7 +378,7 @@ export function StorageModal({
                 <button
                   type="button"
                   onClick={() => onDepositAll(false)}
-                  disabled={snapshot.gridItems.length === 0}
+                  disabled={gridItems.length === 0}
                   className="stud-btn stud-btn-gold px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
                 >
                   ฝากหมด
@@ -392,33 +393,35 @@ export function StorageModal({
               </div>
             </div>
 
-            <TetrisReadoutGrid
-              items={snapshot.gridItems}
-              cols={GRID_COLS}
-              rows={GRID_ROWS}
-              selectedUid={
-                selected?.source === 'pack'
-                  ? selected.uid
-                  : resolvedSelected?.source === 'pack'
-                    ? resolvedSelected.item.uid
-                    : null
-              }
-              emptyText="กระเป๋าว่างเปล่า"
-              onSelect={(uid) => setSelected({ source: 'pack', uid })}
-              onDoubleClickItem={(uid) => onDepositItem(uid)}
-            />
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
+              <TetrisReadoutGrid
+                items={gridItems}
+                cols={GRID_COLS}
+                rows={GRID_ROWS}
+                selectedUid={
+                  selected?.source === 'pack'
+                    ? selected.uid
+                    : resolvedSelected?.source === 'pack'
+                      ? resolvedSelected.item.uid
+                      : null
+                }
+                emptyText="กระเป๋าว่างเปล่า"
+                onSelect={(uid) => setSelected({ source: 'pack', uid })}
+                onDoubleClickItem={(uid) => onDepositItem(uid)}
+              />
+            </div>
           </div>
 
           {/* RIGHT: Home Storage Vault */}
-          <div className="rpg-slot flex flex-col gap-2.5 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="rpg-slot flex flex-col gap-2 p-2.5 lg:min-h-0 lg:overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="flex items-center gap-1.5 font-display text-xs font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm">
                   <Warehouse className="h-3.5 w-3.5" />
                   คลังที่บ้าน Lv.{tier.level} ({tier.cols}×{tier.rows})
                 </h2>
                 <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
-                  {storageUsed}/{tier.cells} · {snapshot.storageItems.length} ชิ้น
+                  {storageUsed}/{tier.cells} · {storageItems.length} ชิ้น
                 </span>
               </div>
               <button
@@ -431,7 +434,7 @@ export function StorageModal({
             </div>
 
             {/* Category filter pills */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {FILTER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
@@ -446,27 +449,29 @@ export function StorageModal({
               ))}
             </div>
 
-            <TetrisReadoutGrid
-              items={snapshot.storageItems}
-              cols={tier.cols}
-              rows={tier.rows}
-              selectedUid={
-                selected?.source === 'storage'
-                  ? selected.uid
-                  : resolvedSelected?.source === 'storage'
-                    ? resolvedSelected.item.uid
-                    : null
-              }
-              filter={filter}
-              emptyText="ยังไม่มีของในคลัง — กดฝากจากกระเป๋าได้เลย"
-              onSelect={(uid) => setSelected({ source: 'storage', uid })}
-              onDoubleClickItem={(uid) => onWithdrawItem(uid)}
-            />
+            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
+              <TetrisReadoutGrid
+                items={storageItems}
+                cols={tier.cols}
+                rows={tier.rows}
+                selectedUid={
+                  selected?.source === 'storage'
+                    ? selected.uid
+                    : resolvedSelected?.source === 'storage'
+                      ? resolvedSelected.item.uid
+                      : null
+                }
+                filter={filter}
+                emptyText="ยังไม่มีของในคลัง — กดฝากจากกระเป๋าได้เลย"
+                onSelect={(uid) => setSelected({ source: 'storage', uid })}
+                onDoubleClickItem={(uid) => onWithdrawItem(uid)}
+              />
+            </div>
           </div>
         </div>
 
         {/* Bottom Selected Item Inspector & Transfer CTA */}
-        <div className="rpg-slot px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="rpg-slot relative z-10 shrink-0 px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
           {resolvedSelected && selectedRarity ? (
             <>
               <div className="flex items-center gap-3 min-w-0">

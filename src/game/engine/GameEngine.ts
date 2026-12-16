@@ -216,6 +216,7 @@ export class GameEngine {
   private lastHealHudTick = 0
   private lastBuffHudTick = 0
   private hoveredPoi: WorldLabelEntry | null = null
+  private pendingBuildingClick: WorldLabelEntry | null = null
   private revision = 0
 
   private rafId = 0
@@ -1014,6 +1015,7 @@ export class GameEngine {
   public isNearHome(): boolean {
     const px = this.playerGroup.position.x
     const pz = this.playerGroup.position.z
+    if (getZoneAt(px, pz).id === 0) return true
     return Math.hypot(px - HOME_POS.x, pz - HOME_POS.z) <= HOME_INTERACT_RADIUS
   }
 
@@ -3319,33 +3321,43 @@ export class GameEngine {
       this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
       const hitBuilding = this.raycastInteractableBuilding()
       if (hitBuilding?.onInteract) {
-        const px = this.playerGroup.position.x
-        const pz = this.playerGroup.position.z
-        const dist = Math.hypot(hitBuilding.pos.x - px, hitBuilding.pos.z - pz)
-        const maxDist = hitBuilding.clickRadius ?? 12
-        if (dist <= maxDist) {
-          hitBuilding.onInteract()
-        } else {
-          this.pushFeed(
-            `เดินเข้าไปใกล้ ${hitBuilding.title} อีกนิดเพื่อใช้งาน`,
-            'text-[#f2d69b]',
-          )
-          this.spawnFloatingText(
-            hitBuilding.pos.x,
-            3.2,
-            hitBuilding.pos.z,
-            'เดินเข้าใกล้เพื่อใช้งาน',
-            'text-amber-200',
-          )
-        }
+        this.pendingBuildingClick = hitBuilding
         return
       }
+      this.pendingBuildingClick = null
       this.mouseDown = true
     }
   }
 
   private readonly onMouseUp = (e: MouseEvent): void => {
-    if (e.button === 0) this.mouseDown = false
+    if (e.button !== 0) return
+    this.mouseDown = false
+    const pending = this.pendingBuildingClick
+    this.pendingBuildingClick = null
+    if (!pending?.onInteract || this.activeModal || this.state.paused) return
+    this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
+    this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    const dist = Math.hypot(pending.pos.x - px, pending.pos.z - pz)
+    const maxDist = pending.clickRadius ?? 14
+    if (dist <= maxDist) {
+      // Defer to next macrotask so the current click never light-dismisses <dialog closedby="any">
+      this.scheduleTimeout(() => {
+        if (!this.activeModal && !this.state.paused) {
+          pending.onInteract?.()
+        }
+      }, 0)
+    } else {
+      this.pushFeed(`เดินเข้าไปใกล้ ${pending.title} อีกนิดเพื่อใช้งาน`, 'text-[#f2d69b]')
+      this.spawnFloatingText(
+        pending.pos.x,
+        3.2,
+        pending.pos.z,
+        'เดินเข้าใกล้เพื่อใช้งาน',
+        'text-amber-200',
+      )
+    }
   }
 
   private readonly onWheel = (e: WheelEvent): void => {

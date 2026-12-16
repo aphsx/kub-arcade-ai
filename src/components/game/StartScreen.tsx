@@ -21,44 +21,44 @@ interface ClassVisualTheme {
 
 const CLASS_VISUAL_THEME: Record<ClassId, ClassVisualTheme> = {
   knight: {
-    cardBg: 'linear-gradient(180deg, #1e3a6e 0%, #152547 58%, #0e1629 100%)',
-    cardActiveBg: 'linear-gradient(180deg, #2b59a8 0%, #1a366b 58%, #101b33 100%)',
-    spotlight: 'radial-gradient(circle at 50% 42%, rgba(96, 165, 250, 0.45) 0%, transparent 68%)',
-    footerBg: '#13203b',
-    badgeBg: '#2563eb',
-    ringColor: 'rgba(96, 165, 250, 0.55)',
+    cardBg: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#0056bd',
+    ringColor: 'rgba(44, 164, 255, 0.5)',
   },
   barbarian: {
-    cardBg: 'linear-gradient(180deg, #6b2611 0%, #42170b 58%, #240d07 100%)',
-    cardActiveBg: 'linear-gradient(180deg, #a83c17 0%, #61210d 58%, #2e1008 100%)',
-    spotlight: 'radial-gradient(circle at 50% 42%, rgba(249, 115, 22, 0.46) 0%, transparent 68%)',
-    footerBg: '#2b120b',
-    badgeBg: '#ea580c',
-    ringColor: 'rgba(249, 115, 22, 0.55)',
+    cardBg: 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#b84b00',
+    ringColor: 'rgba(255, 166, 41, 0.5)',
   },
   mage: {
-    cardBg: 'linear-gradient(180deg, #471d73 0%, #2c124a 58%, #180a29 100%)',
-    cardActiveBg: 'linear-gradient(180deg, #6d2cb3 0%, #41186e 58%, #1f0d36 100%)',
-    spotlight: 'radial-gradient(circle at 50% 42%, rgba(168, 85, 247, 0.48) 0%, transparent 68%)',
-    footerBg: '#210f38',
-    badgeBg: '#9333ea',
-    ringColor: 'rgba(168, 85, 247, 0.55)',
+    cardBg: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#4c0f99',
+    ringColor: 'rgba(166, 77, 255, 0.5)',
   },
   ranger: {
-    cardBg: 'linear-gradient(180deg, #164f2f 0%, #0f331e 58%, #091d12 100%)',
-    cardActiveBg: 'linear-gradient(180deg, #1e7343 0%, #134a2b 58%, #0b2617 100%)',
-    spotlight: 'radial-gradient(circle at 50% 42%, rgba(34, 197, 94, 0.45) 0%, transparent 68%)',
-    footerBg: '#0d2919',
-    badgeBg: '#16a34a',
-    ringColor: 'rgba(34, 197, 94, 0.55)',
+    cardBg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#0c8218',
+    ringColor: 'rgba(61, 242, 76, 0.5)',
   },
   rogue: {
-    cardBg: 'linear-gradient(180deg, #631942 0%, #3d102a 58%, #210917 100%)',
-    cardActiveBg: 'linear-gradient(180deg, #992464 0%, #59163c 58%, #2b0b1e 100%)',
-    spotlight: 'radial-gradient(circle at 50% 42%, rgba(236, 72, 153, 0.46) 0%, transparent 68%)',
-    footerBg: '#290c1d',
-    badgeBg: '#db2777',
-    ringColor: 'rgba(236, 72, 153, 0.55)',
+    cardBg: 'linear-gradient(180deg, #ff335c 0%, #d4113b 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #ff335c 0%, #d4113b 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#9e0b2c',
+    ringColor: 'rgba(255, 51, 92, 0.5)',
   },
 }
 
@@ -176,11 +176,11 @@ export function StartScreen({
   ]
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col items-center justify-between py-4 sm:py-6 px-3 sm:px-6 overflow-y-auto bg-gradient-to-b from-[#0b0e15]/85 via-[#111520]/65 to-[#0b0e15]/92">
+    <div className="fixed inset-0 z-30 flex flex-col items-center justify-between py-4 sm:py-6 px-3 sm:px-6 overflow-y-auto bg-gradient-to-b from-[#0d1424]/70 via-[#15203b]/45 to-[#0d1424]/82">
       <div className="text-center space-y-1 max-w-3xl pt-9 sm:pt-7">
-        <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#161820] bg-[#1e2330]/90 px-3.5 py-0.5 shadow-[0_2px_0_#161820]">
-          <Sparkles className="h-3.5 w-3.5 text-[#ffd624]" />
-          <span className="font-display text-[10.5px] font-extrabold tracking-[0.22em] text-[#ffd624] uppercase stud-text-stroke-sm">
+        <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#161820] bg-gradient-to-r from-[#ff9f0a] via-[#ffd624] to-[#ff9f0a] px-3.5 py-0.5 shadow-[0_2px_0_#161820]">
+          <Sparkles className="h-3.5 w-3.5 text-white drop-shadow-[0_1px_0_#161820]" />
+          <span className="font-display text-[10.5px] font-extrabold tracking-[0.22em] text-white uppercase stud-text-stroke-sm">
             KUB Chain ARPG
           </span>
         </div>
@@ -221,7 +221,7 @@ export function StartScreen({
           </span>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 bg-[#262b38]/95">
+        <div className="p-4 sm:p-5 space-y-4 bg-[#2f3442]/95">
           {/* 5 Distinct Class-Colored Character Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-3.5">
             {CLASS_ORDER.map((cid) => {
@@ -275,21 +275,31 @@ export function StartScreen({
                       </span>
                     )}
                   </div>
-                  <div
-                    className="px-2.5 py-2.5 text-center border-t-[3px] border-[#161820]"
-                    style={{ background: theme.footerBg }}
-                  >
+                  <div className="relative px-2.5 py-2.5 text-center border-t-[3px] border-[#161820] bg-gradient-to-b from-[#262c3b] to-[#1b202b] overflow-hidden">
+                    <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-15" />
                     <div
-                      className="font-display text-base font-extrabold tracking-wider uppercase stud-text-stroke-sm leading-tight"
-                      style={{ color: active ? '#ffffff' : c.color }}
-                    >
-                      {c.name}
+                      className="pointer-events-none absolute inset-x-0 top-0 h-1"
+                      style={{ background: active ? '#ffd624' : theme.badgeBg }}
+                    />
+                    <div className="relative z-10 flex items-center justify-center gap-1.5">
+                      <span
+                        className="w-2 h-2 rounded-full border border-[#161820] shrink-0"
+                        style={{ background: c.color }}
+                      />
+                      <span className="font-display text-[15px] font-black tracking-wider uppercase text-white stud-text-stroke-sm leading-tight">
+                        {c.name}
+                      </span>
                     </div>
-                    <div className="text-[11px] font-semibold text-[#c8d0e0] leading-snug mt-0.5 truncate">
+                    <div className="relative z-10 text-[11px] font-bold text-[#aeb8cc] leading-snug mt-0.5 truncate">
                       {c.thTitle}
                     </div>
-                    <div className="font-mono-code text-[10.5px] font-bold text-[#9aa5bd] mt-1">
-                      HP {c.baseStats.maxHp} · STR {c.baseStats.str}
+                    <div className="relative z-10 mt-1.5 flex items-center justify-center gap-1.5 font-mono-code text-[10px] font-extrabold">
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[#151822] border-2 border-[#161820] text-[#ff6b8b] leading-none">
+                        HP {c.baseStats.maxHp}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[#151822] border-2 border-[#161820] text-[#ffd624] leading-none">
+                        STR {c.baseStats.str}
+                      </span>
                     </div>
                   </div>
                 </button>
@@ -300,7 +310,7 @@ export function StartScreen({
           {/* 2-Column Details + Launch Panel */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left: Class Details, Stat Bars & Starter Gear */}
-            <div className="lg:col-span-7 rounded-[10px] border-[3px] border-[#161820] bg-[#222733] shadow-[inset_0_3px_6px_rgba(0,0,0,0.4),0_3px_0_#161820] flex flex-col overflow-hidden text-xs">
+            <div className="lg:col-span-7 rounded-[10px] border-[3px] border-[#161820] bg-[#242834] shadow-[inset_0_3px_6px_rgba(0,0,0,0.35),0_3px_0_#161820] flex flex-col overflow-hidden text-xs">
               {/* Class Banner */}
               <div
                 className="relative px-4 py-2.5 border-b-[3px] border-[#161820] flex flex-wrap items-center justify-between gap-2 overflow-hidden shrink-0"
@@ -399,16 +409,16 @@ export function StartScreen({
             </div>
 
             {/* Right: Name, Wallet Status & Play Actions */}
-            <div className="lg:col-span-5 rounded-[10px] border-[3px] border-[#161820] bg-[#222733] shadow-[inset_0_3px_6px_rgba(0,0,0,0.4),0_3px_0_#161820] flex flex-col overflow-hidden">
+            <div className="lg:col-span-5 rounded-[10px] border-[3px] border-[#161820] bg-[#242834] shadow-[inset_0_3px_6px_rgba(0,0,0,0.35),0_3px_0_#161820] flex flex-col overflow-hidden">
               {/* Right Panel Header Banner */}
               <div
                 className="relative px-4 py-2.5 border-b-[3px] border-[#161820] flex items-center justify-between gap-2 overflow-hidden shrink-0"
                 style={{
                   background: !walletConnected
-                    ? 'linear-gradient(180deg, #2b59a8 0%, #1a366b 100%)'
+                    ? 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)'
                     : walletOnChain
-                      ? 'linear-gradient(180deg, #1e7343 0%, #134a2b 100%)'
-                      : 'linear-gradient(180deg, #a83c17 0%, #61210d 100%)',
+                      ? 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)'
+                      : 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)',
                 }}
               >
                 <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />

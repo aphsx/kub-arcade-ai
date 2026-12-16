@@ -416,11 +416,6 @@ dialog.rpg-dialog::backdrop {
 
 .rpg-slot:hover {
   border-color: #161820;
-  filter: brightness(1.06);
-}
-
-.rpg-slot:active {
-  transform: translateY(1px);
 }
 
 /* Chunky Stud Buttons */
