@@ -180,14 +180,14 @@ export function StartScreen({
         <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#161820] bg-[#1e2330]/90 px-3.5 py-0.5 shadow-[0_2px_0_#161820]">
           <Sparkles className="h-3.5 w-3.5 text-[#ffd624]" />
           <span className="font-display text-[10.5px] font-extrabold tracking-[0.22em] text-[#ffd624] uppercase stud-text-stroke-sm">
-            KUB Chain Open-World ARPG · P2P Market
+            KUB Chain ARPG
           </span>
         </div>
         <h1 className="font-display text-3xl sm:text-5xl font-black tracking-[0.08em] uppercase stud-text-stroke leading-none pt-0.5">
           VERDANT REALMS
         </h1>
         <p className="text-xs font-semibold text-[#cfd7e8] max-w-2xl mx-auto leading-snug stud-text-stroke-sm">
-          เชื่อมกระเป๋า KUB เพื่อใช้เป็นตัวตน &amp; เซฟตัวละคร · ออกฟาร์มของฟรี แล้วตั้งขาย / ตั้งรับซื้อกันเองเป็น KUB จริงได้อิสระ
+          ฟาร์มของฟรี · ซื้อขาย P2P ด้วย KUB
         </p>
       </div>
 
@@ -203,10 +203,10 @@ export function StartScreen({
             </div>
             <div className="min-w-0">
               <h2 className="font-display truncate text-base font-extrabold uppercase tracking-wider stud-text-stroke sm:text-lg">
-                Choose Your Adventurer
+                Select Class
               </h2>
               <p className="truncate text-xs font-bold stud-text-stroke-sm opacity-95">
-                5 Classes · Starter Loadout &amp; On-Chain KUB Identity
+                เลือกอาชีพแล้วลุยได้เลย
               </p>
             </div>
           </div>
@@ -414,7 +414,7 @@ export function StartScreen({
                 <div className="relative z-10 flex items-center gap-2 min-w-0">
                   <Wallet className="h-4 w-4 text-[#ffd624] shrink-0 drop-shadow-[0_1px_1px_#161820]" />
                   <span className="font-display text-sm sm:text-base font-black tracking-wider uppercase stud-text-stroke truncate">
-                    {walletConnected ? 'Ready to Deploy' : 'Player Identity'}
+                    {walletConnected ? 'Ready' : 'Wallet'}
                   </span>
                 </div>
                 <span
@@ -426,7 +426,7 @@ export function StartScreen({
                       : 'bg-[#363c4a]'
                   }`}
                 >
-                  {walletConnected ? shortAddress : 'Guest / Offline'}
+                  {walletConnected ? shortAddress : 'Guest'}
                 </span>
               </div>
 
@@ -440,7 +440,7 @@ export function StartScreen({
                         className="flex items-center gap-1.5 text-[10.5px] font-display font-extrabold uppercase tracking-[0.14em] text-[#9aa5bd]"
                       >
                         <User className="h-3.5 w-3.5 text-[#ffd624]" />
-                        Adventurer Name
+                        Name
                       </label>
                       <span className="font-mono-code text-[10px] font-bold text-[#7f8aa3]">
                         {playerName.length}/16
@@ -475,7 +475,7 @@ export function StartScreen({
                                 : 'bg-[#ff5c7c]'
                           }`}
                         />
-                        KUB Chain Status
+                        KUB Mainnet
                       </span>
                       {walletConnected && (
                         <span className="font-mono-code text-[10.5px] font-extrabold text-[#4ade80]">
@@ -485,15 +485,15 @@ export function StartScreen({
                     </div>
                     {!walletConnected ? (
                       <p className="leading-snug text-[#aeb8cc]">
-                        เชื่อมกระเป๋าเพื่อเซฟตัวละครและซื้อขาย P2P บน KUB Mainnet
+                        เชื่อมกระเป๋าเพื่อเซฟและซื้อขาย KUB
                       </p>
                     ) : !walletOnChain ? (
                       <p className="text-[#ff6b8b] font-semibold leading-snug">
-                        สลับเครือข่ายเป็น KUB Mainnet (96) ที่ปุ่ม Wallet ด้านบนก่อนซื้อขาย
+                        สลับเป็น KUB Mainnet (96) ก่อนซื้อขาย
                       </p>
                     ) : (
                       <p className="text-[#4ade80] font-semibold leading-snug">
-                        พร้อมเล่นฟรี · เซฟข้อมูล &amp; ซื้อขาย P2P ได้อิสระ
+                        พร้อมเล่น · เซฟ &amp; ซื้อขายได้
                       </p>
                     )}
                     {walletError && <p className="text-[#ff6b8b] font-semibold">{walletError}</p>}
@@ -510,15 +510,15 @@ export function StartScreen({
                         className="stud-btn stud-btn-green relative overflow-hidden w-full h-[52px] font-display text-base sm:text-lg font-black tracking-[0.1em] uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]"
                       >
                         <Wallet className="h-5 w-5 shrink-0" />
-                        <span>Connect KUB Wallet</span>
+                        <span>Connect Wallet</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onStartGame(selectedClassId, playerName)}
-                        className="stud-btn stud-btn-slate w-full h-9 text-[11.5px] font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff]"
+                        className="stud-btn stud-btn-blue w-full h-9 text-[11.5px] font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff]"
                       >
                         <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-                        <span>เล่นแบบ Guest (ซื้อขายต้องเชื่อม Wallet)</span>
+                        <span>เล่นแบบ Guest</span>
                       </button>
                     </>
                   ) : (
@@ -538,7 +538,7 @@ export function StartScreen({
                         className="stud-btn stud-btn-slate w-full h-9 text-[11.5px] font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 hover:!text-[#ff8aa1] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ff5c7c]"
                       >
                         <LogOut className="h-3.5 w-3.5 shrink-0 text-[#ff6b8b]" />
-                        <span>Disconnect / เปลี่ยนกระเป๋า</span>
+                        <span>Disconnect</span>
                       </button>
                     </>
                   )}
@@ -557,10 +557,10 @@ export function StartScreen({
           <kbd className="keycap">SPACE</kbd> Dash
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">I</kbd> กระเป๋า Tetris &amp; สวมใส่ 3D
+          <kbd className="keycap">I</kbd> กระเป๋า
         </span>
         <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">B</kbd> ตลาด KUB P2P
+          <kbd className="keycap">B</kbd> ตลาด
         </span>
         <span className="inline-flex items-center gap-1">
           <kbd className="keycap">C</kbd> ตีเหล็ก

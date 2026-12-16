@@ -87,7 +87,17 @@ export function GameShell() {
     [],
   )
 
+  // Close any open game <dialog> when the wallet modal opens so it never blocks WalletConnect/UI
+  useEffect(() => {
+    const onOpenWallet = () => {
+      engineRef.current?.closeModal()
+    }
+    window.addEventListener('vr:open-wallet', onOpenWallet)
+    return () => window.removeEventListener('vr:open-wallet', onOpenWallet)
+  }, [])
+
   const handleOpenWallet = useCallback(() => {
+    engineRef.current?.closeModal()
     window.dispatchEvent(new Event('vr:open-wallet'))
   }, [])
 

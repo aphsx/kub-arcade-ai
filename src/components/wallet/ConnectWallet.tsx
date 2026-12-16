@@ -79,8 +79,7 @@ export function ConnectWallet() {
             <button
               type="button"
               onClick={() => {
-                wallet.clearError()
-                setModalOpen(true)
+                window.dispatchEvent(new Event('vr:open-wallet'))
               }}
               className="wallet-connect-btn flex items-center gap-1.5"
             >
@@ -115,8 +114,7 @@ export function ConnectWallet() {
             <button
               type="button"
               onClick={() => {
-                wallet.clearError()
-                setModalOpen(true)
+                window.dispatchEvent(new Event('vr:open-wallet'))
               }}
               className="wallet-pill-trigger"
               title="Open KUB Chain Hub (Balances, Check-In, KUBLERX Swap)"
@@ -155,19 +153,28 @@ export function ConnectWallet() {
       <ModalFrame
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={wallet.isConnected ? 'KUB Chain Hub' : 'Connect to KUB Chain'}
+        title={wallet.isConnected ? 'KUB Chain Hub' : 'Connect Wallet'}
         subtitle={
           wallet.isConnected
-            ? `${wallet.chain.name} (Chain ID ${wallet.chain.id}) · Legacy Tx (Type 0) · Live Gas`
-            : `Select an EIP-6963 browser wallet or KUB Wallet (WalletConnect v2) on ${wallet.chain.name}`
+            ? `${wallet.chain.name} · Chain ID ${wallet.chain.id}`
+            : `เลือกวิธีเชื่อมต่อกระเป๋า (${wallet.chain.name})`
         }
-        icon={<Link2 className="h-3.5 w-3.5 text-[#7ee2b4]" />}
-        maxWidthClass="max-w-lg"
-        heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
+        headerGradient={
+          wallet.isConnected
+            ? 'linear-gradient(180deg, #27c93f 0%, #109624 100%)'
+            : 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)'
+        }
+        icon={<Link2 className="h-4 w-4 text-[#ffd624]" />}
+        maxWidthClass="max-w-md"
+        heightClass={
+          wallet.isConnected
+            ? 'h-[min(78vh,calc(100dvh-1.5rem))]'
+            : 'h-auto max-h-[min(82vh,calc(100dvh-1.5rem))]'
+        }
       >
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-[#2a2f3d]/95">
           {wallet.errorMessage && (
-            <div className="rounded-sm border border-[#b92b27]/60 bg-[#291414] px-3 py-2 text-xs text-[#fca5a5]">
+            <div className="rounded-[8px] border-2 border-[#161820] bg-[#3a1620] px-3 py-2 text-xs font-semibold text-[#ff8aa1]">
               {wallet.errorMessage}
             </div>
           )}
@@ -175,39 +182,75 @@ export function ConnectWallet() {
           {!wallet.isConnected ? (
             <>
               <div className="space-y-2">
-                <div className="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">
-                  Available Wallets
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-display uppercase tracking-[0.14em] text-[#ffd624] font-extrabold stud-text-stroke-sm">
+                    Choose Wallet
+                  </span>
+                  <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#1e222d] border border-[#161820] text-[#4ade80]">
+                    {wallet.chain.name} · ID {wallet.chain.id}
+                  </span>
                 </div>
+
                 {wallet.availableConnectors.length > 0 ? (
-                  <div className="space-y-1.5">
-                    {wallet.availableConnectors.map(({ connector, label, badge }) => (
-                      <button
-                        key={connector.uid}
-                        type="button"
-                        disabled={wallet.isConnecting}
-                        onClick={async () => {
-                          const ok = await wallet.connectWallet(connector)
-                          if (ok) setModalOpen(false)
-                        }}
-                        className="rpg-slot w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50"
-                      >
-                        <span className="flex items-center gap-2.5 min-w-0">
-                          <Wallet className="h-4 w-4 text-[#e4c68b] shrink-0" />
-                          <span className="text-xs font-bold text-[#f3ead8] truncate">{label}</span>
-                        </span>
-                        <span className="font-mono-code text-[10px] px-1.5 py-0.5 rounded-sm border border-[#b89862]/35 bg-[#1b1611] text-[#cfa969] shrink-0">
-                          {badge}
-                        </span>
-                      </button>
-                    ))}
+                  <div className="space-y-2">
+                    {wallet.availableConnectors.map(({ connector, label, badge }) => {
+                      const isPrimaryKub =
+                        connector.id.toLowerCase().includes('kub') ||
+                        connector.type === 'walletConnect' ||
+                        connector.id.toLowerCase().includes('walletconnect')
+                      return (
+                        <button
+                          key={connector.uid}
+                          type="button"
+                          disabled={wallet.isConnecting}
+                          onClick={async () => {
+                            const isWalletConnect =
+                              connector.type === 'walletConnect' ||
+                              connector.id.toLowerCase().includes('walletconnect')
+                            if (isWalletConnect) {
+                              // Close <dialog> before opening WalletConnect QR modal so Top Layer does not block it
+                              setModalOpen(false)
+                            }
+                            const ok = await wallet.connectWallet(connector)
+                            if (ok) {
+                              setModalOpen(false)
+                            } else if (isWalletConnect) {
+                              setModalOpen(true)
+                            }
+                          }}
+                          className={`stud-btn ${
+                            isPrimaryKub ? 'stud-btn-green' : 'stud-btn-slate'
+                          } w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#ffe600]`}
+                        >
+                          <span className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border-2 border-[#161820] bg-[#1e222d]/85">
+                              <Wallet className="h-4 w-4 text-[#ffd624]" />
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block font-display text-sm font-extrabold stud-text-stroke-sm truncate">
+                                {label}
+                              </span>
+                              <span className="block text-[10.5px] font-semibold text-white/85 truncate">
+                                {isPrimaryKub
+                                  ? 'สแกน QR Code หรือเปิดแอป KUB Wallet'
+                                  : 'เชื่อมต่อผ่าน Browser Extension'}
+                              </span>
+                            </span>
+                          </span>
+                          <span className="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] border-2 border-[#161820] bg-[#1e222d] text-[#ffd624] shrink-0">
+                            {badge}
+                          </span>
+                        </button>
+                      )
+                    })}
                   </div>
                 ) : (
-                  <div className="rpg-slot p-4 text-xs text-[#a89b86] space-y-2 leading-relaxed">
-                    <div className="font-bold text-[#fca5a5]">
+                  <div className="rpg-slot p-3.5 text-xs text-[#cfd7e8] space-y-2 leading-relaxed">
+                    <div className="font-bold text-[#ff8aa1]">
                       ไม่พบ Browser Wallet Extension ในเบราว์เซอร์นี้
                     </div>
-                    <div>
-                      เปิดเว็บนี้ในเบราว์เซอร์ที่ติดตั้ง{' '}
+                    <div className="text-[11px] text-[#aeb8cc]">
+                      เปิดในเบราว์เซอร์ที่ติดตั้ง{' '}
                       <a
                         href="https://metamask.io/download/"
                         target="_blank"
@@ -216,20 +259,19 @@ export function ConnectWallet() {
                       >
                         MetaMask
                       </a>{' '}
-                      / Rabby / OKX Wallet (ถ้าเปิดใน Cursor Preview หรือ Incognito จะไม่มี extension)
-                      หรือเพิ่ม WalletConnect Project ID ด้านล่างเพื่อสแกน QR ด้วย{' '}
-                      <b className="text-[#7ee2b4]">KUB Wallet</b> บนมือถือ
+                      / Rabby / OKX หรือตั้งค่า WalletConnect เพื่อสแกน QR ด้วย{' '}
+                      <b className="text-[#4ade80]">KUB Wallet</b> บนมือถือ
                     </div>
                   </div>
                 )}
 
                 {!WALLETCONNECT_PROJECT_ID && (
-                  <div className="rounded-sm border border-[#b89862]/30 bg-[#17130f] px-3 py-2 text-[11px] text-[#b8ab96] leading-relaxed">
-                    <b className="text-[#e7c986]">KUB Wallet Mobile / QR:</b> Add{' '}
-                    <code className="font-mono-code text-[#7ee2b4]">
+                  <div className="rounded-[8px] border-2 border-[#161820] bg-[#1e222d] px-3 py-2 text-[11px] text-[#aeb8cc] leading-relaxed">
+                    <b className="text-[#ffd624]">KUB Wallet Mobile / QR:</b> เพิ่ม{' '}
+                    <code className="font-mono-code text-[#4ade80]">
                       NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
                     </code>{' '}
-                    in <code className="font-mono-code">.env.local</code> (from{' '}
+                    ใน <code className="font-mono-code">.env.local</code> (จาก{' '}
                     <a
                       href="https://cloud.reown.com"
                       target="_blank"
@@ -238,32 +280,13 @@ export function ConnectWallet() {
                     >
                       cloud.reown.com
                     </a>
-                    ) to enable WalletConnect QR &amp; mobile deep links.
+                    ) เพื่อเปิดใช้งาน QR Code
                   </div>
                 )}
               </div>
 
-              <div className="rpg-slot p-3 space-y-1.5 text-[11px] text-[#a89b86]">
-                <div className="flex items-center justify-between font-mono-code">
-                  <span>Network</span>
-                  <span className="text-[#7ee2b4] font-semibold">
-                    {wallet.chain.name} (ID {wallet.chain.id})
-                  </span>
-                </div>
-                <div className="flex items-center justify-between font-mono-code">
-                  <span>RPC</span>
-                  <span className="text-[#e6dccb] truncate max-w-[260px]">
-                    {wallet.chain.rpcUrls.default.http[0]}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between font-mono-code">
-                  <span>Tx Mode</span>
-                  <span className="text-[#e6dccb]">Legacy (type 0) · Live eth_gasPrice</span>
-                </div>
-                <div className="pt-1 text-[10.5px] text-[#9e9384]">
-                  You can play Verdant Realms immediately as a guest and connect your wallet anytime
-                  to sync live KUB/USDT balances and sign on-chain actions.
-                </div>
+              <div className="rounded-[8px] border-2 border-[#161820] bg-[#1f2430] px-3.5 py-2.5 text-[11px] text-[#cfd7e8] leading-relaxed">
+                เล่นฟรีได้ทันทีแบบ Guest และเชื่อมต่อกระเป๋าได้ทุกเมื่อเพื่อเซฟตัวละครและซื้อขาย P2P บน KUB Chain
               </div>
             </>
           ) : (
