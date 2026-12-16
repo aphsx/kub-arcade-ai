@@ -4,6 +4,7 @@ import {
   Crosshair,
   Gem,
   Hexagon,
+  Home,
   KeyRound,
   Map as MapIcon,
   Mountain,
@@ -12,12 +13,14 @@ import {
   Trees,
   Volume2,
   VolumeX,
+  Warehouse,
 } from 'lucide-react'
 import type { RefObject } from 'react'
 import { shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { RARITY_STYLE } from '@/game/data/rarity'
+import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type { GameUISnapshot, ModalId, StatKey } from '@/game/types'
 
 interface HudOnChainWallet {
@@ -41,6 +44,7 @@ interface GameHudProps {
   onAllocateStat: (key: StatKey) => void
   onClaimQuest: () => void
   onTeleportEvent: () => void
+  onRecallHome: () => void
   onVirtualKey: (key: string, pressed: boolean) => void
 }
 
@@ -56,12 +60,16 @@ export function GameHud({
   onAllocateStat,
   onClaimQuest,
   onTeleportEvent,
+  onRecallHome,
   onVirtualKey,
 }: GameHudProps) {
   if (!snapshot.started) return null
 
   const hpPct = Math.max(0, Math.min(100, (snapshot.hp / Math.max(1, snapshot.maxHp)) * 100))
   const xpPct = Math.max(0, Math.min(100, (snapshot.xp / Math.max(1, snapshot.xpNext)) * 100))
+  const packUsedCells = countUsedCells(snapshot.gridItems)
+  const packAlmostFull = packUsedCells >= Math.floor(TOTAL_CELLS * 0.8)
+  const recallCdSec = Math.ceil(snapshot.homeRecallCd)
 
   const activeQuest = QUEST_CHAIN[snapshot.questIndex]
   const questCur = activeQuest
@@ -120,6 +128,20 @@ export function GameHud({
             </div>
           </div>
         </div>
+
+        {/* Well-Rested Home Buff Pill */}
+        {snapshot.restBuffTime > 0 && (
+          <div className="rpg-frame px-2.5 py-1 flex items-center justify-between text-[10px] border-emerald-500/50">
+            <span className="flex items-center gap-1 font-bold text-[#7ee2b4]">
+              <Sparkles className="h-3 w-3" />
+              Well-Rested (+15% XP · +10% SPD)
+            </span>
+            <span className="font-mono-code font-bold text-[#f2d69b]">
+              {Math.floor(snapshot.restBuffTime / 60)}:
+              {String(Math.ceil(snapshot.restBuffTime % 60)).padStart(2, '0')}
+            </span>
+          </div>
+        )}
 
         {/* Stat Point Allocation Strip */}
         {snapshot.statPts > 0 && (
@@ -559,8 +581,47 @@ export function GameHud({
             <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               กระเป๋า
             </span>
-            <span className="font-mono-code text-[9px] font-extrabold px-1.5 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight">
-              {snapshot.gridItems.length}
+            <span
+              className={`font-mono-code text-[9px] font-extrabold px-1.5 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${
+                packAlmostFull ? 'bg-[#ff3b5c] animate-pulse' : 'bg-[#ffd624]'
+              }`}
+              title={`ใช้พื้นที่กระเป๋า ${packUsedCells}/${TOTAL_CELLS} ช่อง`}
+            >
+              {packAlmostFull ? `${packUsedCells}/${TOTAL_CELLS}` : snapshot.gridItems.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (snapshot.nearHome ? onOpenModal('storage') : onRecallHome())}
+            disabled={!snapshot.nearHome && recallCdSec > 0}
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition disabled:opacity-60"
+            style={{
+              background: snapshot.nearHome
+                ? 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)'
+                : 'linear-gradient(180deg, #10b981 0%, #047857 100%)',
+            }}
+            title={
+              snapshot.nearHome
+                ? 'เปิดคลังเก็บของที่บ้าน [V]'
+                : 'วาร์ปกลับบ้าน Sunhaven เพื่อเก็บของ [H]'
+            }
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            {snapshot.nearHome ? (
+              <Warehouse className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
+            ) : (
+              <Home className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
+            )}
+            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+              {snapshot.nearHome
+                ? 'คลังบ้าน'
+                : recallCdSec > 0
+                  ? `${recallCdSec}s`
+                  : 'กลับบ้าน'}
+            </span>
+            <span className="keycap absolute top-0.5 right-0.5 z-20">
+              {snapshot.nearHome ? 'V' : 'H'}
             </span>
           </button>
 

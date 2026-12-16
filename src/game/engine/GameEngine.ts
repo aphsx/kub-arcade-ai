@@ -13,7 +13,15 @@ import { createProceduralTextures, type ProceduralTextures } from '@/game/assets
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import { FRONTIER_ENEMY_SPAWNS, HUB_SPAWN, getZoneAt, ZONES } from '@/game/data/zones'
+import {
+  FRONTIER_ENEMY_SPAWNS,
+  HOME_INTERACT_RADIUS,
+  HOME_POS,
+  HOME_SPAWN,
+  HUB_SPAWN,
+  getZoneAt,
+  ZONES,
+} from '@/game/data/zones'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import {
@@ -55,7 +63,14 @@ import {
   getPlayerMaxHp,
   getPlayerSpeed,
 } from '@/game/systems/stats'
-import { addItemToGrid, autoPackGrid, canPlace, findFreeSpot } from '@/game/systems/tetris'
+import {
+  addItemToGrid,
+  autoPackGrid,
+  canPlace,
+  findFreeSpot,
+  getStorageTier,
+  STORAGE_TIERS,
+} from '@/game/systems/tetris'
 import type {
   AnimController,
   AnimatedProp,
@@ -196,8 +211,11 @@ export class GameEngine {
   private assetStatusText = 'Loading world assets…'
   private feed: FeedEntry[] = []
   private lastZoneId = -1
+  private lastNearHome = false
   private lastEventSec = -1
   private lastHealHudTick = 0
+  private lastBuffHudTick = 0
+  private hoveredPoi: WorldLabelEntry | null = null
   private revision = 0
 
   private rafId = 0
@@ -323,6 +341,13 @@ export class GameEngine {
       equipment: { ...this.state.equipment },
       equipped: { ...this.state.equipped },
       gridItems: this.state.gridItems.map((it) => ({ ...it })),
+      storageItems: this.state.storageItems.map((it) => ({ ...it })),
+      storageLevel: this.state.storageLevel,
+      vaultGold: this.state.vaultGold,
+      nearHome: this.isNearHome(),
+      restBuffTime: this.state.restBuffTime,
+      homeRecallCd: this.state.homeRecallCd,
+      homeRecallMaxCd: this.state.homeRecallMaxCd,
       marketTab: this.state.marketTab,
       marketFocusUid: this.state.marketFocusUid,
       marketFilter: { ...this.state.marketFilter },
@@ -405,6 +430,7 @@ export class GameEngine {
 
   private syncAllItemIconUrls(): void {
     this.state.gridItems.forEach((it) => applyIconUrlToItem(it))
+    this.state.storageItems.forEach((it) => applyIconUrlToItem(it))
     ;(Object.keys(this.state.equipment) as EquipmentSlotId[]).forEach((slot) => {
       applyIconUrlToItem(this.state.equipment[slot])
     })
@@ -459,9 +485,11 @@ export class GameEngine {
     radius?: number
     softRadius?: number
     onInteract?: (() => void) | null
+    hitRoot?: THREE.Object3D | null
+    clickRadius?: number
   }): void {
     const kind = opts.kind
-    const radius = opts.radius ?? (kind === 'interact' ? 4.5 : 0)
+    const radius = opts.radius ?? (kind === 'interact' ? 4.5 : opts.onInteract ? 6.5 : 0)
     const softRadius = opts.softRadius ?? (kind === 'interact' ? 9 : 14)
     const hotkey = (opts.hotkey || 'E').toUpperCase()
     const action = opts.action || opts.title
@@ -494,6 +522,8 @@ export class GameEngine {
       radius,
       softRadius,
       onInteract,
+      hitRoot: opts.hitRoot ?? null,
+      clickRadius: opts.clickRadius ?? 12,
       el,
       showLevel: 0,
     })
@@ -506,7 +536,7 @@ export class GameEngine {
     let best: WorldLabelEntry | null = null
     let bestD = Infinity
     for (const l of this.worldLabels) {
-      if (l.kind !== 'interact' || !l.onInteract) continue
+      if (!l.onInteract || l.radius <= 0) continue
       const dx = l.pos.x - px
       const dz = l.pos.z - pz
       const d = Math.hypot(dx, dz)
@@ -516,6 +546,26 @@ export class GameEngine {
       }
     }
     return best
+  }
+
+  /** Raycasts against 3D building meshes registered with onInteract. */
+  private raycastInteractableBuilding(): WorldLabelEntry | null {
+    if (!this.state.started || this.state.paused || this.activeModal) return null
+    const targets: THREE.Object3D[] = []
+    for (const l of this.worldLabels) {
+      if (l.onInteract && l.hitRoot) targets.push(l.hitRoot)
+    }
+    if (targets.length === 0) return null
+    this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+    const hits = this.raycaster.intersectObjects(targets, true)
+    if (hits.length === 0) return null
+    let cur: THREE.Object3D | null = hits[0].object
+    while (cur) {
+      const found = this.worldLabels.find((l) => l.hitRoot === cur && l.onInteract)
+      if (found) return found
+      cur = cur.parent
+    }
+    return null
   }
 
   private tryInteractNearestPoi(): boolean {
@@ -811,6 +861,9 @@ export class GameEngine {
       mats: { ...this.state.mats },
       equipment: equipmentCopy,
       gridItems: this.state.gridItems.map((it) => ({ ...it })),
+      storageItems: this.state.storageItems.map((it) => ({ ...it })),
+      storageLevel: this.state.storageLevel,
+      vaultGold: this.state.vaultGold,
       questIndex: this.state.questIndex,
       questCounts: { ...this.state.questCounts },
       marketHistory: this.state.marketHistory.slice(0, 60).map((h) => ({ ...h })),
@@ -853,6 +906,14 @@ export class GameEngine {
       }
     }
     this.state.gridItems = saved.gridItems.map((it) => this.hydrateSavedItem(it))
+    this.state.storageItems = Array.isArray(saved.storageItems)
+      ? saved.storageItems.map((it) => this.hydrateSavedItem(it))
+      : []
+    this.state.storageLevel =
+      typeof saved.storageLevel === 'number'
+        ? Math.max(1, Math.min(STORAGE_TIERS.length, saved.storageLevel))
+        : 1
+    this.state.vaultGold = typeof saved.vaultGold === 'number' ? Math.max(0, saved.vaultGold) : 0
     if (typeof saved.questIndex === 'number') {
       this.state.questIndex = saved.questIndex
     }
@@ -950,10 +1011,233 @@ export class GameEngine {
     this.emit()
   }
 
+  public isNearHome(): boolean {
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    return Math.hypot(px - HOME_POS.x, pz - HOME_POS.z) <= HOME_INTERACT_RADIUS
+  }
+
   public openModal(modal: ModalId): void {
+    if (modal === 'storage' && !this.isNearHome()) {
+      this.audio.play('hit')
+      this.pushFeed(
+        '🏠 ต้องกลับมาที่บ้านในเมือง Sunhaven เพื่อเปิดคลังเก็บของ! (กด [H] เพื่อวาร์ปกลับบ้าน)',
+        'text-[#f2d69b]',
+      )
+      this.emit()
+      return
+    }
     this.activeModal = modal
     this.state.paused = modal !== null
     this.mouseDown = false
+    if (this.hoveredPoi?.el) {
+      this.hoveredPoi.el.classList.remove('world-poi--hovered')
+      this.hoveredPoi = null
+    }
+    this.canvas.style.cursor = ''
+    this.emit()
+  }
+
+  public recallHome(): void {
+    if (!this.state.started || this.state.dying) return
+    if (this.state.homeRecallCd > 0) {
+      this.pushFeed(
+        `🏠 วาร์ปกลับบ้านกำลังคูลดาวน์ (${Math.ceil(this.state.homeRecallCd)} วิ)`,
+        'text-[#e5989b]',
+      )
+      return
+    }
+    this.activeModal = null
+    this.state.paused = false
+    this.playerGroup.position.set(HOME_SPAWN.x, 0, HOME_SPAWN.z)
+    this.playerGroup.rotation.y = -Math.PI / 2
+    this.snapCamFollow()
+    this.state.homeRecallCd = this.state.homeRecallMaxCd
+    this.spawnParticles(HOME_SPAWN.x, 1.2, HOME_SPAWN.z, 0xfbbf24, 16)
+    this.audio.play('dash')
+    this.pushFeed(
+      '🏠 วาร์ปกลับหน้าบ้านพัก Sunhaven แล้ว — คลิกตัวบ้านหรือกด [E] เพื่อเปิดคลัง',
+      'text-[#f2d69b]',
+    )
+    this.emit()
+  }
+
+  public restAtHome(): void {
+    if (!this.isNearHome()) {
+      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อพักผ่อน!', 'text-[#e5989b]')
+      return
+    }
+    this.state.hp = this.state.maxHp
+    this.state.restBuffTime = 300
+    this.audio.play('levelup')
+    this.spawnParticles(
+      this.playerGroup.position.x,
+      1.3,
+      this.playerGroup.position.z,
+      0x4ade80,
+      16,
+    )
+    this.pushFeed(
+      '✨ พักผ่อนที่บ้านเต็มอิ่ม! ฟื้นเลือดเต็ม 100% + บัฟ Well-Rested (+15% XP & +10% ความเร็ว 5 นาที)',
+      'text-emerald-300 font-semibold',
+    )
+    this.emit()
+  }
+
+  public depositItemToStorage(itemUid: string): void {
+    if (!this.isNearHome()) {
+      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อฝากของเข้าคลัง!', 'text-[#e5989b]')
+      return
+    }
+    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const tier = getStorageTier(this.state.storageLevel)
+    const item = this.state.gridItems[idx]
+    const clone: ItemInstance = { ...item }
+    const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
+    if (!res.ok) {
+      this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเพิ่มพื้นที่', 'text-[#e5989b]')
+      this.audio.play('hit')
+      return
+    }
+    this.state.gridItems.splice(idx, 1)
+    this.audio.play('loot')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public withdrawItemFromStorage(itemUid: string): void {
+    if (!this.isNearHome()) {
+      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อเบิกของจากคลัง!', 'text-[#e5989b]')
+      return
+    }
+    const idx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
+    if (idx < 0) return
+    const item = this.state.storageItems[idx]
+    const clone: ItemInstance = { ...item }
+    const res = addItemToGrid(this.state.gridItems, clone)
+    if (!res.ok) {
+      this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
+      this.audio.play('hit')
+      return
+    }
+    this.state.storageItems.splice(idx, 1)
+    this.audio.play('loot')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public moveStorageItem(itemUid: string, gx: number, gy: number, rotated: boolean): void {
+    if (!this.isNearHome()) return
+    const item = this.state.storageItems.find((x) => x.uid === itemUid)
+    if (!item) return
+    const tier = getStorageTier(this.state.storageLevel)
+    if (!canPlace(this.state.storageItems, item, gx, gy, rotated, itemUid, tier.cols, tier.rows)) {
+      return
+    }
+    item.gx = gx
+    item.gy = gy
+    item.rotated = rotated
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public depositAllToStorage(keepConsumables = true): void {
+    if (!this.isNearHome()) {
+      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อฝากของเข้าคลัง!', 'text-[#e5989b]')
+      return
+    }
+    const tier = getStorageTier(this.state.storageLevel)
+    const remaining: ItemInstance[] = []
+    let movedCount = 0
+    let blockedCount = 0
+
+    for (const item of this.state.gridItems) {
+      if (keepConsumables && (item.category === 'consumable' || item.healAmount > 0)) {
+        remaining.push(item)
+        continue
+      }
+      const clone: ItemInstance = { ...item }
+      const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
+      if (res.ok) {
+        movedCount += 1
+      } else {
+        remaining.push(item)
+        blockedCount += 1
+      }
+    }
+
+    this.state.gridItems = remaining
+    if (movedCount > 0) {
+      this.audio.play('loot')
+      this.pushFeed(
+        blockedCount > 0
+          ? `📦 ฝากของเข้าคลัง ${movedCount} ชิ้น (เหลือ ${blockedCount} ชิ้นเพราะคลังเต็ม)`
+          : `📦 ฝากของเข้าคลังทั้งหมด ${movedCount} ชิ้นเรียบร้อย`,
+        'text-emerald-300',
+      )
+      this.persistWalletProfile()
+      this.emit()
+    } else if (blockedCount > 0) {
+      this.audio.play('hit')
+      this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเก็บเพิ่ม', 'text-[#e5989b]')
+    } else {
+      this.pushFeed('ไม่มีไอเทมในกระเป๋าที่ต้องฝาก', 'text-[#c8bba6]')
+    }
+  }
+
+  public autoPackStorage(): void {
+    if (!this.isNearHome()) return
+    const tier = getStorageTier(this.state.storageLevel)
+    autoPackGrid(this.state.storageItems, tier.cols, tier.rows)
+    this.audio.play('loot')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public upgradeStorage(): void {
+    if (!this.isNearHome()) return
+    const cur = getStorageTier(this.state.storageLevel)
+    if (cur.upgradeCost <= 0 || this.state.storageLevel >= STORAGE_TIERS.length) {
+      this.pushFeed('คลังเก็บของอัปเกรดถึงระดับสูงสุดแล้ว!', 'text-[#f2d69b]')
+      return
+    }
+    if (this.state.gold < cur.upgradeCost) {
+      this.pushFeed(`Gold ไม่พอ! ต้องใช้ ${cur.upgradeCost} G เพื่อขยายคลัง`, 'text-[#e5989b]')
+      this.audio.play('hit')
+      return
+    }
+    this.state.gold -= cur.upgradeCost
+    this.state.storageLevel += 1
+    const next = getStorageTier(this.state.storageLevel)
+    this.audio.play('levelup')
+    this.pushFeed(
+      `🏠 ขยายคลังเก็บของเป็น Lv.${next.level} ${next.label} (${next.cells} ช่อง) สำเร็จ!`,
+      'text-[#f3d48c] font-semibold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public depositVaultGold(amount: number): void {
+    if (!this.isNearHome()) return
+    const safe = Math.min(this.state.gold, Math.max(0, Math.floor(amount)))
+    if (safe <= 0) return
+    this.state.gold -= safe
+    this.state.vaultGold += safe
+    this.audio.play('coin')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public withdrawVaultGold(amount: number): void {
+    if (!this.isNearHome()) return
+    const safe = Math.min(this.state.vaultGold, Math.max(0, Math.floor(amount)))
+    if (safe <= 0) return
+    this.state.vaultGold -= safe
+    this.state.gold += safe
+    this.audio.play('coin')
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -2542,7 +2826,8 @@ export class GameEngine {
   }
 
   private gainXp(amount: number): void {
-    this.state.xp += amount
+    const mult = this.state.restBuffTime > 0 ? 1.15 : 1
+    this.state.xp += Math.round(amount * mult)
     while (this.state.xp >= this.state.xpNext) {
       this.state.xp -= this.state.xpNext
       this.state.level += 1
@@ -3001,6 +3286,10 @@ export class GameEngine {
       this.openModal(this.activeModal === 'market' ? null : 'market')
     } else if (k === 'q') {
       this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
+    } else if (k === 'v') {
+      this.openModal(this.activeModal === 'storage' ? null : 'storage')
+    } else if (k === 'h') {
+      if (!this.activeModal) this.recallHome()
     } else if (k === 'm') {
       this.toggleSound()
     }
@@ -3013,12 +3302,44 @@ export class GameEngine {
   private readonly onMouseMove = (e: MouseEvent): void => {
     this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
     this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+    const hit = e.target === this.canvas ? this.raycastInteractableBuilding() : null
+    if (hit !== this.hoveredPoi) {
+      if (this.hoveredPoi?.el) this.hoveredPoi.el.classList.remove('world-poi--hovered')
+      this.hoveredPoi = hit
+      if (hit?.el) hit.el.classList.add('world-poi--hovered')
+      this.canvas.style.cursor = hit ? 'pointer' : ''
+    }
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
     if (e.button !== 0) return
     if (e.target === this.canvas) {
       this.audio.init()
+      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
+      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+      const hitBuilding = this.raycastInteractableBuilding()
+      if (hitBuilding?.onInteract) {
+        const px = this.playerGroup.position.x
+        const pz = this.playerGroup.position.z
+        const dist = Math.hypot(hitBuilding.pos.x - px, hitBuilding.pos.z - pz)
+        const maxDist = hitBuilding.clickRadius ?? 12
+        if (dist <= maxDist) {
+          hitBuilding.onInteract()
+        } else {
+          this.pushFeed(
+            `เดินเข้าไปใกล้ ${hitBuilding.title} อีกนิดเพื่อใช้งาน`,
+            'text-[#f2d69b]',
+          )
+          this.spawnFloatingText(
+            hitBuilding.pos.x,
+            3.2,
+            hitBuilding.pos.z,
+            'เดินเข้าใกล้เพื่อใช้งาน',
+            'text-amber-200',
+          )
+        }
+        return
+      }
       this.mouseDown = true
     }
   }
@@ -3086,6 +3407,23 @@ export class GameEngine {
       if (this.state.dashCd > 0) this.state.dashCd = Math.max(0, this.state.dashCd - dt)
       if (this.state.dashTime > 0) this.state.dashTime = Math.max(0, this.state.dashTime - dt)
       if (this.state.invuln > 0) this.state.invuln = Math.max(0, this.state.invuln - dt)
+      if (this.state.restBuffTime > 0) {
+        this.state.restBuffTime = Math.max(0, this.state.restBuffTime - dt)
+      }
+      if (this.state.homeRecallCd > 0) {
+        this.state.homeRecallCd = Math.max(0, this.state.homeRecallCd - dt)
+      }
+      const nearHomeNow = this.isNearHome()
+      if (nearHomeNow !== this.lastNearHome) {
+        this.lastNearHome = nearHomeNow
+        this.emit()
+      } else if (
+        (this.state.restBuffTime > 0 || this.state.homeRecallCd > 0) &&
+        now - this.lastBuffHudTick > 1000
+      ) {
+        this.lastBuffHudTick = now
+        this.emit()
+      }
       if (this.perfectDodgeBuff > 0) this.perfectDodgeBuff = Math.max(0, this.perfectDodgeBuff - dt)
       if (this.killStreakTimer > 0) {
         this.killStreakTimer = Math.max(0, this.killStreakTimer - dt)
@@ -3940,7 +4278,7 @@ export class GameEngine {
               d.nextWarnAt = 1
               this.lastBagFullWarnAt = now + 10000
               this.pushFeed(
-                `กระเป๋าเต็ม! ${d.item.name} ยังวางอยู่บนพื้น — กด [I] เคลียร์ช่องแล้วมาเก็บได้`,
+                `กระเป๋าเต็ม! ${d.item.name} ยังวางอยู่บนพื้น — กด [H] กลับบ้านไปฝากคลัง หรือกด [I] เคลียร์ช่อง`,
                 'text-[#e5989b]',
               )
             }

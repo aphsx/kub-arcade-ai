@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
 import type { ProceduralTextures } from '@/game/assets/textures'
-import { BRIDGES } from '@/game/data/zones'
+import { BRIDGES, HOME_INTERACT_RADIUS, HOME_POS } from '@/game/data/zones'
 import type {
   AnimatedProp,
   ModalId,
@@ -57,6 +57,8 @@ export interface WorldBuilderContext {
     radius?: number
     softRadius?: number
     onInteract?: (() => void) | null
+    hitRoot?: THREE.Object3D | null
+    clickRadius?: number
   }) => void
   spawnResourceNode: (kind: ResourceKind, x: number, z: number, isEvent?: boolean) => void
   spawnTreasureChest: (x: number, z: number, goldAmount: number, isEvent?: boolean) => void
@@ -173,7 +175,7 @@ function buildTudorHouse(
   rotY = 0,
   wood = false,
   scale: number = DESIGN.houseScale,
-): void {
+): THREE.Group {
   const g = new THREE.Group()
   const s = scale
   const wallK: PropAssetKey = wood ? 'wall_wood' : 'wall'
@@ -206,6 +208,7 @@ function buildTudorHouse(
   g.rotation.y = rotY
   ctx.scene.add(g)
   ctx.addObstacle(x, z, 2.2)
+  return g
 }
 
 export function buildTerrain(ctx: WorldBuilderContext): void {
@@ -409,8 +412,13 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'กระดานเควส',
+    action: 'เปิดแผนที่ & เควส',
+    hotkey: 'E',
     pos: new THREE.Vector3(0, 2.8, 33.2),
-    softRadius: 8,
+    radius: 5.5,
+    softRadius: 9,
+    clickRadius: 12,
+    hitRoot: qbG,
     onInteract: () => ctx.openModal('atlas'),
   })
 
@@ -436,8 +444,13 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'โรงตีเหล็ก',
+    action: 'ตีบวก & คราฟต์',
+    hotkey: 'E',
     pos: new THREE.Vector3(-DESIGN.civicDist, 3.4, 40),
-    softRadius: 9,
+    radius: 6.5,
+    softRadius: 10,
+    clickRadius: 13,
+    hitRoot: forgeG,
     onInteract: () => ctx.openModal('forge'),
   })
 
@@ -472,15 +485,80 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'ร้านค้า',
+    action: 'ตลาดแลกเปลี่ยน KUB',
+    hotkey: 'E',
     pos: new THREE.Vector3(DESIGN.civicDist, 3.4, 40),
-    softRadius: 9,
+    radius: 7.0,
+    softRadius: 10,
+    clickRadius: 13,
+    hitRoot: mktG,
     onInteract: () => ctx.openModal('market'),
   })
 
-  // Houses — NW / NE / SW / SE yards
+  // Houses — NW / NE / SW (Player Home & Storage Vault) / SE yards
   buildTudorHouse(ctx, -11.5, 50.5, Math.PI, false, DESIGN.houseScale)
   buildTudorHouse(ctx, 11.5, 50.5, Math.PI, true, DESIGN.houseScale)
-  buildTudorHouse(ctx, -12.0, 30.8, Math.PI * 0.5, true, DESIGN.houseScale * 0.92)
+  const homeG = buildTudorHouse(
+    ctx,
+    HOME_POS.x,
+    HOME_POS.z,
+    Math.PI * 0.5,
+    true,
+    DESIGN.houseScale * 0.96,
+  )
+  // Front-porch storage chest & warm home beacon so Player Home stands out clearly
+  const porchChest = new THREE.Group()
+  const chestBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.72, 0.78),
+    new THREE.MeshStandardMaterial({ color: 0x7c4a1d, roughness: 0.7 }),
+  )
+  chestBody.position.y = 0.36
+  chestBody.castShadow = true
+  porchChest.add(chestBody)
+  const chestTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(1.22, 0.14, 0.84),
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0x92400e,
+      emissiveIntensity: 0.45,
+      metalness: 0.5,
+      roughness: 0.35,
+    }),
+  )
+  chestTrim.position.y = 0.62
+  porchChest.add(chestTrim)
+  const chestGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.18, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.85,
+    }),
+  )
+  chestGem.position.set(0, 1.35, 0)
+  porchChest.add(chestGem)
+  ctx.animatedProps.push({ mesh: chestGem, kind: 'float', baseY: 1.35, phase: 0.4 })
+  // Place chest right in front of the home's east-facing door (local +Z since homeG.rotation.y = +PI/2)
+  porchChest.position.set(0, 0, 2.35)
+  homeG.add(porchChest)
+  const homeLantern = ctx.cloneAsset('lantern', 1.55)
+  if (homeLantern) {
+    homeLantern.position.set(1.45, 0, 2.1)
+    homeG.add(homeLantern)
+  }
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: '🏠 บ้าน & คลังเก็บของ',
+    action: 'เปิดคลัง / พักผ่อน',
+    hotkey: 'E',
+    pos: new THREE.Vector3(HOME_POS.x + 0.8, 3.6, HOME_POS.z),
+    radius: 7.5,
+    softRadius: 12,
+    clickRadius: HOME_INTERACT_RADIUS,
+    hitRoot: homeG,
+    onInteract: () => ctx.openModal('storage'),
+  })
+
   buildTudorHouse(ctx, 12.0, 30.8, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92)
 
   // North-yard hedges only (keep all three gates clear)
@@ -943,8 +1021,13 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'แท่น Wyvern',
+    action: 'อัญเชิญบอส',
+    hotkey: 'E',
     pos: new THREE.Vector3(-14, 3.4, -45),
+    radius: 6.5,
     softRadius: 11,
+    clickRadius: 11,
+    hitRoot: altar,
     onInteract: () => ctx.trySummonBoss(),
   })
 }

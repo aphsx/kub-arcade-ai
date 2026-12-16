@@ -52,7 +52,11 @@ export function getPlayerCrit(state: GameState): number {
 
 export function getPlayerSpeed(state: GameState): number {
   // Run baseline; walk uses a lower mult in the move loop
-  return Math.max(10.5, 12.4 + (state.stats.agi - 1) * 0.55 + sumEquipStat(state, 'baseSpd') * 0.2)
+  const base = Math.max(
+    10.5,
+    12.4 + (state.stats.agi - 1) * 0.55 + sumEquipStat(state, 'baseSpd') * 0.2,
+  )
+  return state.restBuffTime > 0 ? base * 1.1 : base
 }
 
 export function computePlayerStats(state: GameState): ComputedStats {

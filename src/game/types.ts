@@ -25,7 +25,7 @@ export type MaterialKey = 'wood' | 'iron' | 'rune' | 'mythril' | 'seal' | 'core'
 export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril'
 export type EnemyType = 'goblin' | 'chieftain' | 'moss_golem' | 'stone_golem' | 'wyvern'
 export type StatKey = 'str' | 'agi' | 'luk'
-export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | null
+export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
 export type MarketCurrency = 'KUB' | 'USDT'
@@ -491,6 +491,10 @@ export interface WorldLabelEntry {
   /** Soft marker / landmark fade-in range (XZ) */
   softRadius: number
   onInteract: (() => void) | null
+  /** Optional 3D root group that can be clicked directly on the canvas to trigger onInteract. */
+  hitRoot?: THREE.Object3D | null
+  /** Max player distance allowed when clicking the 3D building directly. */
+  clickRadius?: number
   el?: HTMLButtonElement
   /** Runtime: hysteresis so prompts don't flicker */
   showLevel?: 0 | 1 | 2
@@ -531,6 +535,12 @@ export interface GameState {
   equipment: EquipmentState
   equipped: ItemInstance
   gridItems: ItemInstance[]
+  storageItems: ItemInstance[]
+  storageLevel: number
+  vaultGold: number
+  restBuffTime: number
+  homeRecallCd: number
+  homeRecallMaxCd: number
   marketTab: MarketTab
   marketFocusUid: string | null
   marketFilter: MarketFilter
@@ -574,6 +584,13 @@ export interface GameUISnapshot {
   equipment: EquipmentState
   equipped: ItemInstance
   gridItems: ItemInstance[]
+  storageItems: ItemInstance[]
+  storageLevel: number
+  vaultGold: number
+  nearHome: boolean
+  restBuffTime: number
+  homeRecallCd: number
+  homeRecallMaxCd: number
   marketTab: MarketTab
   marketFocusUid: string | null
   marketFilter: MarketFilter

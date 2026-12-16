@@ -16,6 +16,11 @@ export const BRIDGE_W = 4.4
 /** Just inside the south gate — clear of fountain (0,40) and quest board (0,33.2). */
 export const HUB_SPAWN = { x: 0, z: 28 } as const
 
+/** Player Home & Storage Vault in SW Sunhaven Citadel. */
+export const HOME_POS = { x: -12.0, z: 30.8 } as const
+export const HOME_SPAWN = { x: -8.4, z: 30.8 } as const
+export const HOME_INTERACT_RADIUS = 10.5
+
 export const ZONES: ZoneDefinition[] = [
   {
     id: 0,

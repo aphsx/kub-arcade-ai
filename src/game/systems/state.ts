@@ -131,6 +131,12 @@ export function createInitialGameState(): GameState {
     equipment: createEmptyEquipment(),
     equipped: UNARMED_WEAPON,
     gridItems: [],
+    storageItems: [],
+    storageLevel: 1,
+    vaultGold: 0,
+    restBuffTime: 0,
+    homeRecallCd: 0,
+    homeRecallMaxCd: 25,
     marketTab: 'buy',
     marketFocusUid: null,
     marketFilter: {

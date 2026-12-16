@@ -10,6 +10,7 @@ import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
+import { StorageModal } from './modals/StorageModal'
 import { StartScreen } from './StartScreen'
 
 export function GameShell() {
@@ -176,6 +177,7 @@ export function GameShell() {
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
             onClaimQuest={() => engineRef.current?.claimQuestReward()}
             onTeleportEvent={() => engineRef.current?.teleportToActiveEvent()}
+            onRecallHome={() => engineRef.current?.recallHome()}
             onVirtualKey={(k, pressed) => engineRef.current?.setVirtualKey(k, pressed)}
           />
 
@@ -301,6 +303,21 @@ export function GameShell() {
             onClose={() => engineRef.current?.closeModal()}
             onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
             onDrawMap={handleDrawAtlasMap}
+          />
+
+          <StorageModal
+            open={snapshot.activeModal === 'storage'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onDepositItem={(uid) => engineRef.current?.depositItemToStorage(uid)}
+            onWithdrawItem={(uid) => engineRef.current?.withdrawItemFromStorage(uid)}
+            onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
+            onAutoPackPack={() => engineRef.current?.autoPackPack()}
+            onAutoPackStorage={() => engineRef.current?.autoPackStorage()}
+            onUpgradeStorage={() => engineRef.current?.upgradeStorage()}
+            onRestAtHome={() => engineRef.current?.restAtHome()}
+            onDepositGold={(amt) => engineRef.current?.depositVaultGold(amt)}
+            onWithdrawGold={(amt) => engineRef.current?.withdrawVaultGold(amt)}
           />
         </>
       )}

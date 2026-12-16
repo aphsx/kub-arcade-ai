@@ -1,5 +1,5 @@
 import { QUEST_CHAIN } from '@/game/data/quests'
-import { BRIDGE_L, BRIDGES, WORLD_HALF, ZONES } from '@/game/data/zones'
+import { BRIDGE_L, BRIDGES, HOME_POS, WORLD_HALF, ZONES } from '@/game/data/zones'
 import type {
   EnemyEntity,
   MapLayerFlags,
@@ -54,6 +54,10 @@ export function drawMinimap(
   mctx.strokeStyle = '#c8aa74'
   mctx.lineWidth = 1.5
   mctx.strokeRect(cx, cy, cw, ch)
+
+  // Player Home / Storage Vault marker
+  mctx.fillStyle = '#fbbf24'
+  mctx.fillRect(toM(HOME_POS.x) - 2.5, toM(HOME_POS.z) - 2.5, 5, 5)
 
   // River & Bridges
   mctx.strokeStyle = '#2a6b8a'

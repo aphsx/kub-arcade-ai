@@ -158,6 +158,9 @@ export interface WalletPlayerSave {
   mats: PlayerMaterials
   equipment?: EquipmentState
   gridItems: ItemInstance[]
+  storageItems?: ItemInstance[]
+  storageLevel?: number
+  vaultGold?: number
   questIndex?: number
   questCounts?: QuestCounts
   marketHistory?: MarketHistoryEntry[]

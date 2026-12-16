@@ -607,8 +607,11 @@ dialog.rpg-dialog::backdrop {
   cursor: pointer;
 }
 
-.world-poi--landmark.world-poi--clickable:hover .world-poi__title {
+.world-poi--landmark.world-poi--clickable:hover .world-poi__title,
+.world-poi--landmark.world-poi--hovered .world-poi__title {
   color: #fff8e8;
+  text-shadow: 0 0 12px rgba(251, 191, 36, 0.85), 0 2px 4px rgba(0, 0, 0, 0.9);
+  transform: scale(1.06);
 }
 
 .world-poi--landmark .world-poi__title {

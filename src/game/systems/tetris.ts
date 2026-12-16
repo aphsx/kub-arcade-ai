@@ -6,6 +6,28 @@ export const GRID_ROWS = 6
 export const CELL_PX = 64
 export const TOTAL_CELLS = GRID_COLS * GRID_ROWS
 
+export interface StorageTierInfo {
+  level: number
+  cols: number
+  rows: number
+  cells: number
+  /** Gold cost to upgrade from this level to the next (0 if max level). */
+  upgradeCost: number
+  label: string
+}
+
+export const STORAGE_TIERS: StorageTierInfo[] = [
+  { level: 1, cols: 8, rows: 6, cells: 48, upgradeCost: 250, label: 'หีบไม้ (8×6)' },
+  { level: 2, cols: 8, rows: 8, cells: 64, upgradeCost: 600, label: 'หีบเสริมเหล็ก (8×8)' },
+  { level: 3, cols: 8, rows: 10, cells: 80, upgradeCost: 1200, label: 'คลังศิลารูน (8×10)' },
+  { level: 4, cols: 10, rows: 10, cells: 100, upgradeCost: 0, label: 'คลังหลวงมิธริล (10×10)' },
+]
+
+export function getStorageTier(level: number): StorageTierInfo {
+  const clamped = Math.max(1, Math.min(STORAGE_TIERS.length, Math.floor(level) || 1))
+  return STORAGE_TIERS[clamped - 1]
+}
+
 export interface GridDims {
   w: number
   h: number
@@ -42,12 +64,14 @@ export function canPlace(
   gy: number,
   rotated?: boolean,
   ignoreUid?: string | null,
+  cols = GRID_COLS,
+  rows = GRID_ROWS,
 ): boolean {
   const x = Math.floor(gx)
   const y = Math.floor(gy)
   const dims = getDims(item, rotated)
 
-  if (x < 0 || y < 0 || x + dims.w > GRID_COLS || y + dims.h > GRID_ROWS) {
+  if (x < 0 || y < 0 || x + dims.w > cols || y + dims.h > rows) {
     return false
   }
 
@@ -70,6 +94,8 @@ export function canPlace(
 export function findFreeSpot(
   gridItems: ItemInstance[],
   item: Pick<ItemInstance, 'uid' | 'w' | 'h' | 'rotated'>,
+  cols = GRID_COLS,
+  rows = GRID_ROWS,
 ): GridSpot | null {
   const baseW = Math.max(1, Math.floor(item.w) || 1)
   const baseH = Math.max(1, Math.floor(item.h) || 1)
@@ -77,9 +103,9 @@ export function findFreeSpot(
 
   for (const rot of rotations) {
     const dims = getDims(item, rot)
-    for (let gy = 0; gy <= GRID_ROWS - dims.h; gy++) {
-      for (let gx = 0; gx <= GRID_COLS - dims.w; gx++) {
-        if (canPlace(gridItems, item, gx, gy, rot, item.uid)) {
+    for (let gy = 0; gy <= rows - dims.h; gy++) {
+      for (let gx = 0; gx <= cols - dims.w; gx++) {
+        if (canPlace(gridItems, item, gx, gy, rot, item.uid, cols, rows)) {
           return { gx, gy, rotated: rot }
         }
       }
@@ -88,7 +114,12 @@ export function findFreeSpot(
   return null
 }
 
-export function addItemToGrid(gridItems: ItemInstance[], item: ItemInstance): AddGridResult {
+export function addItemToGrid(
+  gridItems: ItemInstance[],
+  item: ItemInstance,
+  cols = GRID_COLS,
+  rows = GRID_ROWS,
+): AddGridResult {
   if (!Array.isArray(gridItems) || !item) {
     return { ok: false, reason: 'invalid' }
   }
@@ -114,7 +145,7 @@ export function addItemToGrid(gridItems: ItemInstance[], item: ItemInstance): Ad
     }
   }
 
-  const spot = findFreeSpot(gridItems, item)
+  const spot = findFreeSpot(gridItems, item, cols, rows)
   if (!spot) {
     return { ok: false, reason: 'full' }
   }
@@ -126,7 +157,11 @@ export function addItemToGrid(gridItems: ItemInstance[], item: ItemInstance): Ad
   return { ok: true, stacked: false, item }
 }
 
-export function autoPackGrid(gridItems: ItemInstance[]): boolean {
+export function autoPackGrid(
+  gridItems: ItemInstance[],
+  cols = GRID_COLS,
+  rows = GRID_ROWS,
+): boolean {
   if (!Array.isArray(gridItems) || gridItems.length === 0) return true
 
   const sorted = gridItems.slice().sort((a, b) => {
@@ -150,7 +185,7 @@ export function autoPackGrid(gridItems: ItemInstance[]): boolean {
 
   for (const item of sorted) {
     const probe: ItemInstance = { ...item, rotated: false }
-    const spot = findFreeSpot(placed, probe)
+    const spot = findFreeSpot(placed, probe, cols, rows)
     if (!spot) return false
     probe.gx = spot.gx
     probe.gy = spot.gy
