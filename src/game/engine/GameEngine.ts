@@ -4956,6 +4956,7 @@ export class GameEngine {
           resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, {
             flying: e.flying,
             avoidSafeZone: true,
+            obstacleGrid: this.obstacleGrid,
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
@@ -4968,28 +4969,121 @@ export class GameEngine {
           e.kbZ = 0
         }
 
+        const collisionOpts = {
+          flying: e.flying,
+          avoidSafeZone: true,
+          obstacleGrid: this.obstacleGrid,
+        }
+
         const moveToward = (tx: number, tz: number, spdMul: number, run: boolean, faceTarget = true) => {
-          const mx = tx - e.x
-          const mz = tz - e.z
-          const md = Math.hypot(mx, mz) || 1
+          const prevX = e.x
+          const prevZ = e.z
+          const mx = tx - prevX
+          const mz = tz - prevZ
+          const md = Math.hypot(mx, mz)
+          if (md < 0.02) return
+
           const step = e.speed * spdMul * dt
-          const nx = e.x + (mx / md) * Math.min(step, md)
-          const nz = e.z + (mz / md) * Math.min(step, md)
-          this.enemyPosScratch.set(nx, 0, nz)
-          resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, {
-            flying: e.flying,
-            avoidSafeZone: true,
-          })
-          e.x = this.enemyPosScratch.x
-          e.z = this.enemyPosScratch.z
+          const moveDist = Math.min(step, md)
+          const baseDirX = mx / md
+          const baseDirZ = mz / md
+
+          const trySteer = (angleRad: number): { x: number; z: number; moved: number } => {
+            const cs = Math.cos(angleRad)
+            const sn = Math.sin(angleRad)
+            const sx = baseDirX * cs - baseDirZ * sn
+            const sz = baseDirX * sn + baseDirZ * cs
+            this.enemyPosScratch.set(prevX + sx * moveDist, 0, prevZ + sz * moveDist)
+            resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, collisionOpts)
+            const x = this.enemyPosScratch.x
+            const z = this.enemyPosScratch.z
+            return { x, z, moved: Math.hypot(x - prevX, z - prevZ) }
+          }
+
+          let avoidTimer = e.avoidTimer ?? 0
+          const prefSide: 1 | -1 = e.avoidSide ?? (e.id.charCodeAt(0) % 2 === 0 ? 1 : -1)
+
+          // Primary attempt: curve around obstacle if currently steering, else straight
+          let chosen =
+            !e.flying && avoidTimer > 0
+              ? trySteer(prefSide * 1.08)
+              : trySteer(0)
+
+          if (avoidTimer > 0) {
+            avoidTimer = Math.max(0, avoidTimer - dt)
+            e.avoidTimer = avoidTimer
+          }
+
+          // If blocked by tree/rock/building/river, probe tangent detour angles and commit a side
+          if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.48) {
+            const probeAngles = [
+              prefSide * 1.15,
+              -prefSide * 1.15,
+              prefSide * 1.85,
+              -prefSide * 1.85,
+            ]
+            let best = chosen
+            let bestSide: 1 | -1 = prefSide
+            for (let pi = 0; pi < probeAngles.length; pi++) {
+              const cand = trySteer(probeAngles[pi])
+              if (cand.moved > best.moved + 0.004) {
+                best = cand
+                bestSide = probeAngles[pi] >= 0 ? 1 : -1
+              }
+            }
+            if (best.moved > chosen.moved + 0.002) {
+              chosen = best
+              e.avoidSide = bestSide
+              e.avoidTimer = 0.65
+            }
+          }
+
+          e.x = chosen.x
+          e.z = chosen.z
           e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-          if (faceTarget && md > 0.05) {
-            e.mesh.rotation.y = Math.atan2(mx, mz)
+
+          // Track stuck state so mobs never moonwalk endlessly into an obstacle
+          if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.25) {
+            e.stuckTimer = (e.stuckTimer ?? 0) + dt
+            if (e.aiState === 'patrol' && e.stuckTimer > 0.4) {
+              e.think = 0
+              e.stuckTimer = 0
+              e.avoidSide = prefSide === 1 ? -1 : 1
+            } else if (e.aiState === 'chase' && e.stuckTimer > 0.65) {
+              e.avoidSide = prefSide === 1 ? -1 : 1
+              e.avoidTimer = 0.9
+              e.stuckTimer = 0
+            } else if (e.aiState === 'return' && e.stuckTimer > 2.0) {
+              // Failsafe: snap back to clear home position if leashed behind a river/cliff
+              this.enemyPosScratch.set(e.homeX, 0, e.homeZ)
+              resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, collisionOpts)
+              e.x = this.enemyPosScratch.x
+              e.z = this.enemyPosScratch.z
+              e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+              e.stuckTimer = 0
+              e.avoidTimer = 0
+            }
+          } else {
+            e.stuckTimer = 0
+          }
+
+          const actualDx = e.x - prevX
+          const actualDz = e.z - prevZ
+          if (faceTarget) {
+            if (chosen.moved > 0.01) {
+              e.mesh.rotation.y = Math.atan2(actualDx, actualDz)
+            } else if (md > 0.05) {
+              e.mesh.rotation.y = Math.atan2(mx, mz)
+            }
           }
           if (eAnim && !eAnim.locked()) {
-            eAnim.play(run || e.speed * spdMul > 4.4 ? 'sprint' : 'walk', {
-              speed: run ? 1.15 : 0.92,
-            })
+            if (chosen.moved > 0.004) {
+              eAnim.play(run || e.speed * spdMul > 4.4 ? 'sprint' : 'walk', {
+                speed: run ? 1.15 : 0.92,
+              })
+            } else {
+              eAnim.play('idle')
+            }
           }
         }
 
@@ -5293,13 +5387,15 @@ export class GameEngine {
     }
           }
         } else {
-          // Patrol: wander near home, face travel dir
+          // Patrol: wander near home, pick a collision-free point so mobs don't walk into trees/rocks
           e.think -= dt
           if (e.think <= 0) {
             const ang = Math.random() * Math.PI * 2
             const rad = e.patrolR * (0.35 + Math.random() * 0.65)
-            e.patrolTx = e.homeX + Math.cos(ang) * rad
-            e.patrolTz = e.homeZ + Math.sin(ang) * rad
+            this.enemyPosScratch.set(e.homeX + Math.cos(ang) * rad, 0, e.homeZ + Math.sin(ang) * rad)
+            resolveCollisions(this.enemyPosScratch, e.r + 0.25, this.river, this.worldObstacles, collisionOpts)
+            e.patrolTx = this.enemyPosScratch.x
+            e.patrolTz = this.enemyPosScratch.z
             e.think = 1.6 + Math.random() * 2.8
           }
           const pd = Math.hypot(e.patrolTx - e.x, e.patrolTz - e.z)

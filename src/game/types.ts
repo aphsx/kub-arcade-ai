@@ -525,6 +525,9 @@ export interface EnemyEntity {
   patrolTx: number
   patrolTz: number
   think: number
+  avoidSide?: 1 | -1
+  avoidTimer?: number
+  stuckTimer?: number
   atkCd: number
   specialCd: number
   recoverTimer: number
