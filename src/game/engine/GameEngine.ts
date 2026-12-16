@@ -3334,14 +3334,62 @@ export class GameEngine {
     for (const e of this.enemies) {
       if (e.dead) continue
       const d = Math.hypot(this.playerGroup.position.x - e.x, this.playerGroup.position.z - e.z)
+      // Extra +0.45 reach forgiveness so huge bosses (Wyvern r=3.4, Colossus r=1.85) are always hittable in melee
       const edgeDist = d - e.r
-      if (edgeDist > reach) continue
-      // Always allow hits on enemies overlapping/hugging the player; otherwise require facing cone
-      if (edgeDist > 0.45 && minDot > -1 && this.facingDotToward(e.x, e.z) < minDot) continue
+      if (edgeDist > reach + 0.45) continue
+      // Always allow hits on enemies hugging the player or huge bosses within close range
+      if (edgeDist > 0.95 && minDot > -1 && this.facingDotToward(e.x, e.z) < Math.min(minDot, 0.25)) {
+        continue
+      }
       hits.push({ enemy: e, edgeDist })
     }
     hits.sort((a, b) => a.edgeDist - b.edgeDist)
     return hits.slice(0, maxTargets).map((h) => h.enemy)
+  }
+
+  /**
+   * AAA ARPG 3D Cursor Targeting:
+   * Tests mouse ray against alive enemies' 3D body spheres FIRST (so hovering a flying Wyvern,
+   * tall Colossus, or hillside Goblin snaps aim dead-center onto them instead of the dirt behind them!).
+   * Falls back to raymarchTerrain() when hovering empty ground.
+   */
+  private updateCursorAimPoint(): void {
+    this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+    const ray = this.raycaster.ray
+    let bestEnemy: EnemyEntity | null = null
+    let bestRayDist = Infinity
+    const center = new THREE.Vector3()
+    const closest = new THREE.Vector3()
+
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      const dToPlayer = Math.hypot(
+        e.x - this.playerGroup.position.x,
+        e.z - this.playerGroup.position.z,
+      )
+      if (dToPlayer > 42) continue
+
+      const groundY = getWalkableHeight(e.x, e.z)
+      const bodyH = e.type === 'wyvern' ? 3.8 : e.role === 'boss' ? 2.6 : 1.4
+      const hitR = Math.max(1.25, e.r * 1.35)
+      center.set(e.x, groundY + bodyH, e.z)
+
+      ray.closestPointToPoint(center, closest)
+      const distToCenter = closest.distanceTo(center)
+      if (distToCenter <= hitR) {
+        const rayDist = ray.origin.distanceTo(closest)
+        if (rayDist < bestRayDist) {
+          bestRayDist = rayDist
+          bestEnemy = e
+        }
+      }
+    }
+
+    if (bestEnemy) {
+      this.aimPoint.set(bestEnemy.x, getWalkableHeight(bestEnemy.x, bestEnemy.z) + 1.2, bestEnemy.z)
+      return
+    }
+    raymarchTerrain(ray, this.aimPoint)
   }
 
   private spawnMeleeSlashArc(range: number, arcAngle: number, colorHex: number): void {
@@ -4817,12 +4865,11 @@ export class GameEngine {
       this.playerGroup.position.y =
         getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
 
-      // Height-aware raymarching aim point (or facing/stick direction in Touch/iPad mode)
+      // 3D Enemy Cursor Lock-On FIRST, Height-aware terrain raymarch SECOND
       if (this.touchMode) {
         this.updateTouchFacingAim()
       } else {
-        this.raycaster.setFromCamera(this.mouseNDC, this.camera)
-        raymarchTerrain(this.raycaster.ray, this.aimPoint)
+        this.updateCursorAimPoint()
       }
       if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
@@ -4988,21 +5035,34 @@ export class GameEngine {
         }
       }
 
-      // Projectiles (player arrows/orbs + enemy rune bolts) — terrain-hugging flight on hills & slopes!
+      // Projectiles (player arrows/orbs + enemy rune bolts) — terrain-hugging + swept segment collision (zero tunneling!)
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i]
-        p.mesh.position.x += p.vx * dt
-        p.mesh.position.z += p.vz * dt
-        p.mesh.position.y = getWalkableHeight(p.mesh.position.x, p.mesh.position.z) + 1.25
+        const prevX = p.mesh.position.x
+        const prevZ = p.mesh.position.z
+        const nextX = prevX + p.vx * dt
+        const nextZ = prevZ + p.vz * dt
+        p.mesh.position.x = nextX
+        p.mesh.position.z = nextZ
+        p.mesh.position.y = getWalkableHeight(nextX, nextZ) + 1.25
         p.life -= dt
         let hit = false
 
         if (p.owner === 'player') {
+          const segX = nextX - prevX
+          const segZ = nextZ - prevZ
+          const segLen2 = segX * segX + segZ * segZ
           for (let j = this.enemies.length - 1; j >= 0; j--) {
             const e = this.enemies[j]
             if (e.dead) continue
-            const d = Math.hypot(p.mesh.position.x - e.x, p.mesh.position.z - e.z)
-            if (d < e.r + p.radius) {
+            let tSeg = 0
+            if (segLen2 > 0.0001) {
+              tSeg = Math.max(0, Math.min(1, ((e.x - prevX) * segX + (e.z - prevZ) * segZ) / segLen2))
+            }
+            const cx = prevX + segX * tSeg
+            const cz = prevZ + segZ * tSeg
+            const d = Math.hypot(cx - e.x, cz - e.z)
+            if (d < e.r + p.radius + 0.35) {
               this.applyHitToEnemy(e, p.dmg || 1, false)
               hit = true
               break
