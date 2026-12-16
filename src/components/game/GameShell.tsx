@@ -181,6 +181,7 @@ export function GameShell() {
             onTeleportEvent={() => engineRef.current?.teleportToActiveEvent()}
             onRecallHome={() => engineRef.current?.recallHome()}
             onVirtualKey={(k, pressed) => engineRef.current?.setVirtualKey(k, pressed)}
+            onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
           />
 
           <ForgeModal
@@ -198,6 +199,8 @@ export function GameShell() {
             }}
             onClose={() => engineRef.current?.closeModal()}
             onEnhance={() => engineRef.current?.enhanceWeapon()}
+            onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
+            onRepairAll={() => engineRef.current?.repairAllEquipped()}
             onCraft={(id) => engineRef.current?.craftRecipe(id)}
           />
 

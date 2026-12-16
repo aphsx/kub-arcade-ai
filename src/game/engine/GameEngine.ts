@@ -13,15 +13,47 @@ import { createProceduralTextures, type ProceduralTextures } from '@/game/assets
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
+import { createDefaultAdapters, type GameAdapters } from '@/game/adapters'
 import {
+  calcDamageToEnemy,
+  calcDefenseMitigation,
+  calcXpNext,
+  hasClassWeaponMastery,
+  MAX_PLAYER_LEVEL,
+} from '@/game/combat/DamageFormula'
+import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import {
+  applyStatusToEnemy,
+  getEnemyEffectiveDef,
+  getEnemySpeedMultiplier,
+  hasEnemyStatus,
+  tickEnemyStatuses,
+} from '@/game/combat/StatusSystem'
+import {
+  EXTRACTION_SHRINES,
   FRONTIER_ENEMY_SPAWNS,
   HOME_INTERACT_RADIUS,
   HOME_POS,
   HOME_SPAWN,
   HUB_SPAWN,
+  SHRINES_OF_POWER,
   getZoneAt,
   ZONES,
 } from '@/game/data/zones'
+import {
+  MONSTER_CARDS,
+  rollAffixesForItem,
+  rollMonsterCardDrop,
+} from '@/game/economy/AffixGenerator'
+import { generateUtcBounties } from '@/game/economy/BountySystem'
+import {
+  calcRepairAllCost,
+  getEnhanceRule,
+  getSalvageYield,
+  resolveEnhancement,
+} from '@/game/economy/EnhancementSystem'
+import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftManager'
+import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import {
@@ -57,8 +89,10 @@ import {
 } from '@/game/systems/state'
 import {
   computePlayerStats,
+  getPlayerAps,
   getPlayerAtk,
   getPlayerCrit,
+  getPlayerCritDmg,
   getPlayerDef,
   getPlayerMaxHp,
   getPlayerSpeed,
@@ -143,6 +177,10 @@ type SnapshotListener = (snapshot: GameUISnapshot) => void
 
 export class GameEngine {
   public readonly state: GameState
+  public readonly adapters: GameAdapters = createDefaultAdapters()
+  private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
+  private hitStopTimer = 0
+  private dummyHits: Array<{ t: number; dmg: number }> = []
   private readonly assets: AssetLibrary
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
@@ -327,6 +365,7 @@ export class GameEngine {
       classId: this.state.classId,
       playerName: this.state.playerName,
       level: this.state.level,
+      masteryLevel: this.state.masteryLevel,
       xp: this.state.xp,
       xpNext: this.state.xpNext,
       statPts: this.state.statPts,
@@ -334,6 +373,21 @@ export class GameEngine {
       computedStats: computePlayerStats(this.state),
       hp: this.state.hp,
       maxHp: this.state.maxHp,
+      resource: Math.round(this.state.resource),
+      maxResource: this.state.maxResource,
+      resourceType: this.state.resourceType,
+      comboPoints: this.state.comboPoints,
+      skillCds: [...this.state.skillCds] as [number, number, number],
+      skillMaxCds: [...this.state.skillMaxCds] as [number, number, number],
+      shieldHp: Math.round(this.state.shieldHp),
+      foodBuffTime: this.state.foodBuffTime,
+      foodBuffType: this.state.foodBuffType,
+      shrineBuffTime: this.state.shrineBuffTime,
+      shrineBuffType: this.state.shrineBuffType,
+      bounties: this.state.bounties.map((b) => ({ ...b })),
+      activeRift: this.state.activeRift ? { ...this.state.activeRift } : null,
+      riftBestTier: this.state.riftBestTier,
+      dummyDps: this.state.dummyDps,
       gold: this.state.gold,
       walletAddress: this.state.walletAddress,
       autoFire: this.state.autoFire,
@@ -451,7 +505,11 @@ export class GameEngine {
       worldObstacles: this.worldObstacles,
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
-      addObstacle: (x, z, r) => this.worldObstacles.push({ x, z, r }),
+      addObstacle: (x, z, r) => {
+        const ob = { x, z, r }
+        this.worldObstacles.push(ob)
+        this.obstacleGrid.insert(ob)
+      },
       registerWorldLabel: (opts) => this.registerWorldLabel(opts),
       spawnResourceNode: (kind, x, z, isEvent) => {
         this.spawnResourceNode(kind, x, z, isEvent)
@@ -469,12 +527,458 @@ export class GameEngine {
     buildWhisperingRuins(builderCtx)
     buildIroncragMines(builderCtx)
     buildWyvernSanctum(builderCtx)
+    this.spawnUpgradedWorldPois()
     this.groundDecalTex = growWilds(
       builderCtx,
       this.renderer,
       this.resourceNodes,
       this.treasureChests,
     )
+  }
+
+  private spawnUpgradedWorldPois(): void {
+    // 1. Zone 5: Astral Ore resource nodes (Extraction Zone)
+    const astralSpots: Array<[number, number]> = [
+      [-52, -40],
+      [-44, -52],
+      [-58, -48],
+    ]
+    for (const [ax, az] of astralSpots) {
+      this.spawnResourceNode('astralOre', ax, az, false)
+    }
+
+    // 2. Shrines of Power (Frenzy, Fortune, Aegis)
+    const shrineColors = { frenzy: 0xef4444, fortune: 0xfacc15, aegis: 0x38bdf8 } as const
+    for (const sh of SHRINES_OF_POWER) {
+      const g = new THREE.Group()
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.7, 2.8, 6),
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
+      )
+      pillar.position.y = 1.4
+      g.add(pillar)
+      const orb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.55, 0),
+        new THREE.MeshStandardMaterial({
+          color: shrineColors[sh.kind],
+          emissive: shrineColors[sh.kind],
+          emissiveIntensity: 0.9,
+        }),
+      )
+      orb.position.y = 3.3
+      g.add(orb)
+      g.position.set(sh.x, 0, sh.z)
+      this.scene.add(g)
+      this.animatedProps.push({ mesh: orb, kind: 'float', baseY: 3.3, phase: sh.x * 0.2 })
+      this.registerWorldLabel({
+        kind: 'interact',
+        title: sh.label,
+        action: 'รับบัฟ 90s',
+        hotkey: 'E',
+        pos: new THREE.Vector3(sh.x, 3.8, sh.z),
+        radius: 5.5,
+        softRadius: 12,
+        hitRoot: g,
+        clickRadius: 8,
+        onInteract: () => this.activateShrine(sh.kind, sh.label),
+      })
+    }
+
+    // 3. Zone 5 Extraction Shrines
+    for (const ex of EXTRACTION_SHRINES) {
+      const g = new THREE.Group()
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.7, 0.16, 8, 24),
+        new THREE.MeshStandardMaterial({
+          color: 0xc084fc,
+          emissive: 0x9333ea,
+          emissiveIntensity: 0.95,
+        }),
+      )
+      ring.rotation.x = Math.PI / 2
+      ring.position.y = 0.22
+      g.add(ring)
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.55, 5.5, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xd8b4fe,
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+        }),
+      )
+      beam.position.y = 2.75
+      g.add(beam)
+      g.position.set(ex.x, 0, ex.z)
+      this.scene.add(g)
+      this.registerWorldLabel({
+        kind: 'interact',
+        title: ex.label,
+        action: 'Extract Loot',
+        hotkey: 'E',
+        pos: new THREE.Vector3(ex.x, 3.6, ex.z),
+        radius: 6,
+        softRadius: 15,
+        hitRoot: g,
+        clickRadius: 9,
+        onInteract: () => this.extractZone5Loot(),
+      })
+    }
+
+    // 4. Sunhaven Abyssal Rift Portal (11, 29)
+    const riftGroup = new THREE.Group()
+    const riftRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.6, 0.22, 10, 24),
+      new THREE.MeshStandardMaterial({
+        color: 0xa855f7,
+        emissive: 0x7e22ce,
+        emissiveIntensity: 1.1,
+      }),
+    )
+    riftRing.position.y = 2.1
+    riftGroup.add(riftRing)
+    riftGroup.position.set(11.5, 0, 29.5)
+    this.scene.add(riftGroup)
+    this.animatedProps.push({ mesh: riftRing, kind: 'float', baseY: 2.1, phase: 1.1 })
+    this.registerWorldLabel({
+      kind: 'interact',
+      title: 'Abyssal Rift Portal',
+      action: 'เข้า Rift (1 Key)',
+      hotkey: 'E',
+      pos: new THREE.Vector3(11.5, 4.1, 29.5),
+      radius: 5.5,
+      softRadius: 13,
+      hitRoot: riftGroup,
+      clickRadius: 9,
+      onInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
+    })
+
+    // 5. Sunhaven Training Dummy (9.5, 42)
+    const dummy = new THREE.Group()
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.24, 2.2, 8),
+      this.trunkMat,
+    )
+    post.position.y = 1.1
+    dummy.add(post)
+    const torso = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.45, 1.1, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd6b48a, roughness: 0.9 }),
+    )
+    torso.position.y = 1.6
+    dummy.add(torso)
+    dummy.position.set(9.5, 0, 42)
+    this.scene.add(dummy)
+    this.registerWorldLabel({
+      kind: 'interact',
+      title: 'Training Dummy (ทดสอบ DPS)',
+      action: 'ทดสอบสกิล / DPS',
+      hotkey: 'E',
+      pos: new THREE.Vector3(9.5, 2.9, 42),
+      radius: 5.0,
+      softRadius: 10,
+      hitRoot: dummy,
+      clickRadius: 8,
+      onInteract: () => this.strikeTrainingDummy(),
+    })
+  }
+
+  private activateShrine(kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
+    this.state.shrineBuffType = kind
+    this.state.shrineBuffTime = 90
+    this.audio.play('levelup')
+    this.spawnParticles(this.playerGroup.position.x, 1.5, this.playerGroup.position.z, 0xfacc15, 18)
+    this.pushFeed(`✨ รับพรจาก ${label} (90 วินาที)`, 'text-amber-300 font-bold')
+    this.emit()
+  }
+
+  public extractZone5Loot(): void {
+    let extracted = 0
+    for (const it of this.state.gridItems) {
+      if (it.unextractedZone5) {
+        it.unextractedZone5 = false
+        extracted += it.qty || 1
+      }
+    }
+    this.audio.play('levelup')
+    this.spawnParticles(this.playerGroup.position.x, 1.6, this.playerGroup.position.z, 0xc084fc, 24)
+    this.pushFeed(
+      extracted > 0
+        ? `🌠 Extract สำเร็จ! เก็บไอเทม Zone 5 (${extracted} ชิ้น) ปลอดภัย 100%`
+        : '🌠 แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 5 ค้างในกระเป๋า',
+      'text-purple-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  private strikeTrainingDummy(): void {
+    const computed = computePlayerStats(this.state)
+    const isCrit = Math.random() < computed.crit
+    const dmg = calcDamageToEnemy(computed.atk, 1.0, isCrit, computed.critDmg, 25, computed.armorPen)
+    const now = performance.now()
+    this.dummyHits.push({ t: now, dmg })
+    this.dummyHits = this.dummyHits.filter((h) => now - h.t <= 5000)
+    const total = this.dummyHits.reduce((acc, h) => acc + h.dmg, 0)
+    this.state.dummyDps = Math.round(total / 5)
+    this.spawnFloatingText(9.5, 2.6, 42, isCrit ? `💥 ${dmg}!` : `${dmg}`, 'text-amber-300 font-bold')
+    this.audio.play(isCrit ? 'crit' : 'hit')
+    this.pushFeed(`🎯 Training Dummy: ${dmg} DMG · Rolling 5s DPS: ${this.state.dummyDps}`, 'text-amber-200')
+    this.emit()
+  }
+
+  public exportSaveJson(): string {
+    const payload = this.buildWalletSavePayload()
+    return this.adapters.persistence.exportBackupJson(payload)
+  }
+
+  public importSaveJson(raw: string): boolean {
+    try {
+      const migrated = this.adapters.persistence.importBackupJson(raw)
+      if (migrated.classId && migrated.classId !== this.state.classId) {
+        applyClassSelection(this.state, migrated.classId, false)
+      }
+      this.applyWalletSave(migrated, true)
+      this.buildPlayerMesh()
+      this.persistWalletProfile()
+      this.pushFeed('✅ นำเข้าไฟล์เซฟ JSON สำเร็จ!', 'text-emerald-300 font-bold')
+      this.emit()
+      return true
+    } catch {
+      this.pushFeed('❌ ไฟล์เซฟ JSON ไม่ถูกต้อง', 'text-rose-300')
+      return false
+    }
+  }
+
+  public advanceBounty(key: 'kills' | 'elites' | 'mines' | 'bosses' | 'rifts' | 'crafts', amount = 1): void {
+    let changed = false
+    for (const b of this.state.bounties) {
+      if (b.key === key && !b.claimed && b.progress < b.target) {
+        b.progress = Math.min(b.target, b.progress + amount)
+        changed = true
+      }
+    }
+    if (changed) this.emit()
+  }
+
+  public claimBounty(bountyId: string): void {
+    const b = this.state.bounties.find((x) => x.id === bountyId)
+    if (!b || b.claimed || b.progress < b.target) return
+    b.claimed = true
+    this.state.gold += b.rewardGold
+    this.state.mats.arcaneDust += b.rewardDust
+    this.state.mats.riftKey += b.rewardRiftKey
+    this.audio.play('levelup')
+    this.pushFeed(
+      `🏆 รับรางวัล Bounty: +${b.rewardGold} G, +${b.rewardDust} Arcane Dust${b.rewardRiftKey ? `, +${b.rewardRiftKey} Rift Key` : ''}`,
+      'text-amber-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public startAbyssalRift(tier = 1): void {
+    if (this.state.activeRift && !this.state.activeRift.completed) {
+      this.pushFeed('⚠️ คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
+      return
+    }
+    if (this.state.mats.riftKey < 1) {
+      this.pushFeed('🔑 ต้องใช้ 1 Rift Key (คราฟต์ใน Forge หรือรับจาก Daily Bounty)', 'text-rose-300')
+      return
+    }
+    this.state.mats.riftKey -= 1
+    const rift = createAbyssalRift(tier, () => this.adapters.rng.nextFloat())
+    this.state.activeRift = rift
+    const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators)
+    // Teleport to Whispering Ruins / Rift Clearing and spawn scaled Rift pack
+    this.playerGroup.position.set(-42, 0, 18)
+    this.snapCamFollow()
+    const types: EnemyType[] = ['goblin', 'moss_golem', 'stone_golem', 'void_wraith']
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2
+      const rx = -42 + Math.cos(ang) * 11
+      const rz = 18 + Math.sin(ang) * 11
+      const t = types[Math.min(types.length - 1, Math.floor((rift.tier - 1) / 3) + (i % 2))]
+      const mob = this.spawnEnemy(t, rx, rz, -42, 18, true)
+      mob.isRift = true
+      mob.maxHp = Math.round(mob.maxHp * mults.hpMult)
+      mob.hp = mob.maxHp
+      mob.def = Math.round(mob.def * mults.defMult)
+      mob.dmg = Math.round(mob.dmg * mults.dmgMult)
+    }
+    this.audio.play('boss')
+    this.pushFeed(
+      `🌀 เปิด Abyssal Rift Tier ${rift.tier}! Mutators: ${rift.mutators.join(', ')}`,
+      'text-purple-300 font-bold',
+    )
+    this.emit()
+  }
+
+  public castSkill(slot: 0 | 1 | 2): void {
+    if (!this.state.started || this.state.dying || this.activeModal) return
+    const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+    if (curZone.id === 0) {
+      this.pushFeed('🛡️ อยู่ในเมืองปลอดภัย — ออกนอกเมืองเพื่อใช้สกิล', 'text-slate-300')
+      return
+    }
+    const kit = CLASS_KITS[this.state.classId]
+    const spec = kit.skills[slot]
+    if (!spec) return
+    if (this.state.skillCds[slot] > 0) return
+
+    const computed = computePlayerStats(this.state)
+    if (!computed.hasWeaponMastery) {
+      this.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${this.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
+      return
+    }
+    if (this.state.resource < spec.cost) {
+      this.pushFeed(`⚡ ${kit.resourceLabel} ไม่พอ (ต้องการ ${spec.cost})`, 'text-sky-300')
+      return
+    }
+
+    this.state.resource = Math.max(0, this.state.resource - spec.cost)
+    const cd = Math.max(1.2, spec.cooldown * (1 - computed.cdr))
+    this.state.skillCds[slot] = cd
+    this.state.skillMaxCds[slot] = cd
+
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    const dx = this.aimPoint.x - px
+    const dz = this.aimPoint.z - pz
+    const len = Math.hypot(dx, dz) || 1
+    const dirX = dx / len
+    const dirZ = dz / len
+
+    // Mage passive: every 3rd skill is guaranteed 100% Crit
+    let forceCrit = false
+    if (this.state.classId === 'mage') {
+      this.state.mageCastCount += 1
+      if (this.state.mageCastCount >= 3) {
+        forceCrit = true
+        this.state.mageCastCount = 0
+        this.pushFeed('✨ Arcane Surge! สกิลนี้ติดคริติคอล 100%', 'text-purple-300 font-bold')
+      }
+    }
+
+    this.audio.play(slot === 2 ? 'boss' : 'crit')
+    this.spawnParticles(px, 1.3, pz, spec.color, slot === 2 ? 24 : 14)
+    this.spawnFloatingText(px, 2.7, pz, `${spec.icon} ${spec.name}!`, 'text-amber-200 font-bold')
+
+    const hitInRadius = (
+      cx: number,
+      cz: number,
+      radius: number,
+      mul: number,
+      status?: { kind: 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'; dur: number; dps?: number },
+    ) => {
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - cx, e.z - cz) <= radius + e.r) {
+          this.applyHitToEnemy(e, mul, true, forceCrit)
+          if (status && !e.dead) {
+            applyStatusToEnemy(e, status.kind, status.dur, { dps: status.dps })
+          }
+        }
+      }
+    }
+
+    const cls = this.state.classId
+    if (cls === 'knight') {
+      if (slot === 0) {
+        this.playerGroup.position.x += dirX * 3.2
+        this.playerGroup.position.z += dirZ * 3.2
+        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 1.75, { kind: 'stun', dur: 1.2 })
+        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 0.01, { kind: 'armor_break', dur: 5 })
+      } else if (slot === 1) {
+        this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
+        this.state.shieldTime = 4.0
+      } else {
+        this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.28))
+        hitInRadius(px, pz, 6.5, 2.8, { kind: 'armor_break', dur: 6 })
+      }
+    } else if (cls === 'barbarian') {
+      if (slot === 0) {
+        hitInRadius(px, pz, 5.2, 1.85)
+      } else if (slot === 1) {
+        this.state.warCryTime = 6.0
+        hitInRadius(px, pz, 6.0, 0.85, { kind: 'bleed', dur: 4, dps: computed.atk * 0.35 })
+      } else {
+        this.playerGroup.position.x += dirX * 4.5
+        this.playerGroup.position.z += dirZ * 4.5
+        this.triggerCamShake(0.42)
+        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 6.0, 3.2, { kind: 'stun', dur: 1.4 })
+      }
+    } else if (cls === 'mage') {
+      if (slot === 0) {
+        const tx = px + dirX * Math.min(14, len)
+        const tz = pz + dirZ * Math.min(14, len)
+        this.spawnParticles(tx, 1.2, tz, 0xf97316, 18)
+        hitInRadius(tx, tz, 4.5, 2.1, { kind: 'burn', dur: 3, dps: computed.atk * 0.45 })
+      } else if (slot === 1) {
+        hitInRadius(px, pz, 5.5, 1.25, { kind: 'freeze', dur: 2.0 })
+        this.playerGroup.position.x -= dirX * 4.5
+        this.playerGroup.position.z -= dirZ * 4.5
+      } else {
+        const tx = px + dirX * Math.min(15, len)
+        const tz = pz + dirZ * Math.min(15, len)
+        this.triggerCamShake(0.45)
+        this.spawnParticles(tx, 2.0, tz, 0xc084fc, 28)
+        hitInRadius(tx, tz, 6.8, 3.4, { kind: 'burn', dur: 4, dps: computed.atk * 0.5 })
+      }
+    } else if (cls === 'ranger') {
+      if (slot === 0) {
+        const w = this.state.equipment.weapon || this.state.equipped
+        const count = 5 + Math.max(0, (w.multishot || 1) - 1)
+        const baseAng = Math.atan2(dirX, dirZ)
+        for (let i = 0; i < count; i++) {
+          const ang = baseAng + (i - (count - 1) / 2) * 0.14
+          const mesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.07, 0.07, 1.35, 5),
+            new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
+          )
+          mesh.rotation.x = Math.PI / 2
+          mesh.rotation.z = -ang
+          mesh.position.set(px + Math.sin(ang), 1.35, pz + Math.cos(ang))
+          this.scene.add(mesh)
+          this.projectiles.push({
+            mesh,
+            vx: Math.sin(ang) * 38,
+            vz: Math.cos(ang) * 38,
+            life: 0.75,
+            ax: Math.sin(ang),
+            az: Math.cos(ang),
+            owner: 'player',
+            dmg: 1.25,
+            radius: 0.55,
+            color: 0x4ade80,
+          })
+        }
+      } else if (slot === 1) {
+        hitInRadius(px, pz, 4.8, 0.9, { kind: 'slow', dur: 3.5 })
+        this.playerGroup.position.x -= dirX * 5.0
+        this.playerGroup.position.z -= dirZ * 5.0
+      } else {
+        const tx = px + dirX * Math.min(16, len)
+        const tz = pz + dirZ * Math.min(16, len)
+        this.spawnParticles(tx, 2.2, tz, 0xfacc15, 26)
+        hitInRadius(tx, tz, 6.5, 3.1, { kind: 'armor_break', dur: 5 })
+      }
+    } else if (cls === 'rogue') {
+      if (slot === 0) {
+        this.state.comboPoints = Math.min(5, this.state.comboPoints + 2)
+        hitInRadius(px + dirX * 1.6, pz + dirZ * 1.6, 3.6, 1.9, { kind: 'bleed', dur: 4, dps: computed.atk * 0.4 })
+      } else if (slot === 1) {
+        this.state.stealthTime = 2.5
+        this.perfectDodgeBuff = Math.max(this.perfectDodgeBuff, 2.5)
+      } else {
+        this.state.invuln = Math.max(this.state.invuln, 1.1)
+        const bonus = 1 + this.state.comboPoints * 0.25
+        this.state.comboPoints = 0
+        hitInRadius(px, pz, 6.2, 2.9 * bonus, { kind: 'bleed', dur: 4, dps: computed.atk * 0.45 })
+      }
+    }
+
+    this.emit()
   }
 
   private registerWorldLabel(opts: {
@@ -840,9 +1344,7 @@ export class GameEngine {
 
   private lastProfileSaveAt = 0
 
-  private persistWalletProfile(): void {
-    const addr = this.state.walletAddress
-    if (!addr || !this.state.started) return
+  private buildWalletSavePayload(): WalletPlayerSave {
     this.lastProfileSaveAt = Date.now()
     const equipmentCopy = {} as EquipmentState
     for (const [slot, item] of Object.entries(this.state.equipment) as Array<
@@ -850,7 +1352,7 @@ export class GameEngine {
     >) {
       equipmentCopy[slot] = item ? { ...item } : null
     }
-    writeWalletSave(addr, {
+    return {
       classId: this.state.classId,
       playerName: this.state.playerName,
       level: this.state.level,
@@ -869,7 +1371,14 @@ export class GameEngine {
       questCounts: { ...this.state.questCounts },
       marketHistory: this.state.marketHistory.slice(0, 60).map((h) => ({ ...h })),
       updatedAt: this.lastProfileSaveAt,
-    })
+    }
+  }
+
+  private persistWalletProfile(): void {
+    const addr = this.state.walletAddress
+    if (!addr || !this.state.started) return
+    const payload = this.buildWalletSavePayload()
+    void this.adapters.persistence.saveProfile(addr, payload)
   }
 
   private hydrateSavedItem(item: ItemInstance): ItemInstance {
@@ -1349,8 +1858,11 @@ export class GameEngine {
   public allocateStat(key: StatKey): void {
     if (this.state.statPts <= 0) return
     this.state.statPts -= 1
-    this.state.stats[key] += 1
+    this.state.stats[key] = (this.state.stats[key] ?? 10) + 1
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.maxResource = computePlayerStats(this.state).maxResource
     this.audio.play('loot')
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -1397,46 +1909,142 @@ export class GameEngine {
     this.emit()
   }
 
-  public enhanceWeapon(): void {
-    const w = this.state.equipped
-    if (w.plus >= 5) return
-    const enhIron = 2 + w.plus
-    const enhGold = 40 + w.plus * 30
-    if (this.state.mats.iron < enhIron || this.state.gold < enhGold) {
-      this.pushFeed(`วัตถุดิบไม่พอ: ต้องใช้ Iron ${enhIron} และ Gold ${enhGold} G`, 'text-[#e5989b]')
+  public enhanceWeapon(useProtection = false): void {
+    void this.enhanceSlot('weapon', useProtection)
+  }
+
+  public async enhanceSlot(slotId: EquipmentSlotId, useProtection = false): Promise<void> {
+    const item = this.state.equipment[slotId]
+    if (!item) {
+      this.pushFeed(`ไม่มีอุปกรณ์สวมใส่ในช่อง ${slotId}`, 'text-[#e5989b]')
       return
     }
-    this.state.mats.iron -= enhIron
-    this.state.gold -= enhGold
-    w.plus += 1
-    this.refreshPlayerAppearance()
+    const rule = getEnhanceRule(item.plus || 0)
+    if (!rule) {
+      this.pushFeed(`${item.name} ตีบวกเต็ม +15 แล้ว!`, 'text-amber-300')
+      return
+    }
+    if (
+      this.state.mats.iron < rule.ironCost ||
+      this.state.gold < rule.goldCost ||
+      this.state.mats.arcaneDust < rule.dustCost
+    ) {
+      this.pushFeed(
+        `วัตถุดิบไม่พอ: Gold ${rule.goldCost} G · Iron ${rule.ironCost}${rule.dustCost ? ` · Dust ${rule.dustCost}` : ''}`,
+        'text-[#e5989b]',
+      )
+      return
+    }
+
+    let canProtect = false
+    if (useProtection && rule.protectionMat) {
+      if (this.state.mats[rule.protectionMat] > 0) {
+        this.state.mats[rule.protectionMat] -= 1
+        canProtect = true
+      } else {
+        this.pushFeed(`ไม่มี ${rule.protectionLabel} ในคลัง`, 'text-[#e5989b]')
+        return
+      }
+    }
+
+    this.state.mats.iron -= rule.ironCost
+    this.state.gold -= rule.goldCost
+    this.state.mats.arcaneDust -= rule.dustCost
+
+    const { roll } = await this.adapters.rng.rollEnhancement(item.uid, item.plus || 0)
+    const outcome = resolveEnhancement(item, roll, canProtect)
+    this.audio.play(outcome.success ? 'forge' : 'hurt')
     this.advanceQuest('enhances', 1)
-    this.audio.play('forge')
-    const newAtk = getPlayerAtk(this.state)
-    this.pushFeed(
-      `ตีบวก ${w.name} เป็น +${w.plus} สำเร็จ (ATK ${newAtk})`,
-      'text-[#f3d48c] font-semibold',
-    )
-    if (typeof window !== 'undefined') {
-      const weaponItem = this.state.equipment.weapon
-      window.dispatchEvent(
-        new CustomEvent('vr:reward-popup', {
-          detail: {
-            kind: 'enhance',
-            badge: `Weapon Enhanced +${w.plus}!`,
-            title: `${w.name} +${w.plus}`,
-            subtitle: 'ตีบวกอาวุธสำเร็จ พลังโจมตีเพิ่มขึ้นแล้ว',
-            rarity: weaponItem?.rarity || 'rare',
-            item: weaponItem ? { ...weaponItem, plus: w.plus } : null,
-            pills: [
-              { label: 'ATK', value: String(newAtk), colorClass: 'text-[#ffd624]' },
-              { label: 'LEVEL', value: `+${w.plus}`, colorClass: 'text-[#4ade80]' },
-            ],
-            buttonLabel: 'เยี่ยมเลย!',
-          },
-        }),
+    this.advanceBounty('crafts', 1)
+
+    if (outcome.destroyed) {
+      this.state.equipment[slotId] = null
+      syncEquippedWeaponRef(this.state)
+      this.state.mats.arcaneDust += 12
+      this.pushFeed(
+        `💥 ตีบวกล้มเหลว! ${item.name} แตกสลายกลายเป็น +12 Arcane Dust`,
+        'text-rose-400 font-bold',
+      )
+    } else if (outcome.success) {
+      const statLine = slotId === 'weapon' ? `ATK ${getPlayerAtk(this.state)}` : `DEF ${getPlayerDef(this.state)}`
+      this.pushFeed(
+        `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ! (${statLine})${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
+        'text-[#f3d48c] font-semibold',
+      )
+    } else {
+      this.pushFeed(
+        outcome.protectedUsed
+          ? `🛡️ ตีบวกไม่ติด แต่ ${rule.protectionLabel} ป้องกันระดับ +${outcome.newPlus} ไว้ได้!`
+          : `⚠️ ตีบวกไม่ติด — ${item.name} ลดระดับเหลือ +${outcome.newPlus}`,
+        'text-amber-300',
       )
     }
+
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.refreshPlayerAppearance()
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public repairAllEquipped(): void {
+    const items = Object.values(this.state.equipment)
+    const cost = calcRepairAllCost(items)
+    if (cost <= 0) {
+      this.pushFeed('🔧 อุปกรณ์ทุกชิ้นสภาพสมบูรณ์ 100%', 'text-slate-300')
+      return
+    }
+    if (this.state.gold < cost) {
+      this.pushFeed(`Gold ไม่พอซ่อมแซม (ต้องการ ${cost} G)`, 'text-rose-300')
+      return
+    }
+    this.state.gold -= cost
+    for (const it of items) {
+      if (it && it.slot) it.durability = it.maxDurability ?? 100
+    }
+    this.audio.play('forge')
+    this.pushFeed(`🔧 ซ่อมแซมอุปกรณ์ทุกชิ้นเต็ม 100% (-${cost} G)`, 'text-emerald-300 font-semibold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public reforgeItemAffixes(itemUid: string): void {
+    const item =
+      this.state.gridItems.find((x) => x.uid === itemUid) ||
+      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
+    if (!item || !item.slot) return
+    if (this.state.mats.arcaneDust < 5 || this.state.mats.reforgeShards < 1) {
+      this.pushFeed('ต้องการ 5 Arcane Dust + 1 Reforging Shard เพื่อรีโรล Affix', 'text-rose-300')
+      return
+    }
+    this.state.mats.arcaneDust -= 5
+    this.state.mats.reforgeShards -= 1
+    rollAffixesForItem(item, 2, () => this.adapters.rng.nextFloat())
+    this.audio.play('forge')
+    this.pushFeed(`🎲 รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`, 'text-cyan-300 font-semibold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public socketCardIntoEquipped(cardUid: string, targetSlot: EquipmentSlotId): void {
+    const idx = this.state.gridItems.findIndex((x) => x.uid === cardUid)
+    const target = this.state.equipment[targetSlot]
+    if (idx < 0 || !target || !target.sockets) {
+      this.pushFeed('อุปกรณ์นี้ไม่มีช่อง Socket ว่าง', 'text-rose-300')
+      return
+    }
+    const cardItem = this.state.gridItems[idx]
+    if (!cardItem.cardId || !MONSTER_CARDS[cardItem.cardId]) return
+    const existing = target.socketedCards ?? []
+    if (existing.length >= target.sockets) {
+      this.pushFeed(`ช่อง Socket ของ ${target.name} เต็มแล้ว`, 'text-rose-300')
+      return
+    }
+    target.socketedCards = [...existing, cardItem.cardId]
+    if (cardItem.qty > 1) cardItem.qty -= 1
+    else this.state.gridItems.splice(idx, 1)
+    this.audio.play('levelup')
+    this.pushFeed(`🃏 ใส่ ${cardItem.name} ลงใน ${target.name} สำเร็จ!`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -1444,13 +2052,15 @@ export class GameEngine {
     const r = FORGE_RECIPES.find((x) => x.id === recipeId)
     if (!r) return
     const { gold, mats } = this.state
+    const dustNeed = r.cost.arcaneDust ?? 0
     if (
       gold < r.cost.gold ||
       mats.wood < r.cost.wood ||
       mats.iron < r.cost.iron ||
       mats.rune < r.cost.rune ||
       mats.mythril < r.cost.mythril ||
-      mats.core < r.cost.core
+      mats.core < r.cost.core ||
+      mats.arcaneDust < dustNeed
     ) {
       return
     }
@@ -1460,7 +2070,9 @@ export class GameEngine {
     this.state.mats.rune -= r.cost.rune
     this.state.mats.mythril -= r.cost.mythril
     this.state.mats.core -= r.cost.core
+    this.state.mats.arcaneDust -= dustNeed
     this.audio.play('forge')
+    this.advanceBounty('crafts', 1)
 
     if (r.type === 'seal') {
       this.state.mats.seal += 1
@@ -1486,40 +2098,36 @@ export class GameEngine {
           }),
         )
       }
+    } else if (r.type === 'material' && r.matOutput) {
+      this.state.mats[r.matOutput.key] = (this.state.mats[r.matOutput.key] || 0) + r.matOutput.qty
+      this.pushFeed(`🧪 หลอมสำเร็จ: ${r.name} ×${r.matOutput.qty}`, 'text-cyan-300 font-semibold')
+      this.persistWalletProfile()
     } else {
-      const bonusAtk = Math.random() < 0.15 + this.state.stats.luk * 0.04 ? 5 : 0
-      const tplMap: Record<string, string> = {
-        craft_elven_bow: 'wpn_elven_bow',
-        craft_mythril_bow: 'wpn_mythril_bow',
-        craft_dragon_bow: 'wpn_dragon_bow',
-      }
-      const tplId = tplMap[r.id]
+      const tplId = r.templateId
       const item = tplId
         ? createItemInstance(tplId, {
-            name: bonusAtk ? `${r.name} [Fine]` : r.name,
-            baseAtk: (r.baseAtk || 38) + bonusAtk,
-            baseCrit: r.baseCrit || 0.15,
             tradable: r.tradable,
             origin: r.tradable ? 'craft' : 'soulbound',
-            visualColor: r.bowColor || 0x10b981,
-            bowColor: r.bowColor || 0x10b981,
-            multishot: r.multishot || 1,
+            qty: r.id === 'alch_hp_potion' ? 3 : 1,
           })
         : null
       if (item) {
+        if (item.slot) {
+          rollAffixesForItem(item, r.tier ?? 2, () => this.adapters.rng.nextFloat())
+        }
         applyIconUrlToItem(item)
         const res = this.addItemToPlayerPack(item)
         if (res.ok) {
           this.persistWalletProfile()
           this.pushFeed(
-            `หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) — สวมใส่หรือขายตลาด KUB [B] ได้เลย`,
+            `หลอมสำเร็จ: ${item.name}${item.quality ? ` (Q${item.quality}%)` : ''} — เก็บเข้ากระเป๋าแล้ว`,
             'text-[#7ee2b4] font-semibold',
           )
           if (typeof window !== 'undefined') {
-            const pills: Array<{ label: string; value: string; colorClass?: string }> = [
-              { label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' },
-              { label: 'CRIT', value: `${Math.round(item.baseCrit * 100)}%`, colorClass: 'text-[#4ade80]' },
-            ]
+            const pills: Array<{ label: string; value: string; colorClass?: string }> = []
+            if (item.baseAtk) pills.push({ label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' })
+            if (item.baseDef) pills.push({ label: 'DEF', value: String(item.baseDef), colorClass: 'text-[#60a5fa]' })
+            if (item.quality) pills.push({ label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' })
             if (item.multishot > 1) {
               pills.push({ label: 'SHOTS', value: `×${item.multishot}`, colorClass: 'text-[#ff8aa1]' })
             }
@@ -1527,7 +2135,7 @@ export class GameEngine {
               new CustomEvent('vr:reward-popup', {
                 detail: {
                   kind: 'craft',
-                  badge: bonusAtk ? 'Masterwork Forge!' : 'Forge Success!',
+                  badge: (item.quality ?? 100) >= 110 ? 'Masterwork Forge!' : 'Forge Success!',
                   title: item.name,
                   subtitle: item.tradable ? 'หลอมสำเร็จ! สวมใส่หรือขายบนตลาด KUB ได้' : 'หลอมสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
                   rarity: item.rarity,
@@ -1652,10 +2260,22 @@ export class GameEngine {
     if (item.category !== 'consumable' && !(item.healAmount > 0)) return
     const heal = item.healAmount || 60
     this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
+    if (item.templateId === 'cons_food_atk') {
+      this.state.foodBuffType = 'atk'
+      this.state.foodBuffTime = 900
+      this.pushFeed('🍖 ทาน Frontier Feast! ATK +15% เป็นเวลา 15 นาที', 'text-amber-300 font-semibold')
+    } else if (item.templateId === 'cons_food_hp') {
+      this.state.foodBuffType = 'hp'
+      this.state.foodBuffTime = 900
+      this.state.maxHp = getPlayerMaxHp(this.state)
+      this.pushFeed('🍲 ทาน Hearty Stew! Max HP +20% เป็นเวลา 15 นาที', 'text-emerald-300 font-semibold')
+    } else {
+      this.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
+    }
     if (item.qty > 1) item.qty -= 1
     else this.state.gridItems.splice(idx, 1)
     this.audio.play('levelup')
-    this.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -1671,13 +2291,17 @@ export class GameEngine {
     const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
     if (idx < 0) return
     const [removed] = this.state.gridItems.splice(idx, 1)
-    const goldGain = npcSalvageGold(removed.rarity, removed.plus, removed.qty)
-    this.state.gold += goldGain
+    const yld = getSalvageYield(removed.rarity, removed.plus)
+    const qty = Math.max(1, removed.qty || 1)
+    this.state.gold += yld.gold * qty
+    this.state.mats.arcaneDust += yld.arcaneDust * qty
+    this.state.mats.reforgeShards += yld.reforgeShards * qty
     this.audio.play('coin')
     this.pushFeed(
-      `ย่อย ${removed.name} ให้ NPC รับ +${goldGain} Gold (ไม่เกี่ยวกับ KUB)`,
+      `ย่อย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
       'text-[#f3d48c]',
     )
+    this.persistWalletProfile()
     this.emit()
   }
 
@@ -2750,41 +3374,70 @@ export class GameEngine {
     const inst = createItemInstance(tplId, { tradable: true, origin: 'farm' })
     if (!inst) return null
     applyIconUrlToItem(inst)
-
-    // Roll bonus quality / pre-enhance on gear based on LUK + monster tier
     if (inst.slot) {
-      const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.012
-      const roll = Math.random()
-      const masterworkChance = Math.min(0.22, 0.03 + tier * 0.03 + lukBonus * 0.6)
-      const fineChance = Math.min(0.45, 0.14 + tier * 0.05 + lukBonus)
-
-      if (roll < masterworkChance) {
-        inst.name = `${inst.name} [Masterwork]`
-        if (inst.baseAtk > 0) inst.baseAtk = Math.round(inst.baseAtk * 1.18) + 2
-        if (inst.baseDef > 0) inst.baseDef = Math.round(inst.baseDef * 1.18) + 1
-        if (inst.baseHp > 0) inst.baseHp = Math.round(inst.baseHp * 1.18)
-        inst.plus = Math.min(2, tier >= 3 ? 2 : 1)
-      } else if (roll < masterworkChance + fineChance) {
-        inst.name = `${inst.name} [Fine]`
-        if (inst.baseAtk > 0) inst.baseAtk = Math.round(inst.baseAtk * 1.09) + 1
-        if (inst.baseDef > 0) inst.baseDef = Math.round(inst.baseDef * 1.09) + 1
-        if (inst.baseHp > 0) inst.baseHp = Math.round(inst.baseHp * 1.08)
-        if (Math.random() < 0.45) inst.plus = 1
-      }
+      rollAffixesForItem(inst, tier, () => this.adapters.rng.nextFloat())
     }
     return inst
   }
 
-  private applyHitToEnemy(e: EnemyEntity, mul = 1, isMelee = false): void {
+  private applyHitToEnemy(e: EnemyEntity, mul = 1, isMelee = false, forceCrit = false): void {
     this.combatIdleTimer = 0
-    const critChance = getPlayerCrit(this.state) + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
-    const isCrit = Math.random() < Math.min(0.95, critChance)
-    const dmg = Math.round(
-      getPlayerAtk(this.state) * mul * (isCrit ? 1.85 : 1) * (0.92 + Math.random() * 0.16),
+    const computed = computePlayerStats(this.state)
+    const critChance = computed.crit + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
+    const isStealthCrit = this.state.stealthTime > 0
+    const isCrit = forceCrit || isStealthCrit || Math.random() < Math.min(0.95, critChance)
+    if (isStealthCrit) this.state.stealthTime = 0
+
+    let critDmg = computed.critDmg
+    // Rogue passive: +40% Crit DMG after Perfect Dodge or Stealth
+    if (this.state.classId === 'rogue' && (this.perfectDodgeBuff > 0 || isStealthCrit)) {
+      critDmg += 0.4
+    }
+
+    let bonusDmgMult = 1
+    if (e.role === 'boss') bonusDmgMult += computed.bossDmg
+    // Ranger passive: +20% bonus damage beyond 8 units
+    if (this.state.classId === 'ranger') {
+      const dist = Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z)
+      if (dist >= 8) bonusDmgMult += 0.2
+    }
+
+    const enemyDef = getEnemyEffectiveDef(e)
+    const dmg = calcDamageToEnemy(
+      computed.atk,
+      mul,
+      isCrit,
+      critDmg,
+      enemyDef,
+      computed.armorPen,
+      bonusDmgMult,
     )
     e.hp -= dmg
+
+    // Barbarian Rage gain on hit
+    if (this.state.classId === 'barbarian') {
+      this.state.resource = Math.min(this.state.maxResource, this.state.resource + 6)
+    }
+
+    // Life Leech
+    if (computed.lifeLeech > 0 && dmg > 0) {
+      const heal = Math.max(1, Math.round(dmg * computed.lifeLeech))
+      this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
+    }
+
+    // Elder Wyvern Soul Card burn proc
+    const hasWyvernCard = Object.values(this.state.equipment).some((it) =>
+      it?.socketedCards?.includes('card_elder_wyvern'),
+    )
+    if (hasWyvernCard && !e.dead) {
+      applyStatusToEnemy(e, 'burn', 3.0, { dps: computed.atk * 0.28 })
+    }
+
     this.flashEnemyMesh(e)
-    if (isCrit) this.triggerCamShake(0.14)
+    if (isCrit) {
+      this.triggerCamShake(0.14)
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.032)
+    }
     this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 9 : 4)
     this.spawnFloatingText(
       e.x,
@@ -2820,15 +3473,30 @@ export class GameEngine {
       return
     }
 
-    // Wyvern Phase 2 Enrage at <= 50% HP
-    if (e.type === 'wyvern' && e.phase === 1 && e.hp <= e.maxHp * 0.5) {
+    // 3-Phase Elder Wyvern transitions (65% -> Phase 2 Flight/Whelps, 30% -> Phase 3 Enrage)
+    if (e.type === 'wyvern' && e.phase === 1 && e.hp <= e.maxHp * 0.65) {
       e.phase = 2
       e.specialCd = Math.min(e.specialCd, 1.2)
       this.audio.play('boss')
       this.triggerCamShake(0.45)
       this.spawnParticles(e.x, 3.0, e.z, 0xf97316, 26)
+      // Summon 2 Wyvern Whelps (fast skirmishers)
+      this.spawnEnemy('goblin', e.x - 5, e.z + 3, e.homeX, e.homeZ, true)
+      this.spawnEnemy('goblin', e.x + 5, e.z + 3, e.homeX, e.homeZ, true)
       this.pushFeed(
-        '🔥 ELDER WYVERN เข้าสู่โหมดคลั่ง! (Phase 2 — โจมตีเร็วขึ้น & ฝนไฟ 3 วง!)',
+        '🔥 ELDER WYVERN Phase 2 (65% HP): เรียกลูกสมุน + ฝนดาวตกเพลิง!',
+        'text-amber-300 font-bold',
+      )
+    } else if (e.type === 'wyvern' && e.phase === 2 && e.hp <= e.maxHp * 0.3) {
+      e.phase = 3
+      e.speed *= 1.2
+      e.atkInterval = Math.max(0.95, e.atkInterval * 0.8)
+      e.specialCd = Math.min(e.specialCd, 0.9)
+      this.audio.play('boss')
+      this.triggerCamShake(0.55)
+      this.spawnParticles(e.x, 3.4, e.z, 0xef4444, 34)
+      this.pushFeed(
+        '🌋 ELDER WYVERN Phase 3 ENRAGE (30% HP): โจมตีไวสุดขีด + วงไฟรอบสนาม!',
         'text-rose-300 font-bold',
       )
     }
@@ -2957,11 +3625,17 @@ export class GameEngine {
     this.state.xp += Math.round(amount * mult)
     while (this.state.xp >= this.state.xpNext) {
       this.state.xp -= this.state.xpNext
-      this.state.level += 1
-      this.state.xpNext = Math.round(this.state.xpNext * 1.45)
+      if (this.state.level < MAX_PLAYER_LEVEL) {
+        this.state.level += 1
+        this.state.xpNext = calcXpNext(this.state.level)
+        this.state.statPts += 2
+      } else {
+        this.state.masteryLevel += 1
+        this.state.xpNext = calcXpNext(MAX_PLAYER_LEVEL + this.state.masteryLevel)
+        this.state.statPts += 1
+      }
       this.state.maxHp = getPlayerMaxHp(this.state)
       this.state.hp = this.state.maxHp
-      this.state.statPts += 2
       this.audio.play('levelup')
       this.spawnParticles(
         this.playerGroup.position.x,
@@ -2971,7 +3645,9 @@ export class GameEngine {
         16,
       )
       this.pushFeed(
-        `🎉 LEVEL UP! ขึ้นเลเวล ${this.state.level} (+20 Max HP, +2 Stat Points)`,
+        this.state.masteryLevel > 0
+          ? `🌟 MASTERY LV.${this.state.masteryLevel}! (+1% Magic Find, +1 Stat Point)`
+          : `🎉 LEVEL UP! ขึ้นเลเวล ${this.state.level} (+18 Max HP, +2 Stat Points)`,
         'text-amber-300 font-bold',
       )
     }
@@ -3078,30 +3754,56 @@ export class GameEngine {
           'acc_dragon_amulet',
         ],
       },
+      warlord: {
+        tier: 2,
+        common: ['wpn_knight_sword', 'wpn_elven_bow', 'body_emerald_mail', 'acc_ruby_ring'],
+        rare: ['wpn_runeblade', 'wpn_berserker_axe', 'cloak_crimson_royal', 'off_wind_quiver'],
+      },
+      colossus: {
+        tier: 3,
+        common: ['wpn_berserker_axe', 'body_emerald_mail', 'good_gem', 'cons_elixir'],
+        rare: ['head_mythril_crown', 'body_mythril_plate', 'off_aegis_shield', 'wpn_titan_cleaver'],
+      },
+      void_wraith: {
+        tier: 4,
+        common: ['mat_astral_ore', 'wpn_astral_staff', 'cloak_astral_mantle', 'acc_kub_signet'],
+        rare: ['wpn_dragon_bow', 'wpn_sunforged_blade', 'body_dragonscale', 'head_wyvern_crest'],
+      },
     }
 
-    const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.008
+    const computed = computePlayerStats(this.state)
+    const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.005 + computed.magicFind * 0.15
     const table = pools[e.type] || pools.goblin
     const baseChance =
       e.type === 'wyvern'
         ? 1.0
-        : e.type === 'chieftain'
-          ? 0.65
-          : e.type === 'stone_golem'
-            ? 0.55
-            : e.type === 'moss_golem'
-              ? 0.48
-              : 0.34
+        : e.role === 'boss'
+          ? 0.85
+          : e.isElite
+            ? 0.9
+            : e.type === 'chieftain'
+              ? 0.45
+              : e.type === 'stone_golem'
+                ? 0.38
+                : e.type === 'moss_golem'
+                  ? 0.32
+                  : 0.24
 
-    // Wyvern guarantees 2 items (1 Mythic + 1 Epic/Mythic) in a dramatic loot fountain!
-    const rolls = e.type === 'wyvern' ? 2 : 1
+    // Disciplined Wyvern drops: 1-2 Rare/Epic + 18% Mythic chance (no guaranteed double Mythic)
+    const rolls = e.type === 'wyvern' ? 2 : e.isElite ? 2 : 1
     for (let r = 0; r < rolls; r++) {
       if (Math.random() >= Math.min(0.95, baseChance + lukBonus) && e.type !== 'wyvern') continue
-      const rareChance = e.type === 'wyvern' ? (r === 0 ? 1.0 : 0.45) : Math.min(0.55, 0.25 + lukBonus)
+      const rareChance =
+        e.type === 'wyvern'
+          ? Math.min(0.35, 0.18 + computed.magicFind * 0.1)
+          : Math.min(0.4, 0.18 + lukBonus)
       const pickList = Math.random() < rareChance ? table.rare : table.common
       const tplId = pickList[Math.floor(Math.random() * pickList.length)]
       const inst = this.rollFarmedItem(tplId, table.tier)
       if (!inst) continue
+      if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
+        inst.unextractedZone5 = true
+      }
       this.spawnWorldDrop({
         kind: 'item',
         x: e.x,
@@ -3109,6 +3811,69 @@ export class GameEngine {
         item: inst,
         spread: e.type === 'wyvern' ? 6.0 : 3.4,
       })
+    }
+
+    // Monster Soul Card drop roll (keeps low-level zones economically valuable forever)
+    const cardId = rollMonsterCardDrop(
+      e.type,
+      computed.magicFind,
+      this.state.activeRift?.tier ?? 0,
+      () => this.adapters.rng.nextFloat(),
+    )
+    if (cardId) {
+      const cardInst = createItemInstance(cardId, { tradable: true, origin: 'farm' })
+      if (cardInst) {
+        applyIconUrlToItem(cardInst)
+        this.spawnWorldDrop({ kind: 'item', x: e.x, z: e.z, item: cardInst, spread: 3.5 })
+        this.audio.play('levelup')
+        this.pushFeed(`🃏 JACKPOT! ดรอปการ์ดวิญญาณหายาก: ${cardInst.name}!`, 'text-amber-300 font-bold')
+      }
+    }
+
+    // Bounty & Rift kill progress
+    this.advanceBounty('kills', 1)
+    if (e.isElite) {
+      this.state.mats.arcaneDust += 4
+      this.advanceBounty('elites', 1)
+    }
+    if (e.role === 'boss') {
+      this.advanceBounty('bosses', 1)
+    }
+    if (e.isRift && this.state.activeRift && !this.state.activeRift.completed) {
+      this.state.activeRift.kills += 1
+      if (
+        !this.state.activeRift.guardianSpawned &&
+        this.state.activeRift.kills >= this.state.activeRift.targetKills
+      ) {
+        this.state.activeRift.guardianSpawned = true
+        const guardian = this.spawnEnemy('colossus', e.x + 3, e.z + 3, e.homeX, e.homeZ, true)
+        guardian.isRift = true
+        guardian.name = `RIFT GUARDIAN (T${this.state.activeRift.tier})`
+        this.pushFeed(`🌀 RIFT GUARDIAN ปรากฏตัวแล้ว! ปราบเพื่อปิด Abyssal Rift Tier ${this.state.activeRift.tier}`, 'text-purple-300 font-bold')
+      } else if (this.state.activeRift.guardianSpawned && e.role === 'boss') {
+        const rift = this.state.activeRift
+        rift.completed = true
+        const clearSec = Math.round(rift.maxTime - rift.timeLeft)
+        this.state.riftBestTier = Math.max(this.state.riftBestTier, rift.tier)
+        this.state.mats.arcaneDust += 10 + rift.tier * 3
+        this.state.mats.reforgeShards += 2 + Math.floor(rift.tier / 2)
+        this.advanceBounty('rifts', 1)
+        if (this.state.walletAddress) {
+          void this.adapters.leaderboard.submitRiftClear({
+            walletAddress: this.state.walletAddress,
+            playerName: this.state.playerName,
+            classId: this.state.classId,
+            highestTier: rift.tier,
+            bestClearSec: clearSec,
+            updatedAt: Date.now(),
+          })
+        }
+        this.pushFeed(
+          `🏆 เคลียร์ Abyssal Rift Tier ${rift.tier} ใน ${clearSec}s! รับ +${10 + rift.tier * 3} Dust & Reforge Shards`,
+          'text-amber-300 font-bold',
+        )
+        this.state.activeRift = null
+      }
     }
   }
 
@@ -3241,7 +4006,25 @@ export class GameEngine {
         '💎 ขุดได้ Mythril Ore — เอาไปคราฟต์หรือตั้งขายในตลาด KUB [B] ได้เลย!',
         'text-sky-300',
       )
+    } else if (n.kind === 'astralOre') {
+      this.state.mats.astralOre += 1
+      const oreItem = createItemInstance('mat_astral_ore', {
+        tradable: true,
+        origin: 'farm',
+        unextractedZone5: true,
+      })
+      if (oreItem) {
+        applyIconUrlToItem(oreItem)
+        this.addItemToPlayerPack(oreItem)
+      }
+      this.gainXp(95)
+      this.spawnFloatingText(n.x, 2.1, n.z, '+1 🌠 Astral Ore (Unextracted)', 'text-purple-300 font-bold')
+      this.pushFeed(
+        '🌠 ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย',
+        'text-purple-300 font-semibold',
+      )
     }
+    this.advanceBounty('mines', 1)
     this.persistWalletProfile()
     this.emit()
   }
@@ -3329,14 +4112,40 @@ export class GameEngine {
     if (this.state.invuln > 0 || this.state.dying) return
     this.combatIdleTimer = 0
     const def = getPlayerDef(this.state)
-    const finalDmg = Math.max(1, Math.round(amount - def * 0.45))
+    let rawAmt = amount
+    // Knight passive: equipping a shield reduces incoming damage by 15%
+    if (this.state.classId === 'knight' && this.state.equipment.offhand?.offhandModel === 'shield') {
+      rawAmt *= 0.85
+    }
+    let finalDmg = calcDefenseMitigation(rawAmt, def, 0)
+
+    // Absorb Shield (e.g. Aegis Bulwark)
+    if (this.state.shieldHp > 0 && this.state.shieldTime > 0) {
+      const absorbed = Math.min(this.state.shieldHp, finalDmg)
+      this.state.shieldHp -= absorbed
+      finalDmg -= absorbed
+    }
+
+    // Barbarian builds Rage on taking damage
+    if (this.state.classId === 'barbarian') {
+      this.state.resource = Math.min(this.state.maxResource, this.state.resource + 10)
+    }
+
+    // Slight combat durability wear on equipped armor
+    if (finalDmg > 0 && Math.random() < 0.25) {
+      const body = this.state.equipment.body
+      if (body && body.durability !== undefined && body.durability > 0) {
+        body.durability = Math.max(0, body.durability - 1)
+      }
+    }
+
     this.state.hp = Math.max(0, this.state.hp - finalDmg)
     this.state.invuln = 0.28
     this.audio.play('hurt')
     this.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
     this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
 
-    if (knockback && knockback.force > 0) {
+    if (knockback && knockback.force > 0 && this.state.shieldTime <= 0) {
       const kx = this.playerGroup.position.x - knockback.fromX
       const kz = this.playerGroup.position.z - knockback.fromZ
       const klen = Math.hypot(kx, kz) || 1
@@ -3355,17 +4164,42 @@ export class GameEngine {
       this.playerGroup.position.x,
       2.3,
       this.playerGroup.position.z,
-      `-${finalDmg}`,
-      'text-rose-400',
+      finalDmg > 0 ? `-${finalDmg}` : '🛡️ BLOCK',
+      finalDmg > 0 ? 'text-rose-400' : 'text-sky-300',
     )
 
     if (this.state.hp <= 0) {
       this.state.dying = true
+      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+      // Death Penalty: Zones 1-4 (-5% current-level XP, -10% durability, reset streak & food)
+      const xpLost = Math.floor(this.state.xp * 0.05)
+      this.state.xp = Math.max(0, this.state.xp - xpLost)
+      this.killStreak = 0
+      this.killStreakTimer = 0
+      this.state.foodBuffTime = 0
+      this.state.foodBuffType = null
+      for (const it of Object.values(this.state.equipment)) {
+        if (it && it.slot) {
+          it.durability = Math.max(0, (it.durability ?? 100) - 10)
+        }
+      }
+
+      // Zone 5 Extraction risk: drop ONLY unextracted Zone 5 bag items (equipped gear & NFTs 100% safe!)
+      let droppedZ5 = 0
+      if (curZone.id === 5) {
+        const before = this.state.gridItems.length
+        this.state.gridItems = this.state.gridItems.filter((it) => !it.unextractedZone5)
+        droppedZ5 = before - this.state.gridItems.length
+      }
+
       this.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
       this.pushFeed(
-        '💀 พ่ายแพ้! ฟื้นคืนชีพที่ประตูเมือง Sunhaven (ไอเทมไม่หาย)',
+        curZone.id === 5
+          ? `💀 พ่ายแพ้ใน Zone 5! เสียไอเทมที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
+          : `💀 พ่ายแพ้! เสีย ${xpLost} XP (-5%), Durability -10% และบัฟอาหาร (อุปกรณ์สวมใส่ไม่หาย)`,
         'text-rose-300 font-bold',
       )
+      this.persistWalletProfile()
       this.scheduleTimeout(() => {
         this.state.hp = this.state.maxHp
         this.state.dying = false
@@ -3403,8 +4237,26 @@ export class GameEngine {
         e.preventDefault()
         this.triggerDash()
       }
+    } else if (k === '1') {
+      if (!this.activeModal) this.castSkill(0)
+    } else if (k === '2') {
+      if (!this.activeModal) this.castSkill(1)
+    } else if (k === '3') {
+      if (!this.activeModal) this.castSkill(2)
+    } else if (k === 'r') {
+      if (!this.activeModal) this.castSkill(2)
     } else if (k === 'e') {
-      if (!this.activeModal) this.tryInteractNearestPoi()
+      if (!this.activeModal) {
+        const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+        const nearestPoi = this.worldLabels.find(
+          (l) =>
+            l.onInteract &&
+            Math.hypot(this.playerGroup.position.x - l.pos.x, this.playerGroup.position.z - l.pos.z) <=
+              l.radius,
+        )
+        if (nearestPoi || curZone.id === 0) this.tryInteractNearestPoi()
+        else this.castSkill(1)
+      }
     } else if (k === 'c') {
       this.openModal(this.activeModal === 'forge' ? null : 'forge')
     } else if (k === 'i') {
@@ -3412,6 +4264,14 @@ export class GameEngine {
     } else if (k === 'b') {
       this.openModal(this.activeModal === 'market' ? null : 'market')
     } else if (k === 'q') {
+      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+      if (!this.activeModal && curZone.id !== 0) {
+        this.castSkill(0)
+      } else {
+        this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
+      }
+    } else if (k === 'tab') {
+      e.preventDefault()
       this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
     } else if (k === 'v') {
       this.openModal(this.activeModal === 'storage' ? null : 'storage')
@@ -3514,7 +4374,7 @@ export class GameEngine {
     if (this.disposed) return
     this.rafId = window.requestAnimationFrame(this.animate)
 
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000)
+    let dt = Math.min(0.05, (now - this.lastTime) / 1000)
     this.lastTime = now
     const tSec = now * 0.001
 
@@ -3534,6 +4394,70 @@ export class GameEngine {
     }
 
     if (this.state.started && !this.state.paused) {
+      // Hit-Stop micro-slowdown on heavy crits for tactile combat feel
+      if (this.hitStopTimer > 0) {
+        this.hitStopTimer = Math.max(0, this.hitStopTimer - dt)
+        dt *= 0.18
+      }
+
+      // Tick Q/E/R skill cooldowns, resource regen, buffs, and Abyssal Rift timer
+      let skillHudDirty = false
+      for (let i = 0; i < 3; i++) {
+        if (this.state.skillCds[i] > 0) {
+          this.state.skillCds[i] = Math.max(0, this.state.skillCds[i] - dt)
+          skillHudDirty = true
+        }
+      }
+      const computedTick = computePlayerStats(this.state)
+      this.state.maxResource = computedTick.maxResource
+      if (computedTick.resourceRegen > 0 && this.state.resource < this.state.maxResource) {
+        this.state.resource = Math.min(
+          this.state.maxResource,
+          this.state.resource + computedTick.resourceRegen * dt,
+        )
+      }
+      if (this.state.shieldTime > 0) {
+        this.state.shieldTime = Math.max(0, this.state.shieldTime - dt)
+        if (this.state.shieldTime === 0) this.state.shieldHp = 0
+      }
+      if (this.state.stealthTime > 0) this.state.stealthTime = Math.max(0, this.state.stealthTime - dt)
+      if (this.state.warCryTime > 0) this.state.warCryTime = Math.max(0, this.state.warCryTime - dt)
+      if (this.state.foodBuffTime > 0) {
+        this.state.foodBuffTime = Math.max(0, this.state.foodBuffTime - dt)
+        if (this.state.foodBuffTime === 0) this.state.foodBuffType = null
+      }
+      if (this.state.shrineBuffTime > 0) {
+        this.state.shrineBuffTime = Math.max(0, this.state.shrineBuffTime - dt)
+        if (this.state.shrineBuffTime === 0) this.state.shrineBuffType = null
+      }
+      if (this.state.activeRift && !this.state.activeRift.completed) {
+        this.state.activeRift.timeLeft = Math.max(0, this.state.activeRift.timeLeft - dt)
+        if (this.state.activeRift.timeLeft === 0) {
+          this.pushFeed('⏳ หมดเวลา Abyssal Rift! วาร์ปกลับ Sunhaven Citadel', 'text-rose-300 font-bold')
+          this.state.activeRift = null
+          this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+          this.snapCamFollow()
+          this.emit()
+        }
+      }
+      if (skillHudDirty && now - this.lastBuffHudTick > 250) {
+        this.lastBuffHudTick = now
+        this.emit()
+      }
+
+      // Tick enemy status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break)
+      for (const e of this.enemies) {
+        if (e.dead || !e.statuses || e.statuses.length === 0) continue
+        const moving = e.aiState === 'chase' || e.aiState === 'patrol'
+        const { dotDamage } = tickEnemyStatuses(e, dt, moving)
+        if (dotDamage > 0) {
+          e.hp -= dotDamage
+          const bar = e.mesh.getObjectByName('hpFill')
+          if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+          if (e.hp <= 0) this.handleEnemyKill(e)
+        }
+      }
+
       let mx = 0
       let mz = 0
       if (this.keys['w'] || this.keys['arrowup']) mz -= 1
@@ -3589,7 +4513,9 @@ export class GameEngine {
         }
         this.playerGroup.position.x += dirX * spd * dt
         this.playerGroup.position.z += dirZ * spd * dt
-        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles)
+        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+          obstacleGrid: this.obstacleGrid,
+        })
         this.playerAnimIdleDelay = 0
         const useRunAnim = dashing || sprinting
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
@@ -3614,7 +4540,9 @@ export class GameEngine {
       if (Math.abs(this.playerKbX) > 0.05 || Math.abs(this.playerKbZ) > 0.05) {
         this.playerGroup.position.x += this.playerKbX * dt
         this.playerGroup.position.z += this.playerKbZ * dt
-        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles)
+        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+          obstacleGrid: this.obstacleGrid,
+        })
         const damp = Math.exp(-9 * dt)
         this.playerKbX *= damp
         this.playerKbZ *= damp
@@ -3668,14 +4596,14 @@ export class GameEngine {
         }
       }
 
-      // Attacking — hold F or left mouse
+      // Attacking — hold F or left mouse (smooth asymptotic APS from DamageFormula)
       this.state.fireCd = Math.max(0, this.state.fireCd - dt)
       const wantsFire = attacking && curZone.id !== 0
       if (wantsFire && this.state.fireCd <= 0) {
         const combat = this.getWeaponCombatProfile()
         this.fireArrow(combat)
-        const baseCd = Math.max(0.18, 0.36 - (this.state.stats.agi - 1) * 0.015)
-        this.state.fireCd = Math.max(0.14, baseCd * combat.cdMult)
+        const aps = getPlayerAps(this.state)
+        this.state.fireCd = Math.max(0.14, 1 / aps)
       }
 
       // Treasure Chests

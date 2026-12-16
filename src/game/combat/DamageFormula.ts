@@ -1,0 +1,167 @@
+import type { ClassId, EnemyType, ItemInstance, PlayerStats, WeaponModelKey } from '@/game/types'
+
+/**
+ * Pure, deterministic combat & progression math for Verdant Realms: Frontier.
+ * Replaces legacy flat DEF, STR-only ATK, and capped Lv.1 AGI formulas.
+ */
+
+export const MAX_PLAYER_LEVEL = 50
+
+export const BASE_WEAPON_APS: Record<WeaponModelKey | 'dagger' | 'unarmed', number> = {
+  bow: 1.55,
+  staff: 1.3,
+  axe: 1.05,
+  blade: 1.4,
+  dagger: 2.0,
+  unarmed: 1.6,
+}
+
+export function isDaggerItem(item: Pick<ItemInstance, 'templateId' | 'name' | 'weaponScale'> | null | undefined): boolean {
+  if (!item) return false
+  const scale = item.weaponScale ?? 1
+  return (
+    scale <= 0.75 ||
+    /dagger|knife|fang|kris/i.test(`${item.templateId || ''} ${item.name || ''}`)
+  )
+}
+
+/**
+ * Class Weapon Mastery: equipping a class-matched weapon grants +25% weapon stat effectiveness
+ * and unlocks that class's Q / E / R active skills.
+ */
+export function hasClassWeaponMastery(
+  classId: ClassId,
+  weapon: Pick<ItemInstance, 'weaponModel' | 'templateId' | 'name' | 'weaponScale'> | null | undefined,
+): boolean {
+  if (!weapon || !weapon.weaponModel) return false
+  const dagger = isDaggerItem(weapon)
+  switch (classId) {
+    case 'knight':
+      return weapon.weaponModel === 'blade' && !dagger
+    case 'barbarian':
+      return weapon.weaponModel === 'axe'
+    case 'mage':
+      return weapon.weaponModel === 'staff'
+    case 'ranger':
+      return weapon.weaponModel === 'bow'
+    case 'rogue':
+      return weapon.weaponModel === 'blade' && dagger
+    default:
+      return false
+  }
+}
+
+/**
+ * Primary stat contribution to ATK based on equipped weapon archetype.
+ * - Melee (sword/axe/unarmed): STR * 1.6
+ * - Ranged physical / agile (bow/dagger): AGI * 1.5
+ * - Arcane (staff): INT * 1.8
+ */
+export function calcPrimaryStatAtk(
+  classId: ClassId,
+  weapon: Pick<ItemInstance, 'weaponModel' | 'templateId' | 'name' | 'weaponScale'> | null | undefined,
+  stats: PlayerStats,
+): number {
+  const model = weapon?.weaponModel ?? null
+  if (model === 'staff' || (!model && classId === 'mage')) {
+    return (stats.int - 1) * 1.8
+  }
+  if (model === 'bow' || (model === 'blade' && isDaggerItem(weapon)) || (!model && (classId === 'ranger' || classId === 'rogue'))) {
+    return (stats.agi - 1) * 1.5
+  }
+  return (stats.str - 1) * 1.6
+}
+
+/**
+ * Diminishing-returns defense mitigation.
+ * 100 DEF = 50% reduction, 200 DEF = 66.7%, 300 DEF = 75%.
+ * Never allows 100% invincibility against bosses.
+ */
+export function calcDefenseMitigation(rawDmg: number, def: number, eleRes = 0): number {
+  const safeDef = Math.max(0, def)
+  const clampedRes = Math.max(-0.5, Math.min(0.75, eleRes))
+  const mitigated = rawDmg * (100 / (100 + safeDef)) * (1 - clampedRes)
+  return Math.max(1, Math.round(mitigated))
+}
+
+/**
+ * Damage dealt to an enemy factoring in enemy DEF and player Armor Penetration (0..0.85).
+ */
+export function calcDamageToEnemy(
+  rawAtk: number,
+  skillMul: number,
+  isCrit: boolean,
+  critDmgMult: number,
+  enemyDef: number,
+  armorPen = 0,
+  bonusDmgMult = 1,
+): number {
+  const variance = 0.94 + Math.random() * 0.12
+  const raw = rawAtk * skillMul * (isCrit ? critDmgMult : 1) * bonusDmgMult * variance
+  const effectiveDef = Math.max(0, enemyDef * (1 - Math.min(0.85, Math.max(0, armorPen))))
+  return calcDefenseMitigation(raw, effectiveDef, 0)
+}
+
+/**
+ * Smooth asymptotic Attack Speed (Attacks Per Second).
+ * AGI 15 = +36%, AGI 60 = +90%, AGI 120 = +120%. Never hard-caps at Lv.1.
+ */
+export function calcAttackSpeed(
+  weapon: Pick<ItemInstance, 'weaponModel' | 'templateId' | 'name' | 'weaponScale'> | null | undefined,
+  agi: number,
+  equipAspdPct = 0,
+): number {
+  let key: keyof typeof BASE_WEAPON_APS = 'unarmed'
+  if (weapon?.weaponModel === 'bow') key = 'bow'
+  else if (weapon?.weaponModel === 'staff') key = 'staff'
+  else if (weapon?.weaponModel === 'axe') key = 'axe'
+  else if (weapon?.weaponModel === 'blade') key = isDaggerItem(weapon) ? 'dagger' : 'blade'
+
+  const baseAps = BASE_WEAPON_APS[key]
+  const safeAgi = Math.max(0, agi)
+  const agiScale = (safeAgi * 1.8) / (safeAgi + 60)
+  return Math.max(0.5, baseAps * (1 + agiScale + equipAspdPct))
+}
+
+/**
+ * Smooth polynomial XP curve for Lv.1..50, followed by Mastery Levels.
+ * xpNext(L) = round(100 * L^1.85 + 50 * L)
+ */
+export function calcXpNext(level: number): number {
+  const l = Math.max(1, Math.floor(level))
+  return Math.round(100 * Math.pow(l, 1.85) + 50 * l)
+}
+
+/**
+ * Base enemy DEF by enemy archetype when not explicitly overridden.
+ */
+export function getDefaultEnemyDef(type: EnemyType): number {
+  switch (type) {
+    case 'goblin':
+      return 10
+    case 'chieftain':
+      return 20
+    case 'moss_golem':
+      return 25
+    case 'stone_golem':
+      return 50
+    case 'wyvern':
+      return 90
+    case 'warlord':
+      return 35
+    case 'colossus':
+      return 70
+    case 'void_wraith':
+      return 130
+    default:
+      return 15
+  }
+}
+
+/**
+ * Durability penalty multiplier: at 0 durability, item stats halve until repaired at Sunhaven Forge.
+ */
+export function getDurabilityMultiplier(durability?: number): number {
+  if (durability === undefined) return 1
+  return durability <= 0 ? 0.5 : 1
+}

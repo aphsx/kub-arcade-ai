@@ -21,10 +21,95 @@ export type ItemCategory =
 export type WeaponModelKey = 'bow' | 'blade' | 'axe' | 'staff'
 export type OffhandModelKey = 'shield' | 'quiver' | 'tome'
 export type ClassId = 'knight' | 'barbarian' | 'mage' | 'ranger' | 'rogue'
-export type MaterialKey = 'wood' | 'iron' | 'rune' | 'mythril' | 'seal' | 'core'
-export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril'
-export type EnemyType = 'goblin' | 'chieftain' | 'moss_golem' | 'stone_golem' | 'wyvern'
-export type StatKey = 'str' | 'agi' | 'luk'
+export type MaterialKey =
+  | 'wood'
+  | 'iron'
+  | 'rune'
+  | 'mythril'
+  | 'seal'
+  | 'core'
+  | 'arcaneDust'
+  | 'reforgeShards'
+  | 'stabilizer'
+  | 'blessedStabilizer'
+  | 'dragonwardScroll'
+  | 'riftKey'
+  | 'astralOre'
+export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril' | 'astralOre'
+export type EnemyType =
+  | 'goblin'
+  | 'chieftain'
+  | 'moss_golem'
+  | 'stone_golem'
+  | 'wyvern'
+  | 'warlord'
+  | 'colossus'
+  | 'void_wraith'
+export type StatKey = 'str' | 'agi' | 'int' | 'vit' | 'luk'
+export type ResourceType = 'mana' | 'rage' | 'energy'
+export type ArmorSetId = 'ironcrag_sentinel' | 'whispering_arcanist' | 'shadowstalker' | 'dragonforged_sovereign'
+export type StatusEffectKind = 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'
+export type EliteAffixKind = 'vampiric' | 'fire_ring' | 'teleporter' | 'frost_aura'
+export type MonsterCardId =
+  | 'card_goblin_scout'
+  | 'card_goblin_chieftain'
+  | 'card_moss_golem'
+  | 'card_ironcrag_golem'
+  | 'card_obsidian_colossus'
+  | 'card_elder_wyvern'
+
+export interface ItemAffix {
+  id: string
+  label: string
+  tier: 1 | 2 | 3
+  stat:
+    | 'atkPct'
+    | 'aspdPct'
+    | 'critPct'
+    | 'critDmgPct'
+    | 'lifeLeechPct'
+    | 'armorPenPct'
+    | 'bossDmgPct'
+    | 'moveSpdPct'
+    | 'magicFindPct'
+    | 'cdrPct'
+    | 'vitFlat'
+    | 'strFlat'
+    | 'agiFlat'
+    | 'intFlat'
+  value: number
+}
+
+export interface ActiveStatusEffect {
+  kind: StatusEffectKind
+  remaining: number
+  dps?: number
+  magnitude?: number
+}
+
+export interface BountyEntry {
+  id: string
+  period: 'daily' | 'weekly'
+  title: string
+  target: number
+  progress: number
+  key: 'kills' | 'elites' | 'mines' | 'bosses' | 'rifts' | 'crafts'
+  rewardGold: number
+  rewardDust: number
+  rewardRiftKey: number
+  claimed: boolean
+}
+
+export interface ActiveRiftState {
+  tier: number
+  timeLeft: number
+  maxTime: number
+  mutators: string[]
+  kills: number
+  targetKills: number
+  guardianSpawned: boolean
+  completed: boolean
+}
 export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
@@ -78,6 +163,25 @@ export interface ItemInstance extends ItemTemplate {
   bowColor?: number
   /** Provenance: starter/soulbound cannot be listed for KUB; farm/craft/market (when tradable) can. */
   origin?: ItemOrigin
+  /** Itemization 2.0: Base Quality roll (85..115, default 100) */
+  quality?: number
+  /** Itemization 2.0: Procedural Prefixes/Suffixes */
+  affixes?: ItemAffix[]
+  /** Itemization 2.0: Socket count (0..2) */
+  sockets?: number
+  /** Itemization 2.0: Socketed Monster Soul Cards */
+  socketedCards?: MonsterCardId[]
+  /** Itemization 2.0: Durability (0..100, at 0 stats halve until repaired) */
+  durability?: number
+  maxDurability?: number
+  /** Itemization 2.0: Armor Set ID */
+  setId?: ArmorSetId
+  /** Itemization 2.0: Mythic unique build-defining passive */
+  mythicPassive?: string
+  /** Itemization 2.0: Unextracted Zone 5 material flag */
+  unextractedZone5?: boolean
+  /** Itemization 2.0: Card ID when this item is a Monster Soul Card */
+  cardId?: MonsterCardId
 }
 
 export type EquipmentState = Record<EquipmentSlotId, ItemInstance | null>
@@ -102,10 +206,13 @@ export interface ClassDefinition {
   baseStats: {
     str: number
     agi: number
+    int: number
+    vit: number
     luk: number
     maxHp: number
     baseDef: number
   }
+  resourceType?: ResourceType
   projectileStyle: ProjectileStyle
   starterEquipment: Record<EquipmentSlotId, string | null>
   starterPack: string[]
@@ -177,12 +284,23 @@ export interface ForgeRecipe {
   desc: string
   rarity: Rarity
   tradable: boolean
-  cost: Record<'gold' | 'wood' | 'iron' | 'rune' | 'mythril' | 'core', number>
-  type: 'seal' | 'weapon'
+  cost: Partial<Record<'gold' | MaterialKey, number>> & {
+    gold: number
+    wood: number
+    iron: number
+    rune: number
+    mythril: number
+    core: number
+  }
+  type: 'seal' | 'weapon' | 'armor' | 'consumable' | 'material'
+  templateId?: string
+  classId?: ClassId
+  tier?: 1 | 2 | 3 | 4
   baseAtk?: number
   baseCrit?: number
   bowColor?: number
   multishot?: number
+  matOutput?: { key: MaterialKey; qty: number }
 }
 
 export interface MarketListing {
@@ -242,11 +360,20 @@ export interface PlayerMaterials {
   mythril: number
   seal: number
   core: number
+  arcaneDust: number
+  reforgeShards: number
+  stabilizer: number
+  blessedStabilizer: number
+  dragonwardScroll: number
+  riftKey: number
+  astralOre: number
 }
 
 export interface PlayerStats {
   str: number
   agi: number
+  int: number
+  vit: number
   luk: number
 }
 
@@ -255,7 +382,18 @@ export interface ComputedStats {
   def: number
   maxHp: number
   crit: number
+  critDmg: number
   spd: number
+  aps: number
+  armorPen: number
+  lifeLeech: number
+  bossDmg: number
+  magicFind: number
+  cdr: number
+  maxResource: number
+  resourceRegen: number
+  hasWeaponMastery: boolean
+  activeSetBonuses: string[]
 }
 
 export interface ExtractedItemStats {
@@ -359,6 +497,7 @@ export interface EnemyEntity {
   homeZ: number
   hp: number
   maxHp: number
+  def: number
   dmg: number
   speed: number
   xp: number
@@ -393,10 +532,16 @@ export interface EnemyEntity {
   /** Knockback velocity applied by player melee hits */
   kbX: number
   kbZ: number
-  /** Boss phase (1 = normal, 2 = enraged <= 50% HP) */
-  phase: 1 | 2
-  /** Whether spawned by a temporary world event (should not respawn forever) */
+  /** Boss phase (1 = normal, 2 = flight/meteor, 3 = enraged <= 30% HP) */
+  phase: 1 | 2 | 3
+  /** Elite monster modifiers */
+  isElite?: boolean
+  eliteAffixes?: EliteAffixKind[]
+  /** Active status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break) */
+  statuses?: ActiveStatusEffect[]
+  /** Whether spawned by a temporary world event or rift */
   isEvent?: boolean
+  isRift?: boolean
   mesh: THREE.Group
   dead?: boolean
   despawnIn?: number
@@ -518,6 +663,7 @@ export interface GameState {
   classId: ClassId
   playerName: string
   level: number
+  masteryLevel: number
   xp: number
   xpNext: number
   statPts: number
@@ -526,6 +672,25 @@ export interface GameState {
   baseDef: number
   hp: number
   maxHp: number
+  resource: number
+  maxResource: number
+  resourceType: ResourceType
+  comboPoints: number
+  skillCds: [number, number, number]
+  skillMaxCds: [number, number, number]
+  shieldHp: number
+  shieldTime: number
+  stealthTime: number
+  warCryTime: number
+  mageCastCount: number
+  foodBuffTime: number
+  foodBuffType: 'atk' | 'hp' | null
+  shrineBuffTime: number
+  shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
+  bounties: BountyEntry[]
+  activeRift: ActiveRiftState | null
+  riftBestTier: number
+  dummyDps: number
   gold: number
   /** Connected wallet address = player identity on KUB Chain. */
   walletAddress: string | null
@@ -569,6 +734,7 @@ export interface GameUISnapshot {
   classId: ClassId
   playerName: string
   level: number
+  masteryLevel: number
   xp: number
   xpNext: number
   statPts: number
@@ -576,6 +742,21 @@ export interface GameUISnapshot {
   computedStats: ComputedStats
   hp: number
   maxHp: number
+  resource: number
+  maxResource: number
+  resourceType: ResourceType
+  comboPoints: number
+  skillCds: [number, number, number]
+  skillMaxCds: [number, number, number]
+  shieldHp: number
+  foodBuffTime: number
+  foodBuffType: 'atk' | 'hp' | null
+  shrineBuffTime: number
+  shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
+  bounties: BountyEntry[]
+  activeRift: ActiveRiftState | null
+  riftBestTier: number
+  dummyDps: number
   gold: number
   walletAddress: string | null
   autoFire: boolean

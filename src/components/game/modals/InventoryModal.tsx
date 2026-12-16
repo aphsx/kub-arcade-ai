@@ -669,8 +669,8 @@ export function InventoryModal({
                 </span>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {(['str', 'agi', 'luk'] as StatKey[]).map((k) => (
+            <div className="grid grid-cols-5 gap-1">
+              {(['str', 'agi', 'int', 'vit', 'luk'] as StatKey[]).map((k) => (
                 <div key={k} className="rpg-slot py-1.5 px-1 text-center">
                   <div className="font-display text-[9.5px] font-bold uppercase text-[#9aa5bd]">
                     {k}

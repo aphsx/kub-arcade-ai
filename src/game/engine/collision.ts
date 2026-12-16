@@ -1,12 +1,15 @@
 import type * as THREE from 'three'
 import { BRIDGE_W, BRIDGES, WORLD_HALF } from '@/game/data/zones'
 import type { RiverPoint, WorldObstacle } from '@/game/types'
+import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 
 export interface CollisionOptions {
   /** Flying entities ignore river and ground obstacles but stay in world bounds */
   flying?: boolean
   /** Keep enemies outside Sunhaven Citadel safe zone */
   avoidSafeZone?: boolean
+  /** Optional O(1) SpatialHashGrid for fast obstacle queries */
+  obstacleGrid?: SpatialHashGrid<WorldObstacle>
 }
 
 const SAFE_MIN_X = -19.5
@@ -86,8 +89,11 @@ export function resolveCollisions(
     }
   }
 
-  // Circular world obstacles
-  for (const o of worldObstacles) {
+  // Circular world obstacles — O(1) SpatialHashGrid when available, O(N) fallback
+  const candidates = opts?.obstacleGrid
+    ? opts.obstacleGrid.queryRadius(pos.x, pos.z, radius + 3.5)
+    : worldObstacles
+  for (const o of candidates) {
     const dx = pos.x - o.x
     const dz = pos.z - o.z
     const minD = o.r + radius

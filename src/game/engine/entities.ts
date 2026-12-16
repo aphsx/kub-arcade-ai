@@ -16,6 +16,7 @@ export const ENEMY_CONFIGS: Record<
     name: string
     role: EnemyRole
     hp: number
+    def: number
     dmg: number
     speed: number
     xp: number
@@ -36,17 +37,18 @@ export const ENEMY_CONFIGS: Record<
   goblin: {
     name: 'Goblin Scout',
     role: 'skirmisher',
-    hp: 65,
-    dmg: 9,
+    hp: 100,
+    def: 10,
+    dmg: 14,
     speed: 5.2,
-    xp: 32,
-    gold: 18,
+    xp: 45,
+    gold: 20,
     r: 0.72,
     range: 2.0,
     preferredRange: 0,
-    vision: 12.5,
-    leash: 22,
-    patrolR: 3.6,
+    vision: 13.5,
+    leash: 24,
+    patrolR: 3.8,
     windup: 0.28,
     atkInterval: 1.05,
     poise: 0.1,
@@ -56,36 +58,59 @@ export const ENEMY_CONFIGS: Record<
   chieftain: {
     name: 'Goblin Chieftain',
     role: 'bruiser',
-    hp: 230,
-    dmg: 16,
+    hp: 550,
+    def: 20,
+    dmg: 26,
     speed: 4.5,
-    xp: 95,
-    gold: 55,
+    xp: 165,
+    gold: 68,
     r: 1.1,
     range: 2.65,
     preferredRange: 0,
-    vision: 14.5,
-    leash: 25,
-    patrolR: 4.0,
+    vision: 15.0,
+    leash: 26,
+    patrolR: 4.2,
     windup: 0.42,
     atkInterval: 1.35,
     poise: 0.55,
     flying: false,
     specialCd: 5.5,
   },
+  warlord: {
+    name: 'GOBLIN WARLORD',
+    role: 'boss',
+    hp: 2600,
+    def: 35,
+    dmg: 42,
+    speed: 4.9,
+    xp: 520,
+    gold: 220,
+    r: 1.45,
+    range: 3.4,
+    preferredRange: 0,
+    vision: 18.0,
+    leash: 28,
+    patrolR: 5.0,
+    windup: 0.48,
+    atkInterval: 1.35,
+    poise: 0.85,
+    flying: false,
+    specialCd: 4.8,
+  },
   moss_golem: {
     name: 'Moss Golem',
     role: 'caster',
-    hp: 150,
-    dmg: 14,
+    hp: 380,
+    def: 25,
+    dmg: 24,
     speed: 3.5,
-    xp: 68,
-    gold: 34,
+    xp: 130,
+    gold: 48,
     r: 1.1,
     range: 12.0,
     preferredRange: 8.5,
-    vision: 15.0,
-    leash: 24,
+    vision: 15.5,
+    leash: 25,
     patrolR: 3.8,
     windup: 0.46,
     atkInterval: 1.65,
@@ -96,42 +121,86 @@ export const ENEMY_CONFIGS: Record<
   stone_golem: {
     name: 'Ironcrag Golem',
     role: 'bruiser',
-    hp: 265,
-    dmg: 22,
-    speed: 3.25,
-    xp: 105,
-    gold: 52,
+    hp: 950,
+    def: 50,
+    dmg: 38,
+    speed: 3.3,
+    xp: 260,
+    gold: 88,
     r: 1.25,
     range: 2.85,
     preferredRange: 0,
-    vision: 14.0,
-    leash: 22,
-    patrolR: 3.6,
+    vision: 14.5,
+    leash: 24,
+    patrolR: 3.8,
     windup: 0.56,
     atkInterval: 1.7,
     poise: 0.85,
     flying: false,
     specialCd: 6.2,
   },
+  colossus: {
+    name: 'OBSIDIAN COLOSSUS',
+    role: 'boss',
+    hp: 5800,
+    def: 70,
+    dmg: 58,
+    speed: 3.6,
+    xp: 980,
+    gold: 380,
+    r: 1.85,
+    range: 3.8,
+    preferredRange: 0,
+    vision: 20.0,
+    leash: 30,
+    patrolR: 5.5,
+    windup: 0.62,
+    atkInterval: 1.65,
+    poise: 1.0,
+    flying: false,
+    specialCd: 4.6,
+  },
+  void_wraith: {
+    name: 'Void Wraith',
+    role: 'caster',
+    hp: 2100,
+    def: 130,
+    dmg: 68,
+    speed: 5.4,
+    xp: 640,
+    gold: 195,
+    r: 1.15,
+    range: 13.5,
+    preferredRange: 9.0,
+    vision: 18.0,
+    leash: 30,
+    patrolR: 6.0,
+    windup: 0.42,
+    atkInterval: 1.35,
+    poise: 0.65,
+    flying: true,
+    specialCd: 5.0,
+  },
   wyvern: {
     name: 'ELDER WYVERN',
     role: 'boss',
-    hp: 1150,
-    dmg: 30,
+    hp: 15000,
+    def: 90,
+    dmg: 74,
     speed: 5.8,
-    xp: 420,
-    gold: 220,
+    xp: 2400,
+    gold: 750,
     r: 3.4,
-    range: 5.2,
+    range: 5.4,
     preferredRange: 0,
-    vision: 30,
-    leash: 32,
+    vision: 32,
+    leash: 38,
     patrolR: 7.5,
     windup: 0.52,
     atkInterval: 1.45,
     poise: 1.0,
     flying: true,
-    specialCd: 4.2,
+    specialCd: 4.0,
   },
 }
 
@@ -202,6 +271,28 @@ export function createResourceNodeEntity(
       sp.rotation.z = (i - 1) * 0.28
       g.add(sp)
     }
+  } else if (kind === 'astralOre') {
+    maxHp = isEvent ? 70 : 110
+    const base = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(1.05, 0),
+      new THREE.MeshStandardMaterial({ color: 0x1e1b4b, flatShading: true }),
+    )
+    base.position.y = 0.65
+    g.add(base)
+    const astralMat = new THREE.MeshStandardMaterial({
+      color: 0xd8b4fe,
+      emissive: 0x9333ea,
+      emissiveIntensity: 1.15,
+      metalness: 0.5,
+      roughness: 0.15,
+      flatShading: true,
+    })
+    for (let i = 0; i < 4; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), astralMat)
+      sp.position.set(Math.cos((i * Math.PI) / 2) * 0.45, 1.35, Math.sin((i * Math.PI) / 2) * 0.45)
+      sp.scale.set(0.7, 1.8, 0.7)
+      g.add(sp)
+    }
   }
 
   g.position.set(x, 0, z)
@@ -257,12 +348,32 @@ const WYVERN_ANIM_ALIASES: Record<string, string[]> = {
 
 export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Group {
   const g = new THREE.Group()
-  const packed = assets.cloneChar(type)
+  const assetKey =
+    type === 'warlord'
+      ? 'chieftain'
+      : type === 'colossus'
+        ? 'stone_golem'
+        : type === 'void_wraith'
+          ? 'moss_golem'
+          : type
+  const packed = assets.cloneChar(assetKey)
 
   if (packed) {
     const model = packed.root
     const scale =
-      type === 'wyvern' ? 6.2 : type === 'chieftain' ? 1.32 : type.includes('golem') ? 1.38 : 0.96
+      type === 'wyvern'
+        ? 6.2
+        : type === 'colossus'
+          ? 2.05
+          : type === 'warlord'
+            ? 1.78
+            : type === 'void_wraith'
+              ? 1.48
+              : type === 'chieftain'
+                ? 1.32
+                : type.includes('golem')
+                  ? 1.38
+                  : 0.96
     model.scale.setScalar(scale)
 
     if (type === 'wyvern') {
@@ -293,7 +404,13 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
         mesh.material = wasArray ? mapped : mapped[0]
       })
       model.position.y = 1.1
-    } else if (type === 'moss_golem' || type === 'stone_golem') {
+    } else if (
+      type === 'moss_golem' ||
+      type === 'stone_golem' ||
+      type === 'warlord' ||
+      type === 'colossus' ||
+      type === 'void_wraith'
+    ) {
       model.traverse((o) => {
         const mesh = o as THREE.Mesh
         if (!mesh.isMesh || !mesh.material) return
@@ -305,7 +422,19 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
           const c = m.clone() as THREE.MeshStandardMaterial
           if (c.color) {
             if (type === 'moss_golem') c.color.offsetHSL(0.3, 0.25, -0.05)
-            else c.color.setHex(0x94a3b8)
+            else if (type === 'warlord') {
+              c.color.setHex(0xdc2626)
+              c.emissive?.setHex(0x7f1d1d)
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.28
+            } else if (type === 'colossus') {
+              c.color.setHex(0x1e293b)
+              c.emissive?.setHex(0x6d28d9)
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.35
+            } else if (type === 'void_wraith') {
+              c.color.setHex(0x7e22ce)
+              c.emissive?.setHex(0xc084fc)
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.45
+            } else c.color.setHex(0x94a3b8)
           }
           return c
         })
@@ -414,6 +543,7 @@ export function createEnemyEntity(
     homeZ: hz,
     hp: cfg.hp,
     maxHp: cfg.hp,
+    def: cfg.def,
     dmg: cfg.dmg,
     speed: cfg.speed,
     xp: cfg.xp,
@@ -439,7 +569,11 @@ export function createEnemyEntity(
     kbX: 0,
     kbZ: 0,
     phase: 1,
+    isElite: false,
+    eliteAffixes: [],
+    statuses: [],
     isEvent,
+    isRift: false,
     mesh,
   }
 }

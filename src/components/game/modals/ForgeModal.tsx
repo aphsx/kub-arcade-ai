@@ -7,7 +7,8 @@ import { emitRewardPopup } from '@/components/game/RewardOverlay'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import type { ForgeRecipe, GameUISnapshot, ItemInstance } from '@/game/types'
+import { calcRepairAllCost, getEnhanceRule, MAX_ENHANCE_LEVEL } from '@/game/economy/EnhancementSystem'
+import type { EquipmentSlotId, ForgeRecipe, GameUISnapshot, ItemInstance } from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
 import { ModalFrame } from './ModalFrame'
@@ -29,6 +30,8 @@ interface ForgeModalProps {
   onChainForge?: ForgeOnChainProps
   onClose: () => void
   onEnhance: () => void
+  onEnhanceSlot?: (slotId: EquipmentSlotId, useProtection: boolean) => void
+  onRepairAll?: () => void
   onCraft: (recipeId: string) => void
 }
 
@@ -128,9 +131,13 @@ export function ForgeModal({
   onChainForge,
   onClose,
   onEnhance,
+  onEnhanceSlot,
+  onRepairAll,
   onCraft,
 }: ForgeModalProps) {
   const [forgingKey, setForgingKey] = useState<string | null>(null)
+  const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
+  const [useProtection, setUseProtection] = useState(false)
   const forgeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -149,13 +156,20 @@ export function ForgeModal({
     }, 380)
   }
 
-  const w = snapshot.equipped
-  const equippedItem = snapshot.equipment.weapon
-  const equippedStyle = RARITY_STYLE[equippedItem?.rarity || 'common'] || RARITY_STYLE.common
-  const enhIron = 2 + w.plus
-  const enhGold = 40 + w.plus * 30
-  const maxEnhanced = w.plus >= 5
-  const canEnhance = !maxEnhanced && snapshot.mats.iron >= enhIron && snapshot.gold >= enhGold
+  const targetItem = snapshot.equipment[selectedSlot]
+  const w = targetItem || snapshot.equipped
+  const equippedStyle = RARITY_STYLE[targetItem?.rarity || 'common'] || RARITY_STYLE.common
+  const enhRule = targetItem ? getEnhanceRule(targetItem.plus || 0) : null
+  const maxEnhanced = !targetItem || (targetItem.plus || 0) >= MAX_ENHANCE_LEVEL
+  const repairCost = calcRepairAllCost(Object.values(snapshot.equipment))
+  const protCount =
+    enhRule?.protectionMat ? snapshot.mats[enhRule.protectionMat] || 0 : 0
+  const canEnhance =
+    Boolean(targetItem && enhRule) &&
+    snapshot.mats.iron >= (enhRule?.ironCost ?? 0) &&
+    snapshot.gold >= (enhRule?.goldCost ?? 0) &&
+    snapshot.mats.arcaneDust >= (enhRule?.dustCost ?? 0) &&
+    (!useProtection || !enhRule?.protectionMat || protCount > 0)
 
   const pouchCards = [
     { label: 'Gold', value: `${snapshot.gold.toLocaleString()} G`, icon: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
@@ -164,6 +178,8 @@ export function ForgeModal({
     { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#60a5fa]' },
     { label: 'Mythril', value: String(snapshot.mats.mythril), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#93c5fd]' },
     { label: 'Core', value: String(snapshot.mats.core), icon: '/stud-ui/icons_ink/chest_ink.png', color: 'text-[#ff8aa1]' },
+    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#c084fc]' },
+    { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.png', color: 'text-[#e879f9]' },
   ]
 
   return (
@@ -181,8 +197,35 @@ export function ForgeModal({
         {/* Left Pane: Enhancement & Materials */}
         <div className="md:col-span-5 md:min-h-0 md:overflow-y-auto p-3.5 space-y-3.5 bg-[#363c4a]/90">
           <div className="space-y-2">
-            <div className="text-[11px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
-              Weapon Enhancement
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                Gear Enhancement (+1..+15)
+              </div>
+              {repairCost > 0 && onRepairAll && (
+                <button
+                  type="button"
+                  onClick={onRepairAll}
+                  className="px-2 py-0.5 rounded bg-[#222631] border border-[#38bdf8] text-[10px] font-mono-code font-bold text-[#38bdf8] hover:brightness-110 cursor-pointer"
+                >
+                  🔧 Repair All ({repairCost} G)
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-6 gap-1">
+              {(['weapon', 'head', 'body', 'offhand', 'cloak', 'accessory'] as EquipmentSlotId[]).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSelectedSlot(s)}
+                  className={`px-1 py-1 rounded text-[9px] font-mono-code font-bold uppercase border cursor-pointer ${
+                    selectedSlot === s
+                      ? 'bg-[#ffd624] text-[#161820] border-[#161820]'
+                      : 'bg-[#222631] text-[#aeb8cc] border-[#161820]'
+                  }`}
+                >
+                  {s.slice(0, 4)}
+                </button>
+              ))}
             </div>
             <div className="rpg-slot p-3 space-y-2.5">
               <div className="flex items-center gap-3">
@@ -191,39 +234,61 @@ export function ForgeModal({
                   style={{ background: equippedStyle.studBg }}
                 >
                   <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                  {equippedItem ? (
+                  {targetItem ? (
                     <ItemIcon
-                      item={equippedItem}
+                      item={targetItem}
                       showBurst
                       imgClassName="w-10 h-10 object-contain pointer-events-none"
                     />
                   ) : (
                     <Hammer className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
                   )}
-                  {w.plus > 0 && (
+                  {targetItem && targetItem.plus > 0 && (
                     <span className="absolute top-0.5 right-0.5 z-20 font-mono-code text-[8.5px] font-extrabold px-1 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm leading-tight">
-                      +{w.plus}
+                      +{targetItem.plus}
                     </span>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="font-display text-sm font-extrabold stud-text-stroke-sm truncate">
-                    {w.name} (+{w.plus})
+                    {targetItem ? `${targetItem.name} (+${targetItem.plus})` : `Empty ${selectedSlot}`}
                   </div>
                   <div className="font-mono-code text-[10.5px] font-bold text-[#ffd624] mt-0.5">
-                    ATK {snapshot.computedStats.atk}
+                    ATK {snapshot.computedStats.atk} · DEF {snapshot.computedStats.def}
                   </div>
-                  <div className="text-[10.5px] text-[#aeb8cc] mt-0.5 leading-snug">
-                    {maxEnhanced
-                      ? 'อาวุธชิ้นนี้ตีบวกเต็มขั้น +5 แล้ว'
-                      : `ขั้น +${w.plus + 1}: ATK +6 · Iron ${enhIron} · ${enhGold} G`}
+                  <div className="text-[10px] text-[#aeb8cc] mt-0.5 leading-snug">
+                    {!targetItem
+                      ? 'สวมใส่อุปกรณ์ในช่องนี้ก่อนตีบวก'
+                      : !enhRule
+                        ? 'อุปกรณ์ชิ้นนี้ตีบวกเต็มขั้น +15 แล้ว'
+                        : `โอกาสติด ${Math.round(enhRule.successRate * 100)}% · ${enhRule.goldCost}G · Iron ${enhRule.ironCost}${enhRule.dustCost ? ` · Dust ${enhRule.dustCost}` : ''} · ${enhRule.penalty === 'safe' ? 'ปลอดภัย' : enhRule.penalty === 'destroy' ? '⚠️ เสี่ยงแตก!' : `⚠️ พลาดลดระดับ`}`}
                   </div>
                 </div>
               </div>
+              {enhRule?.protectionMat && (
+                <label className="flex items-center justify-between text-[10.5px] font-mono-code text-[#cfd7e8] bg-[#1e232e] px-2.5 py-1.5 rounded border border-[#161820] cursor-pointer">
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={useProtection}
+                      onChange={(e) => setUseProtection(e.target.checked)}
+                    />
+                    ใช้ {enhRule.protectionLabel}
+                  </span>
+                  <span className={protCount > 0 ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}>
+                    มี {protCount}
+                  </span>
+                </label>
+              )}
               <button
                 type="button"
                 disabled={!canEnhance || Boolean(forgingKey)}
-                onClick={() => runWithForgeAnim('enhance', onEnhance)}
+                onClick={() =>
+                  runWithForgeAnim('enhance', () => {
+                    if (onEnhanceSlot) onEnhanceSlot(selectedSlot, useProtection)
+                    else onEnhance()
+                  })
+                }
                 className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
               >
                 <Hammer className={`h-3.5 w-3.5 ${forgingKey === 'enhance' ? 'animate-bounce' : ''}`} />
@@ -231,8 +296,10 @@ export function ForgeModal({
                   {forgingKey === 'enhance'
                     ? 'กำลังตีบวก…'
                     : maxEnhanced
-                      ? 'ตีบวกเต็มขั้น (+5)'
-                      : `ตีบวกอาวุธ (+${w.plus + 1})`}
+                      ? targetItem
+                        ? 'ตีบวกเต็มขั้น (+15)'
+                        : 'ไม่มีอุปกรณ์'
+                      : `ตีบวก (+${(targetItem?.plus || 0) + 1})`}
                 </span>
               </button>
             </div>

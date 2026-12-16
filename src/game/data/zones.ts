@@ -68,15 +68,43 @@ export const ZONES: ZoneDefinition[] = [
   },
   {
     id: 4,
-    name: 'Wyvern Sanctum',
-    th: 'ปากปล่องภูเขาไฟบอส',
-    hint: 'LV 6+ • ใช้ 🔑 Boss Seal เรียก Elder Wyvern ชิง Dragonheart Core (⛓️ TRADABLE)',
+    name: 'Ashen Caldera',
+    th: 'ปล่องภูเขาไฟบอสมังกร',
+    hint: 'LV 32–42 • ใช้ 🔑 Boss Seal เรียก 3-Phase Elder Wyvern ชิง Dragonheart Core',
     color: '#fb7185',
     mapColor: '#4a3235',
     spawn: { x: -12, z: -40 },
     tier: 'Tier 4 (World Boss)',
-    desc: 'ข้ามสะพานหินสู่แท่นบูชามังกร ใช้ Boss Seal อัญเชิญ Elder Wyvern ชิงวัตถุดิบ Mythic มูลค่าสูง',
+    desc: 'ข้ามสะพานหินสู่แท่นบูชามังกร อัญเชิญ Elder Wyvern (3 เฟส) ชิง Dragonheart Core และการ์ดวิญญาณ Mythic',
   },
+  {
+    id: 5,
+    name: 'The Obsidian Frontier',
+    th: 'ชายแดนออบซิเดียน (Extraction)',
+    hint: 'LV 42+ • Extraction Zone! แร่ Astral Ore & Void Wraith (ตายแล้วดรอปแร่ที่ยังไม่ Extract)',
+    color: '#c084fc',
+    mapColor: '#2e1a47',
+    spawn: { x: -50, z: -46 },
+    tier: 'Tier 5 (Extraction)',
+    desc: 'เขตอันตรายสูงสุดทางตะวันตกเฉียงเหนือ ขุด Astral Ore และล่า Void Wraith แล้วกด Extract ที่แท่นเพื่อเก็บเข้าคลังอย่างปลอดภัย (ของสวมใส่/NFT ไม่หาย)',
+  },
+]
+
+export const SHRINES_OF_POWER: Array<{
+  id: string
+  x: number
+  z: number
+  kind: 'frenzy' | 'fortune' | 'aegis'
+  label: string
+}> = [
+  { id: 'shrine_frenzy', x: 26, z: 24, kind: 'frenzy', label: 'Shrine of Frenzy (+22% ATK, +20% ASPD)' },
+  { id: 'shrine_fortune', x: -24, z: 6, kind: 'fortune', label: 'Shrine of Fortune (+35% Magic Find)' },
+  { id: 'shrine_aegis', x: 24, z: -28, kind: 'aegis', label: 'Shrine of Aegis (+30% DEF)' },
+]
+
+export const EXTRACTION_SHRINES: Array<{ id: string; x: number; z: number; label: string }> = [
+  { id: 'extract_nw', x: -48, z: -34, label: 'Obsidian Extraction Shrine' },
+  { id: 'extract_w', x: -58, z: -52, label: 'Abyssal Extraction Shrine' },
 ]
 
 export const ROADS: RoadRect[] = [
@@ -134,8 +162,9 @@ export const CLEARINGS: Array<[number, number, number]> = [
 ]
 
 export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = [
-  // Emerald Meadow — North camp ring
+  // Emerald Meadow — North camp ring + Regional Mini-Boss
   { type: 'chieftain', x: 46.2, z: 42.4, homeX: 46, homeZ: 40 },
+  { type: 'warlord', x: 52.0, z: 26.0, homeX: 52, homeZ: 26 },
   { type: 'goblin', x: 43.2, z: 41.6, homeX: 46, homeZ: 40 },
   { type: 'goblin', x: 48.8, z: 41.2, homeX: 46, homeZ: 40 },
   { type: 'goblin', x: 45.0, z: 37.4, homeX: 46, homeZ: 40 },
@@ -148,14 +177,20 @@ export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'moss_golem', x: -34.5, z: 15.5, homeX: -36, homeZ: 18 },
   { type: 'moss_golem', x: -48.5, z: 27.0, homeX: -42, homeZ: 18 },
   { type: 'moss_golem', x: -52.0, z: 12.5, homeX: -42, homeZ: 18 },
-  // Ironcrag Mines — shaft yard + ledge posts
+  // Ironcrag Mines — shaft yard + Obsidian Colossus Mini-Boss
   { type: 'stone_golem', x: 45.5, z: -42.0, homeX: 48, homeZ: -40 },
   { type: 'stone_golem', x: 52.0, z: -38.5, homeX: 48, homeZ: -40 },
   { type: 'stone_golem', x: 42.0, z: -30.0, homeX: 40, homeZ: -28 },
+  { type: 'colossus', x: 54.0, z: -48.0, homeX: 54, homeZ: -48 },
+  // Zone 5: The Obsidian Frontier (Extraction Zone)
+  { type: 'void_wraith', x: -48.0, z: -46.0, homeX: -48, homeZ: -46 },
+  { type: 'void_wraith', x: -56.0, z: -38.0, homeX: -56, homeZ: -38 },
+  { type: 'void_wraith', x: -42.0, z: -56.0, homeX: -42, homeZ: -56 },
 ]
 
 export function getZoneAt(x: number, z: number): ZoneDefinition {
   if (x >= -19 && x <= 19 && z >= 22 && z <= 58) return ZONES[0]
+  if (z <= -22 && x <= -34) return ZONES[5]
   if (z <= -22 && x <= 14) return ZONES[4]
   if (x > 14 && z < 4) return ZONES[3]
   if (x < -16 && z > -22) return ZONES[2]

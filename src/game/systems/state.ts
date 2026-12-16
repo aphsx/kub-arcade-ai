@@ -1,4 +1,6 @@
 import { readSharedMarket } from '@/config/economy'
+import { calcXpNext } from '@/game/combat/DamageFormula'
+import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import {
   CLASSES,
   createInitialBuyOrders,
@@ -6,9 +8,17 @@ import {
   createItemInstance,
   ITEM_TEMPLATES,
 } from '@/game/data/catalog'
-import { getPlayerMaxHp } from '@/game/systems/stats'
+import { generateUtcBounties } from '@/game/economy/BountySystem'
+import { computePlayerStats, getPlayerMaxHp } from '@/game/systems/stats'
 import { addItemToGrid } from '@/game/systems/tetris'
-import type { ClassId, EquipmentSlotId, EquipmentState, GameState, ItemInstance } from '@/game/types'
+import type {
+  ClassId,
+  EquipmentSlotId,
+  EquipmentState,
+  GameState,
+  ItemInstance,
+  PlayerMaterials,
+} from '@/game/types'
 
 export const UNARMED_WEAPON: ItemInstance = {
   uid: 'unarmed',
@@ -26,7 +36,7 @@ export const UNARMED_WEAPON: ItemInstance = {
   suggestPrice: 0,
   visualColor: 0x92400e,
   emissiveColor: 0x000000,
-  baseAtk: 10,
+  baseAtk: 8,
   baseDef: 0,
   baseHp: 0,
   baseCrit: 0.05,
@@ -45,6 +55,27 @@ export const UNARMED_WEAPON: ItemInstance = {
   gy: 0,
   rotated: false,
   bowColor: 0x92400e,
+  quality: 100,
+  durability: 100,
+  maxDurability: 100,
+}
+
+export function createEmptyMaterials(): PlayerMaterials {
+  return {
+    wood: 2,
+    iron: 2,
+    rune: 0,
+    mythril: 0,
+    seal: 0,
+    core: 0,
+    arcaneDust: 0,
+    reforgeShards: 0,
+    stabilizer: 0,
+    blessedStabilizer: 0,
+    dragonwardScroll: 0,
+    riftKey: 1,
+    astralOre: 0,
+  }
 }
 
 export function createEmptyEquipment(): EquipmentState {
@@ -64,7 +95,13 @@ export function buildEquipmentForClass(classId: ClassId): EquipmentState {
   for (const slotId of Object.keys(eq) as EquipmentSlotId[]) {
     const tplId = cls.starterEquipment[slotId]
     if (tplId && ITEM_TEMPLATES[tplId]) {
-      const inst = createItemInstance(tplId, { tradable: false, origin: 'starter' })
+      const inst = createItemInstance(tplId, {
+        tradable: false,
+        origin: 'starter',
+        quality: 100,
+        durability: 100,
+        maxDurability: 100,
+      })
       if (inst) {
         inst.bowColor = inst.visualColor || 0x92400e
         eq[slotId] = inst
@@ -84,14 +121,22 @@ export function applyClassSelection(
   resetPack = true,
 ): void {
   const cls = CLASSES[classId] || CLASSES.ranger
+  const kit = CLASS_KITS[cls.id]
   state.classId = cls.id
   state.stats = {
     str: cls.baseStats.str,
     agi: cls.baseStats.agi,
+    int: cls.baseStats.int,
+    vit: cls.baseStats.vit,
     luk: cls.baseStats.luk,
   }
   state.baseMaxHp = cls.baseStats.maxHp
-  state.baseDef = cls.baseStats.baseDef || 3
+  state.baseDef = cls.baseStats.baseDef || 5
+  state.resourceType = kit.resourceType
+  state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
+  state.skillCds = [0, 0, 0]
+  state.comboPoints = 0
+  state.mageCastCount = 0
   state.equipment = buildEquipmentForClass(cls.id)
   syncEquippedWeaponRef(state)
 
@@ -103,8 +148,11 @@ export function applyClassSelection(
     }
   }
 
+  const computed = computePlayerStats(state)
   state.maxHp = getPlayerMaxHp(state)
   state.hp = state.maxHp
+  state.maxResource = computed.maxResource
+  state.resource = kit.resourceType === 'rage' ? 0 : computed.maxResource
 }
 
 export function createInitialGameState(): GameState {
@@ -115,19 +163,39 @@ export function createInitialGameState(): GameState {
     classId: 'ranger',
     playerName: CLASSES.ranger.defaultName,
     level: 1,
+    masteryLevel: 0,
     xp: 0,
-    xpNext: 100,
+    xpNext: calcXpNext(1),
     statPts: 0,
-    stats: { str: 12, agi: 15, luk: 12 },
+    stats: { str: 8, agi: 14, int: 8, vit: 10, luk: 12 },
     baseMaxHp: 120,
     baseDef: 8,
     hp: 120,
     maxHp: 120,
+    resource: 100,
+    maxResource: 100,
+    resourceType: 'energy',
+    comboPoints: 0,
+    skillCds: [0, 0, 0],
+    skillMaxCds: [5, 9, 16],
+    shieldHp: 0,
+    shieldTime: 0,
+    stealthTime: 0,
+    warCryTime: 0,
+    mageCastCount: 0,
+    foodBuffTime: 0,
+    foodBuffType: null,
+    shrineBuffTime: 0,
+    shrineBuffType: null,
+    bounties: generateUtcBounties(),
+    activeRift: null,
+    riftBestTier: 0,
+    dummyDps: 0,
     gold: 160,
     walletAddress: null,
     autoFire: false,
     soundEnabled: true,
-    mats: { wood: 2, iron: 2, rune: 0, mythril: 0, seal: 0, core: 0 },
+    mats: createEmptyMaterials(),
     equipment: createEmptyEquipment(),
     equipped: UNARMED_WEAPON,
     gridItems: [],

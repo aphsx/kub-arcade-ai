@@ -18,9 +18,10 @@ import {
   Wallet,
   Warehouse,
 } from 'lucide-react'
-import { type RefObject, useEffect, useRef } from 'react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import { CLASSES } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { RARITY_STYLE } from '@/game/data/rarity'
@@ -61,6 +62,7 @@ interface GameHudProps {
   onTeleportEvent: () => void
   onRecallHome: () => void
   onVirtualKey: (key: string, pressed: boolean) => void
+  onCastSkill?: (slot: 0 | 1 | 2) => void
 }
 
 export function GameHud({
@@ -78,9 +80,40 @@ export function GameHud({
   onTeleportEvent,
   onRecallHome,
   onVirtualKey,
+  onCastSkill,
 }: GameHudProps) {
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
+  const [tickerText, setTickerText] = useState<string | null>(null)
+
+  // Live On-Chain Market Ticker using existing GET /api/market/txs (Zero-Infra, 15s poll)
+  useEffect(() => {
+    if (!snapshot.started) return
+    let alive = true
+    const load = async () => {
+      try {
+        const res = await fetch('/api/market/txs', { cache: 'no-store' })
+        if (!res.ok) return
+        const data = (await res.json()) as {
+          txs?: Array<{ kind?: string; itemName?: string; priceFormatted?: string; currency?: string }>
+        }
+        const latest = data.txs?.[0]
+        if (alive && latest) {
+          setTickerText(
+            `⛓️ KUB Mainnet: ${latest.kind || 'TRADE'} ${latest.itemName || 'Relic'}${latest.priceFormatted ? ` · ${latest.priceFormatted} ${latest.currency || 'KUB'}` : ''}`,
+          )
+        }
+      } catch {
+        // Ignore transient RPC/network errors
+      }
+    }
+    void load()
+    const id = window.setInterval(() => void load(), 15_000)
+    return () => {
+      alive = false
+      window.clearInterval(id)
+    }
+  }, [snapshot.started])
 
   const equipKey = [
     snapshot.equipment.head?.uid ?? '',
@@ -251,7 +284,7 @@ export function GameHud({
                 +{snapshot.statPts} pts
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+            <div className="grid grid-cols-5 gap-1 text-[9.5px]">
               <button
                 type="button"
                 onClick={() => onAllocateStat('str')}
@@ -265,6 +298,20 @@ export function GameHud({
                 className="stud-btn stud-btn-green py-1 font-mono-code font-extrabold stud-text-stroke-sm"
               >
                 +AGI
+              </button>
+              <button
+                type="button"
+                onClick={() => onAllocateStat('int')}
+                className="stud-btn stud-btn-blue py-1 font-mono-code font-extrabold stud-text-stroke-sm"
+              >
+                +INT
+              </button>
+              <button
+                type="button"
+                onClick={() => onAllocateStat('vit')}
+                className="stud-btn stud-btn-orange py-1 font-mono-code font-extrabold stud-text-stroke-sm"
+              >
+                +VIT
               </button>
               <button
                 type="button"
@@ -798,6 +845,89 @@ export function GameHud({
           </button>
         </div>
       </div>
+
+      {/* Live On-Chain Market Ticker + Active Abyssal Rift Banner */}
+      {(tickerText || snapshot.activeRift) && (
+        <div className="pointer-events-none fixed top-2 left-1/2 z-30 -translate-x-1/2 flex flex-col items-center gap-1">
+          {tickerText && (
+            <div className="px-3 py-0.5 rounded-full bg-[#161820]/90 border border-[#ffd624]/50 text-[10px] font-mono-code text-[#ffd624] shadow-md whitespace-nowrap">
+              {tickerText}
+            </div>
+          )}
+          {snapshot.activeRift && (
+            <div className="px-3.5 py-1 rounded-[8px] bg-[#2e1065]/95 border-2 border-[#c084fc] text-[11px] font-mono-code text-[#f3e8ff] shadow-lg flex items-center gap-3">
+              <span className="font-bold text-[#e879f9]">
+                🌀 ABYSSAL RIFT T{snapshot.activeRift.tier}
+              </span>
+              <span>
+                ⏱ {Math.floor(snapshot.activeRift.timeLeft / 60)}:
+                {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
+              </span>
+              <span>
+                💀 {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Class Q/E/R Active Skill Bar + Resource Bar */}
+      {(() => {
+        const kit = CLASS_KITS[snapshot.classId]
+        const resPct = Math.max(
+          0,
+          Math.min(100, (snapshot.resource / Math.max(1, snapshot.maxResource)) * 100),
+        )
+        return (
+          <div className="pointer-events-auto fixed bottom-20 left-1/2 z-20 -translate-x-1/2 flex flex-col items-center gap-1.5">
+            <div className="w-52 h-3 rounded-full bg-[#161820] border-2 border-[#2a3142] overflow-hidden relative">
+              <div
+                className="h-full transition-all duration-150"
+                style={{ width: `${resPct}%`, backgroundColor: kit.resourceColor }}
+              />
+              <span className="absolute inset-0 flex items-center justify-center text-[8.5px] font-mono-code font-bold text-white drop-shadow">
+                {kit.resourceLabel} {snapshot.resource}/{snapshot.maxResource}
+                {snapshot.shieldHp > 0 ? ` · 🛡️${snapshot.shieldHp}` : ''}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {kit.skills.map((sk) => {
+                const cd = snapshot.skillCds[sk.slot] || 0
+                const onCd = cd > 0.05
+                const locked = !snapshot.computedStats.hasWeaponMastery
+                return (
+                  <button
+                    key={sk.key}
+                    type="button"
+                    onClick={() => onCastSkill?.(sk.slot)}
+                    disabled={onCd || locked}
+                    title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (Cost: ${sk.cost} ${kit.resourceLabel})`}
+                    className={`stud-card relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer transition ${
+                      locked
+                        ? 'opacity-45 grayscale'
+                        : onCd
+                          ? 'opacity-70'
+                          : 'hover:brightness-110 active:translate-y-[1px]'
+                    }`}
+                    style={{ background: 'linear-gradient(180deg, #2d3446 0%, #1b202c 100%)' }}
+                  >
+                    <span className="text-lg leading-none">{sk.icon}</span>
+                    <span className="text-[8px] font-mono-code font-extrabold text-[#cfd7e8] mt-0.5 truncate max-w-[42px]">
+                      {sk.name.split(' ')[0]}
+                    </span>
+                    <span className="keycap absolute top-0.5 left-0.5 text-[8px]">{sk.key}</span>
+                    {onCd && (
+                      <div className="absolute inset-0 bg-black/70 flex items-center justify-center font-mono-code text-xs font-extrabold text-amber-300">
+                        {cd.toFixed(1)}
+                      </div>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Mobile Virtual D-Pad */}
       <div className="sm:hidden pointer-events-auto fixed bottom-28 left-4 grid grid-cols-3 gap-1 w-28 h-28 opacity-80">

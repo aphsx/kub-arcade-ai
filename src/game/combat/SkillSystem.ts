@@ -1,0 +1,219 @@
+import type { ClassId, ResourceType } from '@/game/types'
+
+export interface SkillSpec {
+  slot: 0 | 1 | 2
+  key: 'Q' | 'E' | 'R'
+  name: string
+  icon: string
+  cost: number
+  cooldown: number
+  desc: string
+  color: number
+}
+
+export interface ClassKitSpec {
+  resourceType: ResourceType
+  resourceLabel: string
+  resourceColor: string
+  passiveName: string
+  passiveDesc: string
+  skills: [SkillSpec, SkillSpec, SkillSpec]
+}
+
+export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
+  knight: {
+    resourceType: 'mana',
+    resourceLabel: 'Mana',
+    resourceColor: '#3b82f6',
+    passiveName: 'Bulwark Riposte',
+    passiveDesc: 'Shields reduce incoming damage by 15% and reflect Poise damage.',
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Shield Bash',
+        icon: '🛡️',
+        cost: 20,
+        cooldown: 6,
+        desc: 'Short dash + frontal cone Stun (1.2s) + Armor Break (-25% DEF)',
+        color: 0x60a5fa,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'Aegis Bulwark',
+        icon: '🔰',
+        cost: 28,
+        cooldown: 11,
+        desc: '30% MaxHP absorb shield for 4s + knockback immunity',
+        color: 0x38bdf8,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Judgement Consecration',
+        icon: '☀️',
+        cost: 45,
+        cooldown: 18,
+        desc: '6s holy field that heals self and deals pulsing AoE damage',
+        color: 0xfacc15,
+      },
+    ],
+  },
+  barbarian: {
+    resourceType: 'rage',
+    resourceLabel: 'Rage',
+    resourceColor: '#ef4444',
+    passiveName: 'Bloodfury',
+    passiveDesc: 'Gains up to +35% ATK and +12% Life Leech as HP drops lower.',
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Whirlwind',
+        icon: '🌪️',
+        cost: 20,
+        cooldown: 5,
+        desc: 'Spinning cleave hitting all nearby enemies for 180% ATK',
+        color: 0xf97316,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'War Cry',
+        icon: '📣',
+        cost: 15,
+        cooldown: 12,
+        desc: '+20% ATK for 6s and inflicts Bleed on nearby enemies',
+        color: 0xef4444,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Earthshatter',
+        icon: '🌋',
+        cost: 40,
+        cooldown: 16,
+        desc: 'Leap slam for 320% ATK AoE + instant Poise break & Stun',
+        color: 0xdc2626,
+      },
+    ],
+  },
+  mage: {
+    resourceType: 'mana',
+    resourceLabel: 'Mana',
+    resourceColor: '#a855f7',
+    passiveName: 'Arcane Surge',
+    passiveDesc: 'Casting 2 skills empowers the next skill with guaranteed 100% Crit.',
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Arcane Fireball',
+        icon: '🔥',
+        cost: 22,
+        cooldown: 4.5,
+        desc: 'Explosive AoE orb dealing 210% ATK + Burn (3s)',
+        color: 0xf97316,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'Frost Nova',
+        icon: '❄️',
+        cost: 26,
+        cooldown: 10,
+        desc: 'Freezes surrounding enemies (2s) and blinks backward',
+        color: 0x38bdf8,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Meteor Storm',
+        icon: '☄️',
+        cost: 50,
+        cooldown: 18,
+        desc: 'Calls down 6 flaming meteors over 4.5s in target area',
+        color: 0xc084fc,
+      },
+    ],
+  },
+  ranger: {
+    resourceType: 'energy',
+    resourceLabel: 'Energy',
+    resourceColor: '#22c55e',
+    passiveName: 'Deadeye Distance',
+    passiveDesc: 'Deals +20% bonus damage to targets farther than 8 units away.',
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Volley Fan',
+        icon: '🏹',
+        cost: 25,
+        cooldown: 5,
+        desc: 'Fires 5 piercing arrows in a spread cone (scales with multishot)',
+        color: 0x4ade80,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'Caltrop Vault',
+        icon: '💨',
+        cost: 20,
+        cooldown: 9,
+        desc: 'Backflips away and drops caltrops slowing enemies by 50%',
+        color: 0x10b981,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Storm of Arrows',
+        icon: '🌧️',
+        cost: 45,
+        cooldown: 16,
+        desc: 'Rains critical arrows in target zone for 4s + Armor Break',
+        color: 0xfacc15,
+      },
+    ],
+  },
+  rogue: {
+    resourceType: 'energy',
+    resourceLabel: 'Energy',
+    resourceColor: '#ec4899',
+    passiveName: 'Shadow Ambush',
+    passiveDesc: 'Attacks after Perfect Dodge or from Stealth deal +40% Crit DMG.',
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Shadow Strike',
+        icon: '🗡️',
+        cost: 25,
+        cooldown: 4.5,
+        desc: 'Rapid 3-hit slash building Combo Points + Bleed',
+        color: 0xec4899,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'Smoke Veil',
+        icon: '🌫️',
+        cost: 20,
+        cooldown: 10,
+        desc: '2.5s Stealth + +40% move speed; next hit is a guaranteed Crit',
+        color: 0xa855f7,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Phantom Flurry',
+        icon: '⚡',
+        cost: 45,
+        cooldown: 16,
+        desc: 'Untargetable blink-strikes hitting nearby targets 7 times',
+        color: 0xf43f5e,
+      },
+    ],
+  },
+}

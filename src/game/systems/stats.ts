@@ -1,4 +1,13 @@
+import {
+  calcAttackSpeed,
+  calcPrimaryStatAtk,
+  getDurabilityMultiplier,
+  hasClassWeaponMastery,
+} from '@/game/combat/DamageFormula'
+import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
 import type {
+  ArmorSetId,
   ComputedStats,
   EquipmentSlotId,
   ExtractedItemStats,
@@ -8,64 +17,306 @@ import type {
 
 type NumericEquipKey = 'baseAtk' | 'baseDef' | 'baseHp' | 'baseCrit' | 'baseSpd'
 
-export function sumEquipStat(state: GameState, key: NumericEquipKey): number {
-  let total = 0
+export interface AggregatedEquipmentBonuses {
+  atk: number
+  def: number
+  hp: number
+  crit: number
+  spd: number
+  atkPct: number
+  aspdPct: number
+  critDmgPct: number
+  lifeLeechPct: number
+  armorPenPct: number
+  bossDmgPct: number
+  moveSpdPct: number
+  magicFindPct: number
+  cdrPct: number
+  defPct: number
+  maxHpPct: number
+  hpRegenPct: number
+  manaRegenPct: number
+  strFlat: number
+  agiFlat: number
+  intFlat: number
+  vitFlat: number
+  activeSetBonuses: string[]
+  setCounts: Partial<Record<ArmorSetId, number>>
+}
+
+export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipmentBonuses {
+  const out: AggregatedEquipmentBonuses = {
+    atk: 0,
+    def: 0,
+    hp: 0,
+    crit: 0,
+    spd: 0,
+    atkPct: 0,
+    aspdPct: 0,
+    critDmgPct: 0,
+    lifeLeechPct: 0,
+    armorPenPct: 0,
+    bossDmgPct: 0,
+    moveSpdPct: 0,
+    magicFindPct: 0,
+    cdrPct: 0,
+    defPct: 0,
+    maxHpPct: 0,
+    hpRegenPct: 0,
+    manaRegenPct: 0,
+    strFlat: 0,
+    agiFlat: 0,
+    intFlat: 0,
+    vitFlat: 0,
+    activeSetBonuses: [],
+    setCounts: {},
+  }
+
   const eq = state.equipment
   const slots = Object.keys(eq) as EquipmentSlotId[]
+  const mastery = hasClassWeaponMastery(state.classId, eq.weapon)
+
   for (const s of slots) {
     const it = eq[s]
     if (!it) continue
-    const raw = it[key] || 0
-    if (key === 'baseCrit') {
-      total += raw > 1 ? raw / 100 : raw
-    } else {
-      total += raw
+    const qualMult = (it.quality ?? 100) / 100
+    const durMult = getDurabilityMultiplier(it.durability)
+    const weaponMasteryMult = s === 'weapon' && mastery ? 1.25 : 1.0
+    const mult = qualMult * durMult * weaponMasteryMult
+    const plus = it.plus || 0
+
+    if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * 5 : 0)) * mult
+    if (it.baseDef) out.def += (it.baseDef + (s !== 'weapon' ? plus * 3 : 0)) * mult
+    if (it.baseHp) out.hp += it.baseHp * mult
+    if (it.baseCrit) {
+      const raw = it.baseCrit > 1 ? it.baseCrit / 100 : it.baseCrit
+      out.crit += raw * durMult
     }
-    if (key === 'baseAtk' && s === 'weapon') total += (it.plus || 0) * 6
-    if (key === 'baseDef' && s !== 'weapon') total += (it.plus || 0) * 2
+    if (it.baseSpd) out.spd += it.baseSpd * durMult
+
+    // +10 Enhancement milestone: +10% Armor Penetration
+    if (plus >= 10) {
+      out.armorPenPct += 0.1
+    }
+
+    // Procedural Affixes
+    if (it.affixes) {
+      for (const af of it.affixes) {
+        switch (af.stat) {
+          case 'atkPct':
+            out.atkPct += af.value
+            break
+          case 'aspdPct':
+            out.aspdPct += af.value
+            break
+          case 'critPct':
+            out.crit += af.value
+            break
+          case 'critDmgPct':
+            out.critDmgPct += af.value
+            break
+          case 'lifeLeechPct':
+            out.lifeLeechPct += af.value
+            break
+          case 'armorPenPct':
+            out.armorPenPct += af.value
+            break
+          case 'bossDmgPct':
+            out.bossDmgPct += af.value
+            break
+          case 'moveSpdPct':
+            out.moveSpdPct += af.value
+            break
+          case 'magicFindPct':
+            out.magicFindPct += af.value
+            break
+          case 'cdrPct':
+            out.cdrPct += af.value
+            break
+          case 'vitFlat':
+            out.vitFlat += af.value
+            break
+          case 'strFlat':
+            out.strFlat += af.value
+            break
+          case 'agiFlat':
+            out.agiFlat += af.value
+            break
+          case 'intFlat':
+            out.intFlat += af.value
+            break
+        }
+      }
+    }
+
+    // Socketed Monster Soul Cards
+    if (it.socketedCards) {
+      for (const cid of it.socketedCards) {
+        const card = MONSTER_CARDS[cid]
+        if (!card) continue
+        if (card.bonuses.moveSpdPct) out.moveSpdPct += card.bonuses.moveSpdPct
+        if (card.bonuses.critPct) out.crit += card.bonuses.critPct
+        if (card.bonuses.maxHpPct) out.maxHpPct += card.bonuses.maxHpPct
+        if (card.bonuses.hpRegenPct) out.hpRegenPct += card.bonuses.hpRegenPct
+        if (card.bonuses.defPct) out.defPct += card.bonuses.defPct
+        if (card.bonuses.armorPenPct) out.armorPenPct += card.bonuses.armorPenPct
+        if (card.bonuses.bossDmgPct) out.bossDmgPct += card.bonuses.bossDmgPct
+      }
+    }
+
+    if (it.setId) {
+      out.setCounts[it.setId] = (out.setCounts[it.setId] || 0) + 1
+    }
   }
-  return total
+
+  // Apply Armor Set 2pc / 4pc Bonuses
+  for (const [setId, count] of Object.entries(out.setCounts) as Array<[ArmorSetId, number]>) {
+    const spec = ARMOR_SETS[setId]
+    if (!spec || !count) continue
+    if (count >= 2) {
+      out.activeSetBonuses.push(`${spec.name} (2pc): ${spec.twoPieceDesc}`)
+      if (setId === 'ironcrag_sentinel') out.defPct += 0.15
+      if (setId === 'whispering_arcanist') out.cdrPct += 0.12
+      if (setId === 'shadowstalker') {
+        out.moveSpdPct += 0.12
+        out.aspdPct += 0.12
+      }
+      if (setId === 'dragonforged_sovereign') out.bossDmgPct += 0.15
+    }
+    if (count >= 4) {
+      out.activeSetBonuses.push(`${spec.name} (4pc): ${spec.fourPieceDesc}`)
+      if (setId === 'whispering_arcanist') out.manaRegenPct += 0.5
+    }
+  }
+
+  return out
+}
+
+export function sumEquipStat(state: GameState, key: NumericEquipKey): number {
+  const agg = aggregateEquipmentBonuses(state)
+  if (key === 'baseAtk') return agg.atk
+  if (key === 'baseDef') return agg.def
+  if (key === 'baseHp') return agg.hp
+  if (key === 'baseCrit') return agg.crit
+  return agg.spd
+}
+
+export function getEffectiveStats(state: GameState) {
+  const agg = aggregateEquipmentBonuses(state)
+  return {
+    str: state.stats.str + agg.strFlat,
+    agi: state.stats.agi + agg.agiFlat,
+    int: (state.stats.int ?? 10) + agg.intFlat,
+    vit: (state.stats.vit ?? 10) + agg.vitFlat,
+    luk: state.stats.luk,
+    agg,
+  }
 }
 
 export function getPlayerMaxHp(state: GameState): number {
-  return Math.round(state.baseMaxHp + (state.level - 1) * 20 + sumEquipStat(state, 'baseHp'))
+  const { vit, agg } = getEffectiveStats(state)
+  let base = state.baseMaxHp + (state.level - 1) * 18 + (vit - 1) * 18 + agg.hp
+  base *= 1 + agg.maxHpPct
+  if (state.foodBuffTime > 0 && state.foodBuffType === 'hp') base *= 1.2
+  return Math.max(60, Math.round(base))
 }
 
 export function getPlayerAtk(state: GameState): number {
-  const wAtk = state.equipment.weapon
-    ? sumEquipStat(state, 'baseAtk')
-    : 10 + sumEquipStat(state, 'baseAtk')
-  return Math.round(wAtk + (state.stats.str - 1) * 4 + (state.level - 1) * 2)
+  const { str, agi, int, agg } = getEffectiveStats(state)
+  const wAtk = state.equipment.weapon ? agg.atk : 8 + agg.atk
+  const statAtk = calcPrimaryStatAtk(state.classId, state.equipment.weapon, {
+    str,
+    agi,
+    int,
+    vit: state.stats.vit ?? 10,
+    luk: state.stats.luk,
+  })
+  let total = wAtk + statAtk + (state.level - 1) * 1.6
+  let mult = 1 + agg.atkPct
+
+  // Barbarian passive: up to +35% ATK as HP drops
+  if (state.classId === 'barbarian') {
+    const missingRatio = Math.max(0, 1 - state.hp / Math.max(1, state.maxHp))
+    mult += missingRatio * 0.35
+  }
+  if (state.warCryTime > 0) mult += 0.2
+  if (state.foodBuffTime > 0 && state.foodBuffType === 'atk') mult += 0.15
+  if (state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy') mult += 0.22
+
+  return Math.max(8, Math.round(total * mult))
 }
 
 export function getPlayerDef(state: GameState): number {
-  return Math.round(
-    (state.baseDef || 3) + sumEquipStat(state, 'baseDef') + Math.floor((state.level - 1) * 0.5),
-  )
+  const { vit, agg } = getEffectiveStats(state)
+  let total = (state.baseDef || 5) + (vit - 1) * 1.2 + agg.def + Math.floor((state.level - 1) * 0.8)
+  let mult = 1 + agg.defPct
+  if (state.shrineBuffTime > 0 && state.shrineBuffType === 'aegis') mult += 0.3
+  return Math.max(1, Math.round(total * mult))
 }
 
 export function getPlayerCrit(state: GameState): number {
-  const equipCrit = sumEquipStat(state, 'baseCrit')
-  const base = state.equipment.weapon ? 0 : 0.05
-  return Math.min(0.8, base + equipCrit + (state.stats.luk - 1) * 0.025)
+  const { luk, agg } = getEffectiveStats(state)
+  const base = 0.05
+  return Math.min(0.8, base + agg.crit + (luk - 1) * 0.012)
+}
+
+export function getPlayerCritDmg(state: GameState): number {
+  const { luk, agg } = getEffectiveStats(state)
+  return 1.65 + (luk - 1) * 0.008 + agg.critDmgPct
 }
 
 export function getPlayerSpeed(state: GameState): number {
-  // Run baseline; walk uses a lower mult in the move loop
-  const base = Math.max(
-    10.5,
-    12.4 + (state.stats.agi - 1) * 0.55 + sumEquipStat(state, 'baseSpd') * 0.2,
-  )
-  return state.restBuffTime > 0 ? base * 1.1 : base
+  const { agi, agg } = getEffectiveStats(state)
+  let base = Math.max(10.0, 11.4 + (agi * 4.5) / (agi + 50) + agg.spd * 0.14)
+  base *= 1 + agg.moveSpdPct
+  if (state.restBuffTime > 0) base *= 1.1
+  if (state.stealthTime > 0) base *= 1.4
+  if (state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy') base *= 1.15
+  return base
+}
+
+export function getPlayerAps(state: GameState): number {
+  const { agi, agg } = getEffectiveStats(state)
+  const frenzy = state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy' ? 0.2 : 0
+  return calcAttackSpeed(state.equipment.weapon, agi, agg.aspdPct + frenzy)
 }
 
 export function computePlayerStats(state: GameState): ComputedStats {
+  const { int, agg } = getEffectiveStats(state)
+  const kit = CLASS_KITS[state.classId]
+  const maxResource = kit.resourceType === 'mana' ? Math.round(100 + int * 4) : 100
+  const baseRegen = kit.resourceType === 'energy' ? 18 : kit.resourceType === 'mana' ? 6 + int * 0.25 : 0
+  const resourceRegen = baseRegen * (1 + agg.manaRegenPct)
+  const cdr = Math.min(0.45, agg.cdrPct + (int * 0.22) / (int + 80))
+
+  let lifeLeech = agg.lifeLeechPct
+  if (state.classId === 'barbarian') {
+    const missingRatio = Math.max(0, 1 - state.hp / Math.max(1, state.maxHp))
+    lifeLeech += missingRatio * 0.12
+  }
+
+  const magicFind =
+    agg.magicFindPct +
+    (state.masteryLevel || 0) * 0.01 +
+    (state.shrineBuffTime > 0 && state.shrineBuffType === 'fortune' ? 0.35 : 0)
+
   return {
     atk: getPlayerAtk(state),
     def: getPlayerDef(state),
     maxHp: getPlayerMaxHp(state),
     crit: getPlayerCrit(state),
+    critDmg: getPlayerCritDmg(state),
     spd: getPlayerSpeed(state),
+    aps: getPlayerAps(state),
+    armorPen: Math.min(0.85, agg.armorPenPct),
+    lifeLeech,
+    bossDmg: agg.bossDmgPct,
+    magicFind,
+    cdr,
+    maxResource,
+    resourceRegen,
+    hasWeaponMastery: hasClassWeaponMastery(state.classId, state.equipment.weapon),
+    activeSetBonuses: agg.activeSetBonuses,
   }
 }
 
@@ -74,11 +325,12 @@ export function extractItemStats(item: ItemInstance | null | undefined): Extract
     return { atk: 0, def: 0, maxHp: 0, crit: 0, spd: 0, multishot: 0, heal: 0 }
   }
   const plus = Number(item.plus) || 0
+  const qual = (item.quality ?? 100) / 100
   const baseAtk = Number(item.baseAtk || 0)
-  const atk = baseAtk + (baseAtk > 0 ? plus * 6 : 0)
+  const atk = Math.round((baseAtk + (baseAtk > 0 ? plus * 5 : 0)) * qual)
   const baseDef = Number(item.baseDef || 0)
-  const def = baseDef + (baseDef > 0 && baseAtk === 0 ? plus * 2 : 0)
-  const maxHp = Number(item.baseHp || 0)
+  const def = Math.round((baseDef + (baseDef > 0 && baseAtk === 0 ? plus * 3 : 0)) * qual)
+  const maxHp = Math.round(Number(item.baseHp || 0) * qual)
   const rawCrit = Number(item.baseCrit || 0)
   const critPct = rawCrit > 0 && rawCrit <= 1 ? Math.round(rawCrit * 100) : Math.round(rawCrit)
   const spd = Number(item.baseSpd || 0)
@@ -89,17 +341,18 @@ export function extractItemStats(item: ItemInstance | null | undefined): Extract
 
 export function formatItemSpecLine(it: ItemInstance | null | undefined): string {
   if (!it) return ''
+  const s = extractItemStats(it)
   const parts: string[] = []
-  if (it.baseAtk) parts.push(`ATK ${it.baseAtk + (it.plus || 0) * 6}`)
-  if (it.baseDef) parts.push(`DEF ${it.baseDef + (it.plus || 0) * 2}`)
-  if (it.baseHp) parts.push(`HP +${it.baseHp}`)
-  if (it.baseCrit) {
-    const pct = it.baseCrit > 1 ? Math.round(it.baseCrit) : Math.round(it.baseCrit * 100)
-    parts.push(`CRIT +${pct}%`)
-  }
-  if (it.baseSpd) parts.push(`SPD +${it.baseSpd}`)
-  if (it.multishot > 1) parts.push(`Multi ×${it.multishot}`)
-  if (it.healAmount) parts.push(`Heal +${it.healAmount} HP`)
+  if (s.atk) parts.push(`ATK ${s.atk}`)
+  if (s.def) parts.push(`DEF ${s.def}`)
+  if (s.maxHp) parts.push(`HP +${s.maxHp}`)
+  if (s.crit) parts.push(`CRIT +${s.crit}%`)
+  if (s.spd) parts.push(`SPD +${s.spd}`)
+  if (s.multishot > 1) parts.push(`Multi ×${s.multishot}`)
+  if (s.heal) parts.push(`Heal +${s.heal} HP`)
+  if (it.quality && it.quality !== 100) parts.push(`Q${it.quality}%`)
+  if (it.sockets) parts.push(`Sockets ${it.socketedCards?.length || 0}/${it.sockets}`)
+  if (it.durability !== undefined && it.durability < 100) parts.push(`Dur ${it.durability}%`)
   if (it.w && it.h) parts.push(`Grid ${it.w}×${it.h}`)
   return parts.join(' · ') || it.desc || ''
 }
