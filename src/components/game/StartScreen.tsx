@@ -176,8 +176,8 @@ export function StartScreen({
   ]
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col items-center justify-between py-4 sm:py-6 px-3 sm:px-6 overflow-y-auto bg-gradient-to-b from-[#0d1424]/70 via-[#15203b]/45 to-[#0d1424]/82">
-      <div className="text-center space-y-1 max-w-3xl pt-9 sm:pt-7">
+    <div className="fixed inset-0 z-30 flex flex-col items-center justify-between py-3 sm:py-4 px-3 sm:px-6 overflow-y-auto bg-gradient-to-b from-[#0d1424]/70 via-[#15203b]/45 to-[#0d1424]/82">
+      <div className="text-center space-y-1 max-w-3xl pt-9 sm:pt-7 shrink-0">
         <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#161820] bg-gradient-to-r from-[#ff9f0a] via-[#ffd624] to-[#ff9f0a] px-3.5 py-0.5 shadow-[0_2px_0_#161820]">
           <Sparkles className="h-3.5 w-3.5 text-white drop-shadow-[0_1px_0_#161820]" />
           <span className="font-display text-[10.5px] font-extrabold tracking-[0.22em] text-white uppercase stud-text-stroke-sm">
@@ -192,7 +192,7 @@ export function StartScreen({
         </p>
       </div>
 
-      <div className="w-[96vw] max-w-7xl my-3 rpg-window fade-up flex flex-col overflow-hidden">
+      <div className="w-[96vw] max-w-7xl my-2 sm:my-3 rpg-window fade-up flex flex-col overflow-hidden shrink-0">
         <div
           className="stud-header-bar flex shrink-0 items-center justify-between px-5 py-3 overflow-hidden"
           style={{ background: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)' }}
@@ -221,7 +221,7 @@ export function StartScreen({
           </span>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 bg-[#2f3442]/95">
+        <div className="p-3 sm:p-4 space-y-3 bg-[#2f3442]/95">
           {/* 5 Distinct Class-Colored Character Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-3.5">
             {CLASS_ORDER.map((cid) => {
@@ -249,7 +249,7 @@ export function StartScreen({
                   }`}
                 >
                   <div
-                    className="relative w-full aspect-[3/3.9] min-h-[210px] sm:min-h-[245px] overflow-hidden"
+                    className="relative w-full h-[180px] sm:h-[205px] lg:h-[220px] overflow-hidden"
                     style={{ background: active ? theme.cardActiveBg : theme.cardBg }}
                   >
                     <div
@@ -560,7 +560,7 @@ export function StartScreen({
         </div>
       </div>
 
-      <div className="rpg-frame px-4 py-2 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[11px] text-[#cfd7e8] font-semibold">
+      <div className="rpg-frame shrink-0 px-4 py-1.5 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[11px] text-[#cfd7e8] font-semibold">
         <span className="inline-flex items-center gap-1">
           <kbd className="keycap">WASD</kbd> เดิน
         </span>
