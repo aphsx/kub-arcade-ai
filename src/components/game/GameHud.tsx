@@ -8,6 +8,8 @@ import {
   KeyRound,
   Map as MapIcon,
   Mountain,
+  ScrollText,
+  Shield,
   Sparkles,
   Target,
   Trees,
@@ -15,13 +17,24 @@ import {
   VolumeX,
   Warehouse,
 } from 'lucide-react'
-import type { RefObject } from 'react'
+import { type RefObject, useEffect, useRef } from 'react'
 import { shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { CLASSES } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { RARITY_STYLE } from '@/game/data/rarity'
+import type { PreviewHelpers } from '@/game/engine/GameEngine'
+import { CharacterPreview3D } from '@/game/rendering/characterPreview3D'
 import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
-import type { GameUISnapshot, ModalId, StatKey } from '@/game/types'
+import type { ClassId, GameUISnapshot, ModalId, StatKey } from '@/game/types'
+
+const CLASS_AVATAR_BG: Record<ClassId, string> = {
+  knight: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+  barbarian: 'linear-gradient(180deg, #ff8a24 0%, #d93800 100%)',
+  mage: 'linear-gradient(180deg, #b35cff 0%, #6818cc 100%)',
+  ranger: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
+  rogue: 'linear-gradient(180deg, #ff4785 0%, #c81058 100%)',
+}
 
 interface HudOnChainWallet {
   isOnActiveChain: boolean
@@ -34,6 +47,7 @@ interface HudOnChainWallet {
 
 interface GameHudProps {
   snapshot: GameUISnapshot
+  previewHelpers?: PreviewHelpers | null
   onChainWallet?: HudOnChainWallet
   minimapRef: RefObject<HTMLCanvasElement | null>
   coordsRef: RefObject<HTMLSpanElement | null>
@@ -50,6 +64,7 @@ interface GameHudProps {
 
 export function GameHud({
   snapshot,
+  previewHelpers,
   onChainWallet,
   minimapRef,
   coordsRef,
@@ -63,6 +78,61 @@ export function GameHud({
   onRecallHome,
   onVirtualKey,
 }: GameHudProps) {
+  const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
+
+  const equipKey = [
+    snapshot.equipment.head?.uid ?? '',
+    snapshot.equipment.body?.uid ?? '',
+    snapshot.equipment.cloak?.uid ?? '',
+    snapshot.equipment.weapon?.uid ?? '',
+    snapshot.equipment.offhand?.uid ?? '',
+  ].join('|')
+
+  useEffect(() => {
+    const cv = avatarCanvasRef.current
+    if (!snapshot.started || !snapshot.assetsReady || !previewHelpers || !cv) {
+      if (avatarPreviewRef.current) {
+        avatarPreviewRef.current.dispose()
+        avatarPreviewRef.current = null
+      }
+      return
+    }
+
+    const cls = CLASSES[snapshot.classId] || CLASSES.ranger
+    const prev = new CharacterPreview3D(cv, {
+      autoRotate: false,
+      bgAlpha: true,
+      cameraZ: 1.55,
+      cameraY: 1.62,
+      lookY: 1.5,
+      pedestal: false,
+    })
+    prev.setCharacter(
+      cls.modelKey,
+      snapshot.equipment,
+      previewHelpers.cloneChar,
+      previewHelpers.cloneWeaponModel,
+      previewHelpers.sharedRigAnimations,
+    )
+    prev.resize()
+    prev.start()
+    avatarPreviewRef.current = prev
+
+    return () => {
+      prev.dispose()
+      if (avatarPreviewRef.current === prev) avatarPreviewRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- equipment updates handled by effect below
+  }, [snapshot.started, snapshot.assetsReady, snapshot.classId, previewHelpers])
+
+  useEffect(() => {
+    const prev = avatarPreviewRef.current
+    if (!prev || !previewHelpers) return
+    prev.updateEquipment(snapshot.equipment, previewHelpers.cloneWeaponModel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by equipKey
+  }, [equipKey, previewHelpers])
+
   if (!snapshot.started) return null
 
   const hpPct = Math.max(0, Math.min(100, (snapshot.hp / Math.max(1, snapshot.maxHp)) * 100))
@@ -87,42 +157,64 @@ export function GameHud({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
-      {/* TOP-LEFT: Hero Crest, Vitals & Quest Objective */}
-      <div className="pointer-events-auto absolute top-3.5 left-3.5 flex flex-col gap-3 w-[238px] sm:w-[258px]">
-        {/* Hero Vitals Plate */}
-        <div className="rpg-frame px-3 py-2.5 flex items-center gap-2.5">
-          <div className="relative shrink-0 w-10 h-10 rounded-full border-2 border-[#b89862] bg-gradient-to-b from-[#2b2319] to-[#120f0c] flex flex-col items-center justify-center shadow-inner">
-            <span className="text-[7px] uppercase tracking-widest text-[#a69375] leading-none">
-              LV
+      {/* TOP-LEFT: Hero Profile, Vitals & Stud Quest Card */}
+      <div className="pointer-events-auto absolute top-3.5 left-3.5 flex flex-col gap-2 w-[264px] sm:w-[292px]">
+        {/* Hero Profile + Vitals Plate */}
+        <div className="rpg-frame p-2.5 flex items-center gap-2.5">
+          {/* Live 3D Character Head Portrait -> Opens Inventory [I] */}
+          <button
+            type="button"
+            onClick={() => onOpenModal('inventory')}
+            title="เปิดหน้าต่างตัวละคร & กระเป๋า [I]"
+            className="stud-card relative w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer hover:brightness-110 active:translate-y-[1px] transition"
+            style={{
+              background: CLASS_AVATAR_BG[snapshot.classId] || CLASS_AVATAR_BG.ranger,
+            }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/35" />
+            {previewHelpers && snapshot.assetsReady ? (
+              <canvas
+                ref={avatarCanvasRef}
+                className="relative z-10 w-full h-full block pointer-events-none"
+              />
+            ) : (
+              <Shield className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
+            )}
+            <span className="absolute -bottom-0.5 -right-0.5 z-20 font-mono-code text-[9.5px] font-black px-1.5 py-0.5 rounded-tl-[6px] bg-[#ffd624] border-t-2 border-l-2 border-[#161820] text-white stud-text-stroke-sm leading-none">
+              LV{snapshot.level}
             </span>
-            <span className="font-display text-sm font-extrabold text-[#f2d69b] leading-none mt-0.5">
-              {snapshot.level}
-            </span>
-          </div>
+          </button>
 
+          {/* Name, Class & Bars */}
           <div className="flex-1 min-w-0 space-y-1.5">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-bold tracking-wide text-[#f2eadc] truncate">
+              <span className="font-display text-[13px] font-extrabold tracking-wide text-white stud-text-stroke-sm truncate leading-none">
                 {snapshot.playerName}
               </span>
-              <span className="font-mono-code text-[10px] font-semibold text-[#e5c9c5] shrink-0">
-                {Math.ceil(snapshot.hp)} / {snapshot.maxHp}
+              <span className="font-display text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] bg-[#1e222d] border border-[#161820] text-[#cfd7e8] shrink-0 leading-none">
+                {CLASSES[snapshot.classId]?.name || snapshot.classId}
               </span>
             </div>
-            <div className="rpg-bar-track h-2.5 w-full">
+
+            <div className="rpg-bar-track relative h-4 w-full">
               <div
                 className="rpg-bar-hp h-full transition-all duration-150"
                 style={{ width: `${hpPct}%` }}
               />
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono-code text-[9.5px] font-extrabold stud-text-stroke-sm leading-none">
+                {Math.ceil(snapshot.hp)} / {snapshot.maxHp}
+              </span>
             </div>
+
             <div className="flex items-center gap-1.5">
-              <div className="rpg-bar-track h-1 flex-1">
+              <div className="rpg-bar-track h-2 flex-1">
                 <div
                   className="rpg-bar-xp h-full transition-all duration-200"
                   style={{ width: `${xpPct}%` }}
                 />
               </div>
-              <span className="font-mono-code text-[9px] text-[#9e9384]">
+              <span className="font-mono-code text-[9.5px] font-bold text-[#aeb8cc] shrink-0 leading-none">
                 {snapshot.xp}/{snapshot.xpNext}
               </span>
             </div>
@@ -131,12 +223,16 @@ export function GameHud({
 
         {/* Well-Rested Home Buff Pill */}
         {snapshot.restBuffTime > 0 && (
-          <div className="rpg-frame px-2.5 py-1 flex items-center justify-between text-[10px] border-emerald-500/50">
-            <span className="flex items-center gap-1 font-bold text-[#7ee2b4]">
-              <Sparkles className="h-3 w-3" />
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #16a34a 0%, #0d6e31 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Sparkles className="h-3 w-3 text-[#ffd624]" />
               Well-Rested (+15% XP · +10% SPD)
             </span>
-            <span className="font-mono-code font-bold text-[#f2d69b]">
+            <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
               {Math.floor(snapshot.restBuffTime / 60)}:
               {String(Math.ceil(snapshot.restBuffTime % 60)).padStart(2, '0')}
             </span>
@@ -145,34 +241,34 @@ export function GameHud({
 
         {/* Stat Point Allocation Strip */}
         {snapshot.statPts > 0 && (
-          <div className="rpg-frame event-glow px-2.5 py-2 space-y-1.5">
+          <div className="rpg-frame event-glow p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-[10px]">
-              <span className="font-display tracking-wider text-[#e7c986] font-bold uppercase">
+              <span className="font-display tracking-wider text-[#ffd624] font-extrabold uppercase stud-text-stroke-sm">
                 Attribute Points
               </span>
-              <span className="font-mono-code text-[#f3dfb1] font-bold">
-                {snapshot.statPts} pts
+              <span className="font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#ffd624] border border-[#161820] text-white stud-text-stroke-sm leading-none">
+                +{snapshot.statPts} pts
               </span>
             </div>
             <div className="grid grid-cols-3 gap-1.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => onAllocateStat('str')}
-                className="rpg-btn-iron py-1 font-mono-code font-bold text-[#e5989b]"
+                className="stud-btn stud-btn-pink py-1 font-mono-code font-extrabold stud-text-stroke-sm"
               >
                 +STR
               </button>
               <button
                 type="button"
                 onClick={() => onAllocateStat('agi')}
-                className="rpg-btn-iron py-1 font-mono-code font-bold text-[#8fd1a6]"
+                className="stud-btn stud-btn-green py-1 font-mono-code font-extrabold stud-text-stroke-sm"
               >
                 +AGI
               </button>
               <button
                 type="button"
                 onClick={() => onAllocateStat('luk')}
-                className="rpg-btn-iron py-1 font-mono-code font-bold text-[#e7c986]"
+                className="stud-btn stud-btn-gold py-1 font-mono-code font-extrabold stud-text-stroke-sm"
               >
                 +LUK
               </button>
@@ -180,48 +276,69 @@ export function GameHud({
           </div>
         )}
 
-        {/* Minimalist Diegetic Quest Objective */}
-        <div className="pl-2.5 border-l-2 border-[#b89862]/80 bg-gradient-to-r from-[#12100e]/80 via-[#12100e]/50 to-transparent py-1.5 pr-2.5 space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[9.5px] font-display uppercase tracking-[0.14em] text-[#cfa969] font-bold">
-              Active Quest
+        {/* Stud UI Active Quest Card */}
+        <div className="rpg-frame overflow-hidden">
+          <div
+            className="stud-header-bar px-2.5 py-1.5 flex items-center justify-between overflow-hidden"
+            style={{
+              background: questClaimable
+                ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
+                : 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+            }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <span className="relative z-10 inline-flex items-center gap-1.5 text-[10px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm">
+              <ScrollText className="h-3 w-3 shrink-0" />
+              <span>{questClaimable ? 'Quest Ready!' : 'Active Quest'}</span>
             </span>
             <button
               type="button"
               onClick={() => onOpenModal('atlas')}
-              className="text-[9.5px] font-mono-code text-[#a89b86] hover:text-[#f2d69b] transition cursor-pointer"
+              className="relative z-10 keycap hover:brightness-125 transition cursor-pointer"
+              title="เปิดแผนที่ & เควส [Q]"
             >
-              Journal [Q]
+              Q
             </button>
           </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="text-[11.5px] font-semibold text-[#f5efe4] leading-snug drop-shadow">
-              {activeQuest ? activeQuest.title : 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ'}
+
+          <div className="p-2.5 space-y-1.5 bg-[#232834]/95">
+            <div className="flex items-start justify-between gap-2">
+              <div className="text-[11.5px] font-bold text-white leading-snug stud-text-stroke-sm">
+                {activeQuest ? activeQuest.title : 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ'}
+              </div>
+              <span className="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624] shrink-0 leading-none">
+                {activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'}
+              </span>
             </div>
-            <span className="font-mono-code text-[10.5px] font-bold text-[#e7c986] shrink-0">
-              {activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'}
-            </span>
+
+            <div className="rpg-bar-track h-2 w-full">
+              <div
+                className="h-full transition-all duration-200"
+                style={{
+                  width: `${questPct}%`,
+                  background: questClaimable
+                    ? 'linear-gradient(180deg, #3be826 0%, #1db510 100%)'
+                    : 'linear-gradient(180deg, #ffe033 0%, #eb9e00 100%)',
+                }}
+              />
+            </div>
+
+            <div className="text-[10px] font-semibold text-[#aeb8cc]">
+              {activeQuest
+                ? `รางวัล: ${rewardParts.join(' · ')}`
+                : 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB'}
+            </div>
+
+            {questClaimable && (
+              <button
+                type="button"
+                onClick={onClaimQuest}
+                className="stud-btn stud-btn-green w-full py-1.5 mt-0.5 text-[11px] font-extrabold tracking-wide stud-text-stroke-sm"
+              >
+                รับรางวัลเควส
+              </button>
+            )}
           </div>
-          <div className="h-[2px] w-full bg-black/70 overflow-hidden">
-            <div
-              className="h-full bg-[#cfa969] transition-all duration-200"
-              style={{ width: `${questPct}%` }}
-            />
-          </div>
-          <div className="text-[9.5px] text-[#a89b86]">
-            {activeQuest
-              ? `รางวัล: ${rewardParts.join(' · ')}`
-              : 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB'}
-          </div>
-          {questClaimable && (
-            <button
-              type="button"
-              onClick={onClaimQuest}
-              className="rpg-btn-brass w-full py-1 mt-1 text-[10.5px] font-extrabold tracking-wide"
-            >
-              รับรางวัลเควส
-            </button>
-          )}
         </div>
       </div>
 

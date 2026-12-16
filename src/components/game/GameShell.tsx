@@ -160,6 +160,7 @@ export function GameShell() {
 
           <GameHud
             snapshot={snapshot}
+            previewHelpers={previewHelpers}
             onChainWallet={{
               isOnActiveChain: kubWallet.isOnActiveChain,
               isMainnet: kubWallet.isMainnet,
