@@ -1,6 +1,6 @@
 'use client'
 
-import { getStudIconUrl, resolveItemIconUrl } from '@/game/assets/itemIconBaker'
+import { resolveItemIconUrl } from '@/game/assets/itemIconBaker'
 import type { ItemInstance } from '@/game/types'
 
 interface ItemIconProps {
@@ -19,7 +19,6 @@ export function ItemIcon({
   showBurst = false,
 }: ItemIconProps) {
   const url = resolveItemIconUrl(item)
-  const isNativeStudInk = Boolean(getStudIconUrl(item))
 
   if (url) {
     return (
@@ -37,14 +36,7 @@ export function ItemIcon({
           alt=""
           draggable={false}
           className={`relative z-10 ${imgClassName}`}
-          style={
-            isNativeStudInk
-              ? { filter: 'drop-shadow(0 3px 0 rgba(22,24,32,0.55))' }
-              : {
-                  filter:
-                    'drop-shadow(1.5px 0 0 #161820) drop-shadow(-1.5px 0 0 #161820) drop-shadow(0 1.5px 0 #161820) drop-shadow(0 -1.5px 0 #161820) drop-shadow(0 3px 0 rgba(22,24,32,0.55))',
-                }
-          }
+          style={{ filter: 'drop-shadow(0 3px 0 rgba(22,24,32,0.55))' }}
         />
       </span>
     )

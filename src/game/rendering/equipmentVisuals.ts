@@ -514,10 +514,12 @@ export function buildItemIconMesh(
         0.55,
         plus ? Math.min(0.25, plus * 0.05) : 0,
       )
-      if (modelKey === 'bow' || modelKey === 'shield') {
-        wObj.rotation.set(0, Math.PI / 2, 0)
+      if (modelKey === 'bow') {
+        wObj.rotation.set(0.18, Math.PI * 0.42, -Math.PI * 0.24)
+      } else if (modelKey === 'shield') {
+        wObj.rotation.set(-0.12, Math.PI * 0.35, -0.08)
       } else {
-        wObj.rotation.set(0, Math.PI * 0.15, 0)
+        wObj.rotation.set(0.12, Math.PI * 0.2, -Math.PI * 0.22)
       }
       const sc = item.weaponScale || 1
       wObj.scale.multiplyScalar(sc)

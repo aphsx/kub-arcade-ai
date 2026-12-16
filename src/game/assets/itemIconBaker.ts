@@ -7,46 +7,77 @@ import {
 } from '@/game/rendering/equipmentVisuals'
 import type { ItemInstance, ItemTemplate } from '@/game/types'
 
-const SIZE = 128
+const RENDER_SIZE = 256
+const OUT_SIZE = 160
+const INK_COLOR = '#161820'
+const OUTLINE_RADIUS = 5.5
 
 const iconCache: Record<string, string> = Object.create(null)
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
+let glCanvas: HTMLCanvasElement | null = null
+let readCanvas: HTMLCanvasElement | null = null
+let spriteCanvas: HTMLCanvasElement | null = null
+let maskCanvas: HTMLCanvasElement | null = null
+let outCanvas: HTMLCanvasElement | null = null
 
 function ensureRenderer(): boolean {
   if (renderer && scene && camera) return true
   if (typeof document === 'undefined') return false
 
-  const canvas = document.createElement('canvas')
-  canvas.width = SIZE
-  canvas.height = SIZE
+  glCanvas = document.createElement('canvas')
+  glCanvas.width = RENDER_SIZE
+  glCanvas.height = RENDER_SIZE
+
+  readCanvas = document.createElement('canvas')
+  readCanvas.width = RENDER_SIZE
+  readCanvas.height = RENDER_SIZE
+
+  spriteCanvas = document.createElement('canvas')
+  spriteCanvas.width = OUT_SIZE
+  spriteCanvas.height = OUT_SIZE
+
+  maskCanvas = document.createElement('canvas')
+  maskCanvas.width = OUT_SIZE
+  maskCanvas.height = OUT_SIZE
+
+  outCanvas = document.createElement('canvas')
+  outCanvas.width = OUT_SIZE
+  outCanvas.height = OUT_SIZE
 
   renderer = new THREE.WebGLRenderer({
-    canvas,
+    canvas: glCanvas,
     antialias: true,
     alpha: true,
     preserveDrawingBuffer: true,
     powerPreference: 'low-power',
   })
-  renderer.setSize(SIZE, SIZE, false)
+  renderer.setSize(RENDER_SIZE, RENDER_SIZE, false)
   renderer.setPixelRatio(1)
   renderer.setClearColor(0x000000, 0)
   renderer.outputColorSpace = THREE.SRGBColorSpace
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.22
 
   scene = new THREE.Scene()
-  camera = new THREE.PerspectiveCamera(32, 1, 0.05, 40)
+  camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40)
 
-  const lightKey = new THREE.DirectionalLight(0xfff0d8, 2.2)
-  lightKey.position.set(2.4, 3.2, 2.8)
+  // Bright, punchy cartoon studio lighting to match Stud-ink 2D icons
+  const lightKey = new THREE.DirectionalLight(0xffffff, 2.7)
+  lightKey.position.set(2.2, 3.6, 3.0)
   scene.add(lightKey)
 
-  const lightFill = new THREE.DirectionalLight(0xa8c4ff, 0.9)
-  lightFill.position.set(-2.2, 1.2, -1.4)
+  const lightFill = new THREE.DirectionalLight(0xc4dcff, 1.25)
+  lightFill.position.set(-2.4, 1.4, 1.6)
   scene.add(lightFill)
 
-  const lightRim = new THREE.AmbientLight(0xffe6c2, 1.1)
+  const lightRim = new THREE.DirectionalLight(0xfff1c2, 1.8)
+  lightRim.position.set(-1.5, 2.5, -2.5)
   scene.add(lightRim)
+
+  const lightAmb = new THREE.AmbientLight(0xffffff, 1.35)
+  scene.add(lightAmb)
 
   return true
 }
@@ -56,7 +87,7 @@ function frameObject(root: THREE.Object3D): void {
   root.updateMatrixWorld(true)
   const box = new THREE.Box3().setFromObject(root)
   if (box.isEmpty()) {
-    camera.position.set(0, 0.6, 2.4)
+    camera.position.set(0, 0.5, 2.0)
     camera.lookAt(0, 0.4, 0)
     return
   }
@@ -65,12 +96,109 @@ function frameObject(root: THREE.Object3D): void {
   box.getSize(size)
   box.getCenter(center)
   const maxDim = Math.max(size.x, size.y, size.z, 0.2)
-  const dist = maxDim * 2.15
-  camera.position.set(center.x + dist * 0.55, center.y + dist * 0.35, center.z + dist * 0.95)
+  const dist = maxDim * 1.65
+  camera.position.set(center.x + dist * 0.42, center.y + dist * 0.28, center.z + dist * 0.96)
   camera.near = Math.max(0.02, dist / 40)
   camera.far = dist * 12
   camera.updateProjectionMatrix()
   camera.lookAt(center)
+}
+
+/**
+ * Auto-crops the 3D render to its tight visible bounds, scales it up to fill ~82% of the tile,
+ * boosts saturation/contrast, and draws a bold #161820 cartoon ink outline + hard shadow
+ * so 3D items match the 2D Stud-ink icon style seamlessly.
+ */
+function stylizeBakedIcon(): string | null {
+  if (!glCanvas || !readCanvas || !spriteCanvas || !maskCanvas || !outCanvas) return null
+  const rCtx = readCanvas.getContext('2d', { willReadFrequently: true })
+  const sCtx = spriteCanvas.getContext('2d')
+  const mCtx = maskCanvas.getContext('2d')
+  const oCtx = outCanvas.getContext('2d')
+  if (!rCtx || !sCtx || !mCtx || !oCtx) return null
+
+  rCtx.clearRect(0, 0, RENDER_SIZE, RENDER_SIZE)
+  rCtx.drawImage(glCanvas, 0, 0)
+
+  const img = rCtx.getImageData(0, 0, RENDER_SIZE, RENDER_SIZE)
+  const data = img.data
+  let minX = RENDER_SIZE
+  let minY = RENDER_SIZE
+  let maxX = -1
+  let maxY = -1
+
+  for (let y = 0; y < RENDER_SIZE; y++) {
+    const rowOff = y * RENDER_SIZE * 4
+    for (let x = 0; x < RENDER_SIZE; x++) {
+      if (data[rowOff + x * 4 + 3] > 14) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null
+
+  const cropW = maxX - minX + 1
+  const cropH = maxY - minY + 1
+  // Leave comfortable room for the bold ink outline + bottom drop shadow
+  const pad = Math.ceil(OUTLINE_RADIUS + 8)
+  const avail = OUT_SIZE - pad * 2
+  const scale = Math.min(avail / cropW, avail / cropH)
+  const drawW = cropW * scale
+  const drawH = cropH * scale
+  const dx = (OUT_SIZE - drawW) * 0.5
+  const dy = (OUT_SIZE - drawH) * 0.5 - 1
+
+  // 1. Draw vivid, punchy cropped 3D sprite
+  sCtx.clearRect(0, 0, OUT_SIZE, OUT_SIZE)
+  sCtx.save()
+  sCtx.imageSmoothingEnabled = true
+  sCtx.imageSmoothingQuality = 'high'
+  sCtx.filter = 'saturate(1.38) contrast(1.16) brightness(1.08)'
+  sCtx.drawImage(readCanvas, minX, minY, cropW, cropH, dx, dy, drawW, drawH)
+  sCtx.restore()
+
+  // 2. Build solid dark ink silhouette mask
+  mCtx.clearRect(0, 0, OUT_SIZE, OUT_SIZE)
+  mCtx.globalCompositeOperation = 'source-over'
+  mCtx.drawImage(spriteCanvas, 0, 0)
+  mCtx.globalCompositeOperation = 'source-in'
+  mCtx.fillStyle = INK_COLOR
+  mCtx.fillRect(0, 0, OUT_SIZE, OUT_SIZE)
+  mCtx.globalCompositeOperation = 'source-over'
+
+  // 3. Composite: hard cartoon bottom shadow -> thick smooth ink outline -> vivid 3D sprite
+  oCtx.clearRect(0, 0, OUT_SIZE, OUT_SIZE)
+
+  // Hard offset shadow beneath the ink border
+  oCtx.save()
+  oCtx.globalAlpha = 0.65
+  oCtx.drawImage(maskCanvas, 0, OUTLINE_RADIUS + 3.5)
+  oCtx.restore()
+
+  // Two concentric rings of silhouette stamps create a smooth, solid cartoon ink stroke
+  const rings: Array<{ r: number; steps: number }> = [
+    { r: OUTLINE_RADIUS, steps: 20 },
+    { r: OUTLINE_RADIUS * 0.52, steps: 12 },
+  ]
+  for (const ring of rings) {
+    for (let i = 0; i < ring.steps; i++) {
+      const ang = (i / ring.steps) * Math.PI * 2
+      oCtx.drawImage(maskCanvas, Math.cos(ang) * ring.r, Math.sin(ang) * ring.r)
+    }
+  }
+
+  // Vivid 3D item on top
+  oCtx.drawImage(spriteCanvas, 0, 0)
+
+  try {
+    return outCanvas.toDataURL('image/png')
+  } catch {
+    return null
+  }
 }
 
 function bakeMesh(root: THREE.Object3D): string | null {
@@ -78,12 +206,7 @@ function bakeMesh(root: THREE.Object3D): string | null {
   scene.add(root)
   frameObject(root)
   renderer.render(scene, camera)
-  let url: string | null = null
-  try {
-    url = renderer.domElement.toDataURL('image/png')
-  } catch {
-    url = null
-  }
+  const url = stylizeBakedIcon()
   scene.remove(root)
   disposeObjectResources(root)
   return url

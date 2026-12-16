@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="goldOuter" x1="16" y1="6" x2="48" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe84d" />
+      <stop offset="55%" stop-color="#ffb800" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="goldInner" x1="20" y1="14" x2="44" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffd624" />
+      <stop offset="100%" stop-color="#eb8f00" />
+    </linearGradient>
+  </defs>
+  <!-- Drop shadow -->
+  <circle cx="32" cy="35" r="25" fill="#161820" />
+  <!-- Coin body -->
+  <circle cx="32" cy="31" r="25" fill="url(#goldOuter)" stroke="#161820" stroke-width="4" />
+  <!-- Top specular highlight -->
+  <path d="M16 20C20 13 26 10 34 10C41 10 47 13 50 19" stroke="#fff7b2" stroke-width="3" stroke-linecap="round" opacity="0.85" />
+  <!-- Inner stamped ring -->
+  <circle cx="32" cy="31" r="17" fill="url(#goldInner)" stroke="#9a5200" stroke-width="2.5" />
+  <!-- Bold G emblem -->
+  <path
+    d="M38.5 25.2C36.8 23.4 34.4 22.5 31.6 22.5C26.4 22.5 22.8 26.1 22.8 31C22.8 36 26.4 39.5 31.8 39.5C36.5 39.5 39.6 36.8 40 32.6H32.2"
+    stroke="#fff8cc"
+    stroke-width="4.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

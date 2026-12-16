@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  Coins,
   Crosshair,
   Gem,
   Hexagon,
@@ -399,7 +398,12 @@ export function GameHud({
         <div className="flex flex-col items-end gap-1.5 pt-0.5">
           <div className="rpg-frame px-2.5 py-1.5 flex items-center gap-2.5">
             <div className="flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
-              <Coins className="w-3.5 h-3.5 text-[#ffd624] drop-shadow-[0_1px_0_#161820]" />
+              <img
+                src="/stud-ui/icons_ink/gold_coin.svg"
+                alt="Gold"
+                draggable={false}
+                className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+              />
               <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
                 {snapshot.gold.toLocaleString()} G
               </span>
@@ -413,11 +417,12 @@ export function GameHud({
                   : 'Connect KUB Wallet to buy Farming Pass & trade on Market'
               }
             >
-              <span
-                className={`h-2 w-2 rounded-full border border-[#161820] ${
-                  onChainWallet?.isOnActiveChain
-                    ? 'bg-[#3be826] shadow-[0_0_6px_#3be826]'
-                    : 'bg-[#646e82]'
+              <img
+                src="/stud-ui/icons_ink/kub_coin.svg"
+                alt="KUB"
+                draggable={false}
+                className={`w-4 h-4 object-contain shrink-0 pointer-events-none ${
+                  onChainWallet?.isOnActiveChain ? '' : 'opacity-50 grayscale'
                 }`}
               />
               <span className="font-mono-code text-xs font-extrabold text-[#4ade80] stud-text-stroke-sm">

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="kubBg" x1="16" y1="6" x2="48" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3bf565" />
+      <stop offset="55%" stop-color="#02c05b" />
+      <stop offset="100%" stop-color="#00853a" />
+    </linearGradient>
+  </defs>
+  <!-- Drop shadow -->
+  <polygon points="32,8 55,21 55,47 32,60 9,47 9,21" fill="#161820" />
+  <!-- Hexagon body -->
+  <polygon
+    points="32,5 55,18 55,44 32,57 9,44 9,18"
+    fill="url(#kubBg)"
+    stroke="#161820"
+    stroke-width="4"
+    stroke-linejoin="round"
+  />
+  <!-- Top facet highlight -->
+  <polyline
+    points="14,19 32,9 50,19"
+    stroke="#a7ffba"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    opacity="0.8"
+  />
+  <!-- Stylized KUB 'K' emblem -->
+  <path
+    d="M23 20V42M40 20L27.5 31L40.5 42"
+    stroke="#ffffff"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
