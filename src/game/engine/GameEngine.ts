@@ -813,16 +813,20 @@ export class GameEngine {
     const rift = createAbyssalRift(tier, () => this.adapters.rng.nextFloat())
     this.state.activeRift = rift
     const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators)
-    // Teleport to Whispering Ruins / Rift Clearing and spawn scaled Rift pack
-    this.playerGroup.position.set(-42, 0, 18)
+    // Teleport to Whispering Ruins / Rift Clearing (height-safe) and spawn scaled Rift pack
+    const riftY = getWalkableHeight(-98, 56) + 0.05
+    this.playerGroup.position.set(-98, riftY, 56)
+    resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+      obstacleGrid: this.obstacleGrid,
+    })
     this.snapCamFollow()
     const types: EnemyType[] = ['goblin', 'moss_golem', 'stone_golem', 'void_wraith']
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2
-      const rx = -42 + Math.cos(ang) * 11
-      const rz = 18 + Math.sin(ang) * 11
+      const rx = -98 + Math.cos(ang) * 11
+      const rz = 56 + Math.sin(ang) * 11
       const t = types[Math.min(types.length - 1, Math.floor((rift.tier - 1) / 3) + (i % 2))]
-      const mob = this.spawnEnemy(t, rx, rz, -42, 18, true)
+      const mob = this.spawnEnemy(t, rx, rz, -98, 56, true)
       mob.isRift = true
       mob.maxHp = Math.round(mob.maxHp * mults.hpMult)
       mob.hp = mob.maxHp
@@ -1901,20 +1905,33 @@ export class GameEngine {
   }
 
   public teleportToZone(zoneId: number): void {
+    if (this.state.dying) return
     const z = ZONES[zoneId]
     if (!z) return
-    this.playerGroup.position.set(z.spawn.x, 0, z.spawn.z)
+    const y = getWalkableHeight(z.spawn.x, z.spawn.z) + 0.05
+    this.playerGroup.position.set(z.spawn.x, y, z.spawn.z)
+    resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+      obstacleGrid: this.obstacleGrid,
+    })
+    this.playerGroup.position.y =
+      getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+    this.playerKbX = 0
+    this.playerKbZ = 0
     this.snapCamFollow()
-    this.spawnParticles(z.spawn.x, 1.2, z.spawn.z, 0x38bdf8, 12)
+    this.spawnParticles(this.playerGroup.position.x, 1.2, this.playerGroup.position.z, 0x38bdf8, 12)
     this.audio.play('dash')
     this.pushFeed(`⚡ วาร์ปสู่ ${z.th}`, 'text-amber-200')
     this.emit()
   }
 
   public teleportToActiveEvent(): void {
-    if (this.state.activeEvent) {
-      this.teleportToZone(this.state.activeEvent.zoneId)
-    }
+    if (!this.state.activeEvent) return
+    // Real ARPG rule: World Events show on map/minimap — players travel there instead of free instant-warping
+    this.openModal('atlas')
+    this.pushFeed(
+      `🗺️ ดูตำแหน่งอุกกาบาต Mythril บนแผนที่ (${this.state.activeEvent.name}) แล้ววิ่งไปขุดได้เลย!`,
+      'text-sky-300',
+    )
   }
 
   public triggerDash(): void {
@@ -4157,12 +4174,14 @@ export class GameEngine {
 
   private triggerMythrilMeteorEvent(): void {
     if (this.state.activeEvent) return
+    // Open clearings on the 320x320 map (zero tree/river overlap)
     const spots = [
-      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 34, z: 28 },
-      { zoneId: 2, name: 'โบราณสถานตะวันตก', x: -32, z: 26 },
-      { zoneId: 3, name: 'เหมือง Ironcrag', x: 32, z: -28 },
+      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 66, z: 92 },
+      { zoneId: 2, name: 'โบราณสถานตะวันตก', x: -98, z: 56 },
+      { zoneId: 3, name: 'เหมือง Ironcrag', x: 76, z: -68 },
     ]
     const spot = spots[Math.floor(Math.random() * spots.length)]
+    const sy = getTerrainHeight(spot.x, spot.z)
 
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.9, 2.4, 48, 12, 1, true),
@@ -4173,7 +4192,7 @@ export class GameEngine {
         side: THREE.DoubleSide,
       }),
     )
-    beam.position.set(spot.x, 24, spot.z)
+    beam.position.set(spot.x, sy + 24, spot.z)
     this.scene.add(beam)
 
     const nodes = [
@@ -4183,11 +4202,11 @@ export class GameEngine {
     const chest = this.spawnTreasureChest(spot.x, spot.z, 110, true)
     this.spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z, true)
 
-    this.state.activeEvent = { ...spot, timeLeft: 45, beamMesh: beam, nodes, chest }
-    this.lastEventSec = 45
+    this.state.activeEvent = { ...spot, timeLeft: 90, beamMesh: beam, nodes, chest }
+    this.lastEventSec = 90
     this.pushFeed(
-      `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! รีบไปขุดแร่ ⛓️ Tradable!`,
-      'text-sky-300',
+      `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! เปิดแผนที่ [TAB] แล้วรีบวิ่งไปขุด!`,
+      'text-sky-300 font-semibold',
     )
     this.audio.play('boss')
     this.emit()
@@ -4207,7 +4226,7 @@ export class GameEngine {
       if (idx >= 0) this.treasureChests.splice(idx, 1)
     }
     this.state.activeEvent = null
-    this.state.eventTimer = 50
+    this.state.eventTimer = 120
     this.lastEventSec = -1
     this.emit()
   }

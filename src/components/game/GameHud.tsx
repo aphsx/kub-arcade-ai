@@ -552,12 +552,17 @@ export function GameHud({
         {snapshot.activeEvent && (
           <button
             type="button"
-            onClick={onTeleportEvent}
-            className="pointer-events-auto event-glow rpg-frame px-3 py-1 text-[10px] font-semibold text-[#d5ecfa] flex items-center gap-1.5 hover:brightness-110 transition cursor-pointer"
+            onClick={() => onOpenModal('atlas')}
+            title="คลิกเพื่อดูตำแหน่งอุกกาบาตบนแผนที่โลก (ต้องวิ่งไปเก็บเอง)"
+            className="pointer-events-auto event-glow rpg-frame px-3 py-1 text-[10.5px] font-display font-extrabold text-white stud-text-stroke-sm flex items-center gap-2 hover:brightness-110 transition cursor-pointer"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#7dd3fc] shrink-0" />
-            <span className="truncate">MYTHRIL METEOR ที่{snapshot.activeEvent.name}</span>
-            <span className="font-mono-code text-[#f2d69b] font-bold shrink-0">
+            <Sparkles className="h-3.5 w-3.5 text-[#38bdf8] shrink-0" />
+            <span className="truncate">MYTHRIL METEOR · {snapshot.activeEvent.name}</span>
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] bg-[#1e232e] border border-[#161820] font-mono-code text-[9.5px] text-[#7dd3fc] shrink-0">
+              <MapIcon className="h-2.5 w-2.5" />
+              แผนที่
+            </span>
+            <span className="font-mono-code text-[#ffd624] font-extrabold shrink-0">
               {Math.max(0, Math.ceil(snapshot.activeEvent.timeLeft))}s
             </span>
           </button>
