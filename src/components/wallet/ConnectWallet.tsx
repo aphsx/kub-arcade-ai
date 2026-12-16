@@ -70,11 +70,19 @@ export function ConnectWallet() {
 
   return (
     <>
-      {/* Compact Top-Center RPG Wallet Dock */}
+      {/* Compact Top-Center Stud Wallet Dock */}
       <div className="wallet-bar">
         {!wallet.isConnected ? (
           <>
-            <span className="ok">KUB Mainnet</span>
+            <span className="inline-flex items-center gap-1.5 ok">
+              <img
+                src="/stud-ui/icons_ink/kub_coin.svg"
+                alt="KUB"
+                draggable={false}
+                className="h-3.5 w-3.5 object-contain shrink-0 pointer-events-none"
+              />
+              <span>{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
+            </span>
             <button
               type="button"
               onClick={() => {
@@ -104,6 +112,7 @@ export function ConnectWallet() {
               onClick={() => wallet.disconnect()}
               title="Disconnect wallet"
               aria-label="Disconnect wallet"
+              className="wallet-logout-btn inline-flex items-center"
             >
               <LogOut className="h-3 w-3" />
             </button>
@@ -119,19 +128,36 @@ export function ConnectWallet() {
               title="Open KUB Chain Hub (Balances, Check-In, KUBLERX Swap)"
             >
               <span className="inline-flex items-center gap-1.5 ok">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] animate-pulse" />
-                <span>KUB Mainnet</span>
+                <span className="h-2 w-2 rounded-full border border-[#161820] bg-[#3be826] shadow-[0_0_6px_#3be826]" />
+                <span>{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
               </span>
-              <span className="text-[#b89862]/40">|</span>
+              <span className="h-3.5 w-[2px] bg-[#161820]" />
               <span className="addr">{wallet.shortAddress}</span>
-              <span className="text-[#b89862]/40 hidden sm:inline">|</span>
-              <span className="ok hidden sm:inline">
-                {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
+              <span className="h-3.5 w-[2px] bg-[#161820] hidden sm:inline-block" />
+              <span className="ok hidden sm:inline-flex items-center gap-1">
+                <img
+                  src="/stud-ui/icons_ink/kub_coin.svg"
+                  alt="KUB"
+                  draggable={false}
+                  className="h-3.5 w-3.5 object-contain shrink-0 pointer-events-none"
+                />
+                <span>
+                  {wallet.kubBalanceFormatted} {wallet.chain.nativeCurrency.symbol}
+                </span>
               </span>
               {wallet.isMainnet && (
-                <span className="font-mono-code text-[0.68rem] text-[#7dd3fc] hidden md:inline">
-                  {wallet.usdtBalanceFormatted} USDT
-                </span>
+                <>
+                  <span className="h-3.5 w-[2px] bg-[#161820] hidden md:inline-block" />
+                  <span className="font-mono-code text-[0.68rem] font-extrabold text-[#60a5fa] stud-text-stroke-sm hidden md:inline-flex items-center gap-1">
+                    <img
+                      src="/stud-ui/icons_ink/usdt_coin.svg"
+                      alt="USDT"
+                      draggable={false}
+                      className="h-3.5 w-3.5 object-contain shrink-0 pointer-events-none"
+                    />
+                    <span>{wallet.usdtBalanceFormatted} USDT</span>
+                  </span>
+                </>
               )}
             </button>
             <button
@@ -139,7 +165,7 @@ export function ConnectWallet() {
               onClick={() => wallet.disconnect()}
               title="Logout / เปลี่ยนกระเป๋า"
               aria-label="Logout wallet"
-              className="text-[#fca5a5] hover:text-white px-1.5 py-0.5 inline-flex items-center gap-1 text-[10px] font-semibold"
+              className="wallet-logout-btn inline-flex items-center gap-1"
             >
               <LogOut className="h-3 w-3" />
               <span className="hidden sm:inline">Logout</span>

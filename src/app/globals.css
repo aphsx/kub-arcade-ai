@@ -182,13 +182,36 @@ body {
 .wallet-bar .addr {
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 0.72rem;
-  color: #f2d69b;
+  font-weight: 800;
+  color: #ffd624;
+  text-shadow:
+    -1px -1px 0 #161820,
+     1px -1px 0 #161820,
+    -1px  1px 0 #161820,
+     1px  1px 0 #161820;
 }
 
 .wallet-bar .ok {
   font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
   font-size: 0.68rem;
-  color: #7ee2b4;
+  font-weight: 800;
+  color: #4ade80;
+  text-shadow:
+    -1px -1px 0 #161820,
+     1px -1px 0 #161820,
+    -1px  1px 0 #161820,
+     1px  1px 0 #161820;
+}
+
+.wallet-bar button.wallet-logout-btn {
+  background: linear-gradient(180deg, #ff335c 0%, #d4113b 100%);
+  border-color: #161820;
+  color: #ffffff;
+  text-shadow:
+    -1px -1px 0 #161820,
+     1px -1px 0 #161820,
+    -1px  1px 0 #161820,
+     1px  1px 0 #161820;
 }
 
 .wallet-bar .hint {
