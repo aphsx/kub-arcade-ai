@@ -79,8 +79,8 @@ export function AtlasModal({
       subtitle="คลิกที่หมุดดินแดนบนแผนที่เพื่อดูรายละเอียดหรือวาร์ปเดินทางทันที"
       icon={<Compass className="h-4 w-4 text-[#c084fc]" />}
       headerGradient="linear-gradient(180deg, #a64dff 0%, #6818cc 100%)"
-      maxWidthClass="max-w-4xl"
-      heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-5xl"
+      heightClass="h-[min(90vh,calc(100dvh-1.5rem))]"
     >
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
         {/* Left: Interactive World Map */}

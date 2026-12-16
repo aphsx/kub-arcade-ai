@@ -262,8 +262,8 @@ export function MarketModal({
       subtitle={subtitleText}
       icon={<Scale className="h-3.5 w-3.5 text-[#3df24c]" />}
       headerGradient="linear-gradient(180deg, #3df24c 0%, #12ab22 100%)"
-      maxWidthClass="max-w-2xl"
-      heightClass="h-[min(82vh,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-4xl"
+      heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
     >
       {/* Quick actions */}
       <div className="shrink-0 border-b-[3px] border-[#161820] bg-[#363c4a] px-3 py-2 space-y-2">
