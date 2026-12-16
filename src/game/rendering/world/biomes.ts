@@ -820,20 +820,20 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
     ctx.scene.add(flag)
   }
 
-  // 3) Riverside Watermill Vignette (44, -2) overlooking East river bend
+  // 3) Riverside Watermill Vignette (44, 5) perched cleanly on the south riverbank
   const wm = ctx.cloneAsset('watermill', 3.3)
   if (wm) {
-    wm.position.set(44, getTerrainHeight(44, -2) - 0.1, -2)
+    wm.position.set(44, getTerrainHeight(44, 5) + 0.15, 5)
     wm.rotation.y = -0.35
     ctx.scene.add(wm)
-    ctx.addObstacle(44, -2, 3.0)
+    ctx.addObstacle(44, 5, 3.0)
   }
   const millCart = ctx.cloneAsset('cart', 1.9)
   if (millCart) {
-    millCart.position.set(39.5, getTerrainHeight(39.5, 2.5), 2.5)
+    millCart.position.set(39.5, getTerrainHeight(39.5, 8.5), 8.5)
     millCart.rotation.y = 0.8
     ctx.scene.add(millCart)
-    ctx.addObstacle(39.5, 2.5, 1.3)
+    ctx.addObstacle(39.5, 8.5, 1.3)
   }
 
   // 4) Road verge dressing from East Gate into Deepwood

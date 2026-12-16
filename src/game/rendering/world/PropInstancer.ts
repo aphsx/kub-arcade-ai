@@ -228,14 +228,14 @@ export class PropInstancer {
   ): void {
     if (tufts.length === 0) return
 
-    // Crossed-quad grass blade geometry (2 intersecting vertical planes)
+    // Crossed-quad soft grass tuft geometry (natural height & width, never spiky black triangles)
     const positions = new Float32Array([
       // Quad A
-      -0.28, 0, 0, 0.28, 0, 0, 0.16, 0.58, 0,
-      -0.28, 0, 0, 0.16, 0.58, 0, -0.16, 0.58, 0,
+      -0.24, 0, 0, 0.24, 0, 0, 0.12, 0.38, 0,
+      -0.24, 0, 0, 0.12, 0.38, 0, -0.12, 0.38, 0,
       // Quad B (90 deg rotated)
-      0, 0, -0.28, 0, 0, 0.28, 0, 0.58, 0.16,
-      0, 0, -0.28, 0, 0.58, 0.16, 0, 0.58, -0.16,
+      0, 0, -0.24, 0, 0, 0.24, 0, 0.38, 0.12,
+      0, 0, -0.24, 0, 0.38, 0.12, 0, 0.38, -0.12,
     ])
     const normals = new Float32Array(positions.length)
     for (let i = 0; i < normals.length; i += 3) {
@@ -247,7 +247,8 @@ export class PropInstancer {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
     geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
 
-    const baseMat = new THREE.MeshLambertMaterial({
+    // Use MeshBasicMaterial so double-sided blades never turn pitch-black from back-face shading
+    const baseMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       side: THREE.DoubleSide,
     })

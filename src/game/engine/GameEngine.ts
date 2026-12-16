@@ -70,7 +70,12 @@ import { createSeededNoise, SCATTER_SEED } from '@/game/rendering/world/noise'
 import { PropInstancer } from '@/game/rendering/world/PropInstancer'
 import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
-import { getTerrainHeight, raymarchTerrain } from '@/game/world/Heightmap'
+import {
+  getTerrainHeight,
+  getWalkableHeight,
+  raymarchTerrain,
+  setHeightmapRiver,
+} from '@/game/world/Heightmap'
 import { AudioSynth } from '@/game/systems/audio'
 import {
   SHARED_MARKET_STORAGE_KEY,
@@ -282,6 +287,7 @@ export class GameEngine {
 
     const noiseForRiver = createSeededNoise(SCATTER_SEED)
     this.river = generateRiverPoints(noiseForRiver)
+    setHeightmapRiver(this.river)
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -4578,9 +4584,9 @@ export class GameEngine {
         this.playerKbZ = 0
       }
 
-      // Snap player Y cleanly above Heightmap terrain (+0.05 lift prevents feet clipping on slopes)
+      // Snap player Y cleanly to walkable terrain OR bridge deck (+0.05 lift prevents feet clipping)
       this.playerGroup.position.y =
-        getTerrainHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
 
       // Height-aware raymarching aim point (accurate on Zone 3/4/5 slopes)
       this.raycaster.setFromCamera(this.mouseNDC, this.camera)
@@ -4836,7 +4842,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z) + 0.05, e.z)
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
           const damp = Math.exp(-10 * dt)
           e.kbX *= damp
           e.kbZ *= damp
@@ -4859,7 +4865,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z) + 0.05, e.z)
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
           if (faceTarget && md > 0.05) {
             e.mesh.rotation.y = Math.atan2(mx, mz)
           }
