@@ -244,7 +244,7 @@ export function StartScreen({
                   className={`stud-card group flex flex-col overflow-hidden transition-all duration-150 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#2ca4ff] active:translate-y-0.5 active:brightness-95 ${
                     active
                       ? 'ring-[3px] ring-[#ffe600] -translate-y-1 brightness-110'
-                      : 'hover:-translate-y-1 hover:brightness-110 hover:ring-2 hover:ring-white/60'
+                      : 'hover:brightness-110 hover:ring-2 hover:ring-white/60'
                   }`}
                 >
                   <div
