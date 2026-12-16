@@ -4,6 +4,7 @@ import {
   BRIDGES,
   EXTRACTION_SHRINES,
   HOME_POS,
+  ROADS,
   SHRINES_OF_POWER,
   TOWN_CENTER,
   WORLD_HALF,
@@ -42,147 +43,282 @@ export function drawMinimap(
   if (!mctx) return
   const w = canvas.width
   const h = canvas.height
-  const toM = (val: number) => ((val + WORLD_HALF) / (WORLD_HALF * 2)) * w
+  const scale = w / (WORLD_HALF * 2)
+  const toM = (val: number) => (val + WORLD_HALF) * scale
+  const now = performance.now()
 
-  // Biome fills for 320x320 6-zone frontier
-  mctx.fillStyle = '#2a4d28' // Zone 1: Emerald Meadow & Southern Timberlands
+  // 1) Vibrant Stud-UI Biome Base Fills
+  mctx.fillStyle = '#3ca33d' // Zone 1: Emerald Meadow & Timberlands
   mctx.fillRect(0, 0, w, h)
-  mctx.fillStyle = '#1f4948' // Zone 2: Whispering Ruins
+
+  mctx.fillStyle = '#24857e' // Zone 2: Whispering Ruins
   mctx.fillRect(0, toM(-14), toM(-24), h - toM(-14))
-  mctx.fillStyle = '#404c59' // Zone 3: Ironcrag Highlands
+
+  mctx.fillStyle = '#5a6f87' // Zone 3: Ironcrag Highlands
   mctx.fillRect(toM(36), 0, w - toM(36), toM(-16))
-  mctx.fillStyle = '#422220' // Zone 4: Ashen Caldera
+
+  mctx.fillStyle = '#6b2c25' // Zone 4: Ashen Caldera
   mctx.fillRect(toM(-46), 0, toM(36) - toM(-46), toM(-12))
-  mctx.fillStyle = '#231438' // Zone 5: The Obsidian Frontier (Extraction)
+
+  mctx.fillStyle = '#3c1e66' // Zone 5: The Obsidian Frontier
   mctx.fillRect(0, 0, toM(-46), toM(-14))
 
-  // Lava pools in Zone 4
-  mctx.fillStyle = '#f97316'
-  mctx.beginPath()
-  mctx.arc(toM(-34), toM(-92), 3, 0, Math.PI * 2)
-  mctx.arc(toM(22), toM(-96), 3, 0, Math.PI * 2)
-  mctx.fill()
+  // Soft forest canopy texture blobs (Stud UI chunky organic feel)
+  const forestDots: Array<[number, number, number, string]> = [
+    [82, 118, 18, 'rgba(26, 94, 34, 0.55)'],
+    [125, 65, 22, 'rgba(26, 94, 34, 0.55)'],
+    [60, 42, 16, 'rgba(26, 94, 34, 0.5)'],
+    [-40, 128, 22, 'rgba(26, 94, 34, 0.55)'],
+    [45, 132, 20, 'rgba(26, 94, 34, 0.5)'],
+    [-112, 92, 20, 'rgba(18, 84, 78, 0.55)'],
+    [-68, 22, 18, 'rgba(18, 84, 78, 0.5)'],
+    [-122, -58, 18, 'rgba(34, 14, 62, 0.65)'],
+    [118, -42, 16, 'rgba(54, 70, 88, 0.55)'],
+  ]
+  for (const [fx, fz, fr, col] of forestDots) {
+    mctx.fillStyle = col
+    mctx.beginPath()
+    mctx.arc(toM(fx), toM(fz), fr * scale, 0, Math.PI * 2)
+    mctx.fill()
+  }
 
-  // Sunhaven Citadel Walls (centered at TOWN_CENTER)
+  // 2) Roads with chunky #161820 outline + warm dirt fill
+  for (const r of ROADS) {
+    mctx.save()
+    mctx.translate(toM(r.x), toM(r.z))
+    mctx.rotate(-r.rot)
+    const rw = Math.max(2.6, r.w * scale)
+    const rh = Math.max(2.6, r.h * scale)
+    mctx.fillStyle = 'rgba(22, 24, 32, 0.55)'
+    mctx.fillRect(-rw / 2 - 1, -rh / 2 - 1, rw + 2, rh + 2)
+    mctx.fillStyle = '#d9b982'
+    mctx.fillRect(-rw / 2, -rh / 2, rw, rh)
+    mctx.restore()
+  }
+
+  // 3) Lava Pools in Zone 4 (glowing orange + yellow core)
+  for (const [lx, lz] of [
+    [-34, -92],
+    [22, -96],
+  ]) {
+    mctx.fillStyle = '#161820'
+    mctx.beginPath()
+    mctx.arc(toM(lx), toM(lz), 5.2, 0, Math.PI * 2)
+    mctx.fill()
+    mctx.fillStyle = '#ff6a1a'
+    mctx.beginPath()
+    mctx.arc(toM(lx), toM(lz), 4, 0, Math.PI * 2)
+    mctx.fill()
+    mctx.fillStyle = '#ffd624'
+    mctx.beginPath()
+    mctx.arc(toM(lx), toM(lz), 1.8, 0, Math.PI * 2)
+    mctx.fill()
+  }
+
+  // 4) Whispering Ruins Temple Moat Ring
+  mctx.strokeStyle = '#38bdf8'
+  mctx.lineWidth = 2
+  mctx.beginPath()
+  mctx.arc(toM(-98), toM(56), 14 * scale, 0, Math.PI * 2)
+  mctx.stroke()
+
+  // 5) Winding River (chunky #161820 bank + vibrant #2ca4ff water + #7dd3fc center shine)
+  mctx.lineJoin = 'round'
+  mctx.lineCap = 'round'
+  const drawRiverPath = () => {
+    mctx.beginPath()
+    data.river.forEach((p, i) =>
+      i ? mctx.lineTo(toM(p.x), toM(p.z)) : mctx.moveTo(toM(p.x), toM(p.z)),
+    )
+    mctx.stroke()
+  }
+  mctx.strokeStyle = '#161820'
+  mctx.lineWidth = Math.max(5.5, 10 * scale)
+  drawRiverPath()
+  mctx.strokeStyle = '#2ca4ff'
+  mctx.lineWidth = Math.max(3.6, 7.5 * scale)
+  drawRiverPath()
+  mctx.strokeStyle = 'rgba(186, 230, 253, 0.55)'
+  mctx.lineWidth = Math.max(1.2, 2.2 * scale)
+  drawRiverPath()
+
+  // 6) 3 Authored Bridges (chunky #161820 border + plank/stone fill)
+  BRIDGES.forEach((b, idx) => {
+    mctx.save()
+    mctx.translate(toM(b.x), toM(b.z))
+    mctx.rotate(-b.rot)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(-4.5, -6, 9, 12)
+    mctx.fillStyle = idx === 0 ? '#a855f7' : b.style === 'stone' ? '#cbd5e1' : '#f59e0b'
+    mctx.fillRect(-3.2, -4.6, 6.4, 9.2)
+    mctx.restore()
+  })
+
+  // 7) Sunhaven Citadel Keep (Stud UI golden-stone fortress)
   const cx = toM(TOWN_CENTER.x - 24)
   const cy = toM(TOWN_CENTER.z - 24)
   const cw = toM(TOWN_CENTER.x + 24) - cx
   const ch = toM(TOWN_CENTER.z + 24) - cy
-  mctx.fillStyle = '#735e3e'
+  mctx.fillStyle = '#161820'
+  mctx.fillRect(cx - 2, cy - 2, cw + 4, ch + 4)
+  mctx.fillStyle = '#e0be7b'
   mctx.fillRect(cx, cy, cw, ch)
-  mctx.strokeStyle = '#c8aa74'
-  mctx.lineWidth = 1.5
-  mctx.strokeRect(cx, cy, cw, ch)
-
-  // Shrines of Power (Gold) & Zone 5 Extraction Shrines (Teal)
-  mctx.fillStyle = '#facc15'
-  for (const sh of SHRINES_OF_POWER) {
-    mctx.fillRect(toM(sh.x) - 1.5, toM(sh.z) - 1.5, 3, 3)
-  }
-  mctx.fillStyle = '#2dd4bf'
-  for (const ex of EXTRACTION_SHRINES) {
+  mctx.strokeStyle = '#fff3c4'
+  mctx.lineWidth = 1.2
+  mctx.strokeRect(cx + 1, cy + 1, cw - 2, ch - 2)
+  // Corner towers
+  mctx.fillStyle = '#161820'
+  for (const [tx, ty] of [
+    [cx, cy],
+    [cx + cw, cy],
+    [cx, cy + ch],
+    [cx + cw, cy + ch],
+  ]) {
     mctx.beginPath()
-    mctx.arc(toM(ex.x), toM(ex.z), 2.5, 0, Math.PI * 2)
+    mctx.arc(tx, ty, 2.6, 0, Math.PI * 2)
     mctx.fill()
   }
 
-  // Player Home / Storage Vault marker
-  mctx.fillStyle = '#fbbf24'
-  mctx.fillRect(toM(HOME_POS.x) - 2.5, toM(HOME_POS.z) - 2.5, 5, 5)
+  // Player Home marker (gold square with dark outline)
+  mctx.fillStyle = '#161820'
+  mctx.fillRect(toM(HOME_POS.x) - 3.5, toM(HOME_POS.z) - 3.5, 7, 7)
+  mctx.fillStyle = '#ffd624'
+  mctx.fillRect(toM(HOME_POS.x) - 2.3, toM(HOME_POS.z) - 2.3, 4.6, 4.6)
 
-  // River & Bridges
-  mctx.strokeStyle = '#2a6b8a'
-  mctx.lineWidth = (7 / (WORLD_HALF * 2)) * w
-  mctx.lineJoin = 'round'
-  mctx.lineCap = 'round'
-  mctx.beginPath()
-  data.river.forEach((p, i) =>
-    i ? mctx.lineTo(toM(p.x), toM(p.z)) : mctx.moveTo(toM(p.x), toM(p.z)),
-  )
-  mctx.stroke()
-  mctx.fillStyle = '#c9b18a'
-  BRIDGES.forEach((b) => mctx.fillRect(toM(b.x) - 3, toM(b.z) - 5, 6, 10))
+  // 8) Shrines of Power (Gold diamonds) & Extraction Shrines (Pulsing Teal Beacons)
+  for (const sh of SHRINES_OF_POWER) {
+    const sx = toM(sh.x)
+    const sy = toM(sh.z)
+    mctx.save()
+    mctx.translate(sx, sy)
+    mctx.rotate(Math.PI / 4)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(-3.2, -3.2, 6.4, 6.4)
+    mctx.fillStyle = '#ffd624'
+    mctx.fillRect(-2.1, -2.1, 4.2, 4.2)
+    mctx.restore()
+  }
+  const exPulse = 0.5 + 0.5 * Math.sin(now * 0.006)
+  for (const ex of EXTRACTION_SHRINES) {
+    const exX = toM(ex.x)
+    const exY = toM(ex.z)
+    mctx.strokeStyle = `rgba(45, 212, 191, ${0.4 + exPulse * 0.5})`
+    mctx.lineWidth = 1.6
+    mctx.beginPath()
+    mctx.arc(exX, exY, 4.2 + exPulse * 2.4, 0, Math.PI * 2)
+    mctx.stroke()
+    mctx.fillStyle = '#161820'
+    mctx.beginPath()
+    mctx.arc(exX, exY, 3.2, 0, Math.PI * 2)
+    mctx.fill()
+    mctx.fillStyle = '#2dd4bf'
+    mctx.beginPath()
+    mctx.arc(exX, exY, 2.2, 0, Math.PI * 2)
+    mctx.fill()
+  }
 
-  // Radar ring
-  mctx.strokeStyle = 'rgba(212, 180, 124, 0.14)'
-  mctx.lineWidth = 1
-  mctx.beginPath()
-  mctx.arc(w / 2, h / 2, w * 0.28, 0, Math.PI * 2)
-  mctx.stroke()
-
-  // Mythril & Rune nodes
+  // 9) Resource Nodes (Mythril / Rune / Astral Ore)
   data.resourceNodes.forEach((n) => {
     if (!n.alive) return
-    if (n.kind === 'mythril') {
-      mctx.fillStyle = '#60a5fa'
-      mctx.fillRect(toM(n.x) - 2, toM(n.z) - 2, 4, 4)
-    } else if (n.kind === 'rune') {
-      mctx.fillStyle = '#38bdf8'
-      mctx.fillRect(toM(n.x) - 1.5, toM(n.z) - 1.5, 3, 3)
+    if (n.kind === 'mythril' || n.kind === 'rune' || n.kind === 'astralOre') {
+      const nx = toM(n.x)
+      const ny = toM(n.z)
+      mctx.fillStyle = '#161820'
+      mctx.fillRect(nx - 2.3, ny - 2.3, 4.6, 4.6)
+      mctx.fillStyle =
+        n.kind === 'astralOre' ? '#e879f9' : n.kind === 'mythril' ? '#60a5fa' : '#38bdf8'
+      mctx.fillRect(nx - 1.5, ny - 1.5, 3, 3)
     }
   })
 
-  // Active Quest pulse
+  // 10) Active Quest & World Event Pulsing Beacons
   const activeQ = QUEST_CHAIN[data.questIndex]
   if (activeQ && ZONES[activeQ.zoneId]) {
     const qz = ZONES[activeQ.zoneId]
-    mctx.strokeStyle = 'rgba(231, 201, 134, 0.8)'
-    mctx.lineWidth = 1.5
+    mctx.strokeStyle = '#ffd624'
+    mctx.lineWidth = 2
     mctx.beginPath()
-    mctx.arc(
-      toM(qz.spawn.x),
-      toM(qz.spawn.z),
-      5 + Math.sin(performance.now() * 0.006) * 2,
-      0,
-      Math.PI * 2,
-    )
+    mctx.arc(toM(qz.spawn.x), toM(qz.spawn.z), 6 + Math.sin(now * 0.006) * 2.5, 0, Math.PI * 2)
     mctx.stroke()
   }
-
-  // World Event pulsing beacon
   if (data.activeEvent) {
-    mctx.strokeStyle = '#7dd3fc'
-    mctx.lineWidth = 2
+    mctx.strokeStyle = '#38bdf8'
+    mctx.lineWidth = 2.2
     mctx.beginPath()
     mctx.arc(
       toM(data.activeEvent.x),
       toM(data.activeEvent.z),
-      5 + Math.sin(performance.now() * 0.01) * 2.5,
+      6 + Math.sin(now * 0.01) * 3,
       0,
       Math.PI * 2,
     )
     mctx.stroke()
   }
 
-  // Enemies
+  // 11) Enemies (Chunky #161820 outlines; Bosses get gold halo)
   data.enemies.forEach((e) => {
     if (e.dead) return
-    mctx.fillStyle =
-      e.type === 'wyvern' ? '#fb7185' : e.type === 'chieftain' ? '#fb923c' : '#dc2626'
-    const sz = e.type === 'wyvern' ? 7.5 : 2.1
+    const ex = toM(e.x)
+    const ey = toM(e.z)
+    const isBoss = e.role === 'boss'
+    const r = e.type === 'wyvern' ? 5.5 : isBoss ? 4.2 : 2.3
+    if (isBoss) {
+      mctx.strokeStyle = '#ffd624'
+      mctx.lineWidth = 1.6
+      mctx.beginPath()
+      mctx.arc(ex, ey, r + 2, 0, Math.PI * 2)
+      mctx.stroke()
+    }
+    mctx.fillStyle = '#161820'
     mctx.beginPath()
-    mctx.arc(toM(e.x), toM(e.z), sz, 0, Math.PI * 2)
+    mctx.arc(ex, ey, r + 1.1, 0, Math.PI * 2)
+    mctx.fill()
+    mctx.fillStyle =
+      e.type === 'wyvern'
+        ? '#ff3b5c'
+        : isBoss
+          ? '#ffa629'
+          : e.type === 'void_wraith'
+            ? '#c084fc'
+            : '#ff4769'
+    mctx.beginPath()
+    mctx.arc(ex, ey, r, 0, Math.PI * 2)
     mctx.fill()
   })
 
-  // Player chevron
+  // 12) Player Chevron + Translucent View Cone
   const px = toM(data.playerX)
   const py = toM(data.playerZ)
   mctx.save()
   mctx.translate(px, py)
   mctx.rotate(Math.atan2(Math.sin(data.playerYaw), -Math.cos(data.playerYaw)))
-  mctx.fillStyle = '#ffffff'
-  mctx.strokeStyle = '#14110e'
-  mctx.lineWidth = 1.6
+  // Soft sight cone
+  mctx.fillStyle = 'rgba(255, 255, 255, 0.18)'
   mctx.beginPath()
-  mctx.moveTo(0, -5.5)
-  mctx.lineTo(4.2, 4.2)
-  mctx.lineTo(0, 2)
-  mctx.lineTo(-4.2, 4.2)
+  mctx.moveTo(0, 0)
+  mctx.arc(0, 0, 16, -Math.PI / 2 - 0.52, -Math.PI / 2 + 0.52)
+  mctx.closePath()
+  mctx.fill()
+  // Crisp white + gold Stud player arrow
+  mctx.fillStyle = '#ffffff'
+  mctx.strokeStyle = '#161820'
+  mctx.lineWidth = 2.2
+  mctx.beginPath()
+  mctx.moveTo(0, -7.5)
+  mctx.lineTo(5.2, 5.5)
+  mctx.lineTo(0, 2.5)
+  mctx.lineTo(-5.2, 5.5)
   mctx.closePath()
   mctx.fill()
   mctx.stroke()
   mctx.restore()
+
+  // Subtle top glossy arc inside circular radar
+  const sheen = mctx.createLinearGradient(0, 0, 0, h * 0.45)
+  sheen.addColorStop(0, 'rgba(255,255,255,0.16)')
+  sheen.addColorStop(1, 'rgba(255,255,255,0)')
+  mctx.fillStyle = sheen
+  mctx.fillRect(0, 0, w, h * 0.45)
 }
 
 export function drawWorldMapCanvas(

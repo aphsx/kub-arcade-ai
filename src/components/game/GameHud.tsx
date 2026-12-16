@@ -627,33 +627,46 @@ export function GameHud({
 
         {/* Circular Stud Minimap */}
         <div className="flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => onOpenModal('atlas')}
-            className="minimap-bezel cursor-pointer group"
-            title="คลิกเพื่อเปิดแผนที่โลก [Q]"
-            aria-label="Open Frontier World Map"
-          >
-            <span className="compass-tick top-[1px] left-1/2 -translate-x-1/2 text-[#ffd624]">N</span>
-            <span className="compass-tick bottom-[1px] left-1/2 -translate-x-1/2 opacity-80">S</span>
-            <span className="compass-tick left-[3px] top-1/2 -translate-y-1/2 opacity-80">W</span>
-            <span className="compass-tick right-[3px] top-1/2 -translate-y-1/2 opacity-80">E</span>
-            <div className="minimap-ring-inner">
-              <canvas ref={minimapRef} width={164} height={164} className="w-full h-full block" />
-              <div className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-white/10 group-hover:ring-[#2ca4ff]/70 transition" />
-            </div>
-          </button>
-          <div className="rpg-frame mt-1.5 z-10 px-2.5 py-0.5 min-w-[146px] flex items-center justify-center gap-1.5 text-[10px]">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => onOpenModal('atlas')}
+              className="minimap-bezel cursor-pointer group border-[3px] border-[#161820] shadow-[0_4px_0_#161820]"
+              title="คลิกเพื่อเปิดแผนที่โลก [TAB]"
+              aria-label="Open Frontier World Map"
+            >
+              <span className="compass-tick top-[1px] left-1/2 -translate-x-1/2 text-[#ffd624] stud-text-stroke-sm">
+                N
+              </span>
+              <span className="compass-tick bottom-[1px] left-1/2 -translate-x-1/2 opacity-85 stud-text-stroke-sm">
+                S
+              </span>
+              <span className="compass-tick left-[3px] top-1/2 -translate-y-1/2 opacity-85 stud-text-stroke-sm">
+                W
+              </span>
+              <span className="compass-tick right-[3px] top-1/2 -translate-y-1/2 opacity-85 stud-text-stroke-sm">
+                E
+              </span>
+              <div className="minimap-ring-inner border-2 border-[#161820]">
+                <canvas ref={minimapRef} width={220} height={220} className="w-full h-full block" />
+                <div className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-white/15 group-hover:ring-[#ffd624]/80 transition" />
+              </div>
+            </button>
+            <span className="keycap pointer-events-none absolute -bottom-0.5 right-1 z-20">
+              TAB
+            </span>
+          </div>
+          <div className="rpg-frame mt-2 z-10 px-2.5 py-1 min-w-[154px] flex items-center justify-center gap-1.5 text-[10px]">
             <span
-              className="w-2 h-2 rounded-full border border-[#161820] shrink-0"
+              className="w-2.5 h-2.5 rounded-full border-2 border-[#161820] shrink-0"
               style={{ backgroundColor: snapshot.currentZone.color }}
             />
-            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[96px]">
+            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[100px]">
               {snapshot.currentZone.name}
             </span>
-            <span className="h-3 w-[1.5px] bg-[#161820]" />
-            <span ref={coordsRef} className="font-mono-code font-bold text-[#ffd624]">
-              0, 42
+            <span className="h-3 w-[2px] bg-[#161820]" />
+            <span ref={coordsRef} className="font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              0, 74
             </span>
           </div>
         </div>
