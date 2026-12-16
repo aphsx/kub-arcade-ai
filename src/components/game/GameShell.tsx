@@ -11,6 +11,7 @@ import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
 import { StorageModal } from './modals/StorageModal'
+import { RewardOverlay } from './RewardOverlay'
 import { StartScreen } from './StartScreen'
 
 export function GameShell() {
@@ -321,6 +322,8 @@ export function GameShell() {
             onDepositGold={(amt) => engineRef.current?.depositVaultGold(amt)}
             onWithdrawGold={(amt) => engineRef.current?.withdrawVaultGold(amt)}
           />
+
+          <RewardOverlay />
         </>
       )}
     </>

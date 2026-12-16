@@ -1368,6 +1368,32 @@ export class GameEngine {
       `🎁 รับรางวัลเควส "${q.title}" (+${q.rewardGold} G, +${q.rewardXp} XP)`,
       'text-emerald-300 font-bold',
     )
+    if (typeof window !== 'undefined') {
+      const pills: Array<{ label: string; value: string; colorClass?: string; iconSrc?: string }> = [
+        { label: '', value: `+${q.rewardGold} G`, colorClass: 'text-[#ffd624]', iconSrc: '/stud-ui/icons_ink/gold_coin.svg' },
+        { label: 'XP', value: `+${q.rewardXp}`, colorClass: 'text-[#60a5fa]' },
+      ]
+      if (q.rewardKub) {
+        pills.push({ label: '', value: `+${q.rewardKub} KUB`, colorClass: 'text-[#4ade80]', iconSrc: '/stud-ui/icons_ink/kub_coin.svg' })
+      }
+      if (q.rewardSeal) {
+        pills.push({ label: 'Boss Seal', value: `+${q.rewardSeal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.png' })
+      }
+      window.dispatchEvent(
+        new CustomEvent('vr:reward-popup', {
+          detail: {
+            kind: 'quest',
+            badge: 'Quest Complete!',
+            title: q.title,
+            subtitle: 'ภารกิจสำเร็จ! รับรางวัลเรียบร้อยแล้ว',
+            rarity: q.rewardSeal ? 'rare' : 'uncommon',
+            fallbackIconSrc: '/stud-ui/icons_ink/trophy_ink.png',
+            pills,
+            buttonLabel: 'รับรางวัล!',
+          },
+        }),
+      )
+    }
     this.emit()
   }
 
@@ -1386,10 +1412,31 @@ export class GameEngine {
     this.refreshPlayerAppearance()
     this.advanceQuest('enhances', 1)
     this.audio.play('forge')
+    const newAtk = getPlayerAtk(this.state)
     this.pushFeed(
-      `ตีบวก ${w.name} เป็น +${w.plus} สำเร็จ (ATK ${getPlayerAtk(this.state)})`,
+      `ตีบวก ${w.name} เป็น +${w.plus} สำเร็จ (ATK ${newAtk})`,
       'text-[#f3d48c] font-semibold',
     )
+    if (typeof window !== 'undefined') {
+      const weaponItem = this.state.equipment.weapon
+      window.dispatchEvent(
+        new CustomEvent('vr:reward-popup', {
+          detail: {
+            kind: 'enhance',
+            badge: `Weapon Enhanced +${w.plus}!`,
+            title: `${w.name} +${w.plus}`,
+            subtitle: 'ตีบวกอาวุธสำเร็จ พลังโจมตีเพิ่มขึ้นแล้ว',
+            rarity: weaponItem?.rarity || 'rare',
+            item: weaponItem ? { ...weaponItem, plus: w.plus } : null,
+            pills: [
+              { label: 'ATK', value: String(newAtk), colorClass: 'text-[#ffd624]' },
+              { label: 'LEVEL', value: `+${w.plus}`, colorClass: 'text-[#4ade80]' },
+            ],
+            buttonLabel: 'เยี่ยมเลย!',
+          },
+        }),
+      )
+    }
     this.emit()
   }
 
@@ -1421,6 +1468,24 @@ export class GameEngine {
         'คราฟต์ Boss Summoning Seal สำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ',
         'text-[#fca5a5]',
       )
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('vr:reward-popup', {
+            detail: {
+              kind: 'craft',
+              badge: 'Forge Success!',
+              title: r.name,
+              subtitle: 'หลอมตราซัมมอนบอสสำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ',
+              rarity: r.rarity,
+              item: { templateId: 'mat_seal', matKey: 'seal', name: r.name, rarity: r.rarity, icon: '🔑' },
+              pills: [
+                { label: 'SEAL', value: `${this.state.mats.seal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.png' },
+              ],
+              buttonLabel: 'เก็บเข้ากระเป๋า!',
+            },
+          }),
+        )
+      }
     } else {
       const bonusAtk = Math.random() < 0.15 + this.state.stats.luk * 0.04 ? 5 : 0
       const tplMap: Record<string, string> = {
@@ -1450,6 +1515,29 @@ export class GameEngine {
             `หลอมสำเร็จ: ${item.name} (ATK ${item.baseAtk}) — สวมใส่หรือขายตลาด KUB [B] ได้เลย`,
             'text-[#7ee2b4] font-semibold',
           )
+          if (typeof window !== 'undefined') {
+            const pills: Array<{ label: string; value: string; colorClass?: string }> = [
+              { label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' },
+              { label: 'CRIT', value: `${Math.round(item.baseCrit * 100)}%`, colorClass: 'text-[#4ade80]' },
+            ]
+            if (item.multishot > 1) {
+              pills.push({ label: 'SHOTS', value: `×${item.multishot}`, colorClass: 'text-[#ff8aa1]' })
+            }
+            window.dispatchEvent(
+              new CustomEvent('vr:reward-popup', {
+                detail: {
+                  kind: 'craft',
+                  badge: bonusAtk ? 'Masterwork Forge!' : 'Forge Success!',
+                  title: item.name,
+                  subtitle: item.tradable ? 'หลอมสำเร็จ! สวมใส่หรือขายบนตลาด KUB ได้' : 'หลอมสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
+                  rarity: item.rarity,
+                  item,
+                  pills,
+                  buttonLabel: 'เก็บเข้ากระเป๋า!',
+                },
+              }),
+            )
+          }
         }
       }
     }

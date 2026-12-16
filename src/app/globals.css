@@ -731,6 +731,19 @@ dialog.rpg-dialog::backdrop {
   animation: fadeUp 0.16s ease-out forwards;
 }
 
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-slow {
+  animation: spinSlow 14s linear infinite;
+}
+
 @keyframes pulseBrass {
   0%,
   100% {

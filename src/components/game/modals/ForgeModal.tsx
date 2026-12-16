@@ -1,7 +1,9 @@
 'use client'
 
 import { ExternalLink, Hammer, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { emitRewardPopup } from '@/components/game/RewardOverlay'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
@@ -128,6 +130,25 @@ export function ForgeModal({
   onEnhance,
   onCraft,
 }: ForgeModalProps) {
+  const [forgingKey, setForgingKey] = useState<string | null>(null)
+  const forgeTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (forgeTimerRef.current !== null) window.clearTimeout(forgeTimerRef.current)
+    }
+  }, [])
+
+  const runWithForgeAnim = (key: string, fn: () => void) => {
+    if (forgingKey) return
+    setForgingKey(key)
+    forgeTimerRef.current = window.setTimeout(() => {
+      forgeTimerRef.current = null
+      setForgingKey(null)
+      fn()
+    }, 380)
+  }
+
   const w = snapshot.equipped
   const equippedItem = snapshot.equipment.weapon
   const equippedStyle = RARITY_STYLE[equippedItem?.rarity || 'common'] || RARITY_STYLE.common
@@ -201,11 +222,18 @@ export function ForgeModal({
               </div>
               <button
                 type="button"
-                disabled={!canEnhance}
-                onClick={onEnhance}
-                className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold tracking-wide stud-text-stroke-sm"
+                disabled={!canEnhance || Boolean(forgingKey)}
+                onClick={() => runWithForgeAnim('enhance', onEnhance)}
+                className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
               >
-                {maxEnhanced ? 'ตีบวกเต็มขั้น (+5)' : `ตีบวกอาวุธ (+${w.plus + 1})`}
+                <Hammer className={`h-3.5 w-3.5 ${forgingKey === 'enhance' ? 'animate-bounce' : ''}`} />
+                <span>
+                  {forgingKey === 'enhance'
+                    ? 'กำลังตีบวก…'
+                    : maxEnhanced
+                      ? 'ตีบวกเต็มขั้น (+5)'
+                      : `ตีบวกอาวุธ (+${w.plus + 1})`}
+                </span>
               </button>
             </div>
           </div>
@@ -415,13 +443,22 @@ export function ForgeModal({
                   <div className="flex sm:flex-col gap-1.5 shrink-0">
                     <button
                       type="button"
-                      disabled={!can}
-                      onClick={() => onCraft(r.id)}
-                      className={`stud-btn px-3.5 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm ${
+                      disabled={!can || Boolean(forgingKey)}
+                      onClick={() => runWithForgeAnim(r.id, () => onCraft(r.id))}
+                      className={`stud-btn px-3.5 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
                         can ? 'stud-btn-gold' : 'stud-btn-slate'
                       }`}
                     >
-                      {can ? 'หลอมไอเทม' : 'วัตถุดิบไม่พอ'}
+                      {forgingKey === r.id ? (
+                        <>
+                          <Hammer className="h-3.5 w-3.5 animate-bounce" />
+                          <span>กำลังตีเหล็ก…</span>
+                        </>
+                      ) : can ? (
+                        'หลอมไอเทม'
+                      ) : (
+                        'วัตถุดิบไม่พอ'
+                      )}
                     </button>
                     {r.tradable && onChainForge && (
                       <button
@@ -429,9 +466,31 @@ export function ForgeModal({
                         disabled={
                           !onChainForge.contractsReady ||
                           !onChainForge.isConnectedOnChain ||
-                          Boolean(onChainForge.busyLabel)
+                          Boolean(onChainForge.busyLabel) ||
+                          Boolean(forgingKey)
                         }
-                        onClick={() => void onChainForge.onForgeMintNft(r)}
+                        onClick={async () => {
+                          const rec = await onChainForge.onForgeMintNft(r)
+                          if (rec) {
+                            emitRewardPopup({
+                              kind: 'nft',
+                              badge: 'NFT Forged on KUB!',
+                              title: r.name,
+                              subtitle: 'สร้าง Relics NFT บน KUB Chain สำเร็จแล้ว',
+                              rarity: r.rarity,
+                              item: recipeToIconItem(r),
+                              pills: r.baseAtk
+                                ? [
+                                    { label: 'ATK', value: String(r.baseAtk), colorClass: 'text-[#ffd624]' },
+                                    ...(r.baseCrit
+                                      ? [{ label: 'CRIT', value: `${Math.round(r.baseCrit * 100)}%`, colorClass: 'text-[#4ade80]' }]
+                                      : []),
+                                  ]
+                                : undefined,
+                              buttonLabel: 'เยี่ยมเลย!',
+                            })
+                          }
+                        }}
                         className="stud-btn stud-btn-green px-3 py-1.5 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1"
                         title={
                           !onChainForge.contractsReady
