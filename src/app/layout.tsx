@@ -1,8 +1,15 @@
 import type { Metadata } from 'next'
-import { Cinzel, Inter, JetBrains_Mono, Noto_Sans_Thai } from 'next/font/google'
+import { Cinzel, Fredoka, Inter, JetBrains_Mono, Noto_Sans_Thai } from 'next/font/google'
 import type { ReactNode } from 'react'
 import { Web3Providers } from '@/providers/Web3Providers'
 import './globals.css'
+
+const fredoka = Fredoka({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-fredoka',
+  display: 'swap',
+})
 
 const cinzel = Cinzel({
   subsets: ['latin'],
@@ -45,7 +52,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="th"
-      className={`${cinzel.variable} ${inter.variable} ${jetbrainsMono.variable} ${notoSansThai.variable}`}
+      className={`${fredoka.variable} ${cinzel.variable} ${inter.variable} ${jetbrainsMono.variable} ${notoSansThai.variable}`}
     >
       <body>
         <Web3Providers>{children}</Web3Providers>

@@ -122,8 +122,42 @@ export function getBakedIconUrl(templateId?: string | null): string | null {
   return ITEM_TEMPLATES[templateId]?.iconUrl || null
 }
 
+const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
+  con_hp_potion: '/stud-ui/icons_ink/potion_ink.png',
+  con_mega_potion: '/stud-ui/icons_ink/potion_ink.png',
+  mat_wood: '/stud-ui/icons_ink/torch_ink.png',
+  mat_iron: '/stud-ui/icons_ink/gear_ink.png',
+  mat_rune: '/stud-ui/icons_ink/orb_ink.png',
+  mat_mythril: '/stud-ui/icons_ink/gem_ink.png',
+  mat_core: '/stud-ui/icons_ink/chest_ink.png',
+  acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.png',
+  acc_kub_signet: '/stud-ui/icons_ink/key_ink.png',
+  acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.png',
+}
+
+// gem_ink.png does not exist in icons_ink; map mat_mythril to gear_ink or orb_ink
+STUD_INK_ICON_BY_TEMPLATE.mat_mythril = '/stud-ui/icons_ink/orb_ink.png'
+
+export function getStudIconUrl(item: Partial<ItemInstance> | string | null | undefined): string | null {
+  if (!item) return null
+  const tplId = typeof item === 'string' ? item : item.templateId
+  if (tplId && STUD_INK_ICON_BY_TEMPLATE[tplId]) {
+    return STUD_INK_ICON_BY_TEMPLATE[tplId]
+  }
+  if (typeof item !== 'string') {
+    if (item.category === 'consumable') return '/stud-ui/icons_ink/potion_ink.png'
+    if (item.matKey === 'core') return '/stud-ui/icons_ink/chest_ink.png'
+    if (item.matKey === 'rune') return '/stud-ui/icons_ink/orb_ink.png'
+    if (item.matKey === 'iron') return '/stud-ui/icons_ink/gear_ink.png'
+    if (item.matKey === 'wood') return '/stud-ui/icons_ink/torch_ink.png'
+  }
+  return null
+}
+
 export function resolveItemIconUrl(item: Partial<ItemInstance> | string | null | undefined): string | null {
   if (!item) return null
+  const studUrl = getStudIconUrl(item)
+  if (studUrl) return studUrl
   if (typeof item === 'string') return getBakedIconUrl(item)
   if (item.iconUrl) return item.iconUrl
   return getBakedIconUrl(item.templateId)

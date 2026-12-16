@@ -260,7 +260,8 @@ export function MarketModal({
       onClose={onClose}
       title="ตลาด KUB"
       subtitle={subtitleText}
-      icon={<Scale className="h-3.5 w-3.5 text-[#52c997]" />}
+      icon={<Scale className="h-3.5 w-3.5 text-[#3df24c]" />}
+      headerGradient="linear-gradient(180deg, #3df24c 0%, #12ab22 100%)"
       maxWidthClass="max-w-2xl"
       heightClass="h-[min(82vh,calc(100dvh-1.5rem))]"
     >

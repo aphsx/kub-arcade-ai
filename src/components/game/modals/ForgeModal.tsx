@@ -63,7 +63,8 @@ export function ForgeModal({
       onClose={onClose}
       title="Sunhaven Blacksmith"
       subtitle="ตีบวกอาวุธด้วยวัตถุดิบ Soulbound หรือหลอมอาวุธ Tradable สำหรับตลาด KUB"
-      icon={<Hammer className="h-4 w-4 text-[#d8a263]" />}
+      icon={<Hammer className="h-4 w-4 text-[#ffa629]" />}
+      headerGradient="linear-gradient(180deg, #ffa629 0%, #e06200 100%)"
       maxWidthClass="max-w-4xl"
       heightClass="h-[min(86vh,calc(100dvh-1.5rem))]"
     >

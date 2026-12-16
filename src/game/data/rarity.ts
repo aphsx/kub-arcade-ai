@@ -6,6 +6,9 @@ export interface RarityStyleSpec {
   border: string
   text: string
   bg: string
+  studBg: string
+  studBadgeBg: string
+  isRainbow?: boolean
 }
 
 export const RARITY_ORDER: Record<Rarity, number> = {
@@ -19,38 +22,50 @@ export const RARITY_ORDER: Record<Rarity, number> = {
 export const RARITY_STYLE: Record<Rarity, RarityStyleSpec> = {
   common: {
     label: 'Common',
-    hex: '#a8a29e',
-    border: 'border-[#78716c]/55',
-    text: 'text-[#d6d3d1]',
-    bg: 'bg-[#1a1714]',
+    hex: '#1e90ff',
+    border: 'border-[#161820]',
+    text: 'text-white',
+    bg: 'bg-[#0b6be0]',
+    studBg: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+    studBadgeBg: '#0056bd',
   },
   uncommon: {
     label: 'Masterwork',
-    hex: '#4ade80',
-    border: 'border-[#4ade80]/55',
-    text: 'text-[#86efac]',
-    bg: 'bg-[#121e17]',
+    hex: '#2be33e',
+    border: 'border-[#161820]',
+    text: 'text-[#b8ffbf]',
+    bg: 'bg-[#12ad22]',
+    studBg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
+    studBadgeBg: '#0c8218',
   },
   rare: {
     label: 'Rare',
-    hex: '#38bdf8',
-    border: 'border-[#38bdf8]/55',
-    text: 'text-[#7dd3fc]',
-    bg: 'bg-[#111b24]',
+    hex: '#ff9519',
+    border: 'border-[#161820]',
+    text: 'text-[#ffe0a3]',
+    bg: 'bg-[#e66800]',
+    studBg: 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)',
+    studBadgeBg: '#b84b00',
   },
   epic: {
     label: 'Epic',
-    hex: '#c084fc',
-    border: 'border-[#c084fc]/60',
-    text: 'text-[#d8b4fe]',
-    bg: 'bg-[#1c1424]',
+    hex: '#9d40ff',
+    border: 'border-[#161820]',
+    text: 'text-[#ead4ff]',
+    bg: 'bg-[#6b19cc]',
+    studBg: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)',
+    studBadgeBg: '#4c0f99',
   },
   mythic: {
     label: 'Mythic',
-    hex: '#f59e0b',
-    border: 'border-[#f59e0b]/70',
-    text: 'text-[#fcd34d]',
-    bg: 'bg-[#241a0f]',
+    hex: '#ffd000',
+    border: 'border-[#161820]',
+    text: 'text-[#fff099]',
+    bg: 'bg-[#d97706]',
+    studBg:
+      'linear-gradient(115deg, #ff2952 0%, #ff8f00 18%, #ffe600 36%, #2be33e 55%, #1e90ff 76%, #9b3dff 94%)',
+    studBadgeBg: '#ff1f57',
+    isRainbow: true,
   },
 }
 

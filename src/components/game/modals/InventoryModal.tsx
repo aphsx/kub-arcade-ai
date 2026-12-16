@@ -89,20 +89,20 @@ function StatDeltaPill({
   suffix?: string
 }) {
   return (
-    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-sm bg-[#120f0c] border border-[#b89862]/25 font-mono-code text-[10px] text-[#e6dccb]">
-      <span className="text-[#9e9384]">{label}</span>
-      <span className="font-bold text-[#f3ead8]">
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#222631] border-2 border-[#161820] font-mono-code text-[10px] text-white shadow-[0_2px_0_#161820]">
+      <span className="text-[#9aa5bd] font-bold">{label}</span>
+      <span className="font-extrabold text-white">
         {val}
         {suffix}
       </span>
       {delta > 0 && (
-        <span className="text-[#4ade80]">
+        <span className="text-[#4ade80] font-bold">
           (+{delta}
           {suffix})
         </span>
       )}
       {delta < 0 && (
-        <span className="text-[#f87171]">
+        <span className="text-[#ff5c7c] font-bold">
           ({delta}
           {suffix})
         </span>
@@ -479,12 +479,15 @@ export function InventoryModal({
           }}
           style={outlineStyle ? { outline: outlineStyle, outlineOffset: '-1px' } : undefined}
           title={`${meta.label} (Empty)`}
-          className={`rpg-slot relative w-full h-[80px] flex flex-col items-center justify-center p-1.5 select-none cursor-default transition-all ${
-            isSel ? 'ring-2 ring-[#f2d69b] ring-offset-1 ring-offset-[#14110e]' : ''
+          className={`rpg-slot relative w-full h-[80px] flex flex-col items-center justify-center p-1.5 select-none cursor-default overflow-hidden transition-all ${
+            isSel ? 'ring-2 ring-[#ffe600] ring-offset-1 ring-offset-[#2d323e]' : ''
           }`}
         >
-          <span className="text-lg opacity-25 grayscale pointer-events-none">{meta.glyph}</span>
-          <span className="font-display text-[9px] uppercase tracking-[0.12em] text-[#8a7f70] mt-1 pointer-events-none">
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-15" />
+          <span className="relative z-10 text-lg opacity-30 grayscale pointer-events-none">
+            {meta.glyph}
+          </span>
+          <span className="relative z-10 font-display text-[9px] font-bold uppercase tracking-[0.08em] text-[#8f99b0] mt-1 pointer-events-none">
             {meta.label}
           </span>
         </div>
@@ -503,34 +506,32 @@ export function InventoryModal({
           onUnequipToGrid(slotId)
         }}
         style={{
-          borderColor: hexToRgba(st.hex, 0.72),
-          boxShadow: `inset 0 0 12px ${hexToRgba(st.hex, 0.16)}, 0 0 10px ${hexToRgba(st.hex, 0.14)}`,
-          background: `linear-gradient(180deg, ${hexToRgba(st.hex, 0.14)} 0%, rgba(16,13,10,0.96) 100%)`,
+          background: st.studBg,
           opacity: isDraggedSource ? 0.32 : 1,
           outline: outlineStyle,
           outlineOffset: outlineStyle ? '-1px' : undefined,
         }}
         title={`${item.name} — Drag out or double-click to unequip`}
-        className={`rpg-slot relative w-full h-[80px] flex flex-col items-center justify-center p-1.5 select-none cursor-grab active:cursor-grabbing transition-all ${
-          isSel ? 'ring-2 ring-[#f2d69b] ring-offset-1 ring-offset-[#14110e]' : ''
+        className={`stud-card relative w-full h-[80px] flex flex-col items-center justify-center p-1.5 select-none overflow-hidden cursor-grab active:cursor-grabbing transition-all ${
+          isSel ? 'ring-2 ring-[#ffe600] ring-offset-1 ring-offset-[#2d323e]' : 'hover:brightness-105'
         }`}
       >
+        <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
         {item.plus > 0 && (
-          <span className="absolute top-1 right-1 font-mono-code text-[9px] font-bold px-1 rounded-sm bg-[#14110e]/90 border border-[#e7c986]/60 text-[#f5d78e] leading-tight pointer-events-none">
+          <span className="absolute top-1 right-1 z-20 font-mono-code text-[9px] font-extrabold px-1 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm leading-tight pointer-events-none">
             +{item.plus}
           </span>
         )}
         <ItemIcon
           item={item}
           fallbackEmoji={meta.glyph}
-          imgClassName="w-9 h-9 object-contain drop-shadow pointer-events-none"
+          showBurst
+          imgClassName="w-9 h-9 object-contain pointer-events-none"
         />
-        <span
-          className={`w-full text-center truncate font-sans text-[10px] font-semibold mt-1 px-0.5 ${st.text} pointer-events-none`}
-        >
+        <span className="relative z-10 w-full text-center truncate font-display text-[10px] font-bold mt-0.5 px-0.5 stud-text-stroke-sm pointer-events-none">
           {item.name}
         </span>
-        <span className="font-mono-code text-[8px] uppercase tracking-wider text-[#9e9384] leading-none mt-0.5 pointer-events-none">
+        <span className="relative z-10 font-mono-code text-[8px] font-bold uppercase tracking-wider text-white/90 stud-text-stroke-sm leading-none mt-0.5 pointer-events-none">
           {meta.label}
         </span>
       </div>
@@ -560,51 +561,51 @@ export function InventoryModal({
     <ModalFrame
       open={open}
       onClose={handleClose}
-      title="Pack"
+      title="Pack & Gear"
       subtitle="ลากจัดของ · [R] หมุน"
-      icon={<Backpack className="h-3.5 w-3.5 text-[#8ecae6]" />}
+      icon={<Backpack className="h-4 w-4 text-[#ffd624]" />}
+      headerGradient="linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)"
       maxWidthClass="max-w-4xl"
       heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[#b89862]/20 overflow-y-auto md:grid-cols-12 md:divide-x md:divide-y-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0">
         {/* Left Pane: 3D Paperdoll + Stats */}
-        <div className="md:col-span-5 p-3 space-y-2.5 bg-[#161310] flex flex-col">
-          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#b89862]/20">
+        <div className="md:col-span-5 p-3 space-y-2.5 bg-[#363c4a]/90 flex flex-col">
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#161820]/60">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="font-display text-xs font-bold tracking-[0.1em] text-[#f2dfb8] uppercase truncate">
+              <span className="font-display text-sm font-extrabold tracking-wide stud-text-stroke-sm uppercase truncate">
                 {snapshot.playerName}
               </span>
               <span
-                className="font-mono-code text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-sm border shrink-0"
+                className="font-mono-code text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm shrink-0 shadow-[0_2px_0_#161820]"
                 style={{
-                  borderColor: hexToRgba(classInfo.color, 0.5),
-                  color: classInfo.color,
-                  background: hexToRgba(classInfo.color, 0.1),
+                  background: classInfo.color,
                 }}
               >
                 {classInfo.name}
               </span>
             </div>
-            <span className="font-mono-code text-[11px] font-bold text-[#e7c986] shrink-0">
+            <span className="font-display text-xs font-extrabold px-2 py-0.5 rounded-[5px] bg-[#ffd624] border-2 border-[#161820] stud-text-stroke-sm shrink-0 shadow-[0_2px_0_#161820]">
               LV {snapshot.level}
             </span>
           </div>
 
           {/* 3-Column Paperdoll Stage */}
-          <div className="grid grid-cols-[56px_1fr_56px] gap-1.5 items-center">
+          <div className="grid grid-cols-[58px_1fr_58px] gap-1.5 items-center">
             <div className="flex flex-col gap-1.5">{LEFT_EQUIP_SLOTS.map(renderEquipSlot)}</div>
             <div
-              className="rpg-slot relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#1a1510] via-[#120f0c] to-[#0b0907]"
+              className="rpg-slot relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#2a303d] via-[#1f242e] to-[#171a22]"
               style={{ minHeight: 210 }}
             >
+              <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-15" />
               <canvas
                 ref={canvasRef}
                 width={180}
                 height={210}
-                className="w-full h-[210px] block cursor-grab active:cursor-grabbing"
+                className="relative z-10 w-full h-[210px] block cursor-grab active:cursor-grabbing"
               />
-              <div className="absolute bottom-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded-sm bg-[#100d0a]/80 border border-[#b89862]/25 font-mono-code text-[8px] text-[#a89b86] whitespace-nowrap pointer-events-none">
+              <div className="relative z-10 bottom-1 px-2 py-0.5 rounded-[5px] bg-[#161820]/85 border border-white/20 font-mono-code text-[8px] font-bold text-white whitespace-nowrap pointer-events-none">
                 Drag · Rotate
               </div>
             </div>
@@ -612,47 +613,51 @@ export function InventoryModal({
           </div>
 
           {/* Combat Stats Strip */}
-          <div className="grid grid-cols-5 gap-1 text-center">
-            <div className="rpg-slot py-1.5 px-1">
-              <div className="font-mono-code text-[8.5px] text-[#9e9384]">ATK</div>
-              <div className="font-mono-code text-xs font-bold text-[#f59e0b]">
+          <div className="grid grid-cols-5 gap-1.5 text-center">
+            <div className="stud-card py-1.5 px-1 bg-gradient-to-b from-[#ff8f1f] to-[#d95b00]">
+              <div className="font-display text-[8.5px] font-bold stud-text-stroke-sm">ATK</div>
+              <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
                 {Math.round(computed.atk)}
               </div>
             </div>
-            <div className="rpg-slot py-1.5 px-1">
-              <div className="font-mono-code text-[8.5px] text-[#9e9384]">DEF</div>
-              <div className="font-mono-code text-xs font-bold text-[#60a5fa]">
+            <div className="stud-card py-1.5 px-1 bg-gradient-to-b from-[#2ca4ff] to-[#006be6]">
+              <div className="font-display text-[8.5px] font-bold stud-text-stroke-sm">DEF</div>
+              <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
                 {Math.round(computed.def)}
               </div>
             </div>
-            <div className="rpg-slot py-1.5 px-1">
-              <div className="font-mono-code text-[8.5px] text-[#9e9384]">HP</div>
-              <div className="font-mono-code text-xs font-bold text-[#f87171]">
+            <div className="stud-card py-1.5 px-1 bg-gradient-to-b from-[#ff3b5c] to-[#cc1433]">
+              <div className="font-display text-[8.5px] font-bold stud-text-stroke-sm">HP</div>
+              <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
                 {Math.round(computed.maxHp)}
               </div>
             </div>
-            <div className="rpg-slot py-1.5 px-1">
-              <div className="font-mono-code text-[8.5px] text-[#9e9384]">CRIT</div>
-              <div className="font-mono-code text-xs font-bold text-[#c084fc]">{critDisplay}</div>
+            <div className="stud-card py-1.5 px-1 bg-gradient-to-b from-[#a64dff] to-[#6818cc]">
+              <div className="font-display text-[8.5px] font-bold stud-text-stroke-sm">CRIT</div>
+              <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
+                {critDisplay}
+              </div>
             </div>
-            <div className="rpg-slot py-1.5 px-1">
-              <div className="font-mono-code text-[8.5px] text-[#9e9384]">SPD</div>
-              <div className="font-mono-code text-xs font-bold text-[#4ade80]">{spdDisplay}</div>
+            <div className="stud-card py-1.5 px-1 bg-gradient-to-b from-[#3df24c] to-[#12ab22]">
+              <div className="font-display text-[8.5px] font-bold stud-text-stroke-sm">SPD</div>
+              <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
+                {spdDisplay}
+              </div>
             </div>
           </div>
 
           {/* Attributes */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-display text-[10px] uppercase tracking-[0.14em] text-[#a89b86] font-bold">
+              <span className="font-display text-[11px] uppercase tracking-wider font-extrabold stud-text-stroke-sm">
                 Attributes
               </span>
               {snapshot.statPts > 0 ? (
-                <span className="font-mono-code text-[10px] font-bold text-[#f3d48c]">
+                <span className="font-mono-code text-[10px] font-extrabold text-[#ffe600] stud-text-stroke-sm">
                   {snapshot.statPts} pts available
                 </span>
               ) : (
-                <span className="font-mono-code text-[9.5px] text-[#7c7264]">
+                <span className="font-mono-code text-[9.5px] font-bold text-[#c8d0e0]">
                   {Math.floor(snapshot.gold)} G · {shortAddress(snapshot.walletAddress)}
                 </span>
               )}
@@ -660,15 +665,17 @@ export function InventoryModal({
             <div className="grid grid-cols-3 gap-1.5">
               {(['str', 'agi', 'luk'] as StatKey[]).map((k) => (
                 <div key={k} className="rpg-slot py-1.5 px-1 text-center">
-                  <div className="font-mono-code text-[9px] uppercase text-[#9e9384]">{k}</div>
-                  <div className="font-mono-code text-sm font-bold text-[#f3ead8] leading-tight">
+                  <div className="font-display text-[9.5px] font-bold uppercase text-[#9aa5bd]">
+                    {k}
+                  </div>
+                  <div className="font-display text-sm font-extrabold stud-text-stroke-sm leading-tight">
                     {snapshot.stats[k]}
                   </div>
                   {snapshot.statPts > 0 && (
                     <button
                       type="button"
                       onClick={() => onAllocateStat(k)}
-                      className="mt-1 rpg-btn-brass px-2 py-0.5 text-[9px] font-bold"
+                      className="mt-1 stud-btn stud-btn-green px-2.5 py-0.5 text-[10px] font-extrabold stud-text-stroke-sm"
                     >
                       +1
                     </button>
@@ -680,29 +687,29 @@ export function InventoryModal({
         </div>
 
         {/* Right Pane: 8x6 Tetris Pack + Inspector */}
-        <div className="md:col-span-7 p-3 space-y-2.5 bg-[#13100d] flex flex-col">
+        <div className="md:col-span-7 p-3 space-y-2.5 bg-[#2f3442]/90 flex flex-col">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-display text-[11px] font-bold uppercase tracking-[0.1em] text-[#f2dfb8]">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-display text-xs font-extrabold uppercase tracking-wider stud-text-stroke-sm">
                 Pack
               </span>
-              <span className="font-mono-code text-[10px] px-1.5 py-0.5 rounded-sm bg-[#1d1813] border border-[#b89862]/30 text-[#d8ccb8]">
+              <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
                 {usedCells}/{TOTAL_CELLS}
               </span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onAutoPack}
-                className="rpg-btn-iron px-2 py-0.5 text-[10px] font-semibold"
+                className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
               >
                 Sort
               </button>
               <button
                 type="button"
                 onClick={onOpenMarket}
-                className="rpg-btn-iron px-2 py-0.5 text-[10px] font-semibold text-[#7ee2b4] border-[#52c997]/40"
+                className="stud-btn stud-btn-gold px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
               >
                 Market
               </button>
@@ -718,7 +725,7 @@ export function InventoryModal({
                 aspectRatio: `${GRID_COLS} / ${GRID_ROWS}`,
                 touchAction: 'none',
               }}
-              className="relative w-full select-none rounded-[3px] border border-[#b89862]/45 bg-[#0b0907] shadow-[inset_0_3px_12px_rgba(0,0,0,0.85)] overflow-hidden"
+              className="relative w-full select-none rounded-[9px] border-[3px] border-[#161820] bg-[#1f232d] shadow-[inset_0_4px_10px_rgba(0,0,0,0.55)] overflow-hidden"
             >
               {/* Background grid cells */}
               <div
@@ -731,7 +738,7 @@ export function InventoryModal({
                 {Array.from({ length: TOTAL_CELLS }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="border border-[#b89862]/15 bg-[#0e0c0a]/80 shadow-[inset_0_2px_4px_rgba(0,0,0,0.7)]"
+                    className="border border-[#161820]/65 bg-[#252a36]/75 shadow-[inset_0_2px_4px_rgba(0,0,0,0.35)]"
                   />
                 ))}
               </div>
@@ -791,32 +798,32 @@ export function InventoryModal({
                       className="absolute p-[2px] select-none cursor-grab active:cursor-grabbing transition-[filter,opacity]"
                     >
                       <div
-                        className={`relative w-full h-full rounded-[3px] border flex flex-col items-center justify-center overflow-hidden px-1 ${
-                          isSel ? 'ring-2 ring-[#f3d48c] z-20' : 'z-10 hover:brightness-110'
+                        className={`stud-card relative w-full h-full flex flex-col items-center justify-center overflow-hidden px-1 ${
+                          isSel ? 'ring-2 ring-[#ffe600] z-20' : 'z-10 hover:brightness-110'
                         }`}
                         style={{
-                          borderColor: hexToRgba(st.hex, 0.72),
-                          background: `linear-gradient(160deg, ${hexToRgba(st.hex, 0.24)} 0%, rgba(17,14,11,0.95) 75%)`,
-                          boxShadow: `inset 0 1px 0 ${hexToRgba(st.hex, 0.28)}, 0 2px 6px rgba(0,0,0,0.65)`,
+                          background: st.studBg,
                         }}
                       >
+                        <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
                         {item.tradable && (
                           <span
-                            className="absolute top-1 left-1 w-1.5 h-1.5 rounded-full bg-[#52c997] shadow-[0_0_6px_#52c997] pointer-events-none"
+                            className="absolute top-1 left-1 z-20 w-2 h-2 rounded-full bg-[#3be826] border border-[#161820] shadow-[0_0_6px_#3be826] pointer-events-none"
                             title="Tradable on KUB Market"
                           />
                         )}
                         {item.plus > 0 && (
-                          <span className="absolute top-0.5 right-0.5 font-mono-code text-[8.5px] font-bold px-1 rounded-sm bg-[#120f0c]/90 border border-[#e7c986]/60 text-[#f5d78e] leading-tight pointer-events-none">
+                          <span className="absolute top-0.5 right-0.5 z-20 font-mono-code text-[8.5px] font-extrabold px-1 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm leading-tight pointer-events-none">
                             +{item.plus}
                           </span>
                         )}
                         <ItemIcon
                           item={item}
+                          showBurst
                           imgClassName={
                             large
-                              ? 'w-10 h-10 object-contain drop-shadow pointer-events-none'
-                              : 'w-7 h-7 object-contain drop-shadow pointer-events-none'
+                              ? 'w-10 h-10 object-contain pointer-events-none'
+                              : 'w-7 h-7 object-contain pointer-events-none'
                           }
                           emojiClassName={
                             large
@@ -825,17 +832,15 @@ export function InventoryModal({
                           }
                         />
                         {showName && (
-                          <span
-                            className={`w-full text-center truncate text-[9.5px] font-semibold mt-0.5 leading-tight ${st.text} pointer-events-none`}
-                          >
+                          <span className="relative z-10 w-full text-center truncate font-display text-[9.5px] font-bold mt-0.5 leading-tight stud-text-stroke-sm pointer-events-none">
                             {item.name}
                           </span>
                         )}
-                        <span className="absolute bottom-0.5 left-0.5 font-mono-code text-[8px] text-[#a89b86]/80 leading-none pointer-events-none">
+                        <span className="relative z-10 absolute bottom-0.5 left-1 font-mono-code text-[8px] font-extrabold text-white/95 stud-text-stroke-sm leading-none pointer-events-none">
                           {dims.w}&times;{dims.h}
                         </span>
                         {item.stackable && item.qty > 1 && (
-                          <span className="absolute bottom-0.5 right-0.5 font-mono-code text-[9px] font-bold px-1 rounded-sm bg-[#120f0c]/90 border border-[#b89862]/45 text-[#f3ead8] leading-tight pointer-events-none">
+                          <span className="absolute bottom-0.5 right-0.5 z-20 font-mono-code text-[9px] font-extrabold px-1 rounded-[4px] bg-[#222631] border-2 border-[#161820] text-white leading-tight pointer-events-none">
                             &times;{item.qty}
                           </span>
                         )}
@@ -849,40 +854,40 @@ export function InventoryModal({
 
           {/* Item Inspector Panel */}
           {selItem && selStyle && resolvedSelection ? (
-            <div className="rpg-slot p-3 space-y-2" style={{ borderLeft: `3px solid ${selStyle.hex}` }}>
+            <div className="rpg-slot p-3 space-y-2.5 overflow-hidden">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
-                    className="w-9 h-9 rounded-sm border flex items-center justify-center shrink-0 overflow-hidden"
+                    className="stud-card w-11 h-11 flex items-center justify-center shrink-0 overflow-hidden"
                     style={{
-                      borderColor: hexToRgba(selStyle.hex, 0.6),
-                      background: hexToRgba(selStyle.hex, 0.14),
+                      background: selStyle.studBg,
                     }}
                   >
-                    <ItemIcon item={selItem} />
+                    <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                    <ItemIcon item={selItem} showBurst imgClassName="w-8 h-8 object-contain" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className={`text-xs font-bold truncate ${selStyle.text}`}>
+                      <span className="font-display text-sm font-extrabold truncate stud-text-stroke-sm">
                         {selItem.name}
                         {selItem.plus > 0 ? ` +${selItem.plus}` : ''}
                       </span>
                       <span
-                        className="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm border"
-                        style={{ borderColor: hexToRgba(selStyle.hex, 0.5), color: selStyle.hex }}
+                        className="font-display text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm"
+                        style={{ background: selStyle.studBadgeBg }}
                       >
                         {selStyle.label}
                       </span>
                       {resolvedSelection.source === 'equip' && (
-                        <span className="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-sm bg-[#2a2216] border border-[#e7c986]/50 text-[#f3d48c]">
+                        <span className="font-display text-[9.5px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] bg-[#3be826] border-2 border-[#161820] text-white stud-text-stroke-sm">
                           Equipped
                         </span>
                       )}
                     </div>
-                    <div className="font-mono-code text-[10px] text-[#9e9384] mt-0.5 flex items-center gap-2 flex-wrap">
+                    <div className="font-mono-code text-[10px] text-[#b4bed4] mt-0.5 flex items-center gap-2 flex-wrap">
                       <span>
                         Slot:{' '}
-                        <strong className="text-[#d8ccb8]">
+                        <strong className="text-white">
                           {selItem.slot
                             ? SLOT_META[selItem.slot].label
                             : isItemConsumable(selItem)
@@ -892,19 +897,19 @@ export function InventoryModal({
                       </span>
                       <span>
                         Size:{' '}
-                        <strong className="text-[#d8ccb8]">
+                        <strong className="text-white">
                           {selDims.w}&times;{selDims.h}
                         </strong>
                       </span>
                       {selItem.stackable && (
                         <span>
                           Qty:{' '}
-                          <strong className="text-[#d8ccb8]">
+                          <strong className="text-white">
                             {selItem.qty}/{selItem.maxStack}
                           </strong>
                         </span>
                       )}
-                      <span className={selItem.tradable ? 'text-[#7ee2b4]' : 'text-[#8a7f70]'}>
+                      <span className={selItem.tradable ? 'text-[#4ade80] font-bold' : 'text-[#8f99b0]'}>
                         {selItem.tradable ? '⛓️ Tradable · ตลาด KUB' : 'Soulbound'}
                       </span>
                     </div>
@@ -958,10 +963,10 @@ export function InventoryModal({
               </div>
 
               {selItem.desc && (
-                <p className="text-[11px] text-[#b8ab98] leading-snug">{selItem.desc}</p>
+                <p className="text-[11px] text-[#cfd7e8] leading-snug">{selItem.desc}</p>
               )}
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#b89862]/15">
+              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
                 {resolvedSelection.source === 'grid' && selItem.slot && (
                   <button
                     type="button"
@@ -970,7 +975,7 @@ export function InventoryModal({
                       setSelectedRef({ source: 'equip', slotId: slot })
                       onEquipFromGrid(selItem.uid, slot)
                     }}
-                    className="rpg-btn-brass px-2.5 py-1 text-[10.5px] font-bold"
+                    className="stud-btn stud-btn-green px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     Equip
                   </button>
@@ -982,7 +987,7 @@ export function InventoryModal({
                       setSelectedRef({ source: 'grid', uid: selItem.uid })
                       onUnequipToGrid(resolvedSelection.slotId!)
                     }}
-                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-semibold"
+                    className="stud-btn stud-btn-slate px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     Unequip
                   </button>
@@ -991,7 +996,7 @@ export function InventoryModal({
                   <button
                     type="button"
                     onClick={() => onUseItem(selItem.uid)}
-                    className="rpg-btn-brass px-2.5 py-1 text-[10.5px] font-bold"
+                    className="stud-btn stud-btn-green px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     Use
                   </button>
@@ -1000,7 +1005,7 @@ export function InventoryModal({
                   <button
                     type="button"
                     onClick={() => handleRotateSelected(selItem)}
-                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] font-mono-code"
+                    className="stud-btn stud-btn-blue px-3 py-1 text-[11px] font-mono-code stud-text-stroke-sm"
                   >
                     Rotate [R]
                   </button>
@@ -1009,7 +1014,7 @@ export function InventoryModal({
                   <button
                     type="button"
                     onClick={() => onSellItem(selItem.uid)}
-                    className="rpg-btn-brass px-2.5 py-1 text-[10.5px] font-bold"
+                    className="stud-btn stud-btn-gold px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     ขายบนตลาด KUB
                   </button>
@@ -1021,7 +1026,7 @@ export function InventoryModal({
                       setSelectedRef(null)
                       onSalvageItem(selItem.uid)
                     }}
-                    className="rpg-btn-iron px-2.5 py-1 text-[10.5px] text-[#f3d48c]"
+                    className="stud-btn stud-btn-slate px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     ย่อย +{npcSalvageGold(selItem.rarity, selItem.plus, selItem.qty)} G
                   </button>
@@ -1035,7 +1040,7 @@ export function InventoryModal({
                         setSelectedRef(null)
                         onDropItem(selItem.uid)
                       }}
-                      className="px-2.5 py-1 text-[10.5px] font-bold rounded-[3px] bg-[#7f1d1d] border border-[#f87171] text-[#fee2e2] hover:bg-[#991b1b] cursor-pointer"
+                      className="stud-btn stud-btn-pink px-3 py-1 text-[11px] stud-text-stroke-sm"
                     >
                       Confirm Discard?
                     </button>
@@ -1050,7 +1055,7 @@ export function InventoryModal({
                           onDropItem(selItem.uid)
                         }
                       }}
-                      className="rpg-btn-iron px-2.5 py-1 text-[10.5px] text-[#e5989b] hover:border-[#f87171]/70"
+                      className="stud-btn stud-btn-pink px-3 py-1 text-[11px] stud-text-stroke-sm"
                     >
                       {isHighRarity ? 'Discard (!)' : 'Discard'}
                     </button>
@@ -1059,7 +1064,7 @@ export function InventoryModal({
             </div>
           ) : (
             <div className="rpg-slot p-3 min-h-[112px] flex items-center justify-center text-center">
-              <p className="text-[11px] text-[#8a7f70]">
+              <p className="text-[11px] text-[#9aa5bd] font-semibold">
                 Select an item in your Tetris Pack or Equipment slots to inspect stats, compare
                 gear, or take action.
               </p>
@@ -1079,16 +1084,14 @@ export function InventoryModal({
             top: dragVisual.clientY,
             width: Math.round(ghostDims.w * dragVisual.cellW),
             height: Math.round(ghostDims.h * dragVisual.cellH),
-            borderRadius: 4,
-            border: `2px solid ${ghostStyle.hex}`,
-            background: `linear-gradient(160deg, ${hexToRgba(ghostStyle.hex, 0.38)} 0%, rgba(16,13,10,0.92) 100%)`,
-            boxShadow: `0 10px 28px rgba(0,0,0,0.75), 0 0 14px ${hexToRgba(ghostStyle.hex, 0.35)}`,
-            transform: 'translate(-50%, -50%) scale(1.03)',
+            background: ghostStyle.studBg,
+            transform: 'translate(-50%, -50%) scale(1.04)',
           }}
-          className="flex flex-col items-center justify-center"
+          className="stud-card flex flex-col items-center justify-center overflow-hidden"
         >
-          <ItemIcon item={dragVisual.item} imgClassName="w-8 h-8 object-contain" />
-          <span className="font-mono-code text-[9px] text-[#f3ead8] mt-0.5">
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+          <ItemIcon item={dragVisual.item} showBurst imgClassName="w-8 h-8 object-contain" />
+          <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
             {ghostDims.w}&times;{ghostDims.h}
           </span>
         </div>

@@ -77,7 +77,8 @@ export function AtlasModal({
       onClose={handleClose}
       title="Atlas of the Frontier"
       subtitle="คลิกที่หมุดดินแดนบนแผนที่เพื่อดูรายละเอียดหรือวาร์ปเดินทางทันที"
-      icon={<Compass className="h-4 w-4 text-[#cfa969]" />}
+      icon={<Compass className="h-4 w-4 text-[#c084fc]" />}
+      headerGradient="linear-gradient(180deg, #a64dff 0%, #6818cc 100%)"
       maxWidthClass="max-w-4xl"
       heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
     >
