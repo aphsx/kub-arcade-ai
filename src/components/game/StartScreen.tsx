@@ -296,85 +296,101 @@ export function StartScreen({
           {/* 2-Column Details + Launch Panel */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Left: Class Details, Stat Bars & Starter Gear */}
-            <div
-              className="lg:col-span-7 rpg-slot p-4 sm:p-5 flex flex-col justify-between gap-3.5 text-xs relative overflow-hidden"
-              style={{
-                borderColor: '#161820',
-                boxShadow: `inset 0 3px 6px rgba(0, 0, 0, 0.45), inset 4px 0 0 ${cur.color}`,
-              }}
-            >
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span
-                      className="font-display text-lg sm:text-xl font-extrabold tracking-wider uppercase stud-text-stroke-sm"
-                      style={{ color: cur.color }}
-                    >
-                      {cur.name}
-                    </span>
-                    <span
-                      className="font-display text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm"
-                      style={{ background: curTheme.badgeBg }}
-                    >
-                      {cur.role}
-                    </span>
-                    <span className="text-xs font-bold text-[#9aa5bd]">{cur.thTitle}</span>
-                  </div>
+            <div className="lg:col-span-7 rounded-[10px] border-[3px] border-[#161820] bg-[#222733] shadow-[inset_0_3px_6px_rgba(0,0,0,0.4),0_3px_0_#161820] flex flex-col overflow-hidden text-xs">
+              {/* Class Banner */}
+              <div
+                className="relative px-4 py-2.5 border-b-[3px] border-[#161820] flex flex-wrap items-center justify-between gap-2 overflow-hidden shrink-0"
+                style={{ background: curTheme.cardActiveBg }}
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full border-2 border-[#161820] shrink-0 shadow-sm"
+                    style={{ background: cur.color }}
+                  />
+                  <span className="font-display text-lg sm:text-xl font-black tracking-wider uppercase stud-text-stroke leading-none">
+                    {cur.name}
+                  </span>
+                  <span className="text-xs font-bold text-white/90 stud-text-stroke-sm truncate">
+                    · {cur.thTitle}
+                  </span>
                 </div>
+                <span
+                  className="relative z-10 font-display text-[10.5px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-[6px] border-2 border-[#161820] text-white stud-text-stroke-sm shadow-[0_2px_0_#161820]"
+                  style={{ background: curTheme.badgeBg }}
+                >
+                  {cur.role}
+                </span>
+              </div>
 
-                <p className="text-xs sm:text-[13px] text-[#d6deee] leading-relaxed">{cur.desc}</p>
+              {/* Body: Lore + Stats + Starter Gear */}
+              <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3">
+                <div className="rounded-[8px] border-2 border-[#161820] bg-[#1a1e28] px-3.5 py-2.5 text-xs sm:text-[13px] text-[#dce4f5] leading-relaxed font-medium">
+                  {cur.desc}
+                </div>
 
                 <div className="grid grid-cols-5 gap-2 text-center font-mono-code">
                   {statItems.map((st) => {
                     const pct = Math.min(100, Math.round((st.value / st.max) * 100))
                     return (
-                      <div key={st.label} className="rpg-slot py-2 px-2 space-y-1.5">
-                        <div className="font-display text-[10px] font-bold uppercase text-[#9aa5bd]">
-                          {st.label}
-                        </div>
-                        <div
-                          className="font-display text-base font-extrabold stud-text-stroke-sm leading-none"
-                          style={{ color: st.color }}
-                        >
-                          {st.value}
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-[#151821] overflow-hidden">
+                      <div
+                        key={st.label}
+                        className="rounded-[8px] border-[2.5px] border-[#161820] bg-[#1a1e28] overflow-hidden shadow-[0_2px_0_#161820] flex flex-col"
+                      >
+                        <div className="h-1.5 w-full" style={{ background: st.color }} />
+                        <div className="py-2 px-1.5 space-y-1">
+                          <div className="font-display text-[10px] font-extrabold uppercase text-[#9aa5bd]">
+                            {st.label}
+                          </div>
                           <div
-                            className="h-full rounded-full transition-all duration-200"
-                            style={{ width: `${pct}%`, background: st.color }}
-                          />
+                            className="font-display text-base sm:text-lg font-black stud-text-stroke-sm leading-none"
+                            style={{ color: st.color }}
+                          >
+                            {st.value}
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-[#11141c] border border-[#161820]/80 overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-200"
+                              style={{ width: `${pct}%`, background: st.color }}
+                            />
+                          </div>
                         </div>
                       </div>
                     )
                   })}
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-display font-extrabold uppercase tracking-wider text-[#9aa5bd] mr-1">
-                  <Shield className="h-3.5 w-3.5 text-[#ffd624]" />
-                  Starter Gear:
-                </span>
-                {starterGear.map((t) => {
-                  const st = RARITY_STYLE[t.rarity]
-                  return (
-                    <span
-                      key={t.templateId}
-                      className="stud-card inline-flex items-center gap-1.5 px-2.5 py-1 overflow-hidden"
-                      style={{ background: st.studBg }}
-                    >
-                      <span className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                      <ItemIcon
-                        item={t}
-                        imgClassName="w-4 h-4 object-contain"
-                        emojiClassName="text-xs leading-none"
-                      />
-                      <span className="relative z-10 font-display text-[11px] font-bold stud-text-stroke-sm">
-                        {t.name}
-                      </span>
-                    </span>
-                  )
-                })}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center gap-1.5 text-[10.5px] font-display font-extrabold uppercase tracking-wider text-[#9aa5bd]">
+                    <Shield className="h-3.5 w-3.5 text-[#ffd624]" />
+                    <span>Starter Gear</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {starterGear.map((t) => {
+                      const st = RARITY_STYLE[t.rarity]
+                      return (
+                        <div
+                          key={t.templateId}
+                          className="stud-card flex items-center gap-2 px-2.5 py-2 overflow-hidden"
+                          style={{ background: st.studBg }}
+                        >
+                          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                          <ItemIcon
+                            item={t}
+                            showBurst
+                            imgClassName="w-7 h-7 object-contain shrink-0"
+                            emojiClassName="text-lg leading-none shrink-0"
+                          />
+                          <div className="relative z-10 min-w-0 flex-1">
+                            <div className="font-display text-[11px] font-extrabold stud-text-stroke-sm leading-tight line-clamp-2">
+                              {t.name}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
 
