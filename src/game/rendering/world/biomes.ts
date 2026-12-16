@@ -686,7 +686,7 @@ function placeCampPond(ctx: WorldBuilderContext, x: number, z: number, r = 2.4):
     }),
     ctx.waterMat,
   )
-  pool.position.y = 0.06
+  pool.position.y = getTerrainHeight(x, z) + 0.08
   pool.receiveShadow = true
   ctx.scene.add(pool)
   ctx.animatedProps.push({ mesh: pool, kind: 'water' })
@@ -716,19 +716,21 @@ function buildGoblinCamp(
   const rx = Math.cos(back)
   const rz = -Math.sin(back)
 
-  // Tent behind fire
+  // Tent behind fire (snapped to Heightmap)
+  const tx = cx + fx * 3.2
+  const tz = cz + fz * 3.2
   const tent = ctx.cloneAsset(opts.largeTent ? 'tent' : 'tent_sm', opts.largeTent ? 2.9 : 2.55)
   if (tent) {
-    tent.position.set(cx + fx * 3.2, 0, cz + fz * 3.2)
+    tent.position.set(tx, getTerrainHeight(tx, tz) - 0.05, tz)
     tent.rotation.y = back + Math.PI
     ctx.scene.add(tent)
   }
-  ctx.addObstacle(cx + fx * 3.2, cz + fz * 3.2, 1.9)
+  ctx.addObstacle(tx, tz, 1.9)
 
   // Campfire center
   const fire = ctx.cloneAsset('campfire', 2.05)
   if (fire) {
-    fire.position.set(cx, 0, cz)
+    fire.position.set(cx, getTerrainHeight(cx, cz), cz)
     ctx.scene.add(fire)
     ctx.animatedProps.push({ mesh: fire, kind: 'flame', phase: opts.phase })
   }
@@ -741,22 +743,26 @@ function buildGoblinCamp(
     const log = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.7, 6), ctx.trunkMat)
     log.rotation.z = Math.PI / 2
     log.rotation.y = ang
-    log.position.set(lx, 0.22, lz)
+    log.position.set(lx, getTerrainHeight(lx, lz) + 0.22, lz)
     ctx.scene.add(log)
   }
   ctx.addObstacle(cx - fx * 3.0, cz - fz * 3.0, 1.6)
 
   // Supply cart + lantern on one flank
+  const cartX = cx + rx * 3.6 - fx * 0.4
+  const cartZ = cz + rz * 3.6 - fz * 0.4
   const cart = ctx.cloneAsset('cart', 1.65)
   if (cart) {
-    cart.position.set(cx + rx * 3.6 - fx * 0.4, 0, cz + rz * 3.6 - fz * 0.4)
+    cart.position.set(cartX, getTerrainHeight(cartX, cartZ), cartZ)
     cart.rotation.y = back + 0.55
     ctx.scene.add(cart)
     ctx.addObstacle(cx + rx * 3.6, cz + rz * 3.6, 1.2)
   }
+  const lanX = cx - rx * 2.8 + fx * 1.2
+  const lanZ = cz - rz * 2.8 + fz * 1.2
   const lantern = ctx.cloneAsset('lantern', 1.55)
   if (lantern) {
-    lantern.position.set(cx - rx * 2.8 + fx * 1.2, 0, cz - rz * 2.8 + fz * 1.2)
+    lantern.position.set(lanX, getTerrainHeight(lanX, lanZ), lanZ)
     ctx.scene.add(lantern)
   }
 
@@ -779,10 +785,22 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
   buildGoblinCamp(ctx, 104, 46, { rot: 0.4, largeTent: true, phase: 2.2 })
   placeCampPond(ctx, 88, 68, 3.6)
 
-  // 2) Deepwood Goblin Warlord Timber Fort (124, 98)
+  // 2) Deepwood Goblin Warlord Timber Fort (124, 98) + Boss Arena Boundary Ring
   const fx = 124
   const fz = 98
   const fy = getTerrainHeight(fx, fz)
+  const warlordRing = new THREE.Mesh(
+    new THREE.RingGeometry(17.4, 18.2, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.32,
+      side: THREE.DoubleSide,
+    }),
+  )
+  warlordRing.rotation.x = -Math.PI / 2
+  warlordRing.position.set(fx, fy + 0.14, fz)
+  ctx.scene.add(warlordRing)
   buildGoblinCamp(ctx, fx, fz, { rot: -Math.PI * 0.7, largeTent: true, phase: 3.1 })
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 1.45 - Math.PI * 0.2
@@ -1061,6 +1079,20 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     [124, -84],
     [134, -70],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
+
+  // Obsidian Colossus Boss Arena Boundary Ring (132, -62)
+  const colRing = new THREE.Mesh(
+    new THREE.RingGeometry(17.4, 18.2, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+    }),
+  )
+  colRing.rotation.x = -Math.PI / 2
+  colRing.position.set(132, getTerrainHeight(132, -62) + 0.14, -62)
+  ctx.scene.add(colRing)
 }
 
 export function buildWyvernSanctum(ctx: WorldBuilderContext): void {

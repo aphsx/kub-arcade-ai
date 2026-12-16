@@ -4578,11 +4578,9 @@ export class GameEngine {
         this.playerKbZ = 0
       }
 
-      // Snap player Y to Heightmap terrain elevation
-      this.playerGroup.position.y = getTerrainHeight(
-        this.playerGroup.position.x,
-        this.playerGroup.position.z,
-      )
+      // Snap player Y cleanly above Heightmap terrain (+0.05 lift prevents feet clipping on slopes)
+      this.playerGroup.position.y =
+        getTerrainHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
 
       // Height-aware raymarching aim point (accurate on Zone 3/4/5 slopes)
       this.raycaster.setFromCamera(this.mouseNDC, this.camera)
@@ -4604,6 +4602,17 @@ export class GameEngine {
       if (curZone.id !== this.lastZoneId) {
         this.lastZoneId = curZone.id
         this.emit()
+      }
+
+      // Boss HUD Bar Boundary Check: auto-clear top boss bar when leaving arena/leash or entering safe zone
+      if (this.state.bossActive) {
+        const b = this.state.bossActive
+        const bDist = Math.hypot(this.playerGroup.position.x - b.x, this.playerGroup.position.z - b.z)
+        const maxRange = Math.max(32, b.leash + 10)
+        if (b.dead || curZone.id === 0 || bDist > maxRange) {
+          this.state.bossActive = null
+          this.emit()
+        }
       }
       const zoneAtmo: Record<number, { color: number; density: number }> = {
         0: { color: 0x8bc6e8, density: 0.0042 },
@@ -4827,7 +4836,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z), e.z)
+          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z) + 0.05, e.z)
           const damp = Math.exp(-10 * dt)
           e.kbX *= damp
           e.kbZ *= damp
@@ -4850,7 +4859,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z), e.z)
+          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z) + 0.05, e.z)
           if (faceTarget && md > 0.05) {
             e.mesh.rotation.y = Math.atan2(mx, mz)
           }
@@ -5184,10 +5193,20 @@ export class GameEngine {
       for (let i = 0; i < this.enemies.length; i++) {
         const a = this.enemies[i]
         if (a.dead) continue
-        // True camera-facing billboard so HP bar never tilts away or clips
+        // Distance + combat culling on enemy HP bar so distant enemies NEVER clutter the screen
         const barGroup = a.mesh.getObjectByName('hpBarGroup')
         if (barGroup) {
-          barGroup.quaternion.copy(a.mesh.quaternion).invert().multiply(this.camera.quaternion)
+          const distToP = Math.hypot(
+            this.playerGroup.position.x - a.x,
+            this.playerGroup.position.z - a.z,
+          )
+          const maxBarDist = a.role === 'boss' ? 32 : 24
+          const showBar =
+            distToP <= maxBarDist && (a.hp < a.maxHp || distToP <= 15 || a.role === 'boss')
+          barGroup.visible = showBar
+          if (showBar) {
+            barGroup.quaternion.copy(a.mesh.quaternion).invert().multiply(this.camera.quaternion)
+          }
         }
 
         if (!a.flying) {
@@ -5350,7 +5369,8 @@ export class GameEngine {
           d.nextWarnAt = 0
         }
 
-        const hoverY = d.y + (d.vy === 0 ? Math.sin(tSec * 4.2 + i) * 0.14 : 0)
+        const groundY = getTerrainHeight(d.x, d.z)
+        const hoverY = groundY + d.y + (d.vy === 0 ? Math.sin(tSec * 4.2 + i) * 0.14 : 0)
         d.mesh.position.set(d.x, hoverY, d.z)
         d.mesh.rotation.y += dt * (d.kind === 'item' ? 1.8 : 2.8)
 
@@ -5506,6 +5526,7 @@ export class GameEngine {
     } else {
       const k = 1 - Math.exp(-14 * dt)
       this.camFollow.x += (this.playerGroup.position.x - this.camFollow.x) * k
+      this.camFollow.y += (this.playerGroup.position.y - this.camFollow.y) * k
       this.camFollow.z += (this.playerGroup.position.z - this.camFollow.z) * k
     }
     let shakeX = 0
@@ -5519,10 +5540,10 @@ export class GameEngine {
     }
     this.camera.position.set(
       this.camFollow.x + shakeX,
-      Math.max(1.8, this.camZoom * heightMul) + shakeY,
+      this.camFollow.y + Math.max(1.8, this.camZoom * heightMul) + shakeY,
       this.camFollow.z + this.camZoom * backMul,
     )
-    this.camera.lookAt(this.camFollow.x, lookY, this.camFollow.z)
+    this.camera.lookAt(this.camFollow.x, this.camFollow.y + lookY, this.camFollow.z)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
     const px = this.playerGroup.position.x
