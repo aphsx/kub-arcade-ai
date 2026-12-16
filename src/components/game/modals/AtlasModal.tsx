@@ -187,7 +187,9 @@ export function AtlasModal({
                       {selZ.tier}
                     </span>
                   </div>
-                  <p className="text-[11.5px] text-[#c8bba6] leading-relaxed">{selZ.desc}</p>
+                  <p className="max-h-[96px] overflow-y-auto pr-1 text-[11.5px] text-[#c8bba6] leading-relaxed">
+                    {selZ.desc}
+                  </p>
                   <div className="text-[10.5px] text-[#a89b86] pt-1 border-t border-[#b89862]/15">
                     {selZ.hint}
                   </div>

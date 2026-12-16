@@ -251,7 +251,9 @@ export function ForgeModal({
                         {r.tradable ? 'Tradable · KUB' : 'Soulbound'}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#b8ab96]">{r.desc}</p>
+                    <p className="max-h-[72px] overflow-y-auto pr-1 text-[11px] text-[#b8ab96]">
+                      {r.desc}
+                    </p>
                     <div className="flex flex-wrap gap-1 pt-0.5">
                       {r.cost.gold > 0 && (
                         <CostChip label="Gold" need={r.cost.gold} have={snapshot.gold} />

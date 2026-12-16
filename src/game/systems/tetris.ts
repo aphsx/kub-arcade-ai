@@ -3,7 +3,7 @@ import type { ItemInstance } from '@/game/types'
 
 export const GRID_COLS = 8
 export const GRID_ROWS = 6
-export const CELL_PX = 68
+export const CELL_PX = 64
 export const TOTAL_CELLS = GRID_COLS * GRID_ROWS
 
 export interface GridDims {

@@ -684,7 +684,11 @@ export function InventoryModal({
         </div>
 
         {/* Right Pane: 8x6 Tetris Pack + Inspector */}
-        <div className="md:col-span-7 md:min-h-0 md:overflow-y-auto p-3 space-y-2.5 bg-[#2f3442]/90 flex flex-col">
+        <div className="md:col-span-7 md:min-h-0 md:overflow-hidden p-3 bg-[#2f3442]/90 flex flex-col items-center">
+          <div
+            className="w-full flex flex-col gap-2 md:flex-1 md:min-h-0"
+            style={{ maxWidth: GRID_COLS * CELL_PX }}
+          >
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-2 flex-wrap">
@@ -714,11 +718,10 @@ export function InventoryModal({
           </div>
 
           {/* 8x6 Grid Board */}
-          <div className="flex justify-center">
+          <div className="w-full shrink-0">
             <div
               ref={boardRef}
               style={{
-                maxWidth: GRID_COLS * CELL_PX,
                 aspectRatio: `${GRID_COLS} / ${GRID_ROWS}`,
                 touchAction: 'none',
               }}
@@ -854,7 +857,7 @@ export function InventoryModal({
 
           {/* Item Inspector Panel */}
           {selItem && selStyle && resolvedSelection ? (
-            <div className="rpg-slot p-3 space-y-2.5 overflow-hidden">
+            <div className="rpg-slot p-2.5 flex flex-col gap-2 md:flex-1 md:min-h-0 overflow-hidden">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
@@ -963,10 +966,12 @@ export function InventoryModal({
               </div>
 
               {selItem.desc && (
-                <p className="text-[11px] text-[#cfd7e8] leading-snug">{selItem.desc}</p>
+                <div className="min-h-[38px] max-h-[120px] md:max-h-none md:flex-1 md:min-h-0 overflow-y-auto pr-1.5 text-[11px] text-[#cfd7e8] leading-snug rounded-[5px] bg-[#1e222d]/60 px-2 py-1.5 border border-[#161820]/60">
+                  {selItem.desc}
+                </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
+              <div className="shrink-0 flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
                 {resolvedSelection.source === 'grid' && selItem.slot && (
                   <button
                     type="button"
@@ -1063,13 +1068,14 @@ export function InventoryModal({
               </div>
             </div>
           ) : (
-            <div className="rpg-slot p-3 min-h-[112px] flex items-center justify-center text-center">
+            <div className="rpg-slot p-3 md:flex-1 min-h-[112px] flex items-center justify-center text-center">
               <p className="text-[11px] text-[#9aa5bd] font-semibold">
                 Select an item in your Tetris Pack or Equipment slots to inspect stats, compare
                 gear, or take action.
               </p>
             </div>
           )}
+          </div>
         </div>
       </div>
 
