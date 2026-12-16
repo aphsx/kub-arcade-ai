@@ -64,7 +64,6 @@ export function GameShell() {
             parsed.touchScale === 0.85 || parsed.touchScale === 1 || parsed.touchScale === 1.15
               ? parsed.touchScale
               : 1,
-          touchAutoAim: typeof parsed.touchAutoAim === 'boolean' ? parsed.touchAutoAim : true,
         })
       }
     } catch {
@@ -74,8 +73,7 @@ export function GameShell() {
 
   useEffect(() => {
     engineRef.current?.setTouchMode(effectiveTouchMode)
-    engineRef.current?.setTouchAutoAim(settings.touchAutoAim)
-  }, [effectiveTouchMode, settings.touchAutoAim])
+  }, [effectiveTouchMode])
 
   useEffect(() => {
     if (snapshot?.activeModal === 'settings' && engineRef.current) {

@@ -168,8 +168,12 @@ export function TouchControls({
     <>
       {/* BOTTOM-LEFT: Roblox-style Analog Thumbstick (outer ring = auto-sprint) */}
       <div
-        className="pointer-events-auto fixed bottom-6 left-5 sm:bottom-8 sm:left-8 z-30 touch-none select-none origin-bottom-left"
-        style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
+        className="pointer-events-auto fixed bottom-5 left-5 sm:bottom-7 sm:left-7 z-30 touch-none select-none origin-bottom-left"
+        style={{
+          paddingBottom: 'env(safe-area-inset-bottom)',
+          paddingLeft: 'env(safe-area-inset-left)',
+          ...(scale !== 1 ? { transform: `scale(${scale})` } : {}),
+        }}
       >
         <div
           ref={padRef}
@@ -237,8 +241,12 @@ export function TouchControls({
 
       {/* BOTTOM-RIGHT: Roblox / ARPG Combat Cluster (Attack + Dash + Q/E/R Skill Arc) */}
       <div
-        className="pointer-events-none fixed bottom-6 right-5 sm:bottom-8 sm:right-8 z-30 w-52 h-52 sm:w-56 sm:h-56 touch-none select-none origin-bottom-right"
-        style={scale !== 1 ? { transform: `scale(${scale})` } : undefined}
+        className="pointer-events-none fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-30 w-52 h-52 sm:w-56 sm:h-56 touch-none select-none origin-bottom-right"
+        style={{
+          marginBottom: 'env(safe-area-inset-bottom)',
+          marginRight: 'env(safe-area-inset-right)',
+          ...(scale !== 1 ? { transform: `scale(${scale})` } : {}),
+        }}
       >
         {/* Safe-town quick Interact button */}
         {inSafeTown && (

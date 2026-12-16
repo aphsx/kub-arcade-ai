@@ -259,7 +259,6 @@ export class GameEngine {
   private virtualSprint = false
   private virtualAttack = false
   private touchMode = false
-  private touchAutoAim = true
   private pinchLastDist: number | null = null
   private activeModal: ModalId = null
   private assetsReady = false
@@ -866,7 +865,7 @@ export class GameEngine {
     this.state.skillMaxCds[slot] = cd
 
     if (this.touchMode) {
-      this.updateTouchAutoAim()
+      this.updateTouchFacingAim()
     }
 
     const px = this.playerGroup.position.x
@@ -1871,10 +1870,6 @@ export class GameEngine {
     }
   }
 
-  public setTouchAutoAim(enabled: boolean): void {
-    this.touchAutoAim = enabled
-  }
-
   public getCameraZoom(): number {
     return this.camZoom
   }
@@ -1888,39 +1883,21 @@ export class GameEngine {
     return this.tryInteractNearestPoi()
   }
 
-  private updateTouchAutoAim(): void {
+  private updateTouchFacingAim(): void {
     const px = this.playerGroup.position.x
     const py = this.playerGroup.position.y
     const pz = this.playerGroup.position.z
-    if (this.touchAutoAim) {
-      let best: EnemyEntity | null = null
-      let bestDistSq = 24 * 24
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        const dx = e.mesh.position.x - px
-        const dz = e.mesh.position.z - pz
-        const d2 = dx * dx + dz * dz
-        if (d2 < bestDistSq) {
-          bestDistSq = d2
-          best = e
-        }
-      }
-      if (best) {
-        this.aimPoint.set(best.mesh.position.x, best.mesh.position.y, best.mesh.position.z)
-        return
-      }
-    }
     const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
     if (moveMag > 0.1) {
       this.aimPoint.set(
-        px + (this.virtualMoveX / moveMag) * 8,
+        px + (this.virtualMoveX / moveMag) * 10,
         py,
-        pz + (this.virtualMoveZ / moveMag) * 8,
+        pz + (this.virtualMoveZ / moveMag) * 10,
       )
       return
     }
     const yaw = this.playerGroup.rotation.y
-    this.aimPoint.set(px + Math.sin(yaw) * 8, py, pz + Math.cos(yaw) * 8)
+    this.aimPoint.set(px + Math.sin(yaw) * 10, py, pz + Math.cos(yaw) * 10)
   }
 
   public teleportToZone(zoneId: number): void {
@@ -4723,9 +4700,9 @@ export class GameEngine {
       this.playerGroup.position.y =
         getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
 
-      // Height-aware raymarching aim point (or auto-aim nearest enemy in Touch/iPad mode)
+      // Height-aware raymarching aim point (or facing/stick direction in Touch/iPad mode)
       if (this.touchMode) {
-        this.updateTouchAutoAim()
+        this.updateTouchFacingAim()
       } else {
         this.raycaster.setFromCamera(this.mouseNDC, this.camera)
         raymarchTerrain(this.raycaster.ray, this.aimPoint)

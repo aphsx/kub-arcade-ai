@@ -1,6 +1,8 @@
 'use client'
 
 import {
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   EyeOff,
   Flame,
@@ -186,6 +188,7 @@ export function GameHud({
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
   const [tickerText, setTickerText] = useState<string | null>(null)
+  const [questCollapsed, setQuestCollapsed] = useState(false)
 
   // Live On-Chain Market Ticker using existing GET /api/market/txs (Zero-Infra, 15s poll)
   useEffect(() => {
@@ -290,18 +293,21 @@ export function GameHud({
     if (activeQuest.rewardSeal) rewardParts.push('+1 Boss Seal')
   }
 
+  const feedEntries = snapshot.feed.slice(0, touchMode ? 3 : 4)
+  const showQuestBody = questClaimable || !questCollapsed
+
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
-      {/* TOP-LEFT: Hero Profile, Vitals & Stud Quest Card */}
-      <div className="pointer-events-auto absolute top-3.5 left-3.5 flex flex-col gap-2 w-[264px] sm:w-[292px]">
+      {/* TOP-LEFT: Hero Profile, Vitals & Collapsible Stud Quest Card */}
+      <div className="pointer-events-auto absolute top-3 left-3 flex flex-col gap-1.5 w-[236px] sm:w-[268px]">
         {/* Hero Profile + Vitals Plate */}
-        <div className="rpg-frame p-2.5 flex items-center gap-2.5">
+        <div className="rpg-frame p-2 flex items-center gap-2">
           {/* Live 3D Character Head Portrait -> Opens Inventory [I] */}
           <button
             type="button"
             onClick={() => onOpenModal('inventory')}
             title="เปิดหน้าต่างตัวละคร & กระเป๋า [I]"
-            className="stud-card relative w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer hover:brightness-110 active:translate-y-[1px] transition"
+            className="stud-card relative w-12 h-12 sm:w-14 sm:h-14 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer hover:brightness-110 active:translate-y-[1px] transition"
             style={{
               background: CLASS_AVATAR_BG[snapshot.classId] || CLASS_AVATAR_BG.ranger,
             }}
@@ -316,40 +322,40 @@ export function GameHud({
             ) : (
               <Shield className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
             )}
-            <span className="absolute -bottom-0.5 -right-0.5 z-20 font-mono-code text-[9.5px] font-black px-1.5 py-0.5 rounded-tl-[6px] bg-[#ffd624] border-t-2 border-l-2 border-[#161820] text-white stud-text-stroke-sm leading-none">
+            <span className="absolute -bottom-0.5 -right-0.5 z-20 font-mono-code text-[9px] font-black px-1.5 py-0.5 rounded-tl-[6px] bg-[#ffd624] border-t-2 border-l-2 border-[#161820] text-white stud-text-stroke-sm leading-none">
               LV{snapshot.level}
             </span>
           </button>
 
           {/* Name, Class & Bars */}
-          <div className="flex-1 min-w-0 space-y-1.5">
+          <div className="flex-1 min-w-0 space-y-1">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="font-display text-[13px] font-extrabold tracking-wide text-white stud-text-stroke-sm truncate leading-none">
+              <span className="font-display text-[12.5px] font-extrabold tracking-wide text-white stud-text-stroke-sm truncate leading-none">
                 {snapshot.playerName}
               </span>
-              <span className="font-display text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] bg-[#1e222d] border border-[#161820] text-[#cfd7e8] shrink-0 leading-none">
+              <span className="font-display text-[8.5px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] bg-[#1e222d] border border-[#161820] text-[#cfd7e8] shrink-0 leading-none">
                 {CLASSES[snapshot.classId]?.name || snapshot.classId}
               </span>
             </div>
 
-            <div className="rpg-bar-track relative h-4 w-full">
+            <div className="rpg-bar-track relative h-3.5 w-full">
               <div
                 className="rpg-bar-hp h-full transition-all duration-150"
                 style={{ width: `${hpPct}%` }}
               />
-              <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono-code text-[9.5px] font-extrabold stud-text-stroke-sm leading-none">
+              <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-mono-code text-[9px] font-extrabold stud-text-stroke-sm leading-none">
                 {Math.ceil(snapshot.hp)} / {snapshot.maxHp}
               </span>
             </div>
 
             <div className="flex items-center gap-1.5">
-              <div className="rpg-bar-track h-2 flex-1">
+              <div className="rpg-bar-track h-1.5 flex-1">
                 <div
                   className="rpg-bar-xp h-full transition-all duration-200"
                   style={{ width: `${xpPct}%` }}
                 />
               </div>
-              <span className="font-mono-code text-[9.5px] font-bold text-[#aeb8cc] shrink-0 leading-none">
+              <span className="font-mono-code text-[9px] font-bold text-[#aeb8cc] shrink-0 leading-none">
                 {snapshot.xp}/{snapshot.xpNext}
               </span>
             </div>
@@ -376,7 +382,7 @@ export function GameHud({
 
         {/* Stat Point Allocation Strip */}
         {snapshot.statPts > 0 && (
-          <div className="rpg-frame event-glow p-2.5 space-y-1.5">
+          <div className="rpg-frame event-glow p-2 space-y-1.5">
             <div className="flex items-center justify-between text-[10px]">
               <span className="font-display tracking-wider text-[#ffd624] font-extrabold uppercase stud-text-stroke-sm">
                 Attribute Points
@@ -425,10 +431,10 @@ export function GameHud({
           </div>
         )}
 
-        {/* Stud UI Active Quest Card */}
+        {/* Collapsible Stud UI Active Quest Card */}
         <div className="rpg-frame overflow-hidden">
           <div
-            className="stud-header-bar px-2.5 py-1.5 flex items-center justify-between overflow-hidden"
+            className="stud-header-bar px-2.5 py-1 flex items-center justify-between gap-1.5 overflow-hidden"
             style={{
               background: questClaimable
                 ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
@@ -436,100 +442,141 @@ export function GameHud({
             }}
           >
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <span className="relative z-10 inline-flex items-center gap-1.5 text-[10px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm">
+            <button
+              type="button"
+              onClick={() => setQuestCollapsed((prev) => !prev)}
+              className="relative z-10 flex-1 min-w-0 inline-flex items-center gap-1.5 text-[10px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm text-left cursor-pointer"
+              title="ย่อ/ขยายการ์ดเควส"
+            >
               <ScrollText className="h-3 w-3 shrink-0" />
-              <span>{questClaimable ? 'Quest Ready!' : 'Active Quest'}</span>
-            </span>
+              <span className="truncate">
+                {questClaimable
+                  ? 'Quest Ready!'
+                  : showQuestBody
+                    ? 'Active Quest'
+                    : `${activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'} · Quest`}
+              </span>
+              {showQuestBody ? (
+                <ChevronUp className="h-3 w-3 shrink-0 opacity-90" />
+              ) : (
+                <ChevronDown className="h-3 w-3 shrink-0 opacity-90" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => onOpenModal('atlas')}
-              className="relative z-10 keycap hover:brightness-125 transition cursor-pointer"
+              className="relative z-10 keycap hover:brightness-125 transition cursor-pointer shrink-0"
               title="เปิดแผนที่ & เควส [Q]"
             >
               Q
             </button>
           </div>
 
-          <div className="p-2.5 space-y-1.5 bg-[#232834]/95">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-[11.5px] font-bold text-white leading-snug stud-text-stroke-sm">
-                {activeQuest ? activeQuest.title : 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ'}
+          {showQuestBody && (
+            <div className="p-2 space-y-1.5 bg-[#232834]/95">
+              <div className="flex items-start justify-between gap-2">
+                <div className="text-[11px] font-bold text-white leading-snug stud-text-stroke-sm">
+                  {activeQuest ? activeQuest.title : 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ'}
+                </div>
+                <span className="font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624] shrink-0 leading-none">
+                  {activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'}
+                </span>
               </div>
-              <span className="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624] shrink-0 leading-none">
-                {activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'}
-              </span>
-            </div>
 
-            <div className="rpg-bar-track h-2 w-full">
-              <div
-                className="h-full transition-all duration-200"
-                style={{
-                  width: `${questPct}%`,
-                  background: questClaimable
-                    ? 'linear-gradient(180deg, #3be826 0%, #1db510 100%)'
-                    : 'linear-gradient(180deg, #ffe033 0%, #eb9e00 100%)',
-                }}
-              />
-            </div>
+              <div className="rpg-bar-track h-1.5 w-full">
+                <div
+                  className="h-full transition-all duration-200"
+                  style={{
+                    width: `${questPct}%`,
+                    background: questClaimable
+                      ? 'linear-gradient(180deg, #3be826 0%, #1db510 100%)'
+                      : 'linear-gradient(180deg, #ffe033 0%, #eb9e00 100%)',
+                  }}
+                />
+              </div>
 
-            <div className="text-[10px] font-semibold text-[#aeb8cc]">
-              {activeQuest
-                ? `รางวัล: ${rewardParts.join(' · ')}`
-                : 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB'}
-            </div>
+              <div className="text-[9.5px] font-semibold text-[#aeb8cc]">
+                {activeQuest
+                  ? `รางวัล: ${rewardParts.join(' · ')}`
+                  : 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB'}
+              </div>
 
-            {questClaimable && (
-              <button
-                type="button"
-                onClick={onClaimQuest}
-                className="stud-btn stud-btn-green w-full py-1.5 mt-0.5 text-[11px] font-extrabold tracking-wide stud-text-stroke-sm"
-              >
-                รับรางวัลเควส
-              </button>
-            )}
-          </div>
+              {questClaimable && (
+                <button
+                  type="button"
+                  onClick={onClaimQuest}
+                  className="stud-btn stud-btn-green w-full py-1.5 mt-0.5 text-[11px] font-extrabold tracking-wide stud-text-stroke-sm"
+                >
+                  รับรางวัลเควส
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* TOP-CENTER: Region Nameplate + World Event + Boss Bar */}
-      <div className="absolute top-14 left-1/2 -translate-x-1/2 w-[50%] max-w-md flex flex-col items-center gap-2">
-        <div className="flex items-center gap-2.5 px-3 py-0.5 bg-gradient-to-r from-transparent via-[#14110e]/85 to-transparent">
-          <span className="h-[1px] w-6 bg-gradient-to-r from-transparent to-[#b89862]/70" />
+      {/* TOP-CENTER: Unified Stack (Region Nameplate + Ticker + Rift + World Event + Boss Bar) */}
+      <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
+        <div className="flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#14110e]/80 border border-[#b89862]/35">
           <span
-            className="h-1.5 w-1.5 rotate-45"
+            className="h-1.5 w-1.5 rotate-45 shrink-0"
             style={{ backgroundColor: snapshot.currentZone.color }}
           />
-          <span className="font-display text-[11px] font-bold tracking-[0.18em] text-[#efe3cc] uppercase drop-shadow">
+          <span className="font-display text-[10.5px] font-bold tracking-[0.16em] text-[#efe3cc] uppercase drop-shadow truncate">
             {snapshot.currentZone.name.toUpperCase()}
           </span>
-          <span className="h-[1px] w-6 bg-gradient-to-l from-transparent to-[#b89862]/70" />
         </div>
+
+        {tickerText && (
+          <div className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161820]/88 border-2 border-[#ffd624]/50 text-[9.5px] font-mono-code font-bold text-[#ffd624] shadow-[0_2px_0_#161820] max-w-full truncate">
+            <Link2 className="h-3 w-3 shrink-0 text-[#ffd624]" />
+            <span className="truncate">{tickerText}</span>
+          </div>
+        )}
+
+        {snapshot.activeRift && (
+          <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
+              <Sparkles className="h-3.5 w-3.5" />
+              RIFT T{snapshot.activeRift.tier}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Timer className="h-3.5 w-3.5 text-[#38bdf8]" />
+              {Math.floor(snapshot.activeRift.timeLeft / 60)}:
+              {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Skull className="h-3.5 w-3.5 text-[#ff8aa1]" />
+              {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
+            </span>
+          </div>
+        )}
 
         {snapshot.activeEvent && (
           <button
             type="button"
             onClick={onTeleportEvent}
-            className="pointer-events-auto event-glow rpg-frame px-3.5 py-1 text-[10.5px] font-semibold text-[#d5ecfa] flex items-center gap-2 hover:brightness-110 transition cursor-pointer"
+            className="pointer-events-auto event-glow rpg-frame px-3 py-1 text-[10px] font-semibold text-[#d5ecfa] flex items-center gap-1.5 hover:brightness-110 transition cursor-pointer"
           >
-            <Sparkles className="h-3.5 w-3.5 text-[#7dd3fc]" />
-            <span>MYTHRIL METEOR ตกที่{snapshot.activeEvent.name}</span>
-            <span className="font-mono-code text-[#f2d69b] font-bold">
+            <Sparkles className="h-3.5 w-3.5 text-[#7dd3fc] shrink-0" />
+            <span className="truncate">MYTHRIL METEOR ที่{snapshot.activeEvent.name}</span>
+            <span className="font-mono-code text-[#f2d69b] font-bold shrink-0">
               {Math.max(0, Math.ceil(snapshot.activeEvent.timeLeft))}s
             </span>
           </button>
         )}
 
         {snapshot.bossInfo && (
-          <div className="w-full">
-            <div className="flex items-end justify-between px-1 mb-1">
-              <span className="font-display text-[11px] font-bold tracking-[0.16em] text-[#f2d69b] uppercase drop-shadow">
+          <div className="w-full rpg-frame px-2.5 py-1.5 bg-[#1a1618]/92">
+            <div className="flex items-end justify-between px-0.5 mb-1">
+              <span className="font-display text-[10.5px] font-bold tracking-[0.14em] text-[#f2d69b] uppercase drop-shadow truncate">
                 {snapshot.bossInfo.name}
               </span>
-              <span className="font-mono-code text-[10px] text-[#e5a3a3]">
+              <span className="font-mono-code text-[9.5px] text-[#e5a3a3] shrink-0">
                 {Math.ceil(snapshot.bossInfo.hp)} / {snapshot.bossInfo.maxHp}
               </span>
             </div>
-            <div className="rpg-bar-track h-3 w-full p-[1px]">
+            <div className="rpg-bar-track h-2.5 w-full p-[1px]">
               <div
                 className="rpg-bar-boss h-full transition-all duration-100"
                 style={{
@@ -541,24 +588,24 @@ export function GameHud({
         )}
       </div>
 
-      {/* TOP-RIGHT: Stud Currency Ledger + Circular Minimap */}
-      <div className="pointer-events-auto absolute top-3.5 right-3.5 flex items-start gap-2.5">
+      {/* TOP-RIGHT: Compact Currency + Quick Controls + Circular Minimap */}
+      <div className="pointer-events-auto absolute top-3 right-3 flex items-start gap-2">
         <div className="flex flex-col items-end gap-1.5 pt-0.5">
-          <div className="rpg-frame px-2.5 py-1.5 flex items-center gap-2.5">
-            <div className="flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
+          <div className="rpg-frame px-2 py-1 flex items-center gap-2">
+            <div className="flex items-center gap-1" title="Gold (สกุลเงินในเกม)">
               <img
                 src="/stud-ui/icons_ink/gold_coin.svg"
                 alt="Gold"
                 draggable={false}
-                className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+                className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
               />
-              <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              <span className="font-mono-code text-[11px] font-extrabold text-[#ffd624] stud-text-stroke-sm">
                 {snapshot.gold.toLocaleString()} G
               </span>
             </div>
-            <div className="h-3.5 w-[2px] bg-[#161820]" />
+            <div className="h-3 w-[2px] bg-[#161820]" />
             <div
-              className="flex items-center gap-1.5"
+              className="flex items-center gap-1"
               title={
                 onChainWallet?.isOnActiveChain
                   ? `Live on-chain ${onChainWallet.nativeSymbol} balance (Chain ID ${onChainWallet.chainId})`
@@ -569,11 +616,11 @@ export function GameHud({
                 src="/stud-ui/icons_ink/kub_coin.svg"
                 alt="KUB"
                 draggable={false}
-                className={`w-4 h-4 object-contain shrink-0 pointer-events-none ${
+                className={`w-3.5 h-3.5 object-contain shrink-0 pointer-events-none ${
                   onChainWallet?.isOnActiveChain ? '' : 'opacity-50 grayscale'
                 }`}
               />
-              <span className="font-mono-code text-xs font-extrabold text-[#4ade80] stud-text-stroke-sm">
+              <span className="font-mono-code text-[11px] font-extrabold text-[#4ade80] stud-text-stroke-sm">
                 {onChainWallet?.isOnActiveChain
                   ? `${onChainWallet.kubBalanceFormatted} ${onChainWallet.nativeSymbol}`
                   : '— KUB'}
@@ -581,26 +628,26 @@ export function GameHud({
             </div>
             {onChainWallet?.isOnActiveChain && onChainWallet.isMainnet && (
               <>
-                <div className="h-3.5 w-[2px] bg-[#161820]" />
+                <div className="hidden lg:block h-3 w-[2px] bg-[#161820]" />
                 <div
-                  className="flex items-center gap-1.5"
+                  className="hidden lg:flex items-center gap-1"
                   title="Live on-chain Bridged USDT balance on KUB Mainnet (6 decimals)"
                 >
                   <img
                     src="/stud-ui/icons_ink/usdt_coin.svg"
                     alt="USDT"
                     draggable={false}
-                    className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+                    className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
                   />
-                  <span className="font-mono-code text-xs font-extrabold text-[#60a5fa] stud-text-stroke-sm">
+                  <span className="font-mono-code text-[11px] font-extrabold text-[#60a5fa] stud-text-stroke-sm">
                     {onChainWallet.usdtBalanceFormatted} USDT
                   </span>
                 </div>
               </>
             )}
-            <div className="h-3.5 w-[2px] bg-[#161820]" />
+            <div className="hidden xl:block h-3 w-[2px] bg-[#161820]" />
             <span
-              className="inline-flex items-center gap-1 font-mono-code text-[10.5px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border border-[#161820] text-[#cfd7e8]"
+              className="hidden xl:inline-flex items-center gap-1 font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border border-[#161820] text-[#cfd7e8]"
               title={snapshot.walletAddress || 'Guest (Connect wallet for identity & P2P trading)'}
             >
               <Wallet className="h-3 w-3 text-[#c084fc]" />
@@ -613,11 +660,11 @@ export function GameHud({
               type="button"
               onClick={() => onOpenModal('atlas')}
               title="เปิดแผนที่โลก & วาร์ป [Q]"
-              className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+              className="stud-btn stud-btn-blue px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
             >
               <MapIcon className="h-3.5 w-3.5" />
               <span>แผนที่</span>
-              <span className="keycap">Q</span>
+              <span className="hidden sm:inline keycap">Q</span>
             </button>
             <button
               type="button"
@@ -647,8 +694,8 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Circular Stud Minimap */}
-        <div className="flex flex-col items-center">
+        {/* Circular Stud Minimap (scales down cleanly on tablet) */}
+        <div className="flex flex-col items-center origin-top-right scale-[0.82] md:scale-90 lg:scale-100">
           <div className="relative">
             <button
               type="button"
@@ -678,12 +725,12 @@ export function GameHud({
               TAB
             </span>
           </div>
-          <div className="rpg-frame mt-2 z-10 px-2.5 py-1 min-w-[154px] flex items-center justify-center gap-1.5 text-[10px]">
+          <div className="rpg-frame mt-1.5 z-10 px-2 py-0.5 min-w-[144px] flex items-center justify-center gap-1.5 text-[10px]">
             <span
-              className="w-2.5 h-2.5 rounded-full border-2 border-[#161820] shrink-0"
+              className="w-2 h-2 rounded-full border-2 border-[#161820] shrink-0"
               style={{ backgroundColor: snapshot.currentZone.color }}
             />
-            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[100px]">
+            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[92px]">
               {snapshot.currentZone.name}
             </span>
             <span className="h-3 w-[2px] bg-[#161820]" />
@@ -694,9 +741,15 @@ export function GameHud({
         </div>
       </div>
 
-      {/* BOTTOM-LEFT: Stud Combat & Loot Feed */}
-      <div className="pointer-events-none absolute bottom-3.5 left-3.5 w-[264px] sm:w-[300px] flex flex-col-reverse gap-1.5">
-        {snapshot.feed.map((entry, idx) => {
+      {/* BOTTOM-LEFT: Stud Combat & Loot Feed (lifts cleanly above joystick in Touch Mode) */}
+      <div
+        className={`pointer-events-none absolute flex flex-col-reverse gap-1 ${
+          touchMode
+            ? 'bottom-[198px] sm:bottom-[218px] left-4 w-[216px] sm:w-[248px]'
+            : 'bottom-3.5 left-3.5 w-[252px] lg:w-[288px]'
+        }`}
+      >
+        {feedEntries.map((entry, idx) => {
           const c = entry.colorClass || ''
           const accent =
             c.includes('4ade80') || c.includes('7ee2b4') || c.includes('emerald')
@@ -712,15 +765,15 @@ export function GameHud({
           return (
             <div
               key={entry.id}
-              className={`fade-up relative overflow-hidden rounded-[8px] border-2 border-[#161820] bg-[#242936]/92 px-2.5 py-1.5 shadow-[0_2px_0_#161820] flex items-center gap-2 transition-opacity ${
-                idx > 2 ? 'opacity-75' : 'opacity-100'
+              className={`fade-up relative overflow-hidden rounded-[8px] border-2 border-[#161820] bg-[#242936]/92 px-2 py-1 shadow-[0_2px_0_#161820] flex items-center gap-2 transition-opacity ${
+                idx > 1 ? 'opacity-75' : 'opacity-100'
               }`}
             >
               <span
                 className="w-1.5 self-stretch rounded-full shrink-0"
                 style={{ backgroundColor: accent }}
               />
-              <span className={`text-[11px] font-bold leading-snug stud-text-stroke-sm ${c}`}>
+              <span className={`text-[10.5px] font-bold leading-snug stud-text-stroke-sm ${c}`}>
                 {entry.msg}
               </span>
             </div>
@@ -728,10 +781,10 @@ export function GameHud({
         })}
       </div>
 
-      {/* BOTTOM-CENTER: Resource Bar, Materials Pouch & Action Hotbar */}
-      <div className="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
+      {/* BOTTOM-CENTER: Single flex-col Dock Stack (Resource Bar + Materials + Hotbar) */}
+      <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
         {/* Top sub-row: Class Resource Bar + Materials Pouch */}
-        <div className="hidden sm:flex items-center gap-2">
+        <div className="flex items-center gap-2">
           {(() => {
             const kit = CLASS_KITS[snapshot.classId]
             const resPct = Math.max(
@@ -739,12 +792,12 @@ export function GameHud({
               Math.min(100, (snapshot.resource / Math.max(1, snapshot.maxResource)) * 100),
             )
             return (
-              <div className="relative w-44 h-6 rounded-[8px] bg-[#1b202b] border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden">
+              <div className="relative w-36 sm:w-44 h-5 sm:h-6 rounded-[8px] bg-[#1b202b] border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden">
                 <div
                   className="h-full transition-all duration-150"
                   style={{ width: `${resPct}%`, backgroundColor: kit.resourceColor }}
                 />
-                <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono-code font-extrabold text-white stud-text-stroke-sm">
+                <span className="absolute inset-0 flex items-center justify-center text-[9.5px] sm:text-[10px] font-mono-code font-extrabold text-white stud-text-stroke-sm">
                   {kit.resourceLabel} {snapshot.resource}/{snapshot.maxResource}
                   {snapshot.shieldHp > 0 ? ` · +${snapshot.shieldHp}` : ''}
                 </span>
@@ -752,44 +805,50 @@ export function GameHud({
             )
           })()}
 
-          <div className="flex items-center gap-3 px-3.5 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white">
-          <span className="flex items-center gap-1" title="Timber (Soulbound)">
-            <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.wood}</span>
-          </span>
-          <span className="flex items-center gap-1" title="Iron Ore (Soulbound)">
-            <Mountain className="h-3.5 w-3.5 text-[#cbd5e1]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.iron}</span>
-          </span>
-          <span className="flex items-center gap-1 text-[#7dd3fc]" title="Runestone (Soulbound)">
-            <Gem className="h-3.5 w-3.5 text-[#38bdf8]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.rune}</span>
-          </span>
-          <span className="h-3.5 w-[2px] bg-[#161820]" />
-          <span
-            className="flex items-center gap-1 text-[#93c5fd] font-extrabold"
-            title="Mythril Ore (Tradable on KUB Market)"
+          <div
+            className={`${
+              touchMode ? 'hidden lg:flex' : 'hidden sm:flex'
+            } items-center gap-2.5 px-3 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
           >
-            <Hexagon className="h-3.5 w-3.5 text-[#60a5fa]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.mythril}</span>
-          </span>
-          <span className="flex items-center gap-1 text-[#fca5a5] font-extrabold" title="Boss Summoning Seal">
-            <KeyRound className="h-3.5 w-3.5 text-[#ff4769]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.seal}</span>
-          </span>
-          <span className="flex items-center gap-1 text-[#e879f9] font-extrabold" title="Arcane Dust (Salvage / Enhance)">
-            <Sparkles className="h-3.5 w-3.5 text-[#c084fc]" />
-            <span className="stud-text-stroke-sm">{snapshot.mats.arcaneDust}</span>
-          </span>
+            <span className="flex items-center gap-1" title="Timber (Soulbound)">
+              <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.wood}</span>
+            </span>
+            <span className="flex items-center gap-1" title="Iron Ore (Soulbound)">
+              <Mountain className="h-3.5 w-3.5 text-[#cbd5e1]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.iron}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[#7dd3fc]" title="Runestone (Soulbound)">
+              <Gem className="h-3.5 w-3.5 text-[#38bdf8]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.rune}</span>
+            </span>
+            <span className="h-3.5 w-[2px] bg-[#161820]" />
+            <span
+              className="flex items-center gap-1 text-[#93c5fd] font-extrabold"
+              title="Mythril Ore (Tradable on KUB Market)"
+            >
+              <Hexagon className="h-3.5 w-3.5 text-[#60a5fa]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.mythril}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[#fca5a5] font-extrabold" title="Boss Summoning Seal">
+              <KeyRound className="h-3.5 w-3.5 text-[#ff4769]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.seal}</span>
+            </span>
+            <span className="flex items-center gap-1 text-[#e879f9] font-extrabold" title="Arcane Dust (Salvage / Enhance)">
+              <Sparkles className="h-3.5 w-3.5 text-[#c084fc]" />
+              <span className="stud-text-stroke-sm">{snapshot.mats.arcaneDust}</span>
+            </span>
           </div>
         </div>
 
         {/* Main Hotbar Dock */}
-        <div className="rpg-frame px-2.5 py-2 flex items-center gap-2">
+        <div className="rpg-frame px-2 py-1.5 flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => onOpenModal('inventory')}
-            className="stud-card relative overflow-hidden px-2.5 py-1.5 h-14 flex items-center gap-2 text-left max-w-[185px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition"
+            className={`${
+              touchMode ? 'hidden md:flex' : 'flex'
+            } stud-card relative overflow-hidden px-2.5 py-1.5 h-14 items-center gap-2 text-left max-w-[180px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition`}
             style={{
               background: (
                 RARITY_STYLE[snapshot.equipment.weapon?.rarity || 'common'] || RARITY_STYLE.common
@@ -823,7 +882,7 @@ export function GameHud({
 
           {!touchMode && (
             <>
-              <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
+              <div className={`${touchMode ? 'hidden md:block' : 'block'} h-9 w-[2px] bg-[#161820] mx-0.5`} />
 
               <button
                 type="button"
@@ -925,7 +984,7 @@ export function GameHud({
             </>
           )}
 
-          <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
+          <div className={`${touchMode ? 'hidden md:block' : 'block'} h-9 w-[2px] bg-[#161820] mx-0.5`} />
 
           <button
             type="button"
@@ -1009,35 +1068,6 @@ export function GameHud({
           </button>
         </div>
       </div>
-
-      {/* Live On-Chain Market Ticker + Active Abyssal Rift Banner */}
-      {(tickerText || snapshot.activeRift) && (
-        <div className="pointer-events-none fixed top-2 left-1/2 z-30 -translate-x-1/2 flex flex-col items-center gap-1">
-          {tickerText && (
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#161820]/90 border-2 border-[#ffd624]/60 text-[10px] font-mono-code font-bold text-[#ffd624] shadow-[0_2px_0_#161820] whitespace-nowrap">
-              <Link2 className="h-3 w-3 text-[#ffd624]" />
-              <span>{tickerText}</span>
-            </div>
-          )}
-          {snapshot.activeRift && (
-            <div className="px-3.5 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[11px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-3">
-              <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
-                <Sparkles className="h-3.5 w-3.5" />
-                ABYSSAL RIFT T{snapshot.activeRift.tier}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Timer className="h-3.5 w-3.5 text-[#38bdf8]" />
-                {Math.floor(snapshot.activeRift.timeLeft / 60)}:
-                {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <Skull className="h-3.5 w-3.5 text-[#ff8aa1]" />
-                {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Roblox-style Touch / iPad Dual-Thumb Controls */}
       {touchMode && !snapshot.activeModal && (

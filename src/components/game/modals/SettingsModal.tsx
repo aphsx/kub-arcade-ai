@@ -1,7 +1,6 @@
 'use client'
 
 import {
-  Crosshair,
   Gamepad2,
   Keyboard,
   MonitorSmartphone,
@@ -21,13 +20,11 @@ export type TouchScaleSetting = 0.85 | 1 | 1.15
 export interface GameSettings {
   controlMode: ControlModeSetting
   touchScale: TouchScaleSetting
-  touchAutoAim: boolean
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   controlMode: 'auto',
   touchScale: 1,
-  touchAutoAim: true,
 }
 
 interface SettingsModalProps {
@@ -141,7 +138,7 @@ export function SettingsModal({
           </div>
 
           {/* Touch Controls Fine-Tuning */}
-          <div className="pt-2 border-t-2 border-[#161820]/60 space-y-2.5">
+          <div className="pt-2 border-t-2 border-[#161820]/60">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#e2e8f0]">
                 <Sliders className="h-3.5 w-3.5 text-[#ffd624]" />
@@ -161,27 +158,6 @@ export function SettingsModal({
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#e2e8f0]">
-                  <Crosshair className="h-3.5 w-3.5 text-[#ff6b81]" />
-                  <span>Auto-Aim โหมด Touch</span>
-                </div>
-                <p className="text-[10.5px] text-[#94a3b8]">
-                  เล็งหามอนสเตอร์ใกล้สุดอัตโนมัติตอนกดตีและใช้สกิล
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onUpdateSettings({ touchAutoAim: !settings.touchAutoAim })}
-                className={`stud-btn px-3 py-1.5 text-xs font-extrabold stud-text-stroke-sm min-w-[74px] ${
-                  settings.touchAutoAim ? 'stud-btn-green' : 'stud-btn-slate'
-                }`}
-              >
-                {settings.touchAutoAim ? 'เปิด' : 'ปิด'}
-              </button>
             </div>
           </div>
         </section>
@@ -275,8 +251,8 @@ export function SettingsModal({
             </div>
             <div className="rounded-[7px] bg-[#1a1e28] border-2 border-[#161820] p-2.5 space-y-1">
               <div className="font-bold text-white">iPad / Touch (สไตล์ Roblox)</div>
-              <div>จอยซ้าย เดิน 360° (ลากสุดขอบ = วิ่ง)</div>
-              <div>ปุ่มขวา กดค้างโจมตี + โค้งสกิล Q/E/R + Dash</div>
+              <div>จอยซ้าย เดินและหันหน้า 360° (ลากสุดขอบ = วิ่ง)</div>
+              <div>ปุ่มขวา กดค้างโจมตีตามทิศที่หัน + สกิล Q/E/R + Dash</div>
               <div>แตะตึกในเมืองเพื่อใช้งาน · 2 นิ้ว Pinch ซูมกล้อง</div>
             </div>
           </div>
