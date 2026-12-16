@@ -569,9 +569,9 @@ export function InventoryModal({
       heightClass="h-[min(78vh,calc(100dvh-1.5rem))]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
         {/* Left Pane: 3D Paperdoll + Stats */}
-        <div className="md:col-span-5 p-3 space-y-2.5 bg-[#363c4a]/90 flex flex-col">
+        <div className="md:col-span-5 md:min-h-0 md:overflow-y-auto p-3 space-y-2.5 bg-[#363c4a]/90 flex flex-col">
           <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#161820]/60">
             <div className="flex items-center gap-2 min-w-0">
               <span className="font-display text-sm font-extrabold tracking-wide stud-text-stroke-sm uppercase truncate">
@@ -605,7 +605,7 @@ export function InventoryModal({
                 height={210}
                 className="relative z-10 w-full h-[210px] block cursor-grab active:cursor-grabbing"
               />
-              <div className="relative z-10 bottom-1 px-2 py-0.5 rounded-[5px] bg-[#161820]/85 border border-white/20 font-mono-code text-[8px] font-bold text-white whitespace-nowrap pointer-events-none">
+              <div className="absolute bottom-1 left-1/2 -translate-x-1/2 z-10 px-2 py-0.5 rounded-[5px] bg-[#161820]/85 border border-white/20 font-mono-code text-[8px] font-bold text-white whitespace-nowrap pointer-events-none">
                 Drag · Rotate
               </div>
             </div>
@@ -687,7 +687,7 @@ export function InventoryModal({
         </div>
 
         {/* Right Pane: 8x6 Tetris Pack + Inspector */}
-        <div className="md:col-span-7 p-3 space-y-2.5 bg-[#2f3442]/90 flex flex-col">
+        <div className="md:col-span-7 md:min-h-0 md:overflow-y-auto p-3 space-y-2.5 bg-[#2f3442]/90 flex flex-col">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-2 flex-wrap">
@@ -836,7 +836,7 @@ export function InventoryModal({
                             {item.name}
                           </span>
                         )}
-                        <span className="relative z-10 absolute bottom-0.5 left-1 font-mono-code text-[8px] font-extrabold text-white/95 stud-text-stroke-sm leading-none pointer-events-none">
+                        <span className="absolute bottom-0.5 left-1 z-20 font-mono-code text-[8px] font-extrabold text-white/95 stud-text-stroke-sm leading-none pointer-events-none">
                           {dims.w}&times;{dims.h}
                         </span>
                         {item.stackable && item.qty > 1 && (

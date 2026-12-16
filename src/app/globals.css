@@ -98,51 +98,67 @@ body {
   justify-content: center;
   gap: 0.45rem;
   max-width: min(94vw, 38rem);
-  padding: 0.28rem 0.6rem;
-  border-radius: 3px;
-  border: 1px solid rgba(184, 152, 98, 0.42);
-  background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(16, 14, 11, 0.97) 100%);
+  padding: 0.32rem 0.65rem;
+  border-radius: 9px;
+  border: 3px solid #161820;
+  background-color: #363c4a;
+  background-image:
+    linear-gradient(180deg, rgba(62, 68, 82, 0.86) 0%, rgba(44, 49, 61, 0.94) 100%),
+    url('/stud-ui/textures/stud_square.png');
+  background-size: 100% 100%, 22px 22px;
   box-shadow:
-    0 8px 22px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(242, 218, 170, 0.12);
-  color: #efe8dc;
+    0 4px 0 #161820,
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+  color: #ffffff;
   font-size: 0.72rem;
 }
 
 .wallet-bar button {
-  border: 1px solid rgba(184, 152, 98, 0.42);
-  background: linear-gradient(180deg, #28231d 0%, #1a1713 100%);
-  color: #efe3cc;
-  border-radius: 2px;
+  border: 2px solid #161820;
+  background: linear-gradient(180deg, #606a7e 0%, #464e5f 100%);
+  color: #ffffff;
+  border-radius: 6px;
   padding: 0.22rem 0.55rem;
   font-size: 0.7rem;
-  font-weight: 600;
+  font-weight: 800;
   cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease, filter 0.12s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
+    0 1.5px 0 #161820;
+  transition: transform 0.1s ease, filter 0.12s ease;
 }
 
 .wallet-bar button.wallet-connect-btn {
-  background: linear-gradient(180deg, #c9a25e 0%, #9b773b 100%);
-  border-color: #e4c68b;
-  color: #16120c;
-  font-weight: 700;
+  background: linear-gradient(180deg, #3be826 0%, #1db510 100%);
+  border-color: #161820;
+  color: #ffffff;
+  text-shadow:
+    -1px -1px 0 #161820,
+     1px -1px 0 #161820,
+    -1px  1px 0 #161820,
+     1px  1px 0 #161820;
+  font-weight: 800;
 }
 
 .wallet-bar button.wallet-connect-btn:hover:not(:disabled) {
-  background: linear-gradient(180deg, #c9a25e 0%, #9b773b 100%);
-  border-color: #f3dca8;
+  background: linear-gradient(180deg, #3be826 0%, #1db510 100%);
+  border-color: #161820;
   filter: brightness(1.08);
+  transform: translateY(-1px);
 }
 
 .wallet-bar button.wallet-warn-btn {
-  border-color: rgba(245, 158, 11, 0.75);
-  background: #2b1e0f;
-  color: #fcd34d;
+  border-color: #161820;
+  background: linear-gradient(180deg, #ffa629 0%, #e06200 100%);
+  color: #ffffff;
 }
 
 .wallet-bar button.wallet-pill-trigger {
   border: none;
   background: transparent;
+  box-shadow: none;
   padding: 0.08rem 0.15rem;
   display: inline-flex;
   align-items: center;
@@ -156,8 +172,7 @@ body {
 }
 
 .wallet-bar button:hover:not(:disabled) {
-  border-color: rgba(218, 186, 126, 0.8);
-  background: linear-gradient(180deg, #332c24 0%, #221d18 100%);
+  filter: brightness(1.08);
 }
 
 .wallet-bar button:disabled {
@@ -360,15 +375,19 @@ dialog.rpg-dialog::backdrop {
   background: linear-gradient(180deg, #646e82 0%, #485061 100%);
 }
 
-/* Core RPG Ironwood & Brass Frame (kept for HUD) */
+/* Core Stud UI HUD Frame */
 .rpg-frame {
-  background: linear-gradient(180deg, rgba(28, 24, 20, 0.94) 0%, rgba(17, 15, 12, 0.97) 100%);
-  border: 1px solid var(--ui-brass-dim);
+  background-color: #363c4a;
+  background-image:
+    linear-gradient(180deg, rgba(62, 68, 82, 0.88) 0%, rgba(44, 49, 61, 0.95) 100%),
+    url('/stud-ui/textures/stud_square.png');
+  background-size: 100% 100%, 24px 24px;
+  border: 3px solid #161820;
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(242, 218, 170, 0.11),
-    inset 0 0 0 1px rgba(0, 0, 0, 0.55);
-  border-radius: 3px;
+    0 4px 0 #161820,
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
 }
 
 /* Stud UI Modal Window */
@@ -508,25 +527,26 @@ dialog.rpg-dialog::backdrop {
 
 /* Gauge Bars */
 .rpg-bar-track {
-  background: #0c0a08;
-  border: 1px solid rgba(184, 152, 98, 0.32);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.9);
-  border-radius: 2px;
+  background: #1b1f29;
+  border: 2px solid #161820;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  border-radius: 6px;
   overflow: hidden;
 }
 
 .rpg-bar-hp {
-  background: linear-gradient(180deg, #dc3a35 0%, #991b1b 55%, #7a1414 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 195, 195, 0.35);
+  background: linear-gradient(180deg, #ff4769 0%, #e01238 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.38);
 }
 
 .rpg-bar-xp {
-  background: linear-gradient(90deg, #9a6b24 0%, #dfb052 100%);
+  background: linear-gradient(180deg, #ffe033 0%, #eb9e00 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 .rpg-bar-boss {
-  background: linear-gradient(180deg, #d94626 0%, #991b1b 60%, #5c0f0f 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 210, 170, 0.35);
+  background: linear-gradient(180deg, #ff5e2b 0%, #d9142b 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.35);
 }
 
 /* Diegetic 3D World Labels */
@@ -655,25 +675,25 @@ dialog.rpg-dialog::backdrop {
   color: rgba(184, 152, 98, 0.92);
 }
 
-/* Parchment Cartographic Map Surface */
+/* Stud Cartographic Map Surface */
 .parchment-frame {
-  background: #231c15;
-  border: 1px solid rgba(184, 152, 98, 0.45);
-  box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.75);
-  border-radius: 2px;
+  background: #232732;
+  border: 3px solid #161820;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.55);
+  border-radius: 9px;
 }
 
 /* Keycap badge */
 .keycap {
   font-family: var(--font-jetbrains-mono), monospace;
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1;
-  padding: 2px 4px;
-  background: rgba(10, 9, 7, 0.9);
-  border: 1px solid rgba(184, 152, 98, 0.35);
-  color: #c8b89b;
-  border-radius: 2px;
+  padding: 2px 5px;
+  background: #161820;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  border-radius: 4px;
 }
 
 @keyframes fadeUp {

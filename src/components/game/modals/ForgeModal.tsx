@@ -68,11 +68,11 @@ export function ForgeModal({
       maxWidthClass="max-w-4xl"
       heightClass="h-[min(86vh,calc(100dvh-1.5rem))]"
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[#b89862]/20 overflow-y-auto md:grid-cols-12 md:divide-x md:divide-y-0">
+      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
         {/* Left Pane: Enhancement & Materials */}
-        <div className="md:col-span-5 p-4 space-y-4 bg-[#161310]">
+        <div className="md:col-span-5 md:min-h-0 md:overflow-y-auto p-4 space-y-4 bg-[#363c4a]/90">
           <div className="space-y-2.5">
-            <div className="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">
+            <div className="text-[11px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm">
               Weapon Enhancement
             </div>
             <div className="rpg-slot p-3.5 space-y-3">
@@ -135,7 +135,7 @@ export function ForgeModal({
           </div>
 
           {/* On-Chain Owned NFT Relics + Enhance */}
-          <div className="space-y-2 pt-1 border-t border-[#b89862]/20">
+          <div className="space-y-2 pt-2 border-t-2 border-[#161820]/60">
             <div className="flex items-center justify-between text-[10px]">
               <span className="font-display uppercase tracking-[0.14em] text-[#7ee2b4] font-bold">
                 ⛓️ My On-Chain Relics ({onChainForge?.myRelics.length ?? 0})
@@ -189,9 +189,9 @@ export function ForgeModal({
         </div>
 
         {/* Right Pane: Recipes */}
-        <div className="md:col-span-7 p-4 space-y-2.5">
+        <div className="md:col-span-7 md:min-h-0 md:overflow-y-auto p-4 space-y-2.5 bg-[#2f3442]/90">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[10px] font-display uppercase tracking-[0.16em] text-[#cfa969] font-bold">
+            <div className="text-[11px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm">
               Crafting Blueprints
             </div>
             {onChainForge?.busyLabel && (

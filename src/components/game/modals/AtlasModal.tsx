@@ -82,16 +82,16 @@ export function AtlasModal({
       maxWidthClass="max-w-4xl"
       heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
-        {/* Left: Interactive Parchment World Map */}
-        <div className="lg:col-span-7 p-4 bg-[#14110e] flex flex-col gap-2.5 border-b lg:border-b-0 lg:border-r border-[#b89862]/20">
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12 lg:overflow-hidden">
+        {/* Left: Interactive World Map */}
+        <div className="lg:col-span-7 lg:min-h-0 lg:overflow-y-auto p-4 bg-[#363c4a]/90 flex flex-col gap-2.5 border-b-[3px] lg:border-b-0 lg:border-r-[3px] border-[#161820]">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
-            <div className="flex items-center gap-2 text-[#c8bba6]">
-              <span className="font-display uppercase tracking-wider text-[#e7c986] font-bold">
+            <div className="flex items-center gap-2 text-[#c8d0e0]">
+              <span className="font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm">
                 Frontier Cartography
               </span>
-              <span className="text-[#78716c]">·</span>
-              <span className="text-[#9e9384]">คลิกหมุดเพื่อเลือก · ดับเบิลคลิกเพื่อวาร์ป</span>
+              <span className="text-[#8f99b0]">·</span>
+              <span className="text-[#b4bed4]">คลิกหมุดเพื่อเลือก · ดับเบิลคลิกเพื่อวาร์ป</span>
             </div>
             <div className="flex items-center gap-1.5">
               {(
@@ -143,15 +143,15 @@ export function AtlasModal({
         </div>
 
         {/* Right: Region Inspector & Quest Chronicle Drawer */}
-        <div className="lg:col-span-5 flex flex-col bg-[#181511]">
-          <div className="flex border-b border-[#b89862]/20 bg-[#14110e]">
+        <div className="lg:col-span-5 lg:min-h-0 lg:overflow-y-auto flex flex-col bg-[#2f3442]/90">
+          <div className="flex shrink-0 border-b-[3px] border-[#161820] bg-[#242834]">
             <button
               type="button"
               onClick={() => setDrawerTab('region')}
-              className={`flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-bold cursor-pointer ${
+              className={`flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-extrabold cursor-pointer ${
                 drawerTab === 'region'
-                  ? 'text-[#f2d69b] border-b-2 border-[#cfa969] bg-[#1c1813]'
-                  : 'text-[#9e9384] hover:text-[#e6dccb]'
+                  ? 'bg-[#ffd624] stud-text-stroke-sm border-r-[3px] border-[#161820]'
+                  : 'text-[#b4bed4] hover:text-white border-r-[3px] border-[#161820]'
               }`}
             >
               Region &amp; Waypoint
@@ -159,10 +159,10 @@ export function AtlasModal({
             <button
               type="button"
               onClick={() => setDrawerTab('quests')}
-              className={`flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-bold cursor-pointer ${
+              className={`flex-1 py-2.5 text-[11px] font-display uppercase tracking-wider font-extrabold cursor-pointer ${
                 drawerTab === 'quests'
-                  ? 'text-[#f2d69b] border-b-2 border-[#cfa969] bg-[#1c1813]'
-                  : 'text-[#9e9384] hover:text-[#e6dccb]'
+                  ? 'bg-[#ffd624] stud-text-stroke-sm'
+                  : 'text-[#b4bed4] hover:text-white'
               }`}
             >
               Quest Chronicle

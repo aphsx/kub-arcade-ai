@@ -179,9 +179,6 @@ function relicToIconItem(relic: {
 
 function Thumb({
   item,
-  hex,
-  border,
-  bg,
   size = 'lg',
 }: {
   item: Partial<ItemInstance> | null | undefined
@@ -190,16 +187,19 @@ function Thumb({
   bg: string
   size?: 'md' | 'lg'
 }) {
+  const st = RARITY_STYLE[item?.rarity || 'common'] || RARITY_STYLE.common
   const box = size === 'lg' ? 'w-14 h-14' : 'w-11 h-11'
   const img = size === 'lg' ? 'w-11 h-11' : 'w-9 h-9'
   const emoji = size === 'lg' ? 'text-3xl' : 'text-2xl'
   return (
     <div
-      className={`relative ${box} shrink-0 rounded-md border ${border} ${bg} flex items-center justify-center overflow-hidden`}
-      style={{ boxShadow: `inset 0 0 0 1px ${hex}44` }}
+      className={`stud-card relative ${box} shrink-0 flex items-center justify-center overflow-hidden`}
+      style={{ background: st.studBg }}
     >
+      <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
       <ItemIcon
         item={item}
+        showBurst
         imgClassName={`${img} object-contain pointer-events-none`}
         emojiClassName={`${emoji} leading-none pointer-events-none`}
       />
@@ -266,7 +266,7 @@ export function MarketModal({
       heightClass="h-[min(82vh,calc(100dvh-1.5rem))]"
     >
       {/* Quick actions */}
-      <div className="shrink-0 border-b border-[#b89862]/20 bg-[#12151c] px-3 py-2 space-y-2">
+      <div className="shrink-0 border-b-[3px] border-[#161820] bg-[#363c4a] px-3 py-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] text-[#c9bda8] leading-snug">
             จ่ายด้วย <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
@@ -354,14 +354,14 @@ export function MarketModal({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`px-3 py-1.5 text-[12px] font-bold rounded-md border shrink-0 ${
+              className={`stud-btn px-3 py-1 text-[12px] shrink-0 stud-text-stroke-sm ${
                 active
                   ? id === 'browse'
-                    ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
+                    ? 'stud-btn-green'
                     : id === 'sell_bag'
-                      ? 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
-                      : 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
-                  : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+                      ? 'stud-btn-gold'
+                      : 'stud-btn-blue'
+                  : 'stud-btn-slate opacity-85'
               }`}
             >
               {label}
@@ -385,7 +385,7 @@ export function MarketModal({
       </div>
 
       {/* Main Content */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#16130f] p-2.5 space-y-2.5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#2f3442]/90 p-2.5 space-y-2.5">
         {(onChainMarket?.errorMessage || onChainWallet?.errorMessage) && (
           <div className="rounded-sm border border-[#b92b27]/60 bg-[#291414] px-2.5 py-1.5 text-[10.5px] text-[#fca5a5]">
             {onChainMarket?.errorMessage || onChainWallet?.errorMessage}

@@ -1,25 +1,23 @@
 'use client'
 
 import {
-  Backpack,
   Crosshair,
   Gem,
-  Hammer,
   Hexagon,
   KeyRound,
   Map as MapIcon,
   Mountain,
-  Scale,
   Sparkles,
   Target,
   Trees,
   Volume2,
   VolumeX,
-  Wind,
 } from 'lucide-react'
 import type { RefObject } from 'react'
 import { shortAddress } from '@/config/economy'
+import { ItemIcon } from '@/components/game/ItemIcon'
 import { QUEST_CHAIN } from '@/game/data/quests'
+import { RARITY_STYLE } from '@/game/data/rarity'
 import type { GameUISnapshot, ModalId, StatKey } from '@/game/types'
 
 interface HudOnChainWallet {
@@ -387,59 +385,71 @@ export function GameHud({
 
       {/* BOTTOM-CENTER: Materials Pouch & Action Hotbar */}
       <div className="pointer-events-auto absolute bottom-3.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
-        <div className="hidden sm:flex items-center gap-3 px-3 py-1 bg-[#12100e]/85 border border-[#b89862]/25 rounded-sm text-[10.5px] font-mono-code text-[#d8ccb8]">
+        <div className="hidden sm:flex items-center gap-3 px-3.5 py-1 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white">
           <span className="flex items-center gap-1" title="Timber (Soulbound)">
-            <Trees className="h-3 w-3 text-[#b58a58]" />
-            <span>{snapshot.mats.wood}</span>
+            <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.wood}</span>
           </span>
           <span className="flex items-center gap-1" title="Iron Ore (Soulbound)">
-            <Mountain className="h-3 w-3 text-[#a8a29e]" />
-            <span>{snapshot.mats.iron}</span>
+            <Mountain className="h-3.5 w-3.5 text-[#cbd5e1]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.iron}</span>
           </span>
           <span className="flex items-center gap-1 text-[#7dd3fc]" title="Runestone (Soulbound)">
-            <Gem className="h-3 w-3 text-[#38bdf8]" />
-            <span>{snapshot.mats.rune}</span>
+            <Gem className="h-3.5 w-3.5 text-[#38bdf8]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.rune}</span>
           </span>
-          <span className="h-3 w-[1px] bg-[#b89862]/25" />
+          <span className="h-3.5 w-[2px] bg-[#161820]" />
           <span
-            className="flex items-center gap-1 text-[#93c5fd] font-bold"
+            className="flex items-center gap-1 text-[#93c5fd] font-extrabold"
             title="Mythril Ore (Tradable on KUB Market)"
           >
-            <Hexagon className="h-3 w-3 text-[#60a5fa]" />
-            <span>{snapshot.mats.mythril}</span>
+            <Hexagon className="h-3.5 w-3.5 text-[#60a5fa]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.mythril}</span>
           </span>
-          <span className="flex items-center gap-1 text-[#fca5a5] font-bold" title="Boss Summoning Seal">
-            <KeyRound className="h-3 w-3 text-[#f87171]" />
-            <span>{snapshot.mats.seal}</span>
+          <span className="flex items-center gap-1 text-[#fca5a5] font-extrabold" title="Boss Summoning Seal">
+            <KeyRound className="h-3.5 w-3.5 text-[#ff4769]" />
+            <span className="stud-text-stroke-sm">{snapshot.mats.seal}</span>
           </span>
         </div>
 
         {/* Main Hotbar Dock */}
-        <div className="rpg-frame px-2 py-1.5 flex items-center gap-1.5">
+        <div className="rpg-frame px-2.5 py-2 flex items-center gap-2">
           <button
             type="button"
             onClick={() => onOpenModal('inventory')}
-            className="rpg-slot px-2.5 py-1.5 h-12 flex items-center gap-2 text-left max-w-[175px] cursor-pointer"
+            className="stud-card relative overflow-hidden px-2.5 py-1.5 h-14 flex items-center gap-2 text-left max-w-[185px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition"
+            style={{
+              background: (
+                RARITY_STYLE[snapshot.equipment.weapon?.rarity || 'common'] || RARITY_STYLE.common
+              ).studBg,
+            }}
             title="อาวุธที่สวมใส่ — คลิกเพื่อเปิดกระเป๋า [I]"
           >
-            <div className="w-8 h-8 rounded-sm border border-[#b89862]/45 bg-[#1b1611] flex items-center justify-center shrink-0">
-              <Crosshair className="h-4 w-4 text-[#e7c986]" />
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <div className="relative z-10 w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#1e222d]/85 flex items-center justify-center shrink-0 overflow-hidden">
+              {snapshot.equipment.weapon ? (
+                <ItemIcon
+                  item={snapshot.equipment.weapon}
+                  showBurst
+                  imgClassName="w-7 h-7 object-contain pointer-events-none"
+                />
+              ) : (
+                <Crosshair className="h-4 w-4 text-[#ffd624]" />
+              )}
             </div>
-            <div className="min-w-0 leading-tight">
-              <div className="text-[11px] font-bold text-[#f3ead8] truncate">
+            <div className="relative z-10 min-w-0 leading-tight">
+              <div className="font-display text-[11.5px] font-extrabold stud-text-stroke-sm truncate">
                 {snapshot.equipped.name}
                 {snapshot.equipped.plus ? ` +${snapshot.equipped.plus}` : ''}
               </div>
-              <div className="font-mono-code text-[9.5px] text-[#a89b86] mt-0.5">
-                ATK <span className="text-[#e7c986]">{snapshot.computedStats.atk}</span> · CRT{' '}
-                <span className="text-[#d6cbb8]">
-                  {Math.round(snapshot.computedStats.crit * 100)}%
-                </span>
+              <div className="font-mono-code text-[9.5px] font-bold text-white/95 stud-text-stroke-sm mt-0.5">
+                ATK {snapshot.computedStats.atk} · CRT{' '}
+                {Math.round(snapshot.computedStats.crit * 100)}%
               </div>
             </div>
           </button>
 
-          <div className="h-8 w-[1px] bg-[#b89862]/20 mx-0.5" />
+          <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
 
           <button
             type="button"
@@ -450,11 +460,18 @@ export function GameHud({
             onPointerUp={() => onVirtualKey('shift', false)}
             onPointerLeave={() => onVirtualKey('shift', false)}
             onPointerCancel={() => onVirtualKey('shift', false)}
-            className="rpg-slot w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)' }}
             title="วิ่ง [SHIFT]"
           >
-            <Wind className="h-4 w-4 text-[#f0d499]" />
-            <span className="font-mono-code text-[8.5px] font-bold text-[#c8bba6] mt-0.5">
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <img
+              src="/stud-ui/icons_ink/sneaker_ink.png"
+              alt=""
+              draggable={false}
+              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+            />
+            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               SHF
             </span>
           </button>
@@ -462,16 +479,23 @@ export function GameHud({
           <button
             type="button"
             onClick={onDash}
-            className="rpg-slot relative overflow-hidden w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)' }}
             title="Dash หลบหลีก [SPACE]"
           >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
             <div
               ref={dashFillRef}
-              className="absolute inset-x-0 bottom-0 bg-[#cfa969]/22 transition-all duration-75"
+              className="absolute inset-x-0 bottom-0 bg-white/20 transition-all duration-75 pointer-events-none"
               style={{ height: '100%' }}
             />
-            <Sparkles className="relative z-10 h-4 w-4 text-[#f0d499]" />
-            <span className="relative z-10 font-mono-code text-[8.5px] font-bold text-[#c8bba6] mt-0.5">
+            <img
+              src="/stud-ui/icons_ink/stopwatch_ink.png"
+              alt=""
+              draggable={false}
+              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+            />
+            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               SPC
             </span>
           </button>
@@ -485,37 +509,57 @@ export function GameHud({
             onPointerUp={() => onVirtualKey('f', false)}
             onPointerLeave={() => onVirtualKey('f', false)}
             onPointerCancel={() => onVirtualKey('f', false)}
-            className="rpg-slot w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #ff3b5c 0%, #d4113b 100%)' }}
             title="โจมตี [F] / คลิกซ้าย"
           >
-            <Target className="h-4 w-4 text-[#6ee7b7]" />
-            <span className="font-mono-code text-[8.5px] font-bold text-[#a7f3d0] mt-0.5">
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <Target className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
+            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               ATK
             </span>
           </button>
 
-          <div className="h-8 w-[1px] bg-[#b89862]/20 mx-0.5" />
+          <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
 
           <button
             type="button"
             onClick={() => onOpenModal('forge')}
-            className="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)' }}
             title="โรงตีเหล็ก [C]"
           >
-            <Hammer className="h-4 w-4 text-[#e09f67]" />
-            <span className="text-[9px] text-[#d6cbb8] mt-0.5">ตีเหล็ก</span>
-            <span className="keycap absolute top-0.5 right-0.5">C</span>
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <img
+              src="/stud-ui/icons_ink/gear_ink.png"
+              alt=""
+              draggable={false}
+              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+            />
+            <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+              ตีเหล็ก
+            </span>
+            <span className="keycap absolute top-0.5 right-0.5 z-20">C</span>
           </button>
 
           <button
             type="button"
             onClick={() => onOpenModal('inventory')}
-            className="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)' }}
             title="กระเป๋า & อุปกรณ์ [I]"
           >
-            <Backpack className="h-4 w-4 text-[#8ecae6]" />
-            <span className="text-[9px] text-[#d6cbb8] mt-0.5">กระเป๋า</span>
-            <span className="font-mono-code text-[8.5px] font-bold px-1 rounded-sm bg-[#29404d] border border-[#8ecae6]/50 text-[#d8f1fc] absolute top-0.5 right-0.5 leading-tight">
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <img
+              src="/stud-ui/icons_ink/chest_ink.png"
+              alt=""
+              draggable={false}
+              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+            />
+            <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+              กระเป๋า
+            </span>
+            <span className="font-mono-code text-[9px] font-extrabold px-1.5 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight">
               {snapshot.gridItems.length}
             </span>
           </button>
@@ -523,12 +567,21 @@ export function GameHud({
           <button
             type="button"
             onClick={() => onOpenModal('market')}
-            className="rpg-slot relative w-12 h-12 flex flex-col items-center justify-center cursor-pointer"
+            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+            style={{ background: 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)' }}
             title="ร้านค้า KUB [B]"
           >
-            <Scale className="h-4 w-4 text-[#52c997]" />
-            <span className="text-[9px] text-[#d6cbb8] mt-0.5">ร้านค้า</span>
-            <span className="keycap absolute top-0.5 right-0.5">B</span>
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <img
+              src="/stud-ui/icons_ink/basket_ink.png"
+              alt=""
+              draggable={false}
+              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+            />
+            <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+              ร้านค้า
+            </span>
+            <span className="keycap absolute top-0.5 right-0.5 z-20">B</span>
           </button>
         </div>
       </div>
