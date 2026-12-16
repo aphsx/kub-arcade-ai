@@ -26,6 +26,7 @@
 
 ## Change log
 
+- 2026-12-16: **iPad / Touch Controls Mode** — Added Stud UI `Touch` toggle in top-right HUD (auto-detected on touch devices, persisted via `vr_touch_controls`), Roblox-style 360° analog thumbstick with outer-ring auto-sprint (`TouchControls.tsx`), ergonomic right-hand combat cluster (hold-to-attack + `Dash` + `Q/E/R` skill arc + safe-town `ใช้งาน`), Touch Auto-Aim to nearest enemy, and 2-finger pinch-to-zoom on canvas
 - 2026-12-16: **Map & Environment Overhaul** — Expanded world to `320×320` (6 biomes, 3 bridges), `PropInstancer` (`InstancedMesh` + GLSL wind + Canopy Occlusion Fade), `Heightmap` + RGBA Splatmap + GLSL Lava, dynamic per-zone fog, updated 6-zone Minimap, X-ray billboard enemy HP bars, and Stud UI HUD/Forge polish + Living-Doc Sync rules in `AGENTS.md`
 - 2026-12-16: **Track A Core Upgrade** — 5-stat combat math (`DamageFormula.ts`), 5-class `Q/E/R` skills & `StatusSystem`, Affixes + Soul Cards + 4 Armor Sets, `+1..+15` risk Forge & Salvage/Durability sinks, Abyssal Rifts, UTC Bounties, Zone 5 Extraction, `SpatialHashGrid`, and `src/game/adapters/`
 - 2026-12-15: Removed Solana cross-chain bonus (UI, passport, forge aura) — KUB-only

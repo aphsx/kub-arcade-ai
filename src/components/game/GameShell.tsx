@@ -25,8 +25,45 @@ export function GameShell() {
 
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
+  const [touchMode, setTouchMode] = useState(false)
   const kubWallet = useKubWallet()
   const verdantContracts = useVerdantContracts()
+
+  // Initialize Touch / iPad mode from saved preference or device pointer capability
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem('vr_touch_controls')
+      if (saved === 'on') {
+        setTouchMode(true)
+        return
+      }
+      if (saved === 'off') {
+        setTouchMode(false)
+        return
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    const isTouchDevice =
+      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0
+    setTouchMode(Boolean(isTouchDevice))
+  }, [])
+
+  useEffect(() => {
+    engineRef.current?.setTouchMode(touchMode)
+  }, [touchMode])
+
+  const handleToggleTouchMode = useCallback(() => {
+    setTouchMode((prev) => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('vr_touch_controls', next ? 'on' : 'off')
+      } catch {
+        // Ignore storage errors
+      }
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -34,6 +71,20 @@ export function GameShell() {
 
     const engine = new GameEngine(canvas)
     engineRef.current = engine
+    engine.setTouchMode(
+      (() => {
+        try {
+          const saved = window.localStorage.getItem('vr_touch_controls')
+          if (saved === 'on') return true
+          if (saved === 'off') return false
+        } catch {
+          // Ignore storage errors
+        }
+        return Boolean(
+          window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
+        )
+      })(),
+    )
     engine.setDomRefs({
       worldUiLayer: worldUiRef.current,
       hurtVignette: hurtVignetteRef.current,
@@ -181,6 +232,11 @@ export function GameShell() {
             onTeleportEvent={() => engineRef.current?.teleportToActiveEvent()}
             onRecallHome={() => engineRef.current?.recallHome()}
             onVirtualKey={(k, pressed) => engineRef.current?.setVirtualKey(k, pressed)}
+            onVirtualMove={(dx, dz) => engineRef.current?.setVirtualMove(dx, dz)}
+            onVirtualAttack={(pressed) => engineRef.current?.setVirtualAttack(pressed)}
+            onInteractPoi={() => engineRef.current?.interactNearestPoi()}
+            touchMode={touchMode}
+            onToggleTouchMode={handleToggleTouchMode}
             onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
           />
 

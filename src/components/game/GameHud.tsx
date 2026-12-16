@@ -4,6 +4,7 @@ import {
   Crosshair,
   EyeOff,
   Flame,
+  Gamepad2,
   Gem,
   Hammer,
   Hexagon,
@@ -32,6 +33,7 @@ import {
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { TouchControls } from '@/components/game/TouchControls'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import { CLASSES } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
@@ -151,6 +153,11 @@ interface GameHudProps {
   onTeleportEvent: () => void
   onRecallHome: () => void
   onVirtualKey: (key: string, pressed: boolean) => void
+  onVirtualMove?: (dx: number, dz: number) => void
+  onVirtualAttack?: (pressed: boolean) => void
+  onInteractPoi?: () => void
+  touchMode?: boolean
+  onToggleTouchMode?: () => void
   onCastSkill?: (slot: 0 | 1 | 2) => void
 }
 
@@ -169,6 +176,11 @@ export function GameHud({
   onTeleportEvent,
   onRecallHome,
   onVirtualKey,
+  onVirtualMove,
+  onVirtualAttack,
+  onInteractPoi,
+  touchMode = false,
+  onToggleTouchMode,
   onCastSkill,
 }: GameHudProps) {
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -609,6 +621,22 @@ export function GameHud({
             </button>
             <button
               type="button"
+              onClick={onToggleTouchMode}
+              title={
+                touchMode
+                  ? 'ปิดโหมด Touch / iPad (กลับไปใช้คีย์บอร์ด + เมาส์)'
+                  : 'เปิดโหมด Touch / iPad (จอยสติก + ปุ่มตี + Auto-Aim)'
+              }
+              aria-label="Toggle Touch Controls"
+              className={`stud-btn px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 ${
+                touchMode ? 'stud-btn-green' : 'stud-btn-slate'
+              }`}
+            >
+              <Gamepad2 className="h-3.5 w-3.5" />
+              <span>{touchMode ? 'Touch ON' : 'Touch'}</span>
+            </button>
+            <button
+              type="button"
               onClick={onToggleSound}
               title="เปิด/ปิดเสียง [M]"
               aria-label="Toggle Sound"
@@ -799,105 +827,109 @@ export function GameHud({
             </div>
           </button>
 
-          <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
+          {!touchMode && (
+            <>
+              <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
 
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault()
-              onVirtualKey('shift', true)
-            }}
-            onPointerUp={() => onVirtualKey('shift', false)}
-            onPointerLeave={() => onVirtualKey('shift', false)}
-            onPointerCancel={() => onVirtualKey('shift', false)}
-            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-            style={{ background: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)' }}
-            title="วิ่ง [SHIFT]"
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <img
-              src="/stud-ui/icons_ink/sneaker_ink.png"
-              alt=""
-              draggable={false}
-              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
-            />
-            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-              SHF
-            </span>
-          </button>
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  onVirtualKey('shift', true)
+                }}
+                onPointerUp={() => onVirtualKey('shift', false)}
+                onPointerLeave={() => onVirtualKey('shift', false)}
+                onPointerCancel={() => onVirtualKey('shift', false)}
+                className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+                style={{ background: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)' }}
+                title="วิ่ง [SHIFT]"
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                <img
+                  src="/stud-ui/icons_ink/sneaker_ink.png"
+                  alt=""
+                  draggable={false}
+                  className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+                />
+                <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+                  SHF
+                </span>
+              </button>
 
-          <button
-            type="button"
-            onClick={onDash}
-            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-            style={{ background: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)' }}
-            title="Dash หลบหลีก [SPACE]"
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <div
-              ref={dashFillRef}
-              className="absolute inset-x-0 bottom-0 bg-white/20 transition-all duration-75 pointer-events-none"
-              style={{ height: '100%' }}
-            />
-            <img
-              src="/stud-ui/icons_ink/stopwatch_ink.png"
-              alt=""
-              draggable={false}
-              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
-            />
-            <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-              SPC
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={onDash}
+                className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
+                style={{ background: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)' }}
+                title="Dash หลบหลีก [SPACE]"
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                <div
+                  ref={dashFillRef}
+                  className="absolute inset-x-0 bottom-0 bg-white/20 transition-all duration-75 pointer-events-none"
+                  style={{ height: '100%' }}
+                />
+                <img
+                  src="/stud-ui/icons_ink/stopwatch_ink.png"
+                  alt=""
+                  draggable={false}
+                  className="relative z-10 w-7 h-7 object-contain pointer-events-none"
+                />
+                <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+                  SPC
+                </span>
+              </button>
 
-          {/* Class Q / E / R Active Skill Buttons (replaces legacy ATK button in Stud UI style) */}
-          {(() => {
-            const kit = CLASS_KITS[snapshot.classId]
-            const themes = SKILL_THEMES[snapshot.classId]
-            const locked = !snapshot.computedStats.hasWeaponMastery
-            return kit.skills.map((sk, idx) => {
-              const cd = snapshot.skillCds[sk.slot] || 0
-              const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
-              const onCd = cd > 0.05
-              const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
-              const theme = themes[idx]
-              return (
-                <button
-                  key={sk.key}
-                  type="button"
-                  onClick={() => onCastSkill?.(sk.slot)}
-                  disabled={onCd || locked}
-                  title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`}
-                  className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                    locked
-                      ? 'opacity-45 grayscale cursor-not-allowed'
-                      : onCd
-                        ? 'opacity-85 cursor-not-allowed'
-                        : 'hover:brightness-108 active:translate-y-[1px]'
-                  }`}
-                  style={{ background: theme.bg }}
-                >
-                  <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                  {onCd && (
-                    <div
-                      className="absolute inset-x-0 bottom-0 bg-black/65 pointer-events-none z-10"
-                      style={{ height: `${cdPct}%` }}
-                    />
-                  )}
-                  {theme.renderIcon()}
-                  <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
-                    {sk.name.split(' ')[0]}
-                  </span>
-                  <span className="keycap absolute top-0.5 right-0.5 z-20">{sk.key}</span>
-                  {onCd && (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                      {cd.toFixed(1)}
-                    </div>
-                  )}
-                </button>
-              )
-            })
-          })()}
+              {/* Class Q / E / R Active Skill Buttons (replaces legacy ATK button in Stud UI style) */}
+              {(() => {
+                const kit = CLASS_KITS[snapshot.classId]
+                const themes = SKILL_THEMES[snapshot.classId]
+                const locked = !snapshot.computedStats.hasWeaponMastery
+                return kit.skills.map((sk, idx) => {
+                  const cd = snapshot.skillCds[sk.slot] || 0
+                  const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
+                  const onCd = cd > 0.05
+                  const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
+                  const theme = themes[idx]
+                  return (
+                    <button
+                      key={sk.key}
+                      type="button"
+                      onClick={() => onCastSkill?.(sk.slot)}
+                      disabled={onCd || locked}
+                      title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`}
+                      className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                        locked
+                          ? 'opacity-45 grayscale cursor-not-allowed'
+                          : onCd
+                            ? 'opacity-85 cursor-not-allowed'
+                            : 'hover:brightness-108 active:translate-y-[1px]'
+                      }`}
+                      style={{ background: theme.bg }}
+                    >
+                      <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                      {onCd && (
+                        <div
+                          className="absolute inset-x-0 bottom-0 bg-black/65 pointer-events-none z-10"
+                          style={{ height: `${cdPct}%` }}
+                        />
+                      )}
+                      {theme.renderIcon()}
+                      <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
+                        {sk.name.split(' ')[0]}
+                      </span>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">{sk.key}</span>
+                      {onCd && (
+                        <div className="absolute inset-0 z-20 flex items-center justify-center font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                          {cd.toFixed(1)}
+                        </div>
+                      )}
+                    </button>
+                  )
+                })
+              })()}
+            </>
+          )}
 
           <div className="h-9 w-[2px] bg-[#161820] mx-0.5" />
 
@@ -1013,50 +1045,17 @@ export function GameHud({
         </div>
       )}
 
-      {/* Mobile Virtual D-Pad */}
-      <div className="sm:hidden pointer-events-auto fixed bottom-28 left-4 grid grid-cols-3 gap-1 w-28 h-28 opacity-80">
-        <div />
-        <button
-          type="button"
-          onPointerDown={() => onVirtualKey('w', true)}
-          onPointerUp={() => onVirtualKey('w', false)}
-          onPointerLeave={() => onVirtualKey('w', false)}
-          className="rpg-slot text-[#e7cf9d] font-bold"
-        >
-          ▲
-        </button>
-        <div />
-        <button
-          type="button"
-          onPointerDown={() => onVirtualKey('a', true)}
-          onPointerUp={() => onVirtualKey('a', false)}
-          onPointerLeave={() => onVirtualKey('a', false)}
-          className="rpg-slot text-[#e7cf9d] font-bold"
-        >
-          ◀
-        </button>
-        <div />
-        <button
-          type="button"
-          onPointerDown={() => onVirtualKey('d', true)}
-          onPointerUp={() => onVirtualKey('d', false)}
-          onPointerLeave={() => onVirtualKey('d', false)}
-          className="rpg-slot text-[#e7cf9d] font-bold"
-        >
-          ▶
-        </button>
-        <div />
-        <button
-          type="button"
-          onPointerDown={() => onVirtualKey('s', true)}
-          onPointerUp={() => onVirtualKey('s', false)}
-          onPointerLeave={() => onVirtualKey('s', false)}
-          className="rpg-slot text-[#e7cf9d] font-bold"
-        >
-          ▼
-        </button>
-        <div />
-      </div>
+      {/* Roblox-style Touch / iPad Dual-Thumb Controls */}
+      {touchMode && !snapshot.activeModal && (
+        <TouchControls
+          snapshot={snapshot}
+          onVirtualMove={(dx, dz) => onVirtualMove?.(dx, dz)}
+          onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
+          onDash={onDash}
+          onCastSkill={(slot) => onCastSkill?.(slot)}
+          onInteract={() => onInteractPoi?.()}
+        />
+      )}
     </div>
   )
 }

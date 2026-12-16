@@ -254,6 +254,12 @@ export class GameEngine {
 
   private readonly keys: Record<string, boolean> = Object.create(null)
   private mouseDown = false
+  private virtualMoveX = 0
+  private virtualMoveZ = 0
+  private virtualSprint = false
+  private virtualAttack = false
+  private touchMode = false
+  private pinchLastDist: number | null = null
   private activeModal: ModalId = null
   private assetsReady = false
   private assetStatusText = 'Loading world assets…'
@@ -857,6 +863,10 @@ export class GameEngine {
     const cd = Math.max(1.2, spec.cooldown * (1 - computed.cdr))
     this.state.skillCds[slot] = cd
     this.state.skillMaxCds[slot] = cd
+
+    if (this.touchMode) {
+      this.updateTouchAutoAim()
+    }
 
     const px = this.playerGroup.position.x
     const pz = this.playerGroup.position.z
@@ -1558,6 +1568,10 @@ export class GameEngine {
     this.activeModal = modal
     this.state.paused = modal !== null
     this.mouseDown = false
+    this.virtualAttack = false
+    this.virtualMoveX = 0
+    this.virtualMoveZ = 0
+    this.virtualSprint = false
     if (this.hoveredPoi?.el) {
       this.hoveredPoi.el.classList.remove('world-poi--hovered')
       this.hoveredPoi = null
@@ -1826,6 +1840,74 @@ export class GameEngine {
     this.keys[key.toLowerCase()] = pressed
   }
 
+  public setVirtualMove(dx: number, dz: number): void {
+    const mag = Math.hypot(dx, dz)
+    if (mag < 0.08) {
+      this.virtualMoveX = 0
+      this.virtualMoveZ = 0
+      this.virtualSprint = false
+      return
+    }
+    const clamped = Math.min(1, mag)
+    this.virtualMoveX = (dx / mag) * clamped
+    this.virtualMoveZ = (dz / mag) * clamped
+    // Roblox-style outer-ring auto-sprint
+    this.virtualSprint = clamped >= 0.82
+  }
+
+  public setVirtualAttack(pressed: boolean): void {
+    if (pressed) this.audio.init()
+    this.virtualAttack = pressed
+  }
+
+  public setTouchMode(enabled: boolean): void {
+    this.touchMode = enabled
+    if (!enabled) {
+      this.virtualMoveX = 0
+      this.virtualMoveZ = 0
+      this.virtualSprint = false
+      this.virtualAttack = false
+    }
+  }
+
+  public interactNearestPoi(): boolean {
+    if (!this.state.started || this.activeModal || this.state.paused) return false
+    return this.tryInteractNearestPoi()
+  }
+
+  private updateTouchAutoAim(): void {
+    const px = this.playerGroup.position.x
+    const py = this.playerGroup.position.y
+    const pz = this.playerGroup.position.z
+    let best: EnemyEntity | null = null
+    let bestDistSq = 24 * 24
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      const dx = e.mesh.position.x - px
+      const dz = e.mesh.position.z - pz
+      const d2 = dx * dx + dz * dz
+      if (d2 < bestDistSq) {
+        bestDistSq = d2
+        best = e
+      }
+    }
+    if (best) {
+      this.aimPoint.set(best.mesh.position.x, best.mesh.position.y, best.mesh.position.z)
+      return
+    }
+    const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
+    if (moveMag > 0.1) {
+      this.aimPoint.set(
+        px + (this.virtualMoveX / moveMag) * 8,
+        py,
+        pz + (this.virtualMoveZ / moveMag) * 8,
+      )
+      return
+    }
+    const yaw = this.playerGroup.rotation.y
+    this.aimPoint.set(px + Math.sin(yaw) * 8, py, pz + Math.cos(yaw) * 8)
+  }
+
   public teleportToZone(zoneId: number): void {
     const z = ZONES[zoneId]
     if (!z) return
@@ -1848,8 +1930,8 @@ export class GameEngine {
       return
     }
     // Lock dash vector: current movement keys if held, else facing direction
-    let mx = 0
-    let mz = 0
+    let mx = this.virtualMoveX
+    let mz = this.virtualMoveZ
     if (this.keys['w'] || this.keys['arrowup']) mz -= 1
     if (this.keys['s'] || this.keys['arrowdown']) mz += 1
     if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
@@ -4347,7 +4429,9 @@ export class GameEngine {
         return
       }
       this.pendingBuildingClick = null
-      this.mouseDown = true
+      if (!this.touchMode) {
+        this.mouseDown = true
+      }
     }
   }
 
@@ -4387,6 +4471,32 @@ export class GameEngine {
     this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, this.camZoom + e.deltaY * 0.012))
   }
 
+  private readonly onCanvasTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX
+      const dy = e.touches[0].clientY - e.touches[1].clientY
+      this.pinchLastDist = Math.hypot(dx, dy)
+    }
+  }
+
+  private readonly onCanvasTouchMove = (e: TouchEvent): void => {
+    if (this.state.paused || e.touches.length !== 2) return
+    const dx = e.touches[0].clientX - e.touches[1].clientX
+    const dy = e.touches[0].clientY - e.touches[1].clientY
+    const dist = Math.hypot(dx, dy)
+    if (this.pinchLastDist !== null) {
+      const delta = this.pinchLastDist - dist
+      this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, this.camZoom + delta * 0.035))
+    }
+    this.pinchLastDist = dist
+  }
+
+  private readonly onCanvasTouchEnd = (e: TouchEvent): void => {
+    if (e.touches.length < 2) {
+      this.pinchLastDist = null
+    }
+  }
+
   private readonly onResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight
     this.camera.updateProjectionMatrix()
@@ -4401,6 +4511,9 @@ export class GameEngine {
     window.addEventListener('mouseup', this.onMouseUp)
     window.addEventListener('wheel', this.onWheel, { passive: true })
     window.addEventListener('resize', this.onResize)
+    this.canvas.addEventListener('touchstart', this.onCanvasTouchStart, { passive: true })
+    this.canvas.addEventListener('touchmove', this.onCanvasTouchMove, { passive: true })
+    this.canvas.addEventListener('touchend', this.onCanvasTouchEnd, { passive: true })
   }
 
   // =========================================================================
@@ -4498,8 +4611,8 @@ export class GameEngine {
         }
       }
 
-      let mx = 0
-      let mz = 0
+      let mx = this.virtualMoveX
+      let mz = this.virtualMoveZ
       if (this.keys['w'] || this.keys['arrowup']) mz -= 1
       if (this.keys['s'] || this.keys['arrowdown']) mz += 1
       if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
@@ -4535,12 +4648,12 @@ export class GameEngine {
         this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
       }
 
-      const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown)
+      const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
       const dashing = !this.state.dying && this.state.dashTime > 0
       const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
 
       if (dashing || hasMoveInput) {
-        const sprinting = !!this.keys['shift']
+        const sprinting = !!this.keys['shift'] || this.virtualSprint
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
         const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
         const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost
@@ -4595,9 +4708,13 @@ export class GameEngine {
       this.playerGroup.position.y =
         getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
 
-      // Height-aware raymarching aim point (accurate on Zone 3/4/5 slopes)
-      this.raycaster.setFromCamera(this.mouseNDC, this.camera)
-      raymarchTerrain(this.raycaster.ray, this.aimPoint)
+      // Height-aware raymarching aim point (or auto-aim nearest enemy in Touch/iPad mode)
+      if (this.touchMode) {
+        this.updateTouchAutoAim()
+      } else {
+        this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+        raymarchTerrain(this.raycaster.ray, this.aimPoint)
+      }
       if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
@@ -5691,6 +5808,9 @@ export class GameEngine {
     window.removeEventListener('mouseup', this.onMouseUp)
     window.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('resize', this.onResize)
+    this.canvas.removeEventListener('touchstart', this.onCanvasTouchStart)
+    this.canvas.removeEventListener('touchmove', this.onCanvasTouchMove)
+    this.canvas.removeEventListener('touchend', this.onCanvasTouchEnd)
 
     for (const d of this.worldDrops) this.disposeObject3D(d.mesh)
     this.worldDrops.length = 0
