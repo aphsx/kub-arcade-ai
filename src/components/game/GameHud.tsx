@@ -435,9 +435,15 @@ export function GameHud({
               <>
                 <div className="h-3.5 w-[2px] bg-[#161820]" />
                 <div
-                  className="flex items-center gap-1"
+                  className="flex items-center gap-1.5"
                   title="Live on-chain Bridged USDT balance on KUB Mainnet (6 decimals)"
                 >
+                  <img
+                    src="/stud-ui/icons_ink/usdt_coin.svg"
+                    alt="USDT"
+                    draggable={false}
+                    className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+                  />
                   <span className="font-mono-code text-xs font-extrabold text-[#60a5fa] stud-text-stroke-sm">
                     {onChainWallet.usdtBalanceFormatted} USDT
                   </span>

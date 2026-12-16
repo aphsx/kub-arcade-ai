@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="usdtBg" x1="16" y1="6" x2="48" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38d9a9" />
+      <stop offset="55%" stop-color="#26a17b" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+  </defs>
+  <!-- Drop shadow -->
+  <circle cx="32" cy="35" r="25" fill="#161820" />
+  <!-- Coin body -->
+  <circle cx="32" cy="31" r="25" fill="url(#usdtBg)" stroke="#161820" stroke-width="4" />
+  <!-- Top specular highlight -->
+  <path d="M16 20C20 13 26 10 34 10C41 10 47 13 50 19" stroke="#a7f3d0" stroke-width="3" stroke-linecap="round" opacity="0.85" />
+  <!-- Tether T + elliptical ring -->
+  <path
+    d="M21 21H43M32 21V42"
+    stroke="#ffffff"
+    stroke-width="4.8"
+    stroke-linecap="round"
+  />
+  <ellipse
+    cx="32"
+    cy="30"
+    rx="13"
+    ry="4"
+    stroke="#ffffff"
+    stroke-width="3.2"
+  />
+</svg>

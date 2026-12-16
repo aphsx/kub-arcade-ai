@@ -11,6 +11,7 @@ export interface CharacterPreviewOptions {
   cameraY?: number
   lookY?: number
   pedestal?: boolean
+  pedestalColor?: number
 }
 
 const DEFAULT_OPTIONS: Required<Omit<CharacterPreviewOptions, 'bgColor'>> & {
@@ -22,6 +23,7 @@ const DEFAULT_OPTIONS: Required<Omit<CharacterPreviewOptions, 'bgColor'>> & {
   cameraY: 1.45,
   lookY: 1.05,
   pedestal: true,
+  pedestalColor: 0x2ca4ff,
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -125,84 +127,111 @@ interface PedestalParts {
   disposables: Array<{ dispose: () => void }>
 }
 
-function buildPedestal(): PedestalParts {
+function buildPedestal(accentColor = 0x2ca4ff): PedestalParts {
   const group = new THREE.Group()
   group.name = 'CharacterPreviewPedestal'
   const disposables: Array<{ dispose: () => void }> = []
 
-  const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x3b3835,
-    roughness: 0.84,
-    metalness: 0.08,
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: 0x2b3142,
+    roughness: 0.42,
+    metalness: 0.18,
   })
-  const darkStoneMat = new THREE.MeshStandardMaterial({
-    color: 0x262423,
-    roughness: 0.9,
-    metalness: 0.06,
+  const studMat = new THREE.MeshStandardMaterial({
+    color: 0x3a4258,
+    roughness: 0.35,
+    metalness: 0.22,
   })
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xc99c4c,
-    roughness: 0.34,
-    metalness: 0.78,
+  const inkBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x161820,
+    roughness: 0.65,
+    metalness: 0.1,
   })
-  disposables.push(stoneMat, darkStoneMat, brassMat)
+  const accentRimMat = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 0.85,
+    roughness: 0.25,
+    metalness: 0.35,
+  })
+  disposables.push(deckMat, studMat, inkBaseMat, accentRimMat)
 
-  const topGeo = new THREE.CylinderGeometry(1.06, 1.12, 0.14, 48)
-  const topMesh = new THREE.Mesh(topGeo, stoneMat)
-  topMesh.position.y = -0.07
+  // Upper Stud platform
+  const topGeo = new THREE.CylinderGeometry(1.06, 1.12, 0.12, 48)
+  const topMesh = new THREE.Mesh(topGeo, deckMat)
+  topMesh.position.y = -0.06
   topMesh.receiveShadow = true
   topMesh.castShadow = true
   group.add(topMesh)
   disposables.push(topGeo)
 
-  const baseGeo = new THREE.CylinderGeometry(1.18, 1.28, 0.16, 48)
-  const baseMesh = new THREE.Mesh(baseGeo, darkStoneMat)
-  baseMesh.position.y = -0.22
+  // Chunky dark ink base
+  const baseGeo = new THREE.CylinderGeometry(1.18, 1.26, 0.14, 48)
+  const baseMesh = new THREE.Mesh(baseGeo, inkBaseMat)
+  baseMesh.position.y = -0.19
   baseMesh.receiveShadow = true
   group.add(baseMesh)
   disposables.push(baseGeo)
 
-  const rimGeo = new THREE.TorusGeometry(1.065, 0.028, 14, 64)
-  const rimMesh = new THREE.Mesh(rimGeo, brassMat)
+  // 8 raised 3D Stud bumps around outer ring
+  const studGeo = new THREE.CylinderGeometry(0.092, 0.098, 0.042, 16)
+  disposables.push(studGeo)
+  const studCount = 8
+  const studRadius = 0.91
+  for (let i = 0; i < studCount; i++) {
+    const angle = (i / studCount) * Math.PI * 2
+    const stud = new THREE.Mesh(studGeo, studMat)
+    stud.position.set(Math.cos(angle) * studRadius, 0.015, Math.sin(angle) * studRadius)
+    stud.receiveShadow = true
+    stud.castShadow = true
+    group.add(stud)
+  }
+
+  // Glowing class-colored neon rim
+  const rimGeo = new THREE.TorusGeometry(1.075, 0.03, 14, 64)
+  const rimMesh = new THREE.Mesh(rimGeo, accentRimMat)
   rimMesh.rotation.x = Math.PI * 0.5
-  rimMesh.position.y = -0.018
+  rimMesh.position.y = -0.012
   group.add(rimMesh)
   disposables.push(rimGeo)
 
-  const lowerRimGeo = new THREE.TorusGeometry(1.185, 0.018, 12, 64)
-  const lowerRimMesh = new THREE.Mesh(lowerRimGeo, brassMat)
+  // Lower dark-steel trim ring
+  const lowerRimGeo = new THREE.TorusGeometry(1.185, 0.02, 12, 64)
+  const lowerRimMesh = new THREE.Mesh(lowerRimGeo, studMat)
   lowerRimMesh.rotation.x = Math.PI * 0.5
-  lowerRimMesh.position.y = -0.145
+  lowerRimMesh.position.y = -0.125
   group.add(lowerRimMesh)
   disposables.push(lowerRimGeo)
 
+  // Rotating hologram rune disc tinted to class accent
   const runeTex = createRuneRingTexture()
-  const runeGeo = new THREE.PlaneGeometry(2.04, 2.04)
+  const runeGeo = new THREE.PlaneGeometry(1.66, 1.66)
   const runeMat = new THREE.MeshBasicMaterial({
     map: runeTex,
     transparent: true,
     opacity: 0.72,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    color: 0xffdfa0,
+    color: accentColor,
   })
   const runeMesh = new THREE.Mesh(runeGeo, runeMat)
   runeMesh.rotation.x = -Math.PI * 0.5
-  runeMesh.position.y = 0.004
+  runeMesh.position.y = 0.005
   group.add(runeMesh)
   disposables.push(runeTex, runeGeo, runeMat)
 
-  const glowRingGeo = new THREE.TorusGeometry(0.84, 0.012, 10, 64)
+  // Inner glowing energy ring
+  const glowRingGeo = new THREE.TorusGeometry(0.73, 0.014, 10, 64)
   const glowRingMat = new THREE.MeshBasicMaterial({
-    color: 0x7be8dc,
+    color: accentColor,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.52,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   })
   const glowRingMesh = new THREE.Mesh(glowRingGeo, glowRingMat)
   glowRingMesh.rotation.x = Math.PI * 0.5
-  glowRingMesh.position.y = 0.006
+  glowRingMesh.position.y = 0.008
   group.add(glowRingMesh)
   disposables.push(glowRingGeo, glowRingMat)
 
@@ -295,7 +324,7 @@ export class CharacterPreview3D {
     this.turntable.add(this.characterAnchor)
 
     if (this.options.pedestal) {
-      this.pedestalParts = buildPedestal()
+      this.pedestalParts = buildPedestal(this.options.pedestalColor)
       this.turntable.add(this.pedestalParts.group)
     }
 

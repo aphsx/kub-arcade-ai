@@ -125,6 +125,7 @@ export function StartScreen({
         cameraY: 1.35,
         lookY: 0.95,
         pedestal: true,
+        pedestalColor: Number.parseInt(cls.color.replace('#', ''), 16),
       })
       prev.setCharacter(
         cls.modelKey,
