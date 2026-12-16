@@ -4258,7 +4258,14 @@ export class GameEngine {
         else this.castSkill(1)
       }
     } else if (k === 'c') {
-      this.openModal(this.activeModal === 'forge' ? null : 'forge')
+      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+      if (this.activeModal === 'forge') {
+        this.openModal(null)
+      } else if (curZone.id === 0) {
+        this.openModal('forge')
+      } else {
+        this.pushFeed('🔨 ต้องกลับไปที่โรงตีเหล็กในเมือง Sunhaven Citadel [H] เพื่อตีเหล็ก!', 'text-amber-300')
+      }
     } else if (k === 'i') {
       this.openModal(this.activeModal === 'inventory' ? null : 'inventory')
     } else if (k === 'b') {

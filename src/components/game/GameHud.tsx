@@ -890,26 +890,6 @@ export function GameHud({
 
           <button
             type="button"
-            onClick={() => onOpenModal('forge')}
-            className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-            style={{ background: 'linear-gradient(180deg, #ffa629 0%, #e06200 100%)' }}
-            title="โรงตีเหล็ก [C]"
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <img
-              src="/stud-ui/icons_ink/gear_ink.png"
-              alt=""
-              draggable={false}
-              className="relative z-10 w-7 h-7 object-contain pointer-events-none"
-            />
-            <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-              ตีเหล็ก
-            </span>
-            <span className="keycap absolute top-0.5 right-0.5 z-20">C</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => onOpenModal('inventory')}
             className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
             style={{ background: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)' }}
