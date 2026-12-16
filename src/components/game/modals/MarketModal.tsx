@@ -160,14 +160,63 @@ function CurrencyPick({
   )
 }
 
+const RECIPE_TEMPLATE_ALIAS: Array<[string, string]> = [
+  ['elven recurve bow', 'wpn_elven_bow'],
+  ['mythril stormbow', 'wpn_mythril_bow'],
+  ['sunforged dragonbow', 'wpn_dragon_bow'],
+]
+
+function findTemplateForRelicName(rawName: string, rarity: ItemInstance['rarity']) {
+  const clean = rawName
+    .replace(/\s*\[[^\]]+\]\s*/g, ' ')
+    .replace(/\s*\+\d+\s*$/, '')
+    .trim()
+    .toLowerCase()
+
+  for (const [alias, tplId] of RECIPE_TEMPLATE_ALIAS) {
+    if (clean === alias || clean.startsWith(alias)) {
+      const tpl = ITEM_TEMPLATES[tplId]
+      if (tpl) return tpl
+    }
+  }
+
+  const allTemplates = Object.values(ITEM_TEMPLATES)
+  const exact = allTemplates.find(
+    (t) => t.name.toLowerCase() === clean || clean.startsWith(t.name.toLowerCase()),
+  )
+  if (exact) return exact
+
+  // Keyword fallback so crafted/renamed NFTs still render a matching 3D weapon/gear icon
+  const keywordModel: Array<[RegExp, (t: (typeof allTemplates)[number]) => boolean]> = [
+    [/bow/, (t) => t.weaponModel === 'bow'],
+    [/blade|sword|dagger|katana/, (t) => t.weaponModel === 'blade'],
+    [/axe|cleaver/, (t) => t.weaponModel === 'axe'],
+    [/staff|wand|scepter/, (t) => t.weaponModel === 'staff'],
+    [/shield|buckler|aegis/, (t) => t.offhandModel === 'shield'],
+    [/quiver/, (t) => t.offhandModel === 'quiver'],
+    [/tome|grimoire|book/, (t) => t.offhandModel === 'tome'],
+    [/helm|hood|crown|hat/, (t) => t.slot === 'head'],
+    [/cloak|cape|mantle/, (t) => t.slot === 'cloak'],
+    [/armor|plate|robe|jerkin|vest/, (t) => t.slot === 'body'],
+    [/ring|amulet|charm|signet/, (t) => t.slot === 'accessory'],
+  ]
+  for (const [rx, pred] of keywordModel) {
+    if (rx.test(clean)) {
+      const byRarity = allTemplates.find((t) => pred(t) && t.rarity === rarity)
+      if (byRarity) return byRarity
+      const anyMatch = allTemplates.find(pred)
+      if (anyMatch) return anyMatch
+    }
+  }
+  return null
+}
+
 function relicToIconItem(relic: {
   name: string
   rarity: ItemInstance['rarity']
   plusLevel?: number
 }): Partial<ItemInstance> {
-  const match = Object.values(ITEM_TEMPLATES).find(
-    (t) => t.name === relic.name || relic.name.startsWith(t.name),
-  )
+  const match = findTemplateForRelicName(relic.name, relic.rarity)
   if (match) {
     return {
       templateId: match.templateId,
