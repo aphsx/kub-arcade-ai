@@ -1,6 +1,6 @@
 'use client'
 
-import { ExternalLink, Hammer, Sparkles } from 'lucide-react'
+import { ExternalLink, Hammer, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { emitRewardPopup } from '@/components/game/RewardOverlay'
@@ -197,7 +197,7 @@ export function ForgeModal({
         {/* Left Pane: Enhancement & Materials */}
         <div className="md:col-span-5 md:min-h-0 md:overflow-y-auto p-3.5 space-y-3.5 bg-[#363c4a]/90">
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
                 Gear Enhancement (+1..+15)
               </div>
@@ -205,9 +205,10 @@ export function ForgeModal({
                 <button
                   type="button"
                   onClick={onRepairAll}
-                  className="px-2 py-0.5 rounded bg-[#222631] border border-[#38bdf8] text-[10px] font-mono-code font-bold text-[#38bdf8] hover:brightness-110 cursor-pointer"
+                  className="stud-btn stud-btn-blue px-2.5 py-0.5 text-[10px] font-mono-code font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer"
                 >
-                  🔧 Repair All ({repairCost} G)
+                  <Wrench className="h-3 w-3" />
+                  <span>Repair ({repairCost} G)</span>
                 </button>
               )}
             </div>
@@ -217,10 +218,10 @@ export function ForgeModal({
                   key={s}
                   type="button"
                   onClick={() => setSelectedSlot(s)}
-                  className={`px-1 py-1 rounded text-[9px] font-mono-code font-bold uppercase border cursor-pointer ${
+                  className={`py-1 rounded-[6px] text-[9px] font-display font-extrabold uppercase border-2 border-[#161820] shadow-[0_2px_0_#161820] cursor-pointer transition ${
                     selectedSlot === s
-                      ? 'bg-[#ffd624] text-[#161820] border-[#161820]'
-                      : 'bg-[#222631] text-[#aeb8cc] border-[#161820]'
+                      ? 'bg-[#ffd624] text-white stud-text-stroke-sm'
+                      : 'bg-[#222631] text-[#aeb8cc] hover:brightness-110'
                   }`}
                 >
                   {s.slice(0, 4)}
@@ -261,24 +262,33 @@ export function ForgeModal({
                       ? 'สวมใส่อุปกรณ์ในช่องนี้ก่อนตีบวก'
                       : !enhRule
                         ? 'อุปกรณ์ชิ้นนี้ตีบวกเต็มขั้น +15 แล้ว'
-                        : `โอกาสติด ${Math.round(enhRule.successRate * 100)}% · ${enhRule.goldCost}G · Iron ${enhRule.ironCost}${enhRule.dustCost ? ` · Dust ${enhRule.dustCost}` : ''} · ${enhRule.penalty === 'safe' ? 'ปลอดภัย' : enhRule.penalty === 'destroy' ? '⚠️ เสี่ยงแตก!' : `⚠️ พลาดลดระดับ`}`}
+                        : `โอกาสติด ${Math.round(enhRule.successRate * 100)}% · ${enhRule.goldCost}G · Iron ${enhRule.ironCost}${enhRule.dustCost ? ` · Dust ${enhRule.dustCost}` : ''} · ${enhRule.penalty === 'safe' ? 'ปลอดภัย' : enhRule.penalty === 'destroy' ? 'เสี่ยงแตก!' : 'พลาดลดระดับ'}`}
                   </div>
                 </div>
               </div>
               {enhRule?.protectionMat && (
-                <label className="flex items-center justify-between text-[10.5px] font-mono-code text-[#cfd7e8] bg-[#1e232e] px-2.5 py-1.5 rounded border border-[#161820] cursor-pointer">
-                  <span className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={useProtection}
-                      onChange={(e) => setUseProtection(e.target.checked)}
+                <button
+                  type="button"
+                  onClick={() => setUseProtection((v) => !v)}
+                  className={`w-full flex items-center justify-between text-[10.5px] font-mono-code font-bold px-2.5 py-1.5 rounded-[7px] border-2 border-[#161820] shadow-[0_2px_0_#161820] cursor-pointer transition ${
+                    useProtection
+                      ? 'bg-[#12ad22]/30 text-[#b8ffbf]'
+                      : 'bg-[#1e232e] text-[#cfd7e8] hover:brightness-110'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck
+                      className={`h-3.5 w-3.5 ${useProtection ? 'text-[#4ade80]' : 'text-[#9aa5bd]'}`}
                     />
-                    ใช้ {enhRule.protectionLabel}
+                    <span>
+                      {useProtection ? 'เปิดใช้: ' : 'ป้องกัน: '}
+                      {enhRule.protectionLabel}
+                    </span>
                   </span>
                   <span className={protCount > 0 ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}>
                     มี {protCount}
                   </span>
-                </label>
+                </button>
               )}
               <button
                 type="button"

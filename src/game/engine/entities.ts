@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
 import { makeUid } from '@/game/data/catalog'
+import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
   EnemyEntity,
   EnemyRole,
@@ -295,7 +296,7 @@ export function createResourceNodeEntity(
     }
   }
 
-  g.position.set(x, 0, z)
+  g.position.set(x, getTerrainHeight(x, z), z)
   scene.add(g)
   return { id: makeUid('node'), kind, x, z, hp: maxHp, maxHp, mesh: g, alive: true, respawn: 0, isEvent }
 }
@@ -330,7 +331,7 @@ export function createTreasureChestEntity(
   lid.position.y = 0.92
   g.add(lid)
 
-  g.position.set(x, 0, z)
+  g.position.set(x, getTerrainHeight(x, z), z)
   scene.add(g)
   return { id: makeUid('chest'), x, z, mesh: g, lid, opened: false, respawn: 0, gold: goldAmount, isEvent }
 }
@@ -486,27 +487,82 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
   }
 
   if (type !== 'wyvern') {
+    const isMiniBoss = type === 'warlord' || type === 'colossus'
+    const isBruiser = type === 'chieftain' || type === 'stone_golem'
+
+    // Dynamically measure scaled 3D model height so HP bar NEVER clips inside big monsters
+    let topY = isMiniBoss ? 4.6 : isBruiser ? 3.2 : type === 'void_wraith' ? 3.6 : 2.3
+    if (packed) {
+      g.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(packed.root)
+      if (Number.isFinite(box.max.y) && box.max.y > 0.5) {
+        topY = box.max.y
+      }
+    }
+
+    const barW = isMiniBoss ? 2.9 : isBruiser ? 2.15 : 1.7
+    const barH = isMiniBoss ? 0.32 : isBruiser ? 0.24 : 0.2
+    const pad = 0.08
+    const innerW = barW - pad * 2
+    const innerH = barH - pad * 2
+
     const barGroup = new THREE.Group()
     barGroup.name = 'hpBarGroup'
-    barGroup.position.y = type === 'chieftain' ? 3.15 : type.includes('golem') ? 3.35 : 2.55
+    barGroup.position.y = Math.max(2.6, topY + (isMiniBoss ? 0.85 : 0.65))
+
+    // Outer frame (gold for Mini-Boss, amber for Bruiser, dark slate for normal)
+    const borderColor = isMiniBoss ? 0xfbbf24 : isBruiser ? 0xf59e0b : 0x161820
+    const barBorder = new THREE.Mesh(
+      new THREE.PlaneGeometry(barW + 0.1, barH + 0.1),
+      new THREE.MeshBasicMaterial({
+        color: borderColor,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0.95,
+      }),
+    )
+    barBorder.renderOrder = 998
+    barGroup.add(barBorder)
 
     const barBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.5, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x09090b, side: THREE.DoubleSide }),
+      new THREE.PlaneGeometry(barW, barH),
+      new THREE.MeshBasicMaterial({
+        color: 0x09090b,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0.92,
+      }),
     )
-    barBg.rotation.x = -0.65
+    barBg.renderOrder = 999
     barGroup.add(barBg)
 
-    const fillGeo = new THREE.PlaneGeometry(1.42, 0.14)
-    fillGeo.translate(0.71, 0, 0)
-    const fillColor =
-      type === 'chieftain' ? 0xf59e0b : type === 'moss_golem' ? 0x22d3ee : 0xef4444
+    const fillGeo = new THREE.PlaneGeometry(innerW, innerH)
+    fillGeo.translate(innerW * 0.5, 0, 0)
+    const fillColor = isMiniBoss
+      ? 0xf43f5e
+      : type === 'void_wraith'
+        ? 0xc084fc
+        : type === 'chieftain'
+          ? 0xf59e0b
+          : type === 'moss_golem'
+            ? 0x22d3ee
+            : 0xef4444
     const barFill = new THREE.Mesh(
       fillGeo,
-      new THREE.MeshBasicMaterial({ color: fillColor, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({
+        color: fillColor,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+      }),
     )
-    barFill.position.set(-0.71, 0, 0.02)
-    barFill.rotation.x = -0.65
+    barFill.position.set(-innerW * 0.5, 0, 0.01)
+    barFill.renderOrder = 1000
     barFill.name = 'hpFill'
     barGroup.add(barFill)
 
@@ -528,7 +584,7 @@ export function createEnemyEntity(
 ): EnemyEntity {
   const cfg = ENEMY_CONFIGS[type]
   const mesh = createEnemyMesh(type, assets)
-  mesh.position.set(x, 0, z)
+  mesh.position.set(x, getTerrainHeight(x, z), z)
   scene.add(mesh)
   const hx = homeX ?? x
   const hz = homeZ ?? z

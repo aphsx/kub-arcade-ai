@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
 import type { ProceduralTextures } from '@/game/assets/textures'
-import { BRIDGES, HOME_INTERACT_RADIUS, HOME_POS } from '@/game/data/zones'
+import { BRIDGES, HOME_INTERACT_RADIUS, HOME_POS, TOWN_CENTER, TOWN_OFFSET_Z } from '@/game/data/zones'
 import type {
   AnimatedProp,
   ModalId,
@@ -9,8 +9,12 @@ import type {
   RiverPoint,
   WorldObstacle,
 } from '@/game/types'
+import { getTerrainHeight } from '@/game/world/Heightmap'
 import type { SeededNoise } from './noise'
+import type { PropInstancer } from './PropInstancer'
 import { buildBridgeMesh, buildWaterGeometry, RIVER_COLS } from './river'
+import { buildTerrainSplatMesh, createLavaMaterial } from './TerrainShader'
+import { computeForestDensity } from './wilds'
 
 export const TREE_KEYS: PropAssetKey[] = [
   'tree_oak',
@@ -44,6 +48,7 @@ export interface WorldBuilderContext {
   trunkMat: THREE.MeshStandardMaterial
   river: RiverPoint[]
   noise: SeededNoise
+  instancer: PropInstancer
   worldObstacles: WorldObstacle[]
   animatedProps: AnimatedProp[]
   cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null
@@ -72,13 +77,21 @@ export function plantBush(
   z: number,
   scale = 1.7,
   variant = 0,
+  colorHex?: number,
 ): THREE.Object3D | null {
-  const m = ctx.cloneAsset(variant % 2 === 0 ? 'bush' : 'bush_sm', scale)
-  if (!m) return null
-  m.position.set(x, 0, z)
-  m.rotation.y = variant * 0.8
-  ctx.scene.add(m)
-  return m
+  ctx.instancer.add({
+    key: variant % 2 === 0 ? 'bush' : 'bush_sm',
+    x,
+    y: getTerrainHeight(x, z) - 0.14,
+    z,
+    rotY: variant * 0.8,
+    scale,
+    colorHex,
+    sway: true,
+    canopyFade: false,
+    castShadow: false,
+  })
+  return null
 }
 
 export function plantRock(
@@ -88,6 +101,7 @@ export function plantRock(
   scale = 3.5,
   variant = 0,
   rotY = 0,
+  colorHex?: number,
 ): THREE.Object3D | null {
   const keys: PropAssetKey[] = [
     'rock_a',
@@ -97,13 +111,20 @@ export function plantRock(
     'rock_tall2',
     'rock_tall3',
   ]
-  const m = ctx.cloneAsset(keys[variant % keys.length], scale)
-  if (!m) return null
-  m.position.set(x, 0, z)
-  m.rotation.y = rotY
-  ctx.scene.add(m)
-  ctx.addObstacle(x, z, Math.min(2.8, scale * 0.4))
-  return m
+  ctx.instancer.add({
+    key: keys[((variant % keys.length) + keys.length) % keys.length],
+    x,
+    y: getTerrainHeight(x, z) - Math.min(0.8, scale * 0.14),
+    z,
+    rotY,
+    scale,
+    colorHex,
+    sway: false,
+    canopyFade: false,
+    castShadow: true,
+  })
+  ctx.addObstacle(x, z, Math.min(3.4, scale * 0.42))
+  return null
 }
 
 export function buildStylizedTree(
@@ -212,20 +233,17 @@ function buildTudorHouse(
 }
 
 export function buildTerrain(ctx: WorldBuilderContext): void {
-  const baseMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(170, 170),
-    new THREE.MeshStandardMaterial({ map: ctx.textures.grass, roughness: 0.92 }),
+  const terrainMesh = buildTerrainSplatMesh(ctx.textures, ctx.noise, ctx.river, (x, z) =>
+    computeForestDensity(ctx.noise, ctx.river, x, z),
   )
-  baseMesh.rotation.x = -Math.PI / 2
-  baseMesh.receiveShadow = true
-  ctx.scene.add(baseMesh)
+  ctx.scene.add(terrainMesh)
 
   const townFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(34, 32),
+    new THREE.PlaneGeometry(36, 34),
     new THREE.MeshStandardMaterial({ map: ctx.textures.cobble, roughness: 0.85 }),
   )
   townFloor.rotation.x = -Math.PI / 2
-  townFloor.position.set(0, 0.03, 40)
+  townFloor.position.set(TOWN_CENTER.x, 0.03, TOWN_CENTER.z)
   townFloor.receiveShadow = true
   ctx.scene.add(townFloor)
 
@@ -238,17 +256,64 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
     }),
     ctx.waterMat,
   )
-  riverMesh.position.y = 0.06
+  riverMesh.position.y = -0.32
   riverMesh.receiveShadow = true
   ctx.scene.add(riverMesh)
   ctx.animatedProps.push({ mesh: riverMesh, kind: 'water' })
 
-  BRIDGES.forEach((b) => {
-    ctx.scene.add(buildBridgeMesh(b, ctx.textures, ctx.noise, ctx.cloneAsset))
+  BRIDGES.forEach((b, idx) => {
+    const bm = buildBridgeMesh(b, ctx.textures, ctx.noise, ctx.cloneAsset)
+    bm.position.y = 0.04
+    ctx.scene.add(bm)
+    // West Cursed Bridge archway into Zone 5 Obsidian Frontier
+    if (idx === 0) {
+      const gate = ctx.cloneAsset('cmetal_gate', 2.4)
+      if (gate) {
+        gate.position.set(b.x, 0.2, b.z - 5.2)
+        gate.rotation.y = b.rot
+        ctx.scene.add(gate)
+      }
+      for (const side of [-2.8, 2.8]) {
+        const lan = ctx.cloneAsset('lantern', 1.7)
+        if (lan) {
+          lan.position.set(b.x + side, 0.1, b.z - 4.8)
+          ctx.scene.add(lan)
+        }
+      }
+    }
   })
 }
 
-export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
+export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {
+  const townRoot = new THREE.Group()
+  townRoot.position.set(0, 0, TOWN_OFFSET_Z)
+  rawCtx.scene.add(townRoot)
+
+  // Shift all legacy Sunhaven (cz=40) placements cleanly to TOWN_CENTER (cz=86)
+  const ctx: WorldBuilderContext = {
+    ...rawCtx,
+    scene: townRoot as unknown as THREE.Scene,
+    addObstacle: (x, z, r) => rawCtx.addObstacle(x, z + TOWN_OFFSET_Z, r),
+    registerWorldLabel: (opts) =>
+      rawCtx.registerWorldLabel({
+        ...opts,
+        pos: new THREE.Vector3(opts.pos.x, opts.pos.y, opts.pos.z + TOWN_OFFSET_Z),
+      }),
+  }
+
+  // Sunhaven Outskirts cottages & windmill outside walls so town blends into the forest
+  const outWindmill = rawCtx.cloneAsset('windmill', 3.4)
+  if (outWindmill) {
+    outWindmill.position.set(27, getTerrainHeight(27, 108), 108)
+    outWindmill.rotation.y = -0.6
+    rawCtx.scene.add(outWindmill)
+    rawCtx.addObstacle(27, 108, 3.0)
+  }
+  const outHouseL = buildTudorHouse(rawCtx, -28, 104, 0.5, true, 2.9)
+  outHouseL.position.y = getTerrainHeight(-28, 104)
+  const outHouseR = buildTudorHouse(rawCtx, 28, 68, -0.4, false, 2.8)
+  outHouseR.position.y = getTerrainHeight(28, 68)
+
   const wallMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
     color: 0x9aa3ad,
@@ -342,8 +407,9 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     ctx.addObstacle(x, zmin, wallHitR)
   })
 
-  // North curtain — solid
+  // South curtain (facing +Z Timberlands) — open 4th gate!
   along(xmin, xmax, S).forEach((x) => {
+    if (inSouthGate(x)) return
     placeCastle('cwall', x, zmax, Math.PI)
     ctx.addObstacle(x, zmax, wallHitR)
   })
@@ -501,7 +567,7 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
   const homeG = buildTudorHouse(
     ctx,
     HOME_POS.x,
-    HOME_POS.z,
+    HOME_POS.z - TOWN_OFFSET_Z,
     Math.PI * 0.5,
     true,
     DESIGN.houseScale * 0.96,
@@ -551,7 +617,7 @@ export function buildSunhavenCitadel(ctx: WorldBuilderContext): void {
     title: '🏠 บ้าน & คลังเก็บของ',
     action: 'เปิดคลัง / พักผ่อน',
     hotkey: 'E',
-    pos: new THREE.Vector3(HOME_POS.x + 0.8, 3.6, HOME_POS.z),
+    pos: new THREE.Vector3(HOME_POS.x + 0.8, 3.6, HOME_POS.z - TOWN_OFFSET_Z),
     radius: 7.5,
     softRadius: 12,
     clickRadius: HOME_INTERACT_RADIUS,
@@ -708,326 +774,484 @@ function buildGoblinCamp(
 }
 
 export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
-  buildGoblinCamp(ctx, 46, 40, { rot: Math.PI, largeTent: true, phase: 1.1 })
-  buildGoblinCamp(ctx, 46, 18, { rot: 0, largeTent: false, phase: 2.4 })
+  // 1) Three distinct Goblin camps + Pond landmark
+  buildGoblinCamp(ctx, 66, 92, { rot: Math.PI, largeTent: false, phase: 1.1 })
+  buildGoblinCamp(ctx, 104, 46, { rot: 0.4, largeTent: true, phase: 2.2 })
+  placeCampPond(ctx, 88, 68, 3.6)
 
-  // Path pond between camps — readable landmark like wilds pools
-  placeCampPond(ctx, 40.5, 29.5, 2.55)
-
-  // Road verge dressing: East Gate → North camp
-  for (let x = 22; x <= 40; x += 3.2) {
-    plantBush(ctx, x, 42.6, 1.25, Math.floor(x))
-    plantBush(ctx, x + 1.1, 37.4, 1.2, Math.floor(x) + 4)
+  // 2) Deepwood Goblin Warlord Timber Fort (124, 98)
+  const fx = 124
+  const fz = 98
+  const fy = getTerrainHeight(fx, fz)
+  buildGoblinCamp(ctx, fx, fz, { rot: -Math.PI * 0.7, largeTent: true, phase: 3.1 })
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 1.45 - Math.PI * 0.2
+    const wx = fx + Math.cos(ang) * 9.5
+    const wz = fz + Math.sin(ang) * 9.5
+    const wall = ctx.cloneAsset(i === 3 ? 'wall_wood_door' : 'wall_wood', 2.4)
+    if (wall) {
+      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.15, wz)
+      wall.rotation.y = -ang + Math.PI / 2
+      ctx.scene.add(wall)
+      ctx.addObstacle(wx, wz, 1.2)
+    }
   }
-  // Camp spine verge
-  for (let z = 22; z <= 36; z += 3.5) {
-    plantBush(ctx, 43.4, z, 1.15, Math.floor(z))
-    plantBush(ctx, 48.6, z, 1.2, Math.floor(z) + 2)
+  const flag = ctx.cloneAsset('cflag', 2.4)
+  if (flag) {
+    flag.position.set(fx + 5.5, fy, fz - 4.5)
+    ctx.scene.add(flag)
   }
 
-  // Timber at clearing rim (not floating in scrub)
+  // 3) Riverside Watermill Vignette (44, -2) overlooking East river bend
+  const wm = ctx.cloneAsset('watermill', 3.3)
+  if (wm) {
+    wm.position.set(44, getTerrainHeight(44, -2) - 0.1, -2)
+    wm.rotation.y = -0.35
+    ctx.scene.add(wm)
+    ctx.addObstacle(44, -2, 3.0)
+  }
+  const millCart = ctx.cloneAsset('cart', 1.9)
+  if (millCart) {
+    millCart.position.set(39.5, getTerrainHeight(39.5, 2.5), 2.5)
+    millCart.rotation.y = 0.8
+    ctx.scene.add(millCart)
+    ctx.addObstacle(39.5, 2.5, 1.3)
+  }
+
+  // 4) Road verge dressing from East Gate into Deepwood
+  for (let x = 28; x <= 62; x += 4.2) {
+    plantBush(ctx, x, 92.2, 1.35, Math.floor(x))
+    plantBush(ctx, x + 1.5, 83.8, 1.3, Math.floor(x) + 3)
+  }
+
+  // Timber resource nodes framing clearings & Southern Timberlands
   ;[
-    [40, 48],
-    [52, 48],
-    [39, 34],
-    [53, 34],
-    [40, 12],
-    [52, 12],
-    [55, 24],
+    [56, 102],
+    [76, 102],
+    [94, 58],
+    [114, 38],
+    [116, 108],
+    [134, 92],
+    [-10, 128],
+    [12, 134],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('wood', nx, nz))
 }
 
 export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   const ruinStone = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
-    color: 0x94a3b8,
+    color: 0x8ea0b2,
     roughness: 0.88,
   })
   const mossStone = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
-    color: 0x7a9a8e,
+    color: 0x678f80,
     roughness: 0.9,
   })
-  const cx = -42
-  const cz = 18
-  const pillarR = 12
 
-  // East processional — broken gate + lantern corridor along the road
-  ;[
-    [-26.5, 20.6],
-    [-26.5, 15.4],
-  ].forEach(([gx, gz], i) => {
-    const gate = ctx.cloneAsset('pillar', 2.35)
+  // 1) Broken Aqueduct Gate (-56, 72) along West approach
+  for (const dz of [-3.2, 3.2]) {
+    const gx = -56
+    const gz = 72 + dz
+    const gate = ctx.cloneAsset('cwall_pillar', 2.5) || ctx.cloneAsset('pillar', 2.5)
     if (gate) {
-      gate.position.set(gx, 0, gz)
-      gate.rotation.y = Math.PI / 2
+      gate.position.set(gx, getTerrainHeight(gx, gz) - 0.15, gz)
       ctx.scene.add(gate)
-    } else {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 4.2, 8), ruinStone)
-      col.position.set(gx, 2.1, gz)
-      ctx.scene.add(col)
+      ctx.addObstacle(gx, gz, 0.9)
     }
-    ctx.addObstacle(gx, gz, 0.7)
-    const lantern = ctx.cloneAsset('lantern', 1.45)
-    if (lantern) {
-      lantern.position.set(gx + (i === 0 ? -1.1 : -1.1), 0, gz + (i === 0 ? 1.2 : -1.2))
-      ctx.scene.add(lantern)
+    const lan = ctx.cloneAsset('lantern', 1.6)
+    if (lan) {
+      lan.position.set(gx + 1.4, getTerrainHeight(gx + 1.4, gz), gz)
+      ctx.scene.add(lan)
     }
-  })
-  // Low ruined lintel suggestion between gate pillars
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 5.4), mossStone)
-  lintel.position.set(-26.5, 3.55, 18)
-  lintel.rotation.z = 0.08
-  ctx.scene.add(lintel)
-
-  // Path edge stones / hedges framing the approach
-  for (let t = 0; t < 5; t++) {
-    const px = -24 - t * 2.2
-    plantBush(ctx, px, 21.2, 1.2 + (t % 2) * 0.15, t)
-    plantBush(ctx, px, 14.8, 1.15 + (t % 2) * 0.2, t + 3)
-    if (t % 2 === 0) {
-      plantRock(ctx, px - 0.4, 22.0, 1.15, t, 0.4)
-      plantRock(ctx, px - 0.4, 14.0, 1.1, t + 1, -0.3)
-    }
+    plantBush(ctx, gx - 1.2, gz + (dz > 0 ? 1.4 : -1.4), 1.6, Math.abs(dz), 0x80c7b0)
   }
 
-  // Pillar ring — skip east gap so the processional reads as an entrance
+  // 2) Sunken Temple Amphitheater (-98, 56) with reflective moat ring + encroaching forest
+  const cx = -98
+  const cz = 56
+  const cy = getTerrainHeight(cx, cz)
+  const pillarR = 11.5
+
+  // Reflective temple moat ring around inner dais
+  const moat = new THREE.Mesh(
+    new THREE.RingGeometry(12.2, 15.6, 36),
+    ctx.waterMat,
+  )
+  moat.rotation.x = -Math.PI / 2
+  moat.position.set(cx, cy + 0.05, cz)
+  ctx.scene.add(moat)
+
+  // Outer broken ruined walls (r = 18) intertwined with mossy rocks & bushes
+  for (let i = 0; i < 10; i++) {
+    const ang = (i / 10) * Math.PI * 2
+    if (Math.cos(ang) > 0.75 || Math.sin(ang) < -0.82) continue // leave E & N walkways open
+    const wx = cx + Math.cos(ang) * 18.2
+    const wz = cz + Math.sin(ang) * 18.2
+    const wall = ctx.cloneAsset(i % 2 === 0 ? 'cwall_half' : 'pillar', 2.6)
+    if (wall) {
+      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.2, wz)
+      wall.rotation.y = -ang + Math.PI / 2
+      ctx.scene.add(wall)
+      ctx.addObstacle(wx, wz, 1.1)
+    }
+    plantBush(ctx, wx + Math.cos(ang) * 1.6, wz + Math.sin(ang) * 1.6, 1.75, i, 0x7ac2ab)
+    if (i % 3 === 0) plantRock(ctx, wx - Math.cos(ang) * 1.4, wz - Math.sin(ang) * 1.4, 2.2, i, ang, 0x6d8f83)
+  }
+
+  // Inner 8-pillar circle
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 2 + Math.PI / 8
-    // Skip the east-facing gap (around ang ≈ 0)
     if (Math.cos(ang) > 0.72) continue
-
     const px = cx + Math.cos(ang) * pillarR
     const pz = cz + Math.sin(ang) * pillarR
     const fallen = i === 2 || i === 5
-    const hScale = 2.8 + (i % 3) * 0.35
-    const colM = ctx.cloneAsset('pillar', hScale)
-
-    if (fallen) {
-      if (colM) {
-        colM.position.set(px + Math.cos(ang) * 1.4, 0.55, pz + Math.sin(ang) * 1.4)
-        colM.rotation.z = Math.PI / 2.15
-        colM.rotation.y = ang
-        ctx.scene.add(colM)
-      } else {
-        const h = 3.6
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.65, h, 8), ruinStone)
-        col.rotation.z = Math.PI / 2.2
-        col.position.set(px + Math.cos(ang) * 1.6, 0.45, pz + Math.sin(ang) * 1.6)
-        ctx.scene.add(col)
-      }
-      ctx.addObstacle(px, pz, 1.1)
-      plantRock(ctx, px - Math.cos(ang) * 1.2, pz - Math.sin(ang) * 1.2, 1.4, i, ang)
-    } else if (colM) {
-      colM.position.set(px, 0, pz)
+    const colM = ctx.cloneAsset('pillar', 2.9 + (i % 3) * 0.35)
+    if (colM) {
+      colM.position.set(px, getTerrainHeight(px, pz) + (fallen ? 0.5 : 0), pz)
+      if (fallen) colM.rotation.z = Math.PI / 2.15
       colM.rotation.y = ang
       ctx.scene.add(colM)
-      ctx.addObstacle(px, pz, 0.8)
-    } else {
-      const h = 3.2 + (i % 3) * 1.0
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, h, 8), ruinStone)
-      col.position.set(px, h / 2, pz)
-      ctx.scene.add(col)
-      ctx.addObstacle(px, pz, 0.8)
-    }
-
-    if (i % 2 === 0) {
-      const mid = ang + Math.PI / 8
-      plantBush(
-        ctx,
-        cx + Math.cos(mid) * (pillarR + 1.8),
-        cz + Math.sin(mid) * (pillarR + 1.8),
-        1.4,
-        i,
-      )
+      ctx.addObstacle(px, pz, 0.95)
     }
   }
 
-  const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 1.05, 5.8, 6), ruinStone)
-  obelisk.position.set(cx, 2.9, cz)
+  const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.15, 6.2, 6), ruinStone)
+  obelisk.position.set(cx, cy + 3.1, cz)
   ctx.scene.add(obelisk)
 
   const crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.9, 0),
+    new THREE.OctahedronGeometry(0.95, 0),
     new THREE.MeshStandardMaterial({
       color: 0x22d3ee,
       emissive: 0x06b6d4,
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 1.0,
     }),
   )
-  crystal.position.set(cx, 6.6, cz)
+  crystal.position.set(cx, cy + 7.0, cz)
   ctx.scene.add(crystal)
-  ctx.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 6.6, phase: 1.0 })
-  ctx.addObstacle(cx, cz, 1.2)
+  ctx.animatedProps.push({ mesh: crystal, kind: 'float', baseY: cy + 7.0, phase: 1.0 })
+  ctx.addObstacle(cx, cz, 1.3)
 
-  // Side reflection pool — wilds-style landmark off the south rim
-  placeCampPond(ctx, -42, 6.5, 2.2)
+  // Glowing cyan mushroom / spore clusters around ruins
+  const mushMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2
+    const mx = cx + Math.cos(a) * (15.8 + (i % 3) * 1.4)
+    const mz = cz + Math.sin(a) * (15.8 + (i % 3) * 1.4)
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 5), mushMat)
+    cap.position.set(mx, getTerrainHeight(mx, mz) + 0.25, mz)
+    ctx.scene.add(cap)
+  }
 
-  // Outer boulder screen (leave east approach open)
+  // Runestones inside the overgrown temple + northern marsh
   ;[
-    [-54, 26],
-    [-55, 10],
-    [-48, 32],
-    [-30, 30],
-    [-29, 7],
-    [-56, 18],
-  ].forEach(([x, z], i) => plantRock(ctx, x, z, 2.5 + (i % 2) * 0.35, i, i * 0.4))
-
-  // Runestones inside the ring, not blocking the east gate
-  ;[
-    [-42, 18 + pillarR * 0.5],
-    [-42, 18 - pillarR * 0.5],
-    [-42 - pillarR * 0.5, 18],
-    [-46, 22],
+    [-98, 63],
+    [-98, 49],
+    [-105, 56],
+    [-92, 52],
+    [-86, 20],
+    [-98, 12],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('rune', nx, nz))
-  ctx.spawnTreasureChest(cx - 1.2, cz - 5.8, 75, false)
+  ctx.spawnTreasureChest(cx - 1.5, cz - 5.5, 95, false)
   ctx.registerWorldLabel({
     kind: 'landmark',
-    title: 'Whispering Ruins',
-    pos: new THREE.Vector3(cx, 4.0, cz + 0.5),
-    softRadius: 16,
+    title: 'Whispering Ruins (Sunken Temple)',
+    pos: new THREE.Vector3(cx, cy + 4.4, cz + 0.5),
+    softRadius: 20,
   })
+  void mossStone
 }
 
 export function buildIroncragMines(ctx: WorldBuilderContext): void {
-  const cliffMat = new THREE.MeshStandardMaterial({
-    map: ctx.textures.stone,
-    color: 0x5b6470,
-    roughness: 0.95,
-    flatShading: true,
-  })
+  // 1) Grand NE Mountain Cliff Rim (tall rock_tall silhouettes framing Zone 3)
   const rim: Array<[number, number, number]> = [
-    [24, -54, 4.8],
-    [32, -58, 5.4],
-    [42, -60, 5.8],
-    [52, -56, 5.6],
-    [60, -48, 5.2],
-    [64, -36, 4.8],
-    [64, -24, 4.4],
-    [60, -12, 4.0],
+    [52, -148, 7.2],
+    [76, -150, 8.0],
+    [104, -148, 8.6],
+    [130, -142, 8.2],
+    [146, -124, 7.8],
+    [150, -96, 7.4],
+    [150, -68, 7.0],
+    [146, -42, 6.4],
+    [136, -24, 5.6],
   ]
   rim.forEach(([x, z, s], i) => {
-    const rock = plantRock(ctx, x, z, s, i, i * 0.3)
-    if (!rock) {
-      const r = new THREE.Mesh(new THREE.DodecahedronGeometry(s * 0.65, 0), cliffMat)
-      r.position.set(x, s * 0.35, z)
-      ctx.scene.add(r)
-      ctx.addObstacle(x, z, s * 0.45)
-    }
+    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.45, 0x73808f)
   })
 
+  // 2) Upper Quarry Staging Camp (76, -68)
+  const qx = 76
+  const qz = -68
+  const qy = getTerrainHeight(qx, qz)
+  const tent = ctx.cloneAsset('tent_sm', 2.7)
+  if (tent) {
+    tent.position.set(qx - 4.5, getTerrainHeight(qx - 4.5, qz - 3), qz - 3)
+    tent.rotation.y = 0.6
+    ctx.scene.add(tent)
+    ctx.addObstacle(qx - 4.5, qz - 3, 1.8)
+  }
+  const fire = ctx.cloneAsset('campfire', 2.1)
+  if (fire) {
+    fire.position.set(qx, qy, qz)
+    ctx.scene.add(fire)
+    ctx.animatedProps.push({ mesh: fire, kind: 'flame', phase: 1.5 })
+  }
+  const qCart = ctx.cloneAsset('cart', 2.0)
+  if (qCart) {
+    qCart.position.set(qx + 4.2, getTerrainHeight(qx + 4.2, qz + 2), qz + 2)
+    qCart.rotation.y = -0.5
+    ctx.scene.add(qCart)
+    ctx.addObstacle(qx + 4.2, qz + 2, 1.4)
+  }
+
+  // 3) Main Mine Shaft Complex (116, -112)
+  const sx = 116
+  const sz = -112
+  const sy = getTerrainHeight(sx, sz)
   const shaft = new THREE.Group()
   const darkOpening = new THREE.Mesh(
-    new THREE.BoxGeometry(4.0, 3.4, 2.0),
+    new THREE.BoxGeometry(4.6, 3.8, 2.2),
     new THREE.MeshBasicMaterial({ color: 0x09090b }),
   )
-  darkOpening.position.set(0, 1.7, 0)
+  darkOpening.position.set(0, 1.9, 0)
   shaft.add(darkOpening)
-  ;[-2.2, 2.2].forEach((bx) => {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.0, 0.45), ctx.trunkMat)
-    beam.position.set(bx, 2.0, 1.0)
+  ;[-2.5, 2.5].forEach((bx) => {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.5, 4.4, 0.5), ctx.trunkMat)
+    beam.position.set(bx, 2.2, 1.1)
     shaft.add(beam)
   })
-  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.5, 0.55), ctx.trunkMat)
-  topBeam.position.set(0, 3.9, 1.0)
+  const topBeam = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.55, 0.6), ctx.trunkMat)
+  topBeam.position.set(0, 4.3, 1.1)
   shaft.add(topBeam)
-  const cartM = ctx.cloneAsset('cart', 1.8)
+  const cartM = ctx.cloneAsset('cart', 2.0)
   if (cartM) {
-    cartM.position.set(0, 0, 3.0)
+    cartM.position.set(0, 0, 3.4)
     shaft.add(cartM)
   }
-  shaft.position.set(48, 0, -46)
-  shaft.rotation.y = -0.35
+  shaft.position.set(sx, sy - 0.1, sz)
+  shaft.rotation.y = -0.45
   ctx.scene.add(shaft)
-  ctx.addObstacle(48, -46, 2.8)
+  ctx.addObstacle(sx, sz, 3.2)
 
-  // Yard dressing — lantern posts + bush pockets around the shaft apron
+  // Lantern posts & rocks around shaft yard
   ;[
-    [44.5, -43.5],
-    [51.5, -43.0],
-    [46.0, -49.5],
+    [sx - 4.5, sz + 3.5],
+    [sx + 4.5, sz + 3.0],
+    [sx - 2.0, sz - 4.5],
   ].forEach(([lx, lz], i) => {
-    const lantern = ctx.cloneAsset('lantern', 1.5)
+    const lantern = ctx.cloneAsset('lantern', 1.6)
     if (lantern) {
-      lantern.position.set(lx, 0, lz)
+      lantern.position.set(lx, getTerrainHeight(lx, lz), lz)
       ctx.scene.add(lantern)
     }
-    plantBush(ctx, lx + (i - 1) * 0.8, lz + 1.2, 1.3, i)
+    plantBush(ctx, lx + (i - 1) * 1.0, lz + 1.4, 1.4, i, 0x8ea894)
   })
-  plantRock(ctx, 42, -48, 2.4, 2, 0.5)
-  plantRock(ctx, 54, -44, 2.2, 3, -0.4)
 
-  // Ore veins along the approach ledge (readable farm path)
+  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (132, -62)
   ;[
-    [30, -30],
-    [36, -34],
-    [42, -30],
-    [34, -40],
+    [68, -46],
+    [82, -58],
+    [94, -76],
+    [102, -92],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('iron', nx, nz))
   ;[
-    [50, -36],
-    [54, -28],
-    [44, -24],
+    [112, -100],
+    [126, -104],
+    [124, -84],
+    [134, -70],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
 }
 
 export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
-  const obsidianMat = new THREE.MeshStandardMaterial({
-    color: 0x1c1917,
-    roughness: 0.75,
-    flatShading: true,
-  })
-  for (let i = 0; i < 9; i++) {
-    const ang = (i / 9) * Math.PI * 2
-    const sx = -14 + Math.cos(ang) * 21
-    const sz = -45 + Math.sin(ang) * 21
-    if (sz > -28 && Math.abs(sx + 10) < 7) continue
-    const h = 4.5 + (i % 3) * 2.2
-    const spire = new THREE.Mesh(new THREE.ConeGeometry(1.8, h, 5), obsidianMat)
-    spire.position.set(sx, h / 2, sz)
-    spire.castShadow = true
-    ctx.scene.add(spire)
-    ctx.addObstacle(sx, sz, 1.5)
+  const cx = -6
+  const cz = -108
+  const cy = getTerrainHeight(cx, cz)
+
+  // 1) Volcanic Basalt Cliff Rim (24+ scaled dark rock_tall formations — ZERO primitive cones!)
+  for (let i = 0; i < 24; i++) {
+    const ang = (i / 24) * Math.PI * 2
+    // Keep southern approach road (ang ≈ +PI/2) open
+    if (Math.sin(ang) > 0.78 && Math.abs(Math.cos(ang)) < 0.45) continue
+    const r = 34 + (i % 3) * 3.5
+    const rx = cx + Math.cos(ang) * r
+    const rz = cz + Math.sin(ang) * r
+    const scale = 5.4 + (i % 4) * 1.15
+    plantRock(ctx, rx, rz, scale, 3 + (i % 3), ang, 0x2a2326)
   }
 
+  // 2) Shattered Dragon Gate Bridgehead (-6, -48)
+  const gx = -6
+  const gz = -48
+  const gy = getTerrainHeight(gx, gz)
+  const gate = ctx.cloneAsset('cgate', 2.8)
+  if (gate) {
+    gate.position.set(gx, gy - 0.1, gz)
+    ctx.scene.add(gate)
+  }
+  for (const sx of [-5.8, 5.8]) {
+    const tw = ctx.cloneAsset('ctower_base', 2.5)
+    if (tw) {
+      tw.position.set(gx + sx, getTerrainHeight(gx + sx, gz) - 0.15, gz)
+      ctx.scene.add(tw)
+      ctx.addObstacle(gx + sx, gz, 2.0)
+    }
+    const brazier = ctx.cloneAsset('campfire', 2.2)
+    if (brazier) {
+      brazier.position.set(gx + sx * 0.72, getTerrainHeight(gx + sx * 0.72, gz + 3.2), gz + 3.2)
+      ctx.scene.add(brazier)
+      ctx.animatedProps.push({ mesh: brazier, kind: 'flame', phase: sx })
+    }
+  }
+
+  // 3) Animated GLSL Molten Lava Pools flanking the Caldera
+  const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
+  for (const [lx, lz, lr] of [
+    [-34, -92, 11.5],
+    [22, -96, 11.0],
+  ] as Array<[number, number, number]>) {
+    const lava = new THREE.Mesh(new THREE.CircleGeometry(lr, 28), lavaMat)
+    lava.rotation.x = -Math.PI / 2
+    lava.position.set(lx, -0.45, lz)
+    ctx.scene.add(lava)
+    ctx.addObstacle(lx, lz, lr * 0.85)
+  }
+
+  // 4) Multi-Stepped Wyvern Altar (-6, -108) with 6 surrounding obsidian pillars
+  const obsidianMat = new THREE.MeshStandardMaterial({
+    color: 0x262124,
+    roughness: 0.72,
+    flatShading: true,
+  })
   const altar = new THREE.Group()
+  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.45, 8), obsidianMat)
+  step1.position.y = 0.22
+  altar.add(step1)
+  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.1, 0.5, 8), obsidianMat)
+  step2.position.y = 0.65
+  altar.add(step2)
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(2.6, 3.3, 24),
+    new THREE.RingGeometry(3.2, 3.9, 28),
     new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
   )
   ring.rotation.x = -Math.PI / 2
-  ring.position.y = 0.08
+  ring.position.y = 0.48
   altar.add(ring)
-
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.5, 1.4, 6), obsidianMat)
-  ped.position.y = 0.7
-  ped.castShadow = true
-  altar.add(ped)
-
   const sigil = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.75, 0),
+    new THREE.OctahedronGeometry(0.95, 0),
     new THREE.MeshStandardMaterial({
       color: 0xfb7185,
       emissive: 0xe11d48,
-      emissiveIntensity: 0.9,
+      emissiveIntensity: 1.1,
     }),
   )
-  sigil.position.y = 2.4
+  sigil.position.y = 2.9
   altar.add(sigil)
-  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 2.4, phase: 0.5 })
-  altar.position.set(-14, 0, -45)
+  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 2.9, phase: 0.5 })
+  altar.position.set(cx, cy, cz)
   ctx.scene.add(altar)
-  ctx.addObstacle(-14, -45, 1.5)
+  ctx.addObstacle(cx, cz, 2.2)
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2
+    const px = cx + Math.cos(a) * 10.5
+    const pz = cz + Math.sin(a) * 10.5
+    const pil = ctx.cloneAsset('pillar', 3.0)
+    if (pil) {
+      pil.position.set(px, getTerrainHeight(px, pz) - 0.1, pz)
+      ctx.scene.add(pil)
+      ctx.addObstacle(px, pz, 0.9)
+    }
+  }
+
   ctx.registerWorldLabel({
     kind: 'landmark',
-    title: 'แท่น Wyvern',
-    action: 'อัญเชิญบอส',
+    title: 'แท่น Wyvern (Ashen Caldera)',
+    action: 'อัญเชิญบอส (3 Phases)',
     hotkey: 'E',
-    pos: new THREE.Vector3(-14, 3.4, -45),
-    radius: 6.5,
-    softRadius: 11,
-    clickRadius: 11,
+    pos: new THREE.Vector3(cx, cy + 4.2, cz),
+    radius: 7.5,
+    softRadius: 16,
+    clickRadius: 13,
     hitRoot: altar,
     onInteract: () => ctx.trySummonBoss(),
+  })
+}
+
+/**
+ * Zone 5: The Obsidian Frontier (High-Risk Extraction Zone, x < -46, z <= -14)
+ * Built with dark-obsidian tinted Castle Kit ruins, cliff ridges, and glowing void spores.
+ */
+export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
+  const tintObsidian = (obj: THREE.Object3D) => {
+    obj.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh || !mesh.material) return
+      const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as THREE.MeshStandardMaterial
+      if (mat.color) mat.color.setHex(0x231d33)
+      if (mat.emissive) {
+        mat.emissive.setHex(0x3b1764)
+        mat.emissiveIntensity = 0.22
+      }
+      mesh.material = mat
+    })
+  }
+
+  const placeRuinedPiece = (key: PropAssetKey, x: number, z: number, rotY: number, scale: number, obR = 1.4) => {
+    const m = ctx.cloneAsset(key, scale)
+    if (!m) return
+    tintObsidian(m)
+    m.position.set(x, getTerrainHeight(x, z) - 0.15, z)
+    m.rotation.y = rotY
+    ctx.scene.add(m)
+    if (obR > 0) ctx.addObstacle(x, z, obR)
+  }
+
+  // 1) Outer Bastion Checkpoint (-88, -42)
+  placeRuinedPiece('cmetal_gate', -88, -42, 0, 2.6, 0)
+  placeRuinedPiece('ctower_base', -94, -42, 0.2, 2.4, 2.0)
+  placeRuinedPiece('ctower_base', -82, -42, -0.2, 2.4, 2.0)
+  placeRuinedPiece('cwall_half', -99, -44, 0.3, 2.2, 1.3)
+  placeRuinedPiece('cwall_half', -77, -44, -0.3, 2.2, 1.3)
+
+  // 2) The Hollow Keep (-118, -98) — ruined obsidian fortress courtyard
+  const kx = -118
+  const kz = -98
+  placeRuinedPiece('ctower_mid_win', kx - 12, kz - 10, 0.4, 2.6, 2.2)
+  placeRuinedPiece('ctower_mid_win', kx + 12, kz - 10, -0.4, 2.6, 2.2)
+  placeRuinedPiece('cwall_corner', kx - 12, kz + 10, Math.PI / 2, 2.5, 1.8)
+  placeRuinedPiece('cwall_corner', kx + 12, kz + 10, 0, 2.5, 1.8)
+  placeRuinedPiece('cwall_half', kx, kz - 12, 0, 2.6, 1.6)
+  placeRuinedPiece('cflag_banner', kx - 8, kz + 8, 0.3, 2.4, 0)
+  placeRuinedPiece('cflag_banner', kx + 8, kz + 8, -0.3, 2.4, 0)
+
+  // 3) Outer NW Cliff Wall framing the Abyssal Ridge (-140, -132)
+  const nwCliffs: Array<[number, number, number]> = [
+    [-150, -64, 6.8],
+    [-152, -96, 7.6],
+    [-152, -126, 8.2],
+    [-136, -148, 8.4],
+    [-108, -150, 7.8],
+    [-76, -148, 7.2],
+  ]
+  nwCliffs.forEach(([x, z, s], i) => {
+    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x251e36)
+  })
+
+  // 4) Glowing violet void-spore mushrooms across Zone 5
+  const sporeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc })
+  for (let i = 0; i < 24; i++) {
+    const sx = -62 - (i * 19) % 86
+    const sz = -28 - ((i * 29) % 114)
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), sporeMat)
+    cap.position.set(sx, getTerrainHeight(sx, sz) + 0.25, sz)
+    ctx.scene.add(cap)
+  }
+
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'The Hollow Keep (Zone 5)',
+    pos: new THREE.Vector3(kx, getTerrainHeight(kx, kz) + 5.2, kz),
+    softRadius: 22,
   })
 }

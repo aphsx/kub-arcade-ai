@@ -1,5 +1,8 @@
 # Verdant Realms: Frontier — Complete Game Knowledge Base & Analysis Brief
 
+> **[ARCHIVED PRE-UPGRADE SNAPSHOT — 2026-12-16]**
+> This document captured the pre-upgrade `140×140` prototype state before Track A and the `320×320` Map Overhaul were implemented. Do **NOT** treat old bugs listed below as current code — read `AGENTS.md` and `SCOPE.md` for the live architecture.
+
 > **Purpose of this document:** Give another AI agent **complete, ground-truth knowledge** of every system, formula, asset, smart contract, UI flow, and current limitation in **Verdant Realms: Frontier** (`kub-arcade-ai`) so it can deeply understand the game and figure out **what should be upgraded and why**.
 
 ---

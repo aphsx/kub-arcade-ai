@@ -14,10 +14,11 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 | Layer | Choice |
 |-------|--------|
 | App | Next.js (App Router) + React + TypeScript + Tailwind CSS |
-| 3D | Three.js (`src/game/engine/GameEngine.ts`, `src/game/rendering/`) |
-| Game UI | Modular React HUD & modals (`src/components/game/`) |
+| 3D & World | Three.js (`src/game/engine/GameEngine.ts`, `src/game/rendering/world/`, `PropInstancer`, `TerrainShader`, `Heightmap`, `SpatialHashGrid`) |
+| Game Systems | `src/game/combat/` (`DamageFormula`, `SkillSystem`, `StatusSystem`), `src/game/economy/` (`AffixGenerator`, `EnhancementSystem`, `BountySystem`), `src/game/adapters/` |
+| Game UI | Modular React HUD & modals (`src/components/game/`) — **Stud UI theme** |
 | Wallet | wagmi + viem (injected + WalletConnect) |
-| Contracts | undecided — only when asked (`evmVersion: istanbul` if/when we compile) |
+| Contracts | Live on KUB Mainnet `96` (`VerdantRelicNFT`, `VerdantMarketplace`, compiled with `evmVersion: "istanbul"`) |
 
 ## Chain params
 
@@ -44,6 +45,26 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Docs MCP: `https://docs.kubchain.com/~gitbook/mcp`
 - Connect wallet guide: https://docs.kubchain.com/about-kub/connect-to-kub.md
 - Build app guide: https://docs.kubchain.com/quickstart/build-an-app-on-kub.md
+
+## UI Design System Rules (Stud UI — Mandatory)
+
+- **Always match the Stud UI visual system** defined in `src/app/globals.css`:
+  - Containers: `.rpg-frame`, `.rpg-slot`, `.stud-card` with thick `#161820` borders (`border-2` / `border-[3px]`) and hard bottom drop shadows (`shadow-[0_2px_0_#161820]` / `shadow-[0_3px_0_#161820]`).
+  - Buttons: `.stud-btn` + color variant (`.stud-btn-gold`, `.stud-btn-green`, `.stud-btn-blue`, `.stud-btn-pink`, `.stud-btn-orange`) or `.stud-card` with `.stud-bg-pattern` overlay + vibrant 2-stop vertical gradients.
+  - Text & Badges: `.font-display` + `.stud-text-stroke-sm` for labels, `.font-mono-code` for numbers, `.keycap` for hotkeys in top-right corners.
+  - **Icons:** Use `lucide-react` white SVG icons with `drop-shadow-[0_2px_0_#161820]` or `/stud-ui/icons_ink/*` assets. **NEVER use raw emojis (`🔥`, `🔧`, `⚠️`, `🌀`) inside HUD buttons, tickers, or modal controls.**
+  - **HUD Layout:** Keep all bottom-center bars (Resource bar, Materials strip, Main Hotbar Dock) inside the single `flex-col` dock stack so elements never overlap. Forge is camp-only (Sunhaven Citadel Zone 0) — do NOT put a Forge button on the global hotbar.
+
+## Living Documentation Sync Rule (Mandatory)
+
+Whenever you make a **major architectural, gameplay, UI, map, economy, or contract change**, you MUST update the corresponding `.md` file in the same turn so future agents never work off stale context:
+
+| What Changed | Must Update |
+|---|---|
+| Product scope, game loops, economy, contracts, major features | `SCOPE.md` (add dated Change Log entry + update sections) |
+| UI design system, HUD layout rules, stack, hard constraints | `AGENTS.md` |
+| Folder layout, new top-level modules, commands | `README.md` |
+| Pre-upgrade prompt snapshots (`docs/GAME_UPGRADE_PROMPT.md`, `docs/MAP_WORLD_DETAIL_PROMPT.md`) | Keep marked `[ARCHIVED SNAPSHOT]` — never treat them as live specs |
 
 ## Working order
 

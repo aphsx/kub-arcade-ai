@@ -59,6 +59,7 @@ import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import {
   buildEmeraldMeadow,
   buildIroncragMines,
+  buildObsidianFrontier,
   buildSunhavenCitadel,
   buildTerrain,
   buildWhisperingRuins,
@@ -66,8 +67,10 @@ import {
   type WorldBuilderContext,
 } from '@/game/rendering/world/biomes'
 import { createSeededNoise, SCATTER_SEED } from '@/game/rendering/world/noise'
+import { PropInstancer } from '@/game/rendering/world/PropInstancer'
 import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { getTerrainHeight, raymarchTerrain } from '@/game/world/Heightmap'
 import { AudioSynth } from '@/game/systems/audio'
 import {
   SHARED_MARKET_STORAGE_KEY,
@@ -179,6 +182,8 @@ export class GameEngine {
   public readonly state: GameState
   public readonly adapters: GameAdapters = createDefaultAdapters()
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
+  private readonly propInstancer = new PropInstancer()
+  private readonly targetFogColor = new THREE.Color(0x8bc6e8)
   private hitStopTimer = 0
   private dummyHits: Array<{ t: number; dmg: number }> = []
   private readonly assets: AssetLibrary
@@ -502,6 +507,7 @@ export class GameEngine {
       trunkMat: this.trunkMat,
       river: this.river,
       noise,
+      instancer: this.propInstancer,
       worldObstacles: this.worldObstacles,
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
@@ -527,6 +533,7 @@ export class GameEngine {
     buildWhisperingRuins(builderCtx)
     buildIroncragMines(builderCtx)
     buildWyvernSanctum(builderCtx)
+    buildObsidianFrontier(builderCtx)
     this.spawnUpgradedWorldPois()
     this.groundDecalTex = growWilds(
       builderCtx,
@@ -534,14 +541,16 @@ export class GameEngine {
       this.resourceNodes,
       this.treasureChests,
     )
+    this.propInstancer.flush(this.scene, this.assets.cloneAsset)
   }
 
   private spawnUpgradedWorldPois(): void {
     // 1. Zone 5: Astral Ore resource nodes (Extraction Zone)
     const astralSpots: Array<[number, number]> = [
-      [-52, -40],
-      [-44, -52],
-      [-58, -48],
+      [-114, -94],
+      [-138, -128],
+      [-126, -110],
+      [-98, -74],
     ]
     for (const [ax, az] of astralSpots) {
       this.spawnResourceNode('astralOre', ax, az, false)
@@ -550,6 +559,7 @@ export class GameEngine {
     // 2. Shrines of Power (Frenzy, Fortune, Aegis)
     const shrineColors = { frenzy: 0xef4444, fortune: 0xfacc15, aegis: 0x38bdf8 } as const
     for (const sh of SHRINES_OF_POWER) {
+      const sy = getTerrainHeight(sh.x, sh.z)
       const g = new THREE.Group()
       const pillar = new THREE.Mesh(
         new THREE.CylinderGeometry(0.45, 0.7, 2.8, 6),
@@ -567,7 +577,7 @@ export class GameEngine {
       )
       orb.position.y = 3.3
       g.add(orb)
-      g.position.set(sh.x, 0, sh.z)
+      g.position.set(sh.x, sy, sh.z)
       this.scene.add(g)
       this.animatedProps.push({ mesh: orb, kind: 'float', baseY: 3.3, phase: sh.x * 0.2 })
       this.registerWorldLabel({
@@ -575,57 +585,58 @@ export class GameEngine {
         title: sh.label,
         action: 'รับบัฟ 90s',
         hotkey: 'E',
-        pos: new THREE.Vector3(sh.x, 3.8, sh.z),
+        pos: new THREE.Vector3(sh.x, sy + 3.8, sh.z),
         radius: 5.5,
-        softRadius: 12,
+        softRadius: 14,
         hitRoot: g,
         clickRadius: 8,
         onInteract: () => this.activateShrine(sh.kind, sh.label),
       })
     }
 
-    // 3. Zone 5 Extraction Shrines
+    // 3. Zone 5 Extraction Shrines (tall glowing beacons visible through dark fog)
     for (const ex of EXTRACTION_SHRINES) {
+      const ey = getTerrainHeight(ex.x, ex.z)
       const g = new THREE.Group()
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.7, 0.16, 8, 24),
+        new THREE.TorusGeometry(1.9, 0.18, 8, 24),
         new THREE.MeshStandardMaterial({
-          color: 0xc084fc,
-          emissive: 0x9333ea,
-          emissiveIntensity: 0.95,
+          color: 0x2dd4bf,
+          emissive: 0x0d9488,
+          emissiveIntensity: 1.0,
         }),
       )
       ring.rotation.x = Math.PI / 2
-      ring.position.y = 0.22
+      ring.position.y = 0.24
       g.add(ring)
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.55, 5.5, 10, 1, true),
+        new THREE.CylinderGeometry(0.32, 0.65, 16, 10, 1, true),
         new THREE.MeshBasicMaterial({
-          color: 0xd8b4fe,
+          color: 0x5eead4,
           transparent: true,
-          opacity: 0.35,
+          opacity: 0.34,
           side: THREE.DoubleSide,
         }),
       )
-      beam.position.y = 2.75
+      beam.position.y = 8.0
       g.add(beam)
-      g.position.set(ex.x, 0, ex.z)
+      g.position.set(ex.x, ey, ex.z)
       this.scene.add(g)
       this.registerWorldLabel({
         kind: 'interact',
         title: ex.label,
         action: 'Extract Loot',
         hotkey: 'E',
-        pos: new THREE.Vector3(ex.x, 3.6, ex.z),
-        radius: 6,
-        softRadius: 15,
+        pos: new THREE.Vector3(ex.x, ey + 3.8, ex.z),
+        radius: 6.5,
+        softRadius: 18,
         hitRoot: g,
         clickRadius: 9,
         onInteract: () => this.extractZone5Loot(),
       })
     }
 
-    // 4. Sunhaven Abyssal Rift Portal (11, 29)
+    // 4. Sunhaven Abyssal Rift Portal (11.5, 75.5)
     const riftGroup = new THREE.Group()
     const riftRing = new THREE.Mesh(
       new THREE.TorusGeometry(1.6, 0.22, 10, 24),
@@ -637,7 +648,7 @@ export class GameEngine {
     )
     riftRing.position.y = 2.1
     riftGroup.add(riftRing)
-    riftGroup.position.set(11.5, 0, 29.5)
+    riftGroup.position.set(11.5, 0, 75.5)
     this.scene.add(riftGroup)
     this.animatedProps.push({ mesh: riftRing, kind: 'float', baseY: 2.1, phase: 1.1 })
     this.registerWorldLabel({
@@ -645,7 +656,7 @@ export class GameEngine {
       title: 'Abyssal Rift Portal',
       action: 'เข้า Rift (1 Key)',
       hotkey: 'E',
-      pos: new THREE.Vector3(11.5, 4.1, 29.5),
+      pos: new THREE.Vector3(11.5, 4.1, 75.5),
       radius: 5.5,
       softRadius: 13,
       hitRoot: riftGroup,
@@ -653,7 +664,7 @@ export class GameEngine {
       onInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
     })
 
-    // 5. Sunhaven Training Dummy (9.5, 42)
+    // 5. Sunhaven Training Dummy (9.5, 88)
     const dummy = new THREE.Group()
     const post = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.24, 2.2, 8),
@@ -667,14 +678,14 @@ export class GameEngine {
     )
     torso.position.y = 1.6
     dummy.add(torso)
-    dummy.position.set(9.5, 0, 42)
+    dummy.position.set(9.5, 0, 88)
     this.scene.add(dummy)
     this.registerWorldLabel({
       kind: 'interact',
       title: 'Training Dummy (ทดสอบ DPS)',
       action: 'ทดสอบสกิล / DPS',
       hotkey: 'E',
-      pos: new THREE.Vector3(9.5, 2.9, 42),
+      pos: new THREE.Vector3(9.5, 2.9, 88),
       radius: 5.0,
       softRadius: 10,
       hitRoot: dummy,
@@ -3510,7 +3521,10 @@ export class GameEngine {
       }
       this.alertNearbyAllies(e, 9.5)
     }
-    if (e.type === 'wyvern') this.emit()
+    if (e.role === 'boss') {
+      this.state.bossActive = e
+      this.emit()
+    }
   }
 
   private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
@@ -3914,6 +3928,9 @@ export class GameEngine {
     const eAnim = e.mesh.userData.anim as AnimController | undefined
     if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
 
+    if (this.state.bossActive?.id === e.id) {
+      this.state.bossActive = null
+    }
     if (e.type === 'goblin' || e.type === 'chieftain') {
       this.advanceQuest('goblinKills', 1)
       const woodGain = e.type === 'chieftain' ? 2 : 1
@@ -4042,7 +4059,7 @@ export class GameEngine {
       return
     }
     this.state.mats.seal -= 1
-    this.spawnEnemy('wyvern', -14, -49, -14, -45)
+    this.spawnEnemy('wyvern', -6, -112, -6, -108)
     this.audio.play('boss')
     this.pushFeed(
       '🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!',
@@ -4385,6 +4402,9 @@ export class GameEngine {
     this.lastTime = now
     const tSec = now * 0.001
 
+    // Update GLSL wind sway, lava shader, and Canopy Occlusion Fade uniforms
+    this.propInstancer.update(tSec, this.playerGroup.position, this.camera.position)
+
     // Environmental props animation
     for (const p of this.animatedProps) {
       if (p.kind === 'water') {
@@ -4558,9 +4578,15 @@ export class GameEngine {
         this.playerKbZ = 0
       }
 
-      // Aim point for shots; face move dir while walking so anim matches travel
+      // Snap player Y to Heightmap terrain elevation
+      this.playerGroup.position.y = getTerrainHeight(
+        this.playerGroup.position.x,
+        this.playerGroup.position.z,
+      )
+
+      // Height-aware raymarching aim point (accurate on Zone 3/4/5 slopes)
       this.raycaster.setFromCamera(this.mouseNDC, this.camera)
-      this.raycaster.ray.intersectPlane(this.groundPlane, this.aimPoint)
+      raymarchTerrain(this.raycaster.ray, this.aimPoint)
       if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
@@ -4573,11 +4599,28 @@ export class GameEngine {
         }
       }
 
-      // Zone detection & Safe Zone healing
+      // Zone detection, Dynamic Per-Zone Atmosphere Fog/Sky Lerp & Safe Zone healing
       const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
       if (curZone.id !== this.lastZoneId) {
         this.lastZoneId = curZone.id
         this.emit()
+      }
+      const zoneAtmo: Record<number, { color: number; density: number }> = {
+        0: { color: 0x8bc6e8, density: 0.0042 },
+        1: { color: 0x7fbda8, density: 0.0052 },
+        2: { color: 0x688fa1, density: 0.0076 },
+        3: { color: 0x93a4b8, density: 0.0056 },
+        4: { color: 0x4a2924, density: 0.0085 },
+        5: { color: 0x1c1629, density: 0.0112 },
+      }
+      const atmo = zoneAtmo[curZone.id] || zoneAtmo[0]
+      this.targetFogColor.setHex(atmo.color)
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.lerp(this.targetFogColor, Math.min(1, dt * 1.8))
+        this.scene.fog.density += (atmo.density - this.scene.fog.density) * Math.min(1, dt * 1.8)
+      }
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.lerp(this.targetFogColor, Math.min(1, dt * 1.8))
       }
       if (this.domRefs.coordsEl) {
         this.domRefs.coordsEl.textContent = `${Math.round(this.playerGroup.position.x)}, ${Math.round(this.playerGroup.position.z)}`
@@ -4784,7 +4827,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, 0, e.z)
+          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z), e.z)
           const damp = Math.exp(-10 * dt)
           e.kbX *= damp
           e.kbZ *= damp
@@ -4807,7 +4850,7 @@ export class GameEngine {
           })
           e.x = this.enemyPosScratch.x
           e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, 0, e.z)
+          e.mesh.position.set(e.x, getTerrainHeight(e.x, e.z), e.z)
           if (faceTarget && md > 0.05) {
             e.mesh.rotation.y = Math.atan2(mx, mz)
           }
@@ -5112,7 +5155,10 @@ export class GameEngine {
             e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.14 * dt)
             const bar = e.mesh.getObjectByName('hpFill')
             if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
-            if (e.type === 'wyvern') this.emit()
+            if (e.role === 'boss') {
+      this.state.bossActive = e
+      this.emit()
+    }
           }
         } else {
           // Patrol: wander near home, face travel dir
@@ -5138,9 +5184,11 @@ export class GameEngine {
       for (let i = 0; i < this.enemies.length; i++) {
         const a = this.enemies[i]
         if (a.dead) continue
-        // Billboard HP bar toward south-facing camera
+        // True camera-facing billboard so HP bar never tilts away or clips
         const barGroup = a.mesh.getObjectByName('hpBarGroup')
-        if (barGroup) barGroup.rotation.y = -a.mesh.rotation.y
+        if (barGroup) {
+          barGroup.quaternion.copy(a.mesh.quaternion).invert().multiply(this.camera.quaternion)
+        }
 
         if (!a.flying) {
           for (let j = i + 1; j < this.enemies.length; j++) {

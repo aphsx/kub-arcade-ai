@@ -10,25 +10,30 @@ export const RIVER_COLS = [-1, -0.86, -0.66, -0.36, 0, 0.36, 0.66, 0.86, 1]
 export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
   const curve = new THREE.CatmullRomCurve3(
     [
-      [-84, -15],
-      [-72, -23],
-      [-55, -14],
-      [-36, -9],
-      [-21, -12.5],
-      [-8, -16],
-      [6, -19.5],
-      [17, -18.5],
-      [28, -16],
-      [45, -12],
-      [61, -5],
-      [74, -1],
-      [84, -4],
+      [-185, -18],
+      [-160, -24],
+      [-132, -16],
+      [-108, -11],
+      [-88, -14], // West Cursed Bridge
+      [-64, -20],
+      [-42, -13],
+      [-22, -9],
+      [-6, -12], // Central Stone Arch Bridge
+      [14, -18],
+      [34, -12],
+      [54, -9],
+      [72, -16], // East Wooden Bridge
+      [96, -22],
+      [118, -15],
+      [142, -8],
+      [164, -12],
+      [185, -16],
     ].map(([x, z]) => new THREE.Vector3(x, 0, z)),
     false,
     'centripetal',
   )
 
-  const pts = curve.getSpacedPoints(240)
+  const pts = curve.getSpacedPoints(420)
   let len = 0
   return pts.map((p, i) => {
     if (i) len += p.distanceTo(pts[i - 1])
@@ -38,10 +43,10 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
     const tz = b.z - a.z
     const tl = Math.hypot(tx, tz)
     const nearBridge = Math.min(...BRIDGES.map((br) => Math.hypot(p.x - br.x, p.z - br.z)))
-    let hw = 2.5 + 2.6 * noise.vnoise(i * 0.045, 7.7)
-    hw += (2.8 - hw) * smoothstep(10, 4, nearBridge)
+    let hw = 3.2 + 3.1 * noise.vnoise(i * 0.035, 7.7)
+    hw += (3.2 - hw) * smoothstep(13, 5, nearBridge)
     const bank = (side: number) =>
-      hw * (1 + 0.2 * (noise.vnoise(i * 0.18, side) - 0.5) * smoothstep(4, 9, nearBridge))
+      hw * (1 + 0.22 * (noise.vnoise(i * 0.16, side) - 0.5) * smoothstep(5, 11, nearBridge))
     return {
       x: p.x,
       z: p.z,
@@ -56,9 +61,10 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
 }
 
 export function riverEdgeDistance(river: RiverPoint[], x: number, z: number): number {
-  if (z < -36 || z > 12) return 99
+  if (z < -42 || z > 20) return 99
   let best = 99
-  for (const p of river) {
+  for (let i = 0; i < river.length; i += 2) {
+    const p = river[i]
     best = Math.min(best, Math.hypot(x - p.x, z - p.z) - p.hw)
   }
   return best

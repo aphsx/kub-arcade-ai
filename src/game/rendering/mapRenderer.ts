@@ -1,5 +1,14 @@
 import { QUEST_CHAIN } from '@/game/data/quests'
-import { BRIDGE_L, BRIDGES, HOME_POS, WORLD_HALF, ZONES } from '@/game/data/zones'
+import {
+  BRIDGE_L,
+  BRIDGES,
+  EXTRACTION_SHRINES,
+  HOME_POS,
+  SHRINES_OF_POWER,
+  TOWN_CENTER,
+  WORLD_HALF,
+  ZONES,
+} from '@/game/data/zones'
 import type {
   EnemyEntity,
   MapLayerFlags,
@@ -35,25 +44,47 @@ export function drawMinimap(
   const h = canvas.height
   const toM = (val: number) => ((val + WORLD_HALF) / (WORLD_HALF * 2)) * w
 
-  mctx.fillStyle = '#2d472c'
+  // Biome fills for 320x320 6-zone frontier
+  mctx.fillStyle = '#2a4d28' // Zone 1: Emerald Meadow & Southern Timberlands
   mctx.fillRect(0, 0, w, h)
-  mctx.fillStyle = '#244544'
-  mctx.fillRect(0, toM(-22), toM(-16), toM(52) - toM(-22))
-  mctx.fillStyle = '#3d4752'
-  mctx.fillRect(toM(14), 0, w - toM(14), toM(4))
-  mctx.fillStyle = '#3b2123'
-  mctx.fillRect(0, 0, toM(14), toM(-22))
+  mctx.fillStyle = '#1f4948' // Zone 2: Whispering Ruins
+  mctx.fillRect(0, toM(-14), toM(-24), h - toM(-14))
+  mctx.fillStyle = '#404c59' // Zone 3: Ironcrag Highlands
+  mctx.fillRect(toM(36), 0, w - toM(36), toM(-16))
+  mctx.fillStyle = '#422220' // Zone 4: Ashen Caldera
+  mctx.fillRect(toM(-46), 0, toM(36) - toM(-46), toM(-12))
+  mctx.fillStyle = '#231438' // Zone 5: The Obsidian Frontier (Extraction)
+  mctx.fillRect(0, 0, toM(-46), toM(-14))
 
-  // Sunhaven Citadel Walls
-  const cx = toM(-18)
-  const cy = toM(23)
-  const cw = toM(18) - cx
-  const ch = toM(57) - cy
+  // Lava pools in Zone 4
+  mctx.fillStyle = '#f97316'
+  mctx.beginPath()
+  mctx.arc(toM(-34), toM(-92), 3, 0, Math.PI * 2)
+  mctx.arc(toM(22), toM(-96), 3, 0, Math.PI * 2)
+  mctx.fill()
+
+  // Sunhaven Citadel Walls (centered at TOWN_CENTER)
+  const cx = toM(TOWN_CENTER.x - 24)
+  const cy = toM(TOWN_CENTER.z - 24)
+  const cw = toM(TOWN_CENTER.x + 24) - cx
+  const ch = toM(TOWN_CENTER.z + 24) - cy
   mctx.fillStyle = '#735e3e'
   mctx.fillRect(cx, cy, cw, ch)
   mctx.strokeStyle = '#c8aa74'
   mctx.lineWidth = 1.5
   mctx.strokeRect(cx, cy, cw, ch)
+
+  // Shrines of Power (Gold) & Zone 5 Extraction Shrines (Teal)
+  mctx.fillStyle = '#facc15'
+  for (const sh of SHRINES_OF_POWER) {
+    mctx.fillRect(toM(sh.x) - 1.5, toM(sh.z) - 1.5, 3, 3)
+  }
+  mctx.fillStyle = '#2dd4bf'
+  for (const ex of EXTRACTION_SHRINES) {
+    mctx.beginPath()
+    mctx.arc(toM(ex.x), toM(ex.z), 2.5, 0, Math.PI * 2)
+    mctx.fill()
+  }
 
   // Player Home / Storage Vault marker
   mctx.fillStyle = '#fbbf24'

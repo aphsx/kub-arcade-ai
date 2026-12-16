@@ -1,5 +1,8 @@
 # Verdant Realms: Frontier — Complete Map, World & Environment Knowledge Base
 
+> **[ARCHIVED PRE-UPGRADE SNAPSHOT — 2026-12-16]**
+> This document captured the pre-upgrade `140×140` flat map before the `320×320` World Expansion, `PropInstancer`, `Heightmap`, RGBA Splatmap, and 6-Biome Overhaul were implemented. Read `AGENTS.md` and `SCOPE.md` for the live world state.
+
 > **Purpose of this document:** Give another AI agent **100% exact ground-truth details** about the current 3D map, biome layouts, object placement logic, forest/wilds procedural generator, river/bridges, ground textures, assets, and performance limits in **Verdant Realms: Frontier** (`kub-arcade-ai`) so it can design a comprehensive **Map & Environment Upgrade Blueprint (`.md`)** (map expansion, denser lush forests, richer object placement, elevation/terrain, and bringing every biome up to or beyond the visual standard of Top-Right and Bottom-Right).
 
 ---

@@ -12,10 +12,10 @@ export interface CollisionOptions {
   obstacleGrid?: SpatialHashGrid<WorldObstacle>
 }
 
-const SAFE_MIN_X = -19.5
-const SAFE_MAX_X = 19.5
-const SAFE_MIN_Z = 21.5
-const SAFE_MAX_Z = 58.5
+const SAFE_MIN_X = -24.5
+const SAFE_MAX_X = 24.5
+const SAFE_MIN_Z = 61.5
+const SAFE_MAX_Z = 110.5
 
 export function resolveCollisions(
   pos: THREE.Vector3,
@@ -58,7 +58,7 @@ export function resolveCollisions(
     const cs = Math.cos(b.rot)
     const along = dx * sn + dz * cs
     const across = dx * cs - dz * sn
-    if (Math.abs(along) < 4.2 && Math.abs(across) < BRIDGE_W / 2 + 1.5) {
+    if (Math.abs(along) < 6.8 && Math.abs(across) < BRIDGE_W / 2 + 1.5) {
       const lim = BRIDGE_W / 2 - 0.35
       const ac = Math.max(-lim, Math.min(lim, across))
       pos.x = b.x + along * sn + ac * cs
@@ -68,7 +68,7 @@ export function resolveCollisions(
   }
 
   // River: push back to nearest bank when not on a bridge
-  if (!onDeck && pos.z > -36 && pos.z < 12 && river.length > 0) {
+  if (!onDeck && pos.z > -42 && pos.z < 20 && river.length > 0) {
     let bi = 0
     let bd = Infinity
     for (let i = 0; i < river.length; i++) {

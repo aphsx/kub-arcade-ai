@@ -20,22 +20,27 @@ npm run lint      # oxlint
 
 ```text
 src/
-├── app/                      # Next.js App Router (layout, globals.css, page)
-├── config/                   # KUB Chain & wagmi configuration
+├── app/                      # Next.js App Router (layout, globals.css, page, API routes)
+├── config/                   # KUB Chain, contracts, economy & wagmi configuration
 ├── providers/                # SSR-safe Web3Providers (Wagmi + React Query)
 ├── components/
 │   ├── wallet/               # ConnectWallet dock
-│   └── game/                 # StartScreen, GameHud, GameShell, ItemIcon & modals
-│       └── modals/           # ForgeModal, InventoryModal, MarketModal, AtlasModal
+│   └── game/                 # StartScreen, GameHud, GameShell, ItemIcon & modals (Stud UI)
+│       └── modals/           # ForgeModal, InventoryModal, MarketModal, AtlasModal, StorageModal
 └── game/
     ├── types.ts              # Shared TypeScript domain types
-    ├── data/                 # Zones, quests, recipes, rarity styles, item/class catalog
-    ├── systems/              # Audio synth, stat math, Tetris grid, state, market sim
+    ├── adapters/             # Future-proof Zero-Infra boundaries (Persistence, RNG, Mint, WS, Leaderboard)
+    ├── combat/               # DamageFormula (5 stats, DEF, APS), SkillSystem (Q/E/R), StatusSystem
+    ├── economy/              # AffixGenerator, Monster Soul Cards, +1..+15 EnhancementSystem, BountySystem
+    ├── world/                # Heightmap, SpatialHashGrid (O(1)), RiftManager
+    ├── data/                 # 320x320 Zones, quests, 5-class recipes, rarity styles, item/class catalog
+    ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
-    ├── rendering/            # 3D equipment attachments, 3D previewer, 2D maps, world builders
+    ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps
     └── engine/               # Collision solver, entity spawners, Three.js GameEngine
+hardhat/                      # Solidity 0.8.24 (evmVersion: istanbul) KUB Mainnet contracts
 public/
-└── models/                   # CC0 Kenney Nature/Town & KayKit 3D models
+└── models/                   # CC0 Kenney Nature/Town/Castle & KayKit/Quaternius 3D models
 ```
 
 Builder Hub: https://builder-hub-three.vercel.app/
