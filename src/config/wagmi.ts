@@ -1,14 +1,10 @@
 import { createConfig, createStorage, fallback, http } from 'wagmi'
 import { injected, walletConnect } from 'wagmi/connectors'
 import {
-  ACTIVE_KUB_CHAIN,
   KUB_MAINNET_ID,
   KUB_MAINNET_RPC_FALLBACK,
   KUB_MAINNET_RPC_PRIMARY,
-  KUB_TESTNET_ID,
-  KUB_TESTNET_RPC,
   kubMainnet,
-  kubTestnet,
 } from './chains'
 
 export const WALLETCONNECT_PROJECT_ID =
@@ -72,19 +68,11 @@ export function createWagmiConfig() {
     { rank: false },
   )
 
-  const kubTestnetTransport = http(KUB_TESTNET_RPC, { batch: true, retryCount: 1 })
-
-  const chains =
-    ACTIVE_KUB_CHAIN.id === KUB_TESTNET_ID
-      ? ([kubTestnet, kubMainnet] as const)
-      : ([kubMainnet] as const)
-
   return createConfig({
-    chains,
+    chains: [kubMainnet] as const,
     connectors,
     transports: {
       [KUB_MAINNET_ID]: kubMainnetTransport,
-      [KUB_TESTNET_ID]: kubTestnetTransport,
     },
     pollingInterval: 12_000, // Public KUB RPC bans noisy polling (Cloudflare 403 error 1006)
     storage: createStorage({

@@ -75,7 +75,7 @@ export function ConnectWallet() {
       <div className="wallet-bar">
         {!wallet.isConnected ? (
           <>
-            <span className="ok">{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
+            <span className="ok">KUB Mainnet</span>
             <button
               type="button"
               onClick={() => {
@@ -121,7 +121,7 @@ export function ConnectWallet() {
             >
               <span className="inline-flex items-center gap-1.5 ok">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#4ade80] animate-pulse" />
-                <span>{wallet.isMainnet ? 'KUB Mainnet' : 'KUB Testnet'}</span>
+                <span>KUB Mainnet</span>
               </span>
               <span className="text-[#b89862]/40">|</span>
               <span className="addr">{wallet.shortAddress}</span>

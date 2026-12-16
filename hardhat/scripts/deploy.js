@@ -18,7 +18,7 @@ async function main() {
   console.log(`Balance: ${hre.ethers.formatEther(bal)} KUB | gasPrice: ${Number(gasPrice) / 1e9} gwei`)
 
   if (bal === 0n) {
-    throw new Error('Deployer wallet has 0 balance. Fund it with tKUB/KUB first!')
+    throw new Error('Deployer wallet has 0 balance. Fund it with KUB first!')
   }
 
   const txOpts = { gasPrice, type: 0 }
@@ -29,9 +29,8 @@ async function main() {
   const nftAddress = await nft.getAddress()
   console.log('VerdantRelicNFT deployed:', nftAddress)
 
-  // 2. Deploy VerdantMarketplace (Bridged USDT on Mainnet 96, ZeroAddress on Testnet)
-  const usdtAddr = chainId === 96 ? KUB_MAINNET_USDT : hre.ethers.ZeroAddress
-  const market = await hre.ethers.deployContract('VerdantMarketplace', [nftAddress, usdtAddr], txOpts)
+  // 2. Deploy VerdantMarketplace (Bridged USDT on KUB Mainnet 96)
+  const market = await hre.ethers.deployContract('VerdantMarketplace', [nftAddress, KUB_MAINNET_USDT], txOpts)
   await market.waitForDeployment()
   const marketAddress = await market.getAddress()
   console.log('VerdantMarketplace deployed:', marketAddress)

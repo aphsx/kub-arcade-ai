@@ -24,14 +24,9 @@ module.exports = {
       chainId: 96,
       accounts,
     },
-    kubTestnet: {
-      url: 'https://rpc-testnet.bitkubchain.io',
-      chainId: 25925,
-      accounts,
-    },
   },
   etherscan: {
-    apiKey: { kubMainnet: 'no-api-key', kubTestnet: 'no-api-key' },
+    apiKey: { kubMainnet: 'no-api-key' },
     customChains: [
       {
         network: 'kubMainnet',
@@ -39,14 +34,6 @@ module.exports = {
         urls: {
           apiURL: 'https://www.kubscan.com/api',
           browserURL: 'https://www.kubscan.com',
-        },
-      },
-      {
-        network: 'kubTestnet',
-        chainId: 25925,
-        urls: {
-          apiURL: 'https://testnet.kubscan.com/api',
-          browserURL: 'https://testnet.kubscan.com',
         },
       },
     ],
