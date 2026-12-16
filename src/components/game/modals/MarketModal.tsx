@@ -115,7 +115,7 @@ const POUCH_SELL_DEFS: Array<{
 ]
 
 const field =
-  'bg-[#0c0a08] border border-[#b89862]/30 px-2 py-1 font-mono-code text-[11px] text-[#e8dfd0] rounded-sm focus:border-[#e4c68b] focus:outline-none'
+  'bg-[#161922] border-2 border-[#161820] px-2.5 py-1.5 font-mono-code text-xs font-bold text-white rounded-[7px] shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)] focus:border-[#2ca4ff] focus:outline-none'
 
 function itemLabel(item: ItemInstance): string {
   return `${item.name}${item.plus ? ` +${item.plus}` : ''}${item.qty > 1 ? ` ×${item.qty}` : ''}`
@@ -131,12 +131,14 @@ function CurrencyPick({
   allowUsdt: boolean
 }) {
   return (
-    <div className="flex shrink-0 overflow-hidden rounded-md border border-[#b89862]/40">
+    <div className="flex shrink-0 overflow-hidden rounded-[7px] border-2 border-[#161820] shadow-[0_2px_0_#161820]">
       <button
         type="button"
         onClick={() => onChange('KUB')}
-        className={`px-2.5 py-1.5 text-[11px] font-bold ${
-          value === 'KUB' ? 'bg-[#12261e] text-[#7ee2b4]' : 'bg-[#0c0a08] text-[#7c7264]'
+        className={`px-2.5 py-1.5 font-display text-[11px] font-extrabold cursor-pointer transition ${
+          value === 'KUB'
+            ? 'bg-[#16a34a] text-white stud-text-stroke-sm'
+            : 'bg-[#1a1e28] text-[#8f99b0] hover:text-white'
         }`}
       >
         KUB
@@ -145,8 +147,10 @@ function CurrencyPick({
         <button
           type="button"
           onClick={() => onChange('USDT')}
-          className={`px-2.5 py-1.5 text-[11px] font-bold border-l border-[#b89862]/40 ${
-            value === 'USDT' ? 'bg-[#122230] text-[#7dd3fc]' : 'bg-[#0c0a08] text-[#7c7264]'
+          className={`px-2.5 py-1.5 font-display text-[11px] font-extrabold border-l-2 border-[#161820] cursor-pointer transition ${
+            value === 'USDT'
+              ? 'bg-[#006be6] text-white stud-text-stroke-sm'
+              : 'bg-[#1a1e28] text-[#8f99b0] hover:text-white'
           }`}
         >
           USDT
@@ -260,24 +264,24 @@ export function MarketModal({
       onClose={onClose}
       title="ตลาด KUB"
       subtitle={subtitleText}
-      icon={<Scale className="h-3.5 w-3.5 text-[#3df24c]" />}
+      icon={<Scale className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #3df24c 0%, #12ab22 100%)"
-      maxWidthClass="max-w-4xl"
-      heightClass="h-[min(88vh,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-[980px]"
+      heightClass="h-[min(88vh,740px,calc(100dvh-1.5rem))]"
     >
       {/* Quick actions */}
-      <div className="shrink-0 border-b-[3px] border-[#161820] bg-[#363c4a] px-3 py-2 space-y-2">
+      <div className="shrink-0 border-b-[3px] border-[#161820] bg-[#252a38] px-3.5 py-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] text-[#c9bda8] leading-snug">
-            จ่ายด้วย <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
-            <b className="text-[#7dd3fc]">USDT</b> ตามที่ผู้ขายตั้ง
+          <p className="text-[11.5px] font-semibold text-[#cfd7e8] leading-snug">
+            ซื้อขาย P2P ด้วย <b className="text-[#4ade80]">KUB</b> หรือ{' '}
+            <b className="text-[#60a5fa]">USDT</b> ตามราคาที่ผู้ขายตั้ง
           </p>
           <div className="flex items-center gap-1.5 shrink-0">
             {isMainnet && onChainWallet?.isOnActiveChain && (
               <button
                 type="button"
                 onClick={() => setSwapOpen((v) => !v)}
-                className="flex items-center gap-1 rounded-md border border-[#38bdf8]/40 bg-[#152433] px-2.5 py-1 text-[11px] font-semibold text-[#bae6fd]"
+                className="stud-btn stud-btn-blue inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-extrabold stud-text-stroke-sm"
               >
                 <ArrowRightLeft className="h-3.5 w-3.5" />
                 <span>{swapOpen ? 'ปิดแลก' : 'แลก USDT'}</span>
@@ -286,7 +290,7 @@ export function MarketModal({
             <button
               type="button"
               onClick={() => setHelpOpen((v) => !v)}
-              className="rounded-md border border-[#b89862]/35 px-2.5 py-1 text-[11px] text-[#cfa969]"
+              className="stud-btn stud-btn-slate px-2.5 py-1 text-[11px] font-extrabold stud-text-stroke-sm"
             >
               {helpOpen ? 'ปิดวิธีใช้' : '? วิธีใช้'}
             </button>
@@ -294,23 +298,23 @@ export function MarketModal({
         </div>
 
         {helpOpen && (
-          <div className="rounded-md border border-[#b89862]/25 bg-[#0d0b09]/90 px-3 py-2.5 text-[11px] text-[#c9bda8] space-y-1.5 leading-relaxed">
+          <div className="rpg-slot px-3 py-2.5 text-[11px] text-[#cfd7e8] space-y-1 leading-relaxed">
             <div>
-              <b className="text-[#7ee2b4]">ซื้อของ</b> — กดซื้อ แล้วจ่ายตามสกุลเงินที่ติดป้ายราคา
+              <b className="text-[#4ade80]">ซื้อของ</b> — กดซื้อ แล้วจ่ายตามสกุลเงินที่ติดป้ายราคา
             </div>
             <div>
-              <b className="text-[#f2d69b]">ขายของ</b> — เลือกไอเทม ใส่ราคา เลือก KUB หรือ USDT
+              <b className="text-[#ffd624]">ขายของ</b> — เลือกไอเทม ใส่ราคา เลือก KUB หรือ USDT
               แล้วกดขาย
             </div>
             <div>
-              <b className="text-[#7dd3fc]">ขาด USDT?</b> — กด «แลก USDT» ด้านบน เปลี่ยน KUB เป็น
+              <b className="text-[#60a5fa]">ขาด USDT?</b> — กด «แลก USDT» ด้านบน เปลี่ยน KUB เป็น
               USDT
             </div>
           </div>
         )}
 
         {swapOpen && onChainWallet?.isOnActiveChain && isMainnet && (
-          <div className="flex items-center gap-2">
+          <div className="rpg-slot px-3 py-2 flex items-center gap-2">
             <input
               type="number"
               min="0.0001"
@@ -318,11 +322,11 @@ export function MarketModal({
               value={swapKub}
               onChange={(e) => setSwapKub(e.target.value)}
               aria-label="จำนวน KUB สำหรับแลก USDT"
-              className={`${field} w-24 text-right text-[12px]`}
+              className={`${field} w-24 text-right`}
             />
-            <span className="text-[11px] text-[#9e9384] flex-1 truncate">
+            <span className="text-[11px] font-semibold text-[#9aa5bd] flex-1 truncate">
               KUB →{' '}
-              <strong className="text-[#7dd3fc]">
+              <strong className="text-[#60a5fa]">
                 {onChainWallet.kubUsdtRate && Number.parseFloat(swapKub) > 0
                   ? `~${(Number.parseFloat(swapKub) * onChainWallet.kubUsdtRate).toFixed(4)} USDT`
                   : 'USDT'}
@@ -332,7 +336,7 @@ export function MarketModal({
               type="button"
               disabled={Boolean(onChainWallet.txBusyLabel)}
               onClick={() => void onChainWallet.onSwapKubToUsdt(swapKub)}
-              className="rpg-btn-brass h-8 px-3 text-[11px] font-bold shrink-0 disabled:opacity-50"
+              className="stud-btn stud-btn-gold h-8 px-3 text-[11px] font-extrabold shrink-0 stud-text-stroke-sm"
             >
               {onChainWallet.txBusyLabel ? 'รอ…' : 'แลกเลย'}
             </button>
@@ -341,7 +345,7 @@ export function MarketModal({
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#b89862]/20 bg-[#14110e] px-3 py-2">
+      <div className="shrink-0 flex items-center justify-between gap-2 border-b-[3px] border-[#161820] bg-[#222733] px-3.5 py-2">
         <div className="flex gap-1.5 overflow-x-auto">
           {(
             [
@@ -373,11 +377,11 @@ export function MarketModal({
             type="button"
             disabled={onChainMarket.isListingsLoading}
             onClick={() => void onChainMarket.onRefresh()}
-            className="rpg-btn-iron px-2.5 py-1.5 text-[11px] text-[#7ee2b4] inline-flex items-center gap-1.5 shrink-0"
+            className="stud-btn stud-btn-slate px-2.5 py-1 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 shrink-0"
             title="รีเฟรชรายการ"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${onChainMarket.isListingsLoading ? 'animate-spin' : ''}`}
+              className={`h-3.5 w-3.5 text-[#4ade80] ${onChainMarket.isListingsLoading ? 'animate-spin' : ''}`}
             />
             <span>รีเฟรช</span>
           </button>
@@ -385,42 +389,42 @@ export function MarketModal({
       </div>
 
       {/* Main Content */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#2f3442]/90 p-2.5 space-y-2.5">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#2f3442]/90 p-3 space-y-2.5">
         {(onChainMarket?.errorMessage || onChainWallet?.errorMessage) && (
-          <div className="rounded-sm border border-[#b92b27]/60 bg-[#291414] px-2.5 py-1.5 text-[10.5px] text-[#fca5a5]">
+          <div className="rounded-[8px] border-2 border-[#161820] bg-[#3a1620] px-3 py-2 text-[11px] font-semibold text-[#ff8aa1]">
             {onChainMarket?.errorMessage || onChainWallet?.errorMessage}
           </div>
         )}
 
         {latestTx && (
-          <div className="rounded-sm border border-[#2ea875]/55 bg-[#12261e] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
-            <span className="text-[#7ee2b4] truncate">✓ {latestTx.label}</span>
+          <div className="rounded-[8px] border-2 border-[#161820] bg-[#143321] px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-[#4ade80] font-bold truncate">✓ {latestTx.label}</span>
             <a
               href={latestTx.explorerUrl}
               target="_blank"
               rel="noreferrer"
-              className="font-mono-code text-[10px] text-[#7ee2b4] underline inline-flex items-center gap-0.5 shrink-0"
+              className="font-mono-code text-[10.5px] font-bold text-[#4ade80] underline inline-flex items-center gap-0.5 shrink-0"
             >
               <span>KubScan</span>
-              <ExternalLink className="h-2.5 w-2.5" />
+              <ExternalLink className="h-3 w-3" />
             </a>
           </div>
         )}
 
         {onChainMarket?.busyLabel && (
-          <div className="rounded-sm border border-[#e4c68b]/70 bg-[#261d0f] px-3 py-2.5 space-y-1">
-            <div className="flex items-center gap-2 text-[11px] font-bold text-[#f5d896]">
-              <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0 text-[#f5d896]" />
+          <div className="rounded-[8px] border-2 border-[#161820] bg-[#2a2414] px-3 py-2.5 space-y-1">
+            <div className="flex items-center gap-2 text-[11.5px] font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin shrink-0 text-[#ffd624]" />
               <span>{onChainMarket.busyLabel}</span>
             </div>
-            <div className="text-[10px] text-[#d8cbb4] leading-relaxed">
+            <div className="text-[10.5px] text-[#dce4f5] leading-relaxed">
               เปิด <b>MetaMask</b> (มุมขวาบนเบราว์เซอร์) หรือแอป <b>KUB Wallet บนมือถือ</b> เพื่อกดยืนยัน (Confirm) ธุรกรรม — ห้ามปิดหน้าต่างนี้จนกว่าจะขึ้นแถบสีเขียว + ลิงก์ KubScan
             </div>
           </div>
         )}
 
         {!onChainMarket?.contractsReady ? (
-          <div className="rpg-slot p-4 text-center text-[11px] text-[#fca5a5]">
+          <div className="rpg-slot p-4 text-center text-xs font-bold text-[#ff8aa1]">
             ยังไม่ได้ตั้งค่า `NEXT_PUBLIC_RELIC_NFT_ADDRESS` และ `NEXT_PUBLIC_MARKETPLACE_ADDRESS`
           </div>
         ) : tab === 'browse' ? (
@@ -428,12 +432,20 @@ export function MarketModal({
             {/* Boss Seal shortcut */}
             {isMainnet && (
               <div className="rpg-slot px-3 py-2.5 flex items-center gap-3">
-                <div className="w-14 h-14 shrink-0 rounded-md border border-[#fca5a5]/40 bg-[#291414] flex items-center justify-center text-3xl">
-                  🔑
+                <div
+                  className="stud-card relative w-12 h-12 shrink-0 flex items-center justify-center overflow-hidden text-2xl"
+                  style={{ background: 'linear-gradient(180deg, #ff3b5c 0%, #c81038 100%)' }}
+                >
+                  <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                  <span className="relative z-10 drop-shadow">🔑</span>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-[13px] font-bold text-[#fca5a5]">ตราซัมมอนบอส</div>
-                  <div className="text-[11px] text-[#9e9384]">ใช้ซัมมอน Elder Wyvern · ราคา 0.05 USDT</div>
+                  <div className="font-display text-[13px] font-extrabold text-[#ff8aa1] stud-text-stroke-sm">
+                    ตราซัมมอนบอส
+                  </div>
+                  <div className="text-[11px] text-[#aeb8cc] font-semibold">
+                    ใช้ซัมมอน Elder Wyvern · ราคา 0.05 USDT
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -443,50 +455,51 @@ export function MarketModal({
                       ? void onChainMarket.onBuyBossSealUsdt()
                       : onChainWallet?.onOpenWallet()
                   }
-                  className="rpg-btn-brass h-10 px-3 text-[12px] font-bold shrink-0"
+                  className="stud-btn stud-btn-gold h-9 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm"
                 >
                   {onChainMarket.busyLabel ? '…' : 'ซื้อ 0.05 USDT'}
                 </button>
               </div>
             )}
 
-            <div className="flex flex-wrap gap-1.5">
-              {(
-                [
-                  ['all', `ทั้งหมด (${allListings.length})`],
-                  ['KUB', `ราคา KUB (${kubListingCount})`],
-                  ['USDT', `ราคา USDT (${usdtListingCount})`],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setPayFilter(id)}
-                  className={`px-2.5 py-1 text-[11px] font-bold rounded-md border ${
-                    payFilter === id
-                      ? id === 'USDT'
-                        ? 'border-[#38bdf8] bg-[#122230] text-[#7dd3fc]'
-                        : id === 'KUB'
-                          ? 'border-[#2ea875] bg-[#12261e] text-[#7ee2b4]'
-                          : 'border-[#e4c68b] bg-[#2a2217] text-[#f2d69b]'
-                      : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['all', `ทั้งหมด (${allListings.length})`],
+                    ['KUB', `ราคา KUB (${kubListingCount})`],
+                    ['USDT', `ราคา USDT (${usdtListingCount})`],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setPayFilter(id)}
+                    className={`stud-btn px-2.5 py-1 text-[11px] font-extrabold stud-text-stroke-sm ${
+                      payFilter === id
+                        ? id === 'USDT'
+                          ? 'stud-btn-blue'
+                          : id === 'KUB'
+                            ? 'stud-btn-green'
+                            : 'stud-btn-gold'
+                        : 'stud-btn-slate opacity-85'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="ค้นหาชื่อไอเทม…"
+                className={`${field} flex-1 min-w-[180px]`}
+              />
             </div>
 
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="ค้นหาชื่อไอเทม…"
-              className={`${field} w-full text-[12px] py-1.5`}
-            />
-
             {filteredListings.length === 0 ? (
-              <div className="rpg-slot p-6 text-center text-[12px] text-[#8f8576]">
+              <div className="rpg-slot p-6 text-center text-xs font-bold text-[#9aa5bd]">
                 {allListings.length === 0
                   ? 'ยังไม่มีของขาย — ไปแท็บ «ขายของ» เพื่อลงขายชิ้นแรก'
                   : `ไม่มีรายการในหมวด ${payFilter === 'all' ? 'นี้' : payFilter}`}
@@ -517,7 +530,6 @@ export function MarketModal({
                     <div
                       key={l.listingId}
                       className="rpg-slot px-3 py-2.5 flex items-center gap-3"
-                      style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
                       <Thumb
                         item={relicToIconItem(l.relic)}
@@ -525,19 +537,27 @@ export function MarketModal({
                         border={st.border}
                         bg={st.bg}
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
-                          {l.relic.name}
-                          {l.relic.plusLevel > 0 ? ` +${l.relic.plusLevel}` : ''}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-display text-[13.5px] font-extrabold truncate stud-text-stroke-sm">
+                            {l.relic.name}
+                            {l.relic.plusLevel > 0 ? ` +${l.relic.plusLevel}` : ''}
+                          </span>
+                          <span
+                            className="font-display text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm shrink-0 leading-none"
+                            style={{ background: st.studBadgeBg }}
+                          >
+                            {st.label}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#9e9384] truncate">
+                        <div className="font-mono-code text-[10.5px] text-[#aeb8cc] truncate">
                           ATK {l.relic.atk}
                           {l.relic.def > 0 ? ` · DEF ${l.relic.def}` : ''}
                           {' · '}
                           {isMine ? 'ของคุณ' : `ขายโดย ${shortAddress(l.seller)}`}
                         </div>
                         {!isMine && walletReady && !canAfford && (
-                          <div className="text-[10px] text-[#fca5a5]">
+                          <div className="text-[10px] font-semibold text-[#ff8aa1]">
                             ยอดไม่พอ
                             {l.currency === 'USDT' ? ' — กด «แลก USDT» ด้านบน' : ''}
                           </div>
@@ -545,8 +565,8 @@ export function MarketModal({
                       </div>
                       <div className="flex flex-col items-end gap-1.5 shrink-0">
                         <span
-                          className={`text-[14px] font-bold ${
-                            l.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
+                          className={`font-mono-code text-[13.5px] font-extrabold stud-text-stroke-sm ${
+                            l.currency === 'USDT' ? 'text-[#60a5fa]' : 'text-[#4ade80]'
                           }`}
                         >
                           {priceDisplay}
@@ -556,7 +576,7 @@ export function MarketModal({
                             type="button"
                             disabled={Boolean(onChainMarket.busyLabel)}
                             onClick={() => void onChainMarket.onCancelNftListing(l.listingId)}
-                            className="rpg-btn-iron h-8 px-3 text-[11px] text-[#e5989b]"
+                            className="stud-btn stud-btn-pink h-8 px-3 text-[11px] font-extrabold stud-text-stroke-sm"
                           >
                             ยกเลิกขาย
                           </button>
@@ -578,10 +598,10 @@ export function MarketModal({
                               }
                               void onChainMarket.onBuyNft(l)
                             }}
-                            className={`h-8 px-3.5 text-[12px] font-bold ${
+                            className={`stud-btn h-8 px-3.5 text-[11.5px] font-extrabold stud-text-stroke-sm ${
                               canAfford || !onChainMarket.isConnectedOnChain
-                                ? 'rpg-btn-brass'
-                                : 'rpg-btn-iron opacity-60'
+                                ? 'stud-btn-gold'
+                                : 'stud-btn-slate'
                             }`}
                           >
                             {buyLabel}
@@ -596,20 +616,20 @@ export function MarketModal({
           </>
         ) : tab === 'sell_bag' ? (
           <div className="space-y-2.5">
-            <div className="text-[12px] text-[#b8ab96] leading-relaxed">
-              เลือกของ → ใส่ราคา → เลือก <b className="text-[#7ee2b4]">KUB</b> หรือ{' '}
-              <b className="text-[#7dd3fc]">USDT</b> → กดขาย
+            <div className="text-[11.5px] font-semibold text-[#cfd7e8] leading-relaxed">
+              เลือกของ → ใส่ราคา → เลือก <b className="text-[#4ade80]">KUB</b> หรือ{' '}
+              <b className="text-[#60a5fa]">USDT</b> → กดขาย
             </div>
 
             {!onChainMarket.isConnectedOnChain ? (
-              <div className="rpg-slot p-4 text-center space-y-2">
-                <div className="text-[11px] text-[#fca5a5]">
+              <div className="rpg-slot p-4 text-center space-y-2.5">
+                <div className="text-xs font-semibold text-[#ff8aa1]">
                   เชื่อม KUB Wallet (Mainnet 96) ก่อนตั้งขายบน Blockchain
                 </div>
                 <button
                   type="button"
                   onClick={() => onChainWallet?.onOpenWallet()}
-                  className="rpg-btn-brass px-3 py-1.5 text-[11px] font-bold"
+                  className="stud-btn stud-btn-green px-4 py-2 text-xs font-extrabold stud-text-stroke-sm"
                 >
                   เชื่อม KUB Wallet
                 </button>
@@ -617,14 +637,14 @@ export function MarketModal({
             ) : tradableGrid.length === 0 &&
               availablePouch.length === 0 &&
               onChainMarket.myRelics.length === 0 ? (
-              <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
+              <div className="rpg-slot p-5 text-center text-xs font-bold text-[#9aa5bd]">
                 ยังไม่มีไอเทมหรือแร่ในกระเป๋า — ออกฟาร์มมอน/ขุดแร่ หรือคราฟต์ที่โรงตีเหล็ก [C]
                 แล้วกลับมาตั้งขายได้เลย
               </div>
             ) : (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {tradableGrid.length > 0 && (
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#e4c68b]">
+                  <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm">
                     ไอเทมในกระเป๋า
                   </div>
                 )}
@@ -636,14 +656,21 @@ export function MarketModal({
                     <div
                       key={it.uid}
                       className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
-                      style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
                       <Thumb item={it} hex={st.hex} border={st.border} bg={st.bg} />
                       <div className="min-w-0 flex-1 basis-[8rem]">
-                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
-                          {itemLabel(it)}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-display text-[13px] font-extrabold truncate stud-text-stroke-sm">
+                            {itemLabel(it)}
+                          </span>
+                          <span
+                            className="font-display text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm shrink-0 leading-none"
+                            style={{ background: st.studBadgeBg }}
+                          >
+                            {st.label}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#8f8576]">ขายเป็น NFT บนเชน</div>
+                        <div className="text-[10.5px] text-[#9aa5bd]">ขายเป็น NFT บนเชน</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                         <input
@@ -655,7 +682,7 @@ export function MarketModal({
                             setBagPrices((prev) => ({ ...prev, [it.uid]: e.target.value }))
                           }
                           aria-label={`ราคาขาย ${it.name}`}
-                          className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                          className={`${field} w-24 text-right text-[#4ade80]`}
                           placeholder="ราคา"
                         />
                         <CurrencyPick
@@ -670,7 +697,7 @@ export function MarketModal({
                             const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
                             if (rec) setTab('browse')
                           }}
-                          className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                          className="stud-btn stud-btn-gold h-8 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm"
                         >
                           ขาย
                         </button>
@@ -680,7 +707,7 @@ export function MarketModal({
                 })}
 
                 {availablePouch.length > 0 && (
-                  <div className="text-[11px] font-bold uppercase tracking-wide text-[#7dd3fc] pt-1">
+                  <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#60a5fa] stud-text-stroke-sm pt-1">
                     แร่ / วัตถุดิบ
                   </div>
                 )}
@@ -695,15 +722,16 @@ export function MarketModal({
                     <div
                       key={key}
                       className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
-                      style={{ borderLeft: `3px solid ${st.hex}` }}
                     >
                       <Thumb item={tpl} hex={st.hex} border={st.border} bg={st.bg} />
                       <div className="min-w-0 flex-1 basis-[8rem]">
-                        <div className={`text-[13px] font-bold truncate ${st.text}`}>
+                        <div className="font-display text-[13px] font-extrabold truncate stud-text-stroke-sm">
                           {p.label}{' '}
-                          <span className="text-[#8f8576] font-normal text-[12px]">×{have}</span>
+                          <span className="font-mono-code text-[#aeb8cc] font-bold text-[11.5px]">
+                            ×{have}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#8f8576]">ขายทีละ 1 ชิ้น</div>
+                        <div className="text-[10.5px] text-[#9aa5bd]">ขายทีละ 1 ชิ้น</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                         <input
@@ -715,7 +743,7 @@ export function MarketModal({
                             setBagPrices((prev) => ({ ...prev, [key]: e.target.value }))
                           }
                           aria-label={`ราคาขาย ${p.label}`}
-                          className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                          className={`${field} w-24 text-right text-[#4ade80]`}
                           placeholder="ราคา"
                         />
                         <CurrencyPick
@@ -737,7 +765,7 @@ export function MarketModal({
                               if (rec) setTab('browse')
                             }
                           }}
-                          className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                          className="stud-btn stud-btn-gold h-8 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm"
                         >
                           ขาย
                         </button>
@@ -747,8 +775,8 @@ export function MarketModal({
                 })}
 
                 {onChainMarket.myRelics.length > 0 && (
-                  <div className="pt-2 border-t border-[#b89862]/20 space-y-2">
-                    <div className="text-[11px] font-bold uppercase tracking-wide text-[#c084fc]">
+                  <div className="pt-2 border-t-2 border-[#161820]/60 space-y-2">
+                    <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#c084fc] stud-text-stroke-sm">
                       NFT ของฉันที่ยังไม่ได้ขาย ({onChainMarket.myRelics.length})
                     </div>
                     {onChainMarket.myRelics.map((r) => {
@@ -759,7 +787,6 @@ export function MarketModal({
                         <div
                           key={r.tokenId}
                           className="rpg-slot px-3 py-2.5 flex flex-wrap items-center gap-2.5"
-                          style={{ borderLeft: `3px solid ${st.hex}` }}
                         >
                           <Thumb
                             item={relicToIconItem(r)}
@@ -768,11 +795,19 @@ export function MarketModal({
                             bg={st.bg}
                           />
                           <div className="min-w-0 flex-1 basis-[8rem]">
-                            <div className={`text-[13px] font-bold truncate ${st.text}`}>
-                              {r.name}
-                              {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-display text-[13px] font-extrabold truncate stud-text-stroke-sm">
+                                {r.name}
+                                {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
+                              </span>
+                              <span
+                                className="font-display text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm shrink-0 leading-none"
+                                style={{ background: st.studBadgeBg }}
+                              >
+                                {st.label}
+                              </span>
                             </div>
-                            <div className="text-[11px] text-[#8f8576]">
+                            <div className="font-mono-code text-[10.5px] text-[#aeb8cc]">
                               ATK {r.atk}
                               {r.def > 0 ? ` · DEF ${r.def}` : ''}
                             </div>
@@ -787,7 +822,7 @@ export function MarketModal({
                                 setNftPrices((prev) => ({ ...prev, [r.tokenId]: e.target.value }))
                               }
                               aria-label={`ราคาตั้งขาย #${r.tokenId}`}
-                              className={`${field} w-24 text-right text-[12px] text-[#7ee2b4]`}
+                              className={`${field} w-24 text-right text-[#4ade80]`}
                               placeholder="ราคา"
                             />
                             <CurrencyPick
@@ -804,7 +839,7 @@ export function MarketModal({
                                 const rec = await onChainMarket.onListNft(r.tokenId, pVal, cVal)
                                 if (rec) setTab('browse')
                               }}
-                              className="rpg-btn-brass h-9 px-3 text-[12px] font-bold shrink-0"
+                              className="stud-btn stud-btn-gold h-8 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm"
                             >
                               ขาย
                             </button>
@@ -818,12 +853,12 @@ export function MarketModal({
             )}
           </div>
         ) : (
-          <div className="space-y-2">
-            <div className="text-[12px] text-[#c9bda8] leading-relaxed">
+          <div className="space-y-2.5">
+            <div className="text-[11.5px] font-semibold text-[#cfd7e8] leading-relaxed">
               ประวัติซื้อขายบนเชนของทุกคน · กดดูบน KubScan ได้
             </div>
 
-            <div className="flex flex-wrap gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   ['all', 'ทั้งหมด'],
@@ -842,10 +877,8 @@ export function MarketModal({
                     key={id}
                     type="button"
                     onClick={() => setTxFilter(id)}
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded-sm border ${
-                      txFilter === id
-                        ? 'border-[#c084fc] bg-[#241630] text-[#e9d5ff]'
-                        : 'border-[#b89862]/25 bg-[#191511] text-[#9e9384]'
+                    className={`stud-btn px-2.5 py-0.5 text-[10.5px] font-extrabold stud-text-stroke-sm ${
+                      txFilter === id ? 'stud-btn-blue' : 'stud-btn-slate opacity-85'
                     }`}
                   >
                     {label} ({count})
@@ -864,7 +897,7 @@ export function MarketModal({
                 if (!addr) return null
                 const isMe = Boolean(me && addr.toLowerCase() === me)
                 return (
-                  <span className={isMe ? 'text-[#7ee2b4] font-bold' : 'text-[#d9cebc]'}>
+                  <span className={isMe ? 'text-[#4ade80] font-bold' : 'text-[#dce4f5]'}>
                     {isMe ? `คุณ (${shortAddress(addr)})` : shortAddress(addr)}
                   </span>
                 )
@@ -872,7 +905,7 @@ export function MarketModal({
 
               if (rows.length === 0) {
                 return (
-                  <div className="rpg-slot p-4 text-center text-[11px] text-[#8f8576]">
+                  <div className="rpg-slot p-5 text-center text-xs font-bold text-[#9aa5bd]">
                     {onChainMarket.isTxsLoading
                       ? 'กำลังดึงกิจกรรมตลาดจาก KUB Blockchain…'
                       : 'ยังไม่มีธุรกรรมในหมวดนี้'}
@@ -881,7 +914,7 @@ export function MarketModal({
               }
 
               return (
-                <div className="divide-y divide-[#b89862]/15 border border-[#b89862]/20 rounded-sm overflow-hidden">
+                <div className="space-y-1.5">
                   {rows.map((tx, idx) => {
                     const involvesMe = Boolean(
                       me &&
@@ -890,12 +923,12 @@ export function MarketModal({
                     )
                     const badgeStyle =
                       tx.kind === 'SOLD'
-                        ? 'bg-[#12261e] text-[#7ee2b4] border-[#2ea875]/50'
+                        ? 'bg-[#16a34a] text-white'
                         : tx.kind === 'LISTED'
-                          ? 'bg-[#2a2217] text-[#f2d69b] border-[#e4c68b]/50'
+                          ? 'bg-[#eb9e00] text-white'
                           : tx.kind === 'BOSS_SEAL'
-                            ? 'bg-[#122230] text-[#7dd3fc] border-[#38bdf8]/50'
-                            : 'bg-[#291414] text-[#fca5a5] border-[#b92b27]/50'
+                            ? 'bg-[#006be6] text-white'
+                            : 'bg-[#d4113b] text-white'
                     const kindLabel =
                       tx.kind === 'SOLD'
                         ? 'ขายสำเร็จ'
@@ -913,41 +946,39 @@ export function MarketModal({
                     return (
                       <div
                         key={`${tx.txHash}-${idx}`}
-                        className={`px-2.5 py-2 space-y-1 ${
-                          involvesMe
-                            ? 'bg-[#12261e]/55 hover:bg-[#152c22]'
-                            : 'bg-[#181511] hover:bg-[#1e1a14]'
+                        className={`rounded-[8px] border-2 border-[#161820] px-3 py-2 space-y-1 ${
+                          involvesMe ? 'bg-[#1a3326]' : 'bg-[#222733]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border border-[#2ea875]/55 bg-[#12261e] text-[#7ee2b4] shrink-0">
+                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9.5px] font-extrabold rounded-[4px] border border-[#161820] bg-[#16a34a] text-white stud-text-stroke-sm shrink-0">
                               <Check className="h-2.5 w-2.5" />
                               <span>Success</span>
                             </span>
                             <span
-                              className={`px-1.5 py-0.5 text-[9.5px] font-bold rounded-sm border shrink-0 ${badgeStyle}`}
+                              className={`px-1.5 py-0.5 text-[9.5px] font-extrabold rounded-[4px] border border-[#161820] stud-text-stroke-sm shrink-0 ${badgeStyle}`}
                             >
                               {kindLabel}
                             </span>
                             {involvesMe && (
-                              <span className="px-1.5 py-0.5 text-[9px] font-bold rounded-sm border border-[#2ea875]/45 bg-[#12261e] text-[#7ee2b4]">
+                              <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded-[4px] border border-[#161820] bg-[#006be6] text-white stud-text-stroke-sm">
                                 เกี่ยวข้องกับคุณ
                               </span>
                             )}
                             {tx.tokenId && (
-                              <span className="font-mono-code text-[10.5px] font-bold text-[#f3ead8]">
+                              <span className="font-mono-code text-[10.5px] font-bold text-white">
                                 NFT #{tx.tokenId}
                               </span>
                             )}
-                            <span className="font-mono-code text-[9px] text-[#7c7264]">
+                            <span className="font-mono-code text-[9.5px] text-[#8f99b0]">
                               Block #{tx.blockNumber}
                             </span>
                           </div>
                           {priceLabel && (
                             <span
-                              className={`font-mono-code text-[10.5px] font-bold shrink-0 ${
-                                tx.currency === 'USDT' ? 'text-[#7dd3fc]' : 'text-[#7ee2b4]'
+                              className={`font-mono-code text-[11px] font-extrabold shrink-0 ${
+                                tx.currency === 'USDT' ? 'text-[#60a5fa]' : 'text-[#4ade80]'
                               }`}
                             >
                               {priceLabel}
@@ -955,27 +986,27 @@ export function MarketModal({
                           )}
                         </div>
 
-                        <div className="text-[9.5px] font-mono-code truncate">
+                        <div className="text-[10px] font-mono-code truncate">
                           {tx.kind === 'SOLD' ? (
                             <>
                               {addrLabel(tx.seller)}
-                              <span className="text-[#7c7264]"> → ขายให้ → </span>
+                              <span className="text-[#8f99b0]"> → ขายให้ → </span>
                               {addrLabel(tx.buyer)}
                             </>
                           ) : tx.kind === 'LISTED' || tx.kind === 'CANCELLED' ? (
                             <>
-                              <span className="text-[#7c7264]">ผู้เล่น </span>
+                              <span className="text-[#8f99b0]">ผู้เล่น </span>
                               {addrLabel(tx.seller)}
                             </>
                           ) : (
                             <>
-                              <span className="text-[#7c7264]">ผู้เล่น </span>
+                              <span className="text-[#8f99b0]">ผู้เล่น </span>
                               {addrLabel(tx.buyer)}
                             </>
                           )}
                         </div>
 
-                        <div className="flex items-center justify-end gap-1.5 text-[9.5px] font-mono-code">
+                        <div className="flex items-center justify-end gap-2 text-[10px] font-mono-code">
                           <button
                             type="button"
                             onClick={() => {
@@ -983,13 +1014,13 @@ export function MarketModal({
                               setCopiedTx(tx.txHash)
                               window.setTimeout(() => setCopiedTx(null), 1500)
                             }}
-                            className="inline-flex items-center gap-1 text-[#d9cebc] hover:text-white cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[#cfd7e8] hover:text-white cursor-pointer"
                             title={`คัดลอก Tx Hash: ${tx.txHash}`}
                           >
                             {copiedTx === tx.txHash ? (
-                              <Check className="h-2.5 w-2.5 text-[#7ee2b4]" />
+                              <Check className="h-3 w-3 text-[#4ade80]" />
                             ) : (
-                              <Copy className="h-2.5 w-2.5" />
+                              <Copy className="h-3 w-3" />
                             )}
                             <span>
                               {tx.txHash.slice(0, 10)}…{tx.txHash.slice(-6)}
@@ -999,10 +1030,10 @@ export function MarketModal({
                             href={tx.explorerUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[#7ee2b4] hover:underline"
+                            className="inline-flex items-center gap-0.5 text-[#4ade80] font-bold hover:underline"
                           >
                             <span>KubScan</span>
-                            <ExternalLink className="h-2.5 w-2.5" />
+                            <ExternalLink className="h-3 w-3" />
                           </a>
                         </div>
                       </div>
