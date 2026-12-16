@@ -523,16 +523,38 @@ export function GameHud({
         </div>
       </div>
 
-      {/* BOTTOM-LEFT: Translucent Combat & Economy Feed */}
-      <div className="pointer-events-none absolute bottom-4 left-4 w-[270px] sm:w-[320px] flex flex-col-reverse gap-1">
-        {snapshot.feed.map((entry) => (
-          <div
-            key={entry.id}
-            className={`fade-up px-2.5 py-1 text-[11px] font-medium leading-snug bg-gradient-to-r from-[#12100e]/85 via-[#12100e]/60 to-transparent border-l-2 border-[#b89862]/60 ${entry.colorClass}`}
-          >
-            {entry.msg}
-          </div>
-        ))}
+      {/* BOTTOM-LEFT: Stud Combat & Loot Feed */}
+      <div className="pointer-events-none absolute bottom-3.5 left-3.5 w-[264px] sm:w-[300px] flex flex-col-reverse gap-1.5">
+        {snapshot.feed.map((entry, idx) => {
+          const c = entry.colorClass || ''
+          const accent =
+            c.includes('4ade80') || c.includes('7ee2b4') || c.includes('emerald')
+              ? '#3be826'
+              : c.includes('ffd') || c.includes('f2d69b') || c.includes('e7c986') || c.includes('amber')
+                ? '#ffd624'
+                : c.includes('7dd3fc') || c.includes('60a5fa') || c.includes('sky')
+                  ? '#2ca4ff'
+                  : c.includes('c084fc') || c.includes('d8b4fe') || c.includes('purple')
+                    ? '#a64dff'
+                    : '#ff4769'
+
+          return (
+            <div
+              key={entry.id}
+              className={`fade-up relative overflow-hidden rounded-[8px] border-2 border-[#161820] bg-[#242936]/92 px-2.5 py-1.5 shadow-[0_2px_0_#161820] flex items-center gap-2 transition-opacity ${
+                idx > 2 ? 'opacity-75' : 'opacity-100'
+              }`}
+            >
+              <span
+                className="w-1.5 self-stretch rounded-full shrink-0"
+                style={{ backgroundColor: accent }}
+              />
+              <span className={`text-[11px] font-bold leading-snug stud-text-stroke-sm ${c}`}>
+                {entry.msg}
+              </span>
+            </div>
+          )
+        })}
       </div>
 
       {/* BOTTOM-CENTER: Materials Pouch & Action Hotbar */}
