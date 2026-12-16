@@ -562,8 +562,8 @@ export function InventoryModal({
       subtitle="ลากจัดของ · [R] หมุน"
       icon={<Backpack className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)"
-      maxWidthClass="max-w-6xl"
-      heightClass="h-[min(86vh,720px,calc(100dvh-1.5rem))]"
+      maxWidthClass="max-w-[980px]"
+      heightClass="h-[min(88vh,740px,calc(100dvh-1.5rem))]"
       shouldPreventCancel={() => Boolean(dragRef.current?.active)}
     >
       <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
@@ -684,11 +684,8 @@ export function InventoryModal({
         </div>
 
         {/* Right Pane: 8x6 Tetris Pack + Inspector */}
-        <div className="md:col-span-7 md:min-h-0 md:overflow-hidden p-3 bg-[#2f3442]/90 flex flex-col items-center">
-          <div
-            className="w-full flex flex-col gap-2 md:flex-1 md:min-h-0"
-            style={{ maxWidth: GRID_COLS * CELL_PX }}
-          >
+        <div className="md:col-span-7 md:min-h-0 md:overflow-hidden p-3 bg-[#2f3442]/90 flex flex-col">
+          <div className="w-full flex flex-col gap-2 md:flex-1 md:min-h-0">
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex items-center gap-2 flex-wrap">
