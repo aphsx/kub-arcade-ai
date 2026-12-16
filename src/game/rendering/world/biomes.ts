@@ -820,13 +820,16 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
     ctx.scene.add(flag)
   }
 
-  // 3) Riverside Watermill Vignette (44, 5) perched cleanly on the south riverbank
-  const wm = ctx.cloneAsset('watermill', 3.3)
+  // 3) Riverside Watermill Vignette (44, 5): Tudor mill house + mounted waterwheel on river side
+  const millHouse = buildTudorHouse(ctx, 44, 5, -0.35, true, 2.8)
+  const millY = getTerrainHeight(44, 5)
+  millHouse.position.y = millY
+  const wm = ctx.cloneAsset('watermill', 2.4)
   if (wm) {
-    wm.position.set(44, getTerrainHeight(44, 5) + 0.15, 5)
+    // Kenney watermill.glb is a wheel centered at its axle — mount it on the mill's north/river wall
+    wm.position.set(44.2, millY + 1.35, 2.2)
     wm.rotation.y = -0.35
     ctx.scene.add(wm)
-    ctx.addObstacle(44, 5, 3.0)
   }
   const millCart = ctx.cloneAsset('cart', 1.9)
   if (millCart) {

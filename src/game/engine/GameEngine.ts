@@ -2756,9 +2756,10 @@ export class GameEngine {
   private spawnParticles(x: number, y: number, z: number, colorHex: number, count = 8): void {
     const mat = new THREE.MeshBasicMaterial({ color: colorHex })
     const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22)
+    const baseGround = getWalkableHeight(x, z)
     for (let i = 0; i < count; i++) {
       const m = new THREE.Mesh(geo, mat)
-      m.position.set(x, y, z)
+      m.position.set(x, baseGround + y, z)
       this.scene.add(m)
       this.particles.push({
         mesh: m,
@@ -3130,7 +3131,11 @@ export class GameEngine {
   ): void {
     const layer = this.domRefs.worldUiLayer
     if (!layer) return
-    const v = new THREE.Vector3(worldX, worldY, worldZ).project(this.camera)
+    const v = new THREE.Vector3(
+      worldX,
+      getWalkableHeight(worldX, worldZ) + worldY,
+      worldZ,
+    ).project(this.camera)
     if (v.z > 1) return
     const sx = (v.x * 0.5 + 0.5) * window.innerWidth
     const sy = (-v.y * 0.5 + 0.5) * window.innerHeight
@@ -3198,7 +3203,11 @@ export class GameEngine {
     })
     const mesh = new THREE.Mesh(geo, mat)
     const yaw = this.playerGroup.rotation.y
-    mesh.position.set(this.playerGroup.position.x, 1.12, this.playerGroup.position.z)
+    mesh.position.set(
+      this.playerGroup.position.x,
+      this.playerGroup.position.y + 1.12,
+      this.playerGroup.position.z,
+    )
     mesh.rotation.order = 'YXZ'
     mesh.rotation.y = yaw - Math.PI / 2
     mesh.rotation.x = -Math.PI / 2
@@ -3600,11 +3609,9 @@ export class GameEngine {
         proj.rotation.x = Math.PI / 2
         proj.rotation.z = -ang
       }
-      proj.position.set(
-        this.playerGroup.position.x + Math.sin(ang) * 0.9,
-        1.35,
-        this.playerGroup.position.z + Math.cos(ang) * 0.9,
-      )
+      const sx = this.playerGroup.position.x + Math.sin(ang) * 0.9
+      const sz = this.playerGroup.position.z + Math.cos(ang) * 0.9
+      proj.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
       this.scene.add(proj)
       const spd = pStyle.speed || 34
       this.projectiles.push({
@@ -4755,11 +4762,12 @@ export class GameEngine {
         }
       }
 
-      // Projectiles (player arrows/orbs + enemy rune bolts)
+      // Projectiles (player arrows/orbs + enemy rune bolts) — terrain-hugging flight on hills & slopes!
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const p = this.projectiles[i]
         p.mesh.position.x += p.vx * dt
         p.mesh.position.z += p.vz * dt
+        p.mesh.position.y = getWalkableHeight(p.mesh.position.x, p.mesh.position.z) + 1.25
         p.life -= dt
         let hit = false
 
@@ -5232,11 +5240,15 @@ export class GameEngine {
               a.z -= nz * push
               b.x += nx * push
               b.z += nz * push
-              a.mesh.position.set(a.x, 0, a.z)
-              b.mesh.position.set(b.x, 0, b.z)
+              a.mesh.position.set(a.x, getWalkableHeight(a.x, a.z) + 0.08, a.z)
+              b.mesh.position.set(b.x, getWalkableHeight(b.x, b.z) + 0.08, b.z)
             }
           }
         }
+
+        // Universal per-frame ground clamp: guarantees NO monster can EVER sink underground
+        const safeGroundY = getWalkableHeight(a.x, a.z)
+        a.mesh.position.set(a.x, a.flying ? safeGroundY + 1.15 : safeGroundY + 0.08, a.z)
 
         // Prevent player & enemy from overlapping (skip while player is dashing through)
         if (!dashing && !this.state.dying) {
