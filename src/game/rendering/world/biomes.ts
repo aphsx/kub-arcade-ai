@@ -267,9 +267,9 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
     ctx.scene.add(bm)
     // West Cursed Bridge archway into Zone 5 Obsidian Frontier
     if (idx === 0) {
-      const gate = ctx.cloneAsset('cmetal_gate', 2.4)
+      const gate = ctx.cloneAsset('cgate', 2.4)
       if (gate) {
-        gate.position.set(b.x, 0.2, b.z - 5.2)
+        gate.position.set(b.x, 0.1, b.z - 5.2)
         gate.rotation.y = b.rot
         ctx.scene.add(gate)
       }
@@ -1223,10 +1223,11 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh || !mesh.material) return
       const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as THREE.MeshStandardMaterial
-      if (mat.color) mat.color.setHex(0x231d33)
+      if (mat.color) mat.color.setHex(0x53486e)
+      mat.roughness = 0.72
       if (mat.emissive) {
-        mat.emissive.setHex(0x3b1764)
-        mat.emissiveIntensity = 0.22
+        mat.emissive.setHex(0x2e1065)
+        mat.emissiveIntensity = 0.14
       }
       mesh.material = mat
     })
@@ -1242,12 +1243,19 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     if (obR > 0) ctx.addObstacle(x, z, obR)
   }
 
-  // 1) Outer Bastion Checkpoint (-88, -42)
-  placeRuinedPiece('cmetal_gate', -88, -42, 0, 2.6, 0)
-  placeRuinedPiece('ctower_base', -94, -42, 0.2, 2.4, 2.0)
-  placeRuinedPiece('ctower_base', -82, -42, -0.2, 2.4, 2.0)
+  // 1) Outer Bastion Checkpoint (-88, -42) — full stone gatehouse + windowed bastion towers
+  placeRuinedPiece('cgate', -88, -42, 0, 2.6, 0)
+  placeRuinedPiece('ctower_mid_win', -94, -42, 0.2, 2.4, 2.0)
+  placeRuinedPiece('ctower_mid_win', -82, -42, -0.2, 2.4, 2.0)
   placeRuinedPiece('cwall_half', -99, -44, 0.3, 2.2, 1.3)
   placeRuinedPiece('cwall_half', -77, -44, -0.3, 2.2, 1.3)
+  for (const sx of [-4.2, 4.2]) {
+    const lan = ctx.cloneAsset('lantern', 1.8)
+    if (lan) {
+      lan.position.set(-88 + sx, getTerrainHeight(-88 + sx, -38.5), -38.5)
+      ctx.scene.add(lan)
+    }
+  }
 
   // 2) The Hollow Keep (-118, -98) — ruined obsidian fortress courtyard
   const kx = -118
@@ -1270,7 +1278,7 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     [-76, -148, 7.2],
   ]
   nwCliffs.forEach(([x, z, s], i) => {
-    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x251e36)
+    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x7d7099)
   })
 
   // 4) Glowing violet void-spore mushrooms across Zone 5

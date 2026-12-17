@@ -424,17 +424,19 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
           if (c.color) {
             if (type === 'moss_golem') c.color.offsetHSL(0.3, 0.25, -0.05)
             else if (type === 'warlord') {
-              c.color.setHex(0xdc2626)
+              c.color.lerp(new THREE.Color(0xb91c1c), 0.5)
               c.emissive?.setHex(0x7f1d1d)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.28
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.2
             } else if (type === 'colossus') {
-              c.color.setHex(0x1e293b)
+              c.color.lerp(new THREE.Color(0x1e293b), 0.6)
               c.emissive?.setHex(0x6d28d9)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.35
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.28
             } else if (type === 'void_wraith') {
-              c.color.setHex(0x7e22ce)
-              c.emissive?.setHex(0xc084fc)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.45
+              c.color.lerp(new THREE.Color(0x3b0764), 0.55)
+              c.emissive?.setHex(0x6b21a8)
+              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.24
+              c.transparent = true
+              c.opacity = 0.84
             } else c.color.setHex(0x94a3b8)
           }
           return c

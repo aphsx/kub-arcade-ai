@@ -82,12 +82,12 @@ const ZONE_TREE_PALETTES: Record<number, { primary: PropAssetKey[]; accent: Prop
   4: {
     primary: ['tree_tall', 'tree_simple', 'tree_oak'],
     accent: ['tree_small'],
-    tint: [0x59443c, 0x4a3832, 0x695046],
+    tint: [0xb89382, 0xa68374, 0xc7a08e],
   },
   5: {
     primary: ['tree_pine', 'tree_tall', 'tree_plateau'],
     accent: ['tree_small'],
-    tint: [0x4c4063, 0x3b3152, 0x5c4d75],
+    tint: [0x9c8ec4, 0x8b7eb5, 0xae9fd6],
   },
 }
 
@@ -96,8 +96,8 @@ const ZONE_GRASS_COLORS: Record<number, number[]> = {
   1: [0x57a63e, 0x6bbd4b, 0x468e34, 0x7bc252],
   2: [0x3d8a73, 0x4ca186, 0x327562],
   3: [0x6b8268, 0x7c9178, 0x5d735c],
-  4: [0x4d3a33, 0x3d2e29],
-  5: [0x3c2e54, 0x4f3b6e, 0x2e2342],
+  4: [0x73574c, 0x61483f],
+  5: [0x59447a, 0x6c5394, 0x4a3869],
 }
 
 /**
@@ -236,7 +236,7 @@ export function growWilds(
       ) {
         const by = getTerrainHeight(x, z) - 0.15
         const bushTint =
-          zone.id === 5 ? 0x4e3c6b : zone.id === 4 ? 0x5e453b : zone.id === 2 ? 0x8cc9b3 : 0xeaf7d8
+          zone.id === 5 ? 0x9b8bc2 : zone.id === 4 ? 0xb08b7a : zone.id === 2 ? 0x8cc9b3 : 0xeaf7d8
         instancer.add({
           key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
           x,
@@ -259,7 +259,7 @@ export function growWilds(
           z,
           rotY: noise.srand() * Math.PI * 2,
           scale: noise.srange(0.65, 1.35),
-          colorHex: zone.id === 5 ? 0x3b314d : zone.id === 4 ? 0x3d302d : 0x9aa89e,
+          colorHex: zone.id === 5 ? 0x8a7ea6 : zone.id === 4 ? 0x8f7a73 : 0x9aa89e,
           sway: false,
           canopyFade: false,
           castShadow: false,
