@@ -164,7 +164,7 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
 }
 
 function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
-  if (activeRiver.length === 0 || z < -86 || z > 24) {
+  if (activeRiver.length === 0 || z < -130 || z > 72) {
     return { dist: 99, hw: 3.8 }
   }
   let bestD2 = Infinity

@@ -419,68 +419,105 @@ function buildGoblinCamp(
   const fz = Math.cos(back)
   const rx = Math.cos(back)
   const rz = -Math.sin(back)
+  const baseY = getTerrainHeight(cx, cz)
 
-  // Tent behind fire (snapped to Heightmap)
-  const tx = cx + fx * 3.2
-  const tz = cz + fz * 3.2
-  const tent = ctx.cloneAsset(opts.largeTent ? 'tent' : 'tent_sm', opts.largeTent ? 2.9 : 2.55)
+  // Trodden-earth camp clearing ground patch so camps sit naturally in the world
+  const dirtPatch = new THREE.Mesh(
+    new THREE.CircleGeometry(opts.largeTent ? 9.5 : 7.8, 18),
+    new THREE.MeshStandardMaterial({
+      color: 0x5c4a38,
+      roughness: 0.96,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  )
+  dirtPatch.rotation.x = -Math.PI / 2
+  dirtPatch.position.set(cx, baseY + 0.06, cz)
+  dirtPatch.receiveShadow = true
+  ctx.scene.add(dirtPatch)
+
+  // Main Tent behind fire (hero-proportioned scale 4.2-4.8 instead of dollhouse 2.5)
+  const tx = cx + fx * 5.2
+  const tz = cz + fz * 5.2
+  const tent = ctx.cloneAsset(opts.largeTent ? 'tent' : 'tent_sm', opts.largeTent ? 4.8 : 4.2)
   if (tent) {
-    tent.position.set(tx, getTerrainHeight(tx, tz) - 0.05, tz)
+    tent.position.set(tx, getTerrainHeight(tx, tz) - 0.08, tz)
     tent.rotation.y = back + Math.PI
     ctx.scene.add(tent)
   }
-  ctx.addObstacle(tx, tz, 1.9)
+  ctx.addObstacle(tx, tz, 2.8)
 
-  // Campfire center
-  const fire = ctx.cloneAsset('campfire', 2.05)
+  // Secondary flank tent for large camps
+  if (opts.largeTent) {
+    const t2x = cx - rx * 5.6 + fx * 2.2
+    const t2z = cz - rz * 5.6 + fz * 2.2
+    const tent2 = ctx.cloneAsset('tent_sm', 3.8)
+    if (tent2) {
+      tent2.position.set(t2x, getTerrainHeight(t2x, t2z) - 0.08, t2z)
+      tent2.rotation.y = back + Math.PI * 0.72
+      ctx.scene.add(tent2)
+      ctx.addObstacle(t2x, t2z, 2.3)
+    }
+  }
+
+  // Campfire center (scaled up)
+  const fire = ctx.cloneAsset('campfire', 3.2)
   if (fire) {
-    fire.position.set(cx, getTerrainHeight(cx, cz), cz)
+    fire.position.set(cx, baseY, cz)
     ctx.scene.add(fire)
     ctx.animatedProps.push({ mesh: fire, kind: 'flame', phase: opts.phase })
   }
 
-  // Seat logs in a front arc
+  // Seat logs in a front arc (hero-sized)
   for (let i = -2; i <= 2; i++) {
-    const ang = back + Math.PI + i * 0.38
-    const lx = cx + Math.sin(ang) * 3.1
-    const lz = cz + Math.cos(ang) * 3.1
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.7, 6), ctx.trunkMat)
+    const ang = back + Math.PI + i * 0.4
+    const lx = cx + Math.sin(ang) * 4.4
+    const lz = cz + Math.cos(ang) * 4.4
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 2.4, 6), ctx.trunkMat)
     log.rotation.z = Math.PI / 2
     log.rotation.y = ang
-    log.position.set(lx, getTerrainHeight(lx, lz) + 0.22, lz)
+    log.position.set(lx, getTerrainHeight(lx, lz) + 0.28, lz)
     ctx.scene.add(log)
   }
-  ctx.addObstacle(cx - fx * 3.0, cz - fz * 3.0, 1.6)
+  ctx.addObstacle(cx, cz, 1.3)
 
-  // Supply cart + lantern on one flank
-  const cartX = cx + rx * 3.6 - fx * 0.4
-  const cartZ = cz + rz * 3.6 - fz * 0.4
-  const cart = ctx.cloneAsset('cart', 1.65)
+  // Supply cart + banner + lantern on flanks (properly proportioned)
+  const cartX = cx + rx * 5.4 - fx * 0.6
+  const cartZ = cz + rz * 5.4 - fz * 0.6
+  const cart = ctx.cloneAsset('cart', 2.85)
   if (cart) {
     cart.position.set(cartX, getTerrainHeight(cartX, cartZ), cartZ)
     cart.rotation.y = back + 0.55
     ctx.scene.add(cart)
-    ctx.addObstacle(cx + rx * 3.6, cz + rz * 3.6, 1.2)
+    ctx.addObstacle(cartX, cartZ, 1.8)
   }
-  const lanX = cx - rx * 2.8 + fx * 1.2
-  const lanZ = cz - rz * 2.8 + fz * 1.2
-  const lantern = ctx.cloneAsset('lantern', 1.55)
+  const flagX = cx + rx * 4.2 + fx * 3.8
+  const flagZ = cz + rz * 4.2 + fz * 3.8
+  const flag = ctx.cloneAsset('cflag_banner', 3.0)
+  if (flag) {
+    flag.position.set(flagX, getTerrainHeight(flagX, flagZ), flagZ)
+    flag.rotation.y = back
+    ctx.scene.add(flag)
+  }
+  const lanX = cx - rx * 4.2 + fx * 1.6
+  const lanZ = cz - rz * 4.2 + fz * 1.6
+  const lantern = ctx.cloneAsset('lantern', 2.5)
   if (lantern) {
     lantern.position.set(lanX, getTerrainHeight(lanX, lanZ), lanZ)
     ctx.scene.add(lantern)
   }
 
-  // Rock + bush ring framing the clearing edge
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.2
-    const dist = 6.2 + (i % 2) * 0.7
+  // Rock + bush ring framing the larger camp perimeter
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2
+    const dist = 8.4 + (i % 2) * 1.2
     const px = cx + Math.cos(a) * dist
     const pz = cz + Math.sin(a) * dist
-    if (i % 2 === 0) plantRock(ctx, px, pz, 1.6 + (i % 3) * 0.25, i, a)
-    else plantBush(ctx, px, pz, 1.45 + (i % 3) * 0.2, i)
+    if (i % 2 === 0) plantRock(ctx, px, pz, 2.0 + (i % 3) * 0.35, i, a)
+    else plantBush(ctx, px, pz, 1.85 + (i % 3) * 0.25, i)
   }
 
-  ctx.spawnTreasureChest(cx - fx * 2.2 + rx * 1.4, cz - fz * 2.2 + rz * 1.4, 55, false)
+  ctx.spawnTreasureChest(cx - fx * 2.6 + rx * 2.0, cz - fz * 2.6 + rz * 2.0, 55, false)
 }
 
 export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
@@ -1866,19 +1903,19 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   const gx = cx
   const gz = cz + 56
   const gy = getTerrainHeight(gx, gz)
-  const gate = ctx.cloneAsset('cgate', 3.0)
+  const gate = ctx.cloneAsset('cgate', 4.6)
   if (gate) {
     tintObsidianDark(gate, 0x4d4458)
     gate.position.set(gx, gy - 0.05, gz)
     ctx.scene.add(gate)
   }
-  // Broken wall halves + tattered banners flanking the gate (relative to gx, gz)
+  // Broken wall halves + tattered banners flanking the gate (relative to gx, gz, monumental scale)
   const gateRuins: Array<[PropAssetKey, number, number, number, number]> = [
-    ['cwall_half', gx - 5.5, gz + 2.5, 0.5, 2.5],
-    ['cwall_half', gx + 5.5, gz - 2.5, -0.4, 2.3],
-    ['cwall_half', gx + 12.5, gz + 1.5, -0.6, 2.4],
-    ['cflag_banner', gx - 6.4, gz + 3.4, 0.3, 2.6],
-    ['cflag_banner', gx + 6.6, gz - 3.4, -0.3, 2.2],
+    ['cwall_half', gx - 7.5, gz + 2.5, 0.5, 3.8],
+    ['cwall_half', gx + 7.5, gz - 2.5, -0.4, 3.6],
+    ['cwall_half', gx + 14.5, gz + 1.5, -0.6, 3.6],
+    ['cflag_banner', gx - 8.4, gz + 4.4, 0.3, 3.6],
+    ['cflag_banner', gx + 8.6, gz - 4.4, -0.3, 3.4],
   ]
   for (const [key, px, pz, rot, s] of gateRuins) {
     const m = ctx.cloneAsset(key, s)
@@ -1890,14 +1927,14 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     }
   }
   // Twin flaming braziers guarding the gate
-  ctx.scene.add(buildFlamingBrazier(ctx, gx - 7.4, getTerrainHeight(gx - 7.4, gz + 4.4), gz + 4.4, 1.15))
-  ctx.scene.add(buildFlamingBrazier(ctx, gx + 7.4, getTerrainHeight(gx + 7.4, gz + 4.4), gz + 4.4, 1.15))
-  for (const sx of [-5.8, 5.8]) {
-    const tw = ctx.cloneAsset('ctower_base', 2.5)
+  ctx.scene.add(buildFlamingBrazier(ctx, gx - 8.4, getTerrainHeight(gx - 8.4, gz + 5.0), gz + 5.0, 1.45))
+  ctx.scene.add(buildFlamingBrazier(ctx, gx + 8.4, getTerrainHeight(gx + 8.4, gz + 5.0), gz + 5.0, 1.45))
+  for (const sx of [-7.4, 7.4]) {
+    const tw = ctx.cloneAsset('ctower_base', 3.8)
     if (tw) {
       tw.position.set(gx + sx, getTerrainHeight(gx + sx, gz) - 0.08, gz)
       ctx.scene.add(tw)
-      ctx.addObstacle(gx + sx, gz, 2.0)
+      ctx.addObstacle(gx + sx, gz, 2.6)
     }
   }
 

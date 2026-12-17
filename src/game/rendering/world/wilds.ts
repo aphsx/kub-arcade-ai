@@ -57,14 +57,14 @@ export function computeForestDensity(
   }
 
   const zoneId = precomputed?.zoneId ?? getZoneAt(x, z).id
-  if (zoneId === 1) d += 0.16 // Emerald Deepwood
-  else if (zoneId === 2) d -= 0.22 // Sunlit Coast (open beaches & palms/scrub)
-  else if (zoneId === 3) d += 0.32 // Overgrown Whispering Jungle Ruins (~75% canopy)
-  else if (zoneId === 4) d -= 0.34 // Sunscarred Badlands (arid)
-  else if (zoneId === 5) d -= 0.06 // Ironcrag alpine pines
-  else if (zoneId === 6) d += 0.04 // Frostpeak snow pines
-  else if (zoneId === 7) d -= 0.26 // Ashen Caldera scorched rim
-  else if (zoneId === 8) d += 0.08 // Obsidian dark pine woods
+  if (zoneId === 1) d += 0.26 // Emerald Deepwood (lush forest)
+  else if (zoneId === 2) d += 0.02 // Sunlit Coast (coastal palm groves & beach scrub, never barren)
+  else if (zoneId === 3) d += 0.42 // Overgrown Whispering Jungle Ruins (~80% canopy to shoreline)
+  else if (zoneId === 4) d -= 0.24 // Sunscarred Badlands (arid scrub & mesas)
+  else if (zoneId === 5) d += 0.06 // Ironcrag alpine pines
+  else if (zoneId === 6) d += 0.12 // Frostpeak snow pines
+  else if (zoneId === 7) d -= 0.22 // Ashen Caldera scorched rim
+  else if (zoneId === 8) d += 0.16 // Obsidian dark pine woods
 
   return d
 }
@@ -247,8 +247,8 @@ export function growWilds(
     })
   }
 
-  // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts (tuned for 960x960 12x12 chunks)
-  const CELL = 7.4
+  // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts (lush 960x960 12x12 chunks)
+  const CELL = 6.2
   const grassTufts: Array<{ x: number; y: number; z: number; scale: number; rotY: number; colorHex: number }> = []
   const deadwood: Array<{
     x: number
@@ -381,8 +381,8 @@ export function growWilds(
       // Layer 1: Mother Tree + Companion Saplings + Root-Hugging Bushes + Floor Rocks/Logs
       // (hard-blocked inside Ashen Caldera core / lava / transition belt)
       if (
-        treeProb > 0.2 &&
-        roll < treeProb * 0.62 &&
+        treeProb > 0.16 &&
+        roll < treeProb * 0.78 &&
         isClear(x, z, 0.5) &&
         !calderaBlocked &&
         !calderaBelt &&

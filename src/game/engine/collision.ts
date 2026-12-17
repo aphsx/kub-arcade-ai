@@ -75,18 +75,19 @@ export function resolveCollisions(
     }
   }
 
-  // Ocean depth collision along South/SW coastline (y < -1.1)
-  if (!onDeck && pos.z > 130) {
+  // Ocean shoreline collision along South/SW/SE coastline — never let player or mobs walk onto water (y < -0.22)
+  if (!onDeck && pos.z > 40) {
     const h = getTerrainHeight(pos.x, pos.z)
-    if (h < -1.1) {
+    if (h < -0.22) {
       const rr = Math.hypot(pos.x, pos.z) || 1
-      pos.x -= (pos.x / rr) * 1.15
-      pos.z -= (pos.z / rr) * 1.15
+      const push = Math.min(3.2, (-0.22 - h) * 3.5 + 0.85)
+      pos.x -= (pos.x / rr) * push
+      pos.z -= (pos.z / rr) * push
     }
   }
 
-  // River: push back to nearest bank when not on a bridge
-  if (!onDeck && pos.z > -54 && pos.z < 24 && river.length > 0) {
+  // River: push back to nearest bank when not on a bridge (full sweeping Z-band)
+  if (!onDeck && pos.z > -128 && pos.z < 68 && river.length > 0) {
     let bi = 0
     let bd = Infinity
     for (let i = 0; i < river.length; i++) {

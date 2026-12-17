@@ -11,27 +11,22 @@ import type { WorldBuilderContext } from './biomes'
 export const RIVER_COLS = [-1, -0.86, -0.66, -0.36, 0, 0.36, 0.66, 0.86, 1]
 
 export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
+  // Natural sweeping river: originates in the NE Frostpeak/Ironcrag mountain headwaters,
+  // sweeps gracefully through all 3 bridges without artificial sine-wave zigzags,
+  // and widens into a natural western sea estuary.
   const curve = new THREE.CatmullRomCurve3(
     [
-      [-505, -38],
-      [-436, -24],
-      [-368, -44],
-      [-300, -31],
-      [-248, -21],
-      [-202, -28], // West Cursed Bridge -> Zone 8 Obsidian
-      [-147, -41],
-      [-92, -26],
-      [-48, -17],
-      [-14, -24], // Central Stone Arch Bridge -> Zone 7 Caldera
-      [38, -38],
-      [89, -24],
-      [134, -17],
+      [495, -112], // NE Frostpeak mountain headwaters
+      [392, -88],
+      [294, -56],
       [175, -31], // East Timber/Ice Bridge -> Zones 5-6
-      [233, -44],
-      [295, -27],
-      [363, -17],
-      [432, -31],
-      [505, -41],
+      [88, -16],  // Gentle valley bend past Emerald Watermill
+      [-14, -24], // Central Stone Arch Bridge -> Zone 7 Caldera
+      [-108, -36], // Broad northern arc around Whispering Jungle
+      [-202, -28], // West Cursed Bridge -> Zone 8 Obsidian
+      [-312, -10], // Sweeping descent toward western coast
+      [-418, 22],
+      [-505, 52], // Western estuary draining into the sea
     ].map(([x, z]) => new THREE.Vector3(x, 0, z)),
     false,
     'centripetal',
@@ -47,10 +42,12 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
     const tz = b.z - a.z
     const tl = Math.hypot(tx, tz)
     const nearBridge = Math.min(...BRIDGES.map((br) => Math.hypot(p.x - br.x, p.z - br.z)))
-    let hw = 3.2 + 3.1 * noise.vnoise(i * 0.035, 7.7)
-    hw += (3.2 - hw) * smoothstep(13, 5, nearBridge)
+    // Natural upstream-to-estuary widening: narrower in NE headwaters (~3.2u), wider in West estuary (~7.2u)
+    const flowProgress = i / Math.max(1, pts.length - 1)
+    let hw = 3.0 + flowProgress * 3.8 + 1.6 * noise.vnoise(i * 0.025, 7.7)
+    hw += (3.4 - hw) * smoothstep(14, 5, nearBridge)
     const bank = (side: number) =>
-      hw * (1 + 0.22 * (noise.vnoise(i * 0.16, side) - 0.5) * smoothstep(5, 11, nearBridge))
+      hw * (1 + 0.24 * (noise.vnoise(i * 0.14, side) - 0.5) * smoothstep(5, 12, nearBridge))
     return {
       x: p.x,
       z: p.z,
@@ -65,7 +62,7 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
 }
 
 export function riverEdgeDistance(river: RiverPoint[], x: number, z: number): number {
-  if (z < -86 || z > 24) return 99
+  if (z < -130 || z > 72) return 99
   let best = 99
   for (let i = 0; i < river.length; i += 2) {
     const p = river[i]
