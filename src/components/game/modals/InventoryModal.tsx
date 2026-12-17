@@ -1026,7 +1026,7 @@ export function InventoryModal({
                   <button
                     type="button"
                     onClick={() => onSellItem(selItem.uid)}
-                    className="stud-btn stud-btn-gold px-3 py-1 text-[11px] stud-text-stroke-sm"
+                    className="stud-btn stud-btn-green px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
                     ขายบนตลาด KUB
                   </button>
@@ -1038,9 +1038,9 @@ export function InventoryModal({
                       setSelectedRef(null)
                       onSalvageItem(selItem.uid)
                     }}
-                    className="stud-btn stud-btn-slate px-3 py-1 text-[11px] stud-text-stroke-sm"
+                    className="stud-btn stud-btn-gold px-3 py-1 text-[11px] stud-text-stroke-sm"
                   >
-                    ย่อย +{npcSalvageGold(selItem.rarity, selItem.plus, selItem.qty)} G
+                    ขาย +{npcSalvageGold(selItem.rarity, selItem.plus, selItem.qty)} G
                   </button>
                 )}
                 {resolvedSelection.source === 'grid' &&

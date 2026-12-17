@@ -421,6 +421,8 @@ export function GameShell() {
             onRestAtHome={() => engineRef.current?.restAtHome()}
             onDepositGold={(amt) => engineRef.current?.depositVaultGold(amt)}
             onWithdrawGold={(amt) => engineRef.current?.withdrawVaultGold(amt)}
+            onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
+            onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
           />
 
           <RewardOverlay />

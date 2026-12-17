@@ -2459,9 +2459,17 @@ export class GameEngine {
   }
 
   public salvageItemForGold(itemUid: string): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const [removed] = this.state.gridItems.splice(idx, 1)
+    let removed: ItemInstance | undefined
+    const gridIdx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
+    if (gridIdx >= 0) {
+      ;[removed] = this.state.gridItems.splice(gridIdx, 1)
+    } else {
+      const storageIdx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
+      if (storageIdx >= 0) {
+        ;[removed] = this.state.storageItems.splice(storageIdx, 1)
+      }
+    }
+    if (!removed) return
     const yld = getSalvageYield(removed.rarity, removed.plus)
     const qty = Math.max(1, removed.qty || 1)
     this.state.gold += yld.gold * qty
@@ -2469,7 +2477,7 @@ export class GameEngine {
     this.state.mats.reforgeShards += yld.reforgeShards * qty
     this.audio.play('coin')
     this.pushFeed(
-      `ย่อย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
+      `ขาย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
       'text-[#f3d48c]',
     )
     this.persistWalletProfile()
@@ -2477,6 +2485,18 @@ export class GameEngine {
   }
 
   public openMarketForItem(itemUid: string): void {
+    const inStorageIdx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
+    if (inStorageIdx >= 0) {
+      const item = this.state.storageItems[inStorageIdx]
+      const res = addItemToGrid(this.state.gridItems, { ...item })
+      if (!res.ok) {
+        this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนส่งขายตลาด', 'text-[#e5989b]')
+        this.audio.play('hit')
+        return
+      }
+      this.state.storageItems.splice(inStorageIdx, 1)
+      this.persistWalletProfile()
+    }
     this.state.marketFocusUid = itemUid
     this.state.marketTab = 'sell'
     this.openModal('market')

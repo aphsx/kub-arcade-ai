@@ -7,10 +7,12 @@ import {
   Home,
   PackageCheck,
   Sparkles,
+  Store,
   TrendingUp,
   Warehouse,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { npcSalvageGold } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
@@ -40,6 +42,8 @@ interface StorageModalProps {
   onRestAtHome: () => void
   onDepositGold: (amount: number) => void
   onWithdrawGold: (amount: number) => void
+  onSalvageItem?: (uid: string) => void
+  onSellItem?: (uid: string) => void
 }
 
 type StorageFilter = 'all' | 'weapon' | 'armor' | 'consumable' | 'goods'
@@ -207,6 +211,8 @@ export function StorageModal({
   onRestAtHome,
   onDepositGold,
   onWithdrawGold,
+  onSalvageItem,
+  onSellItem,
 }: StorageModalProps) {
   const [selected, setSelected] = useState<{
     source: 'pack' | 'storage'
@@ -362,37 +368,37 @@ export function StorageModal({
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:flex-1 lg:min-h-0">
           {/* LEFT: Backpack */}
           <div className="rpg-slot flex flex-col gap-2 p-2.5 lg:min-h-0 lg:overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display text-xs font-extrabold uppercase tracking-wider stud-text-stroke-sm">
-                  กระเป๋าติดตัว ({GRID_COLS}×{GRID_ROWS})
+            <div className="flex items-center justify-between gap-1.5 shrink-0 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="font-display text-xs font-extrabold uppercase tracking-wider whitespace-nowrap stud-text-stroke-sm">
+                  กระเป๋า ({GRID_COLS}×{GRID_ROWS})
                 </h2>
-                <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
+                <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white whitespace-nowrap shrink-0">
                   {packUsed}/{TOTAL_CELLS} · {gridItems.length} ชิ้น
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => onDepositAll(true)}
                   disabled={gridItems.length === 0}
-                  className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  className="stud-btn stud-btn-blue px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm"
                   title="ฝากของทั้งหมดเข้าคลัง ยกเว้นยาฟื้นเลือด"
                 >
-                  ฝากทั้งหมด (เว้นยา)
+                  ฝาก (เว้นยา)
                 </button>
                 <button
                   type="button"
                   onClick={() => onDepositAll(false)}
                   disabled={gridItems.length === 0}
-                  className="stud-btn stud-btn-gold px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  className="stud-btn stud-btn-gold px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm"
                 >
                   ฝากหมด
                 </button>
                 <button
                   type="button"
                   onClick={onAutoPackPack}
-                  className="stud-btn stud-btn-slate px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  className="stud-btn stud-btn-slate px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm"
                 >
                   จัดเรียง
                 </button>
@@ -420,22 +426,22 @@ export function StorageModal({
 
           {/* RIGHT: Home Storage Vault */}
           <div className="rpg-slot flex flex-col gap-2 p-2.5 lg:min-h-0 lg:overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="flex items-center gap-1.5 font-display text-xs font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm">
-                  <Warehouse className="h-3.5 w-3.5" />
-                  คลังที่บ้าน Lv.{tier.level} ({tier.cols}×{tier.rows})
+            <div className="flex items-center justify-between gap-1.5 shrink-0 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h2 className="flex items-center gap-1.5 font-display text-xs font-extrabold uppercase tracking-wider text-[#ffd624] whitespace-nowrap stud-text-stroke-sm">
+                  <Warehouse className="h-3.5 w-3.5 shrink-0" />
+                  คลังบ้าน Lv.{tier.level} ({tier.cols}×{tier.rows})
                 </h2>
-                <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white">
+                <span className="font-mono-code text-[10px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-white whitespace-nowrap shrink-0">
                   {storageUsed}/{tier.cells} · {storageItems.length} ชิ้น
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={onWithdrawAll}
                   disabled={storageItems.length === 0}
-                  className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  className="stud-btn stud-btn-blue px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm"
                   title="เบิกของจากคลังใส่กระเป๋าให้มากที่สุดเท่าที่ช่องว่างพอ"
                 >
                   เบิกทั้งหมด
@@ -443,7 +449,7 @@ export function StorageModal({
                 <button
                   type="button"
                   onClick={onAutoPackStorage}
-                  className="stud-btn stud-btn-slate px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  className="stud-btn stud-btn-slate px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm"
                 >
                   จัดเรียงคลัง
                 </button>
@@ -451,13 +457,13 @@ export function StorageModal({
             </div>
 
             {/* Category filter pills */}
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0 overflow-x-auto">
               {FILTER_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => setFilter(opt.id)}
-                  className={`stud-btn px-2.5 py-0.5 text-[10px] font-extrabold stud-text-stroke-sm ${
+                  className={`stud-btn px-2 py-0.5 text-[10px] font-extrabold whitespace-nowrap shrink-0 stud-text-stroke-sm ${
                     filter === opt.id ? 'stud-btn-gold' : 'stud-btn-slate opacity-85 hover:opacity-100'
                   }`}
                 >
@@ -488,7 +494,7 @@ export function StorageModal({
         </div>
 
         {/* Bottom Selected Item Inspector & Transfer CTA */}
-        <div className="rpg-slot relative z-10 shrink-0 px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="rpg-slot relative z-10 shrink-0 px-3 py-2.5 flex items-center justify-between gap-3 min-w-0">
           {resolvedSelected && selectedRarity ? (
             <>
               <div className="flex items-center gap-3 min-w-0">
@@ -525,26 +531,65 @@ export function StorageModal({
                 </div>
               </div>
 
-              {resolvedSelected.source === 'pack' ? (
-                <button
-                  type="button"
-                  onClick={() => onDepositItem(resolvedSelected.item.uid)}
-                  className="stud-btn stud-btn-gold inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold stud-text-stroke-sm"
-                >
-                  <PackageCheck className="h-4 w-4" />
-                  <span>ฝากเข้าคลัง</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => onWithdrawItem(resolvedSelected.item.uid)}
-                  className="stud-btn stud-btn-blue inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold stud-text-stroke-sm"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span>เบิกใส่กระเป๋า</span>
-                </button>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {onSalvageItem && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelected(null)
+                      onSalvageItem(resolvedSelected.item.uid)
+                    }}
+                    className="stud-btn stud-btn-gold inline-flex items-center gap-1.5 px-3 py-2 text-xs font-extrabold whitespace-nowrap stud-text-stroke-sm"
+                    title="ขายเป็น Gold + รับ Arcane Dust"
+                  >
+                    <Coins className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      ขาย +
+                      {npcSalvageGold(
+                        resolvedSelected.item.rarity,
+                        resolvedSelected.item.plus,
+                        resolvedSelected.item.qty,
+                      )}{' '}
+                      G
+                    </span>
+                  </button>
+                )}
+                {onSellItem && resolvedSelected.item.tradable && (
+                  <button
+                    type="button"
+                    onClick={() => onSellItem(resolvedSelected.item.uid)}
+                    className="stud-btn stud-btn-green inline-flex items-center gap-1.5 px-3 py-2 text-xs font-extrabold whitespace-nowrap stud-text-stroke-sm"
+                    title={
+                      resolvedSelected.source === 'storage'
+                        ? 'เบิกเข้ากระเป๋าอัตโนมัติแล้วเปิดหน้าตั้งขายตลาด KUB'
+                        : 'ตั้งขายบนตลาด KUB'
+                    }
+                  >
+                    <Store className="h-3.5 w-3.5 shrink-0" />
+                    <span>ขายตลาด KUB</span>
+                  </button>
+                )}
+                {resolvedSelected.source === 'pack' ? (
+                  <button
+                    type="button"
+                    onClick={() => onDepositItem(resolvedSelected.item.uid)}
+                    className="stud-btn stud-btn-blue inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold whitespace-nowrap stud-text-stroke-sm"
+                  >
+                    <PackageCheck className="h-4 w-4 shrink-0" />
+                    <span>ฝากเข้าคลัง</span>
+                    <ArrowRight className="h-4 w-4 shrink-0" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onWithdrawItem(resolvedSelected.item.uid)}
+                    className="stud-btn stud-btn-blue inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold whitespace-nowrap stud-text-stroke-sm"
+                  >
+                    <ArrowLeft className="h-4 w-4 shrink-0" />
+                    <span>เบิกใส่กระเป๋า</span>
+                  </button>
+                )}
+              </div>
             </>
           ) : (
             <div className="text-xs font-bold text-[#9aa5bd]">
