@@ -284,12 +284,12 @@ export function resolveItemIconUrl(item: Partial<ItemInstance> | string | null |
   const studUrl = getStudIconUrl(item)
   if (studUrl) return studUrl
   if (typeof item === 'string') return getBakedIconUrl(item)
-  if (item.iconUrl) return item.iconUrl
-  return getBakedIconUrl(item.templateId)
+  // Always prefer freshly baked 3D icon for this template so 3D visual upgrades update old saved items immediately
+  return getBakedIconUrl(item.templateId) || item.iconUrl || null
 }
 
 export function applyIconUrlToItem(item: ItemInstance | null | undefined): void {
   if (!item) return
-  const url = item.iconUrl || getBakedIconUrl(item.templateId)
+  const url = getBakedIconUrl(item.templateId) || item.iconUrl
   if (url) item.iconUrl = url
 }
