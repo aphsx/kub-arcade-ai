@@ -186,7 +186,7 @@ export function GameHud({
   onToggleSound,
   onDash,
   onAllocateStat,
-  onClaimQuest,
+  onClaimQuest: _onClaimQuest,
   onTeleportEvent: _onTeleportEvent,
   onRecallHome,
   onVirtualKey,
@@ -289,27 +289,7 @@ export function GameHud({
       (Object.values(qs.quests).some((q) => q.completed && !q.claimed) ||
         (qs.activeContract?.completed && !qs.activeContract.claimed)),
   )
-  const activeQuest = null as null | {
-    title: string
-    target: number
-    rewardGold: number
-    rewardXp: number
-    rewardKub?: number
-    rewardSeal?: number
-  }
-  const questCur = 0
-  const questPct = 0
-  const questClaimable = Boolean(activeQuest && questCur >= activeQuest.target)
-
-  const rewardParts: string[] = []
-  if (activeQuest) {
-    rewardParts.push(`+${activeQuest.rewardGold} G`, `+${activeQuest.rewardXp} XP`)
-    if (activeQuest.rewardKub) rewardParts.push(`+${activeQuest.rewardKub} KUB`)
-    if (activeQuest.rewardSeal) rewardParts.push('+1 Boss Seal')
-  }
-
   const feedEntries = snapshot.feed.slice(0, touchMode ? 3 : 4)
-  const showQuestBody = questClaimable || !questCollapsed
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20">
@@ -543,89 +523,6 @@ export function GameHud({
             </div>
           </div>
         )}
-
-        {/* Collapsible Stud UI Active Quest Card */}
-        <div className="rpg-frame overflow-hidden">
-          <div
-            className="stud-header-bar px-2.5 py-1 flex items-center justify-between gap-1.5 overflow-hidden"
-            style={{
-              background: questClaimable
-                ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
-                : 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
-            }}
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <button
-              type="button"
-              onClick={() => setQuestCollapsed((prev) => !prev)}
-              className="relative z-10 flex-1 min-w-0 inline-flex items-center gap-1.5 text-[10px] font-display uppercase tracking-wider font-extrabold stud-text-stroke-sm text-left cursor-pointer"
-              title="ย่อ/ขยายการ์ดเควส"
-            >
-              <ScrollText className="h-3 w-3 shrink-0" />
-              <span className="truncate">
-                {questClaimable
-                  ? 'Quest Ready!'
-                  : showQuestBody
-                    ? 'Active Quest'
-                    : `${activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'} · Quest`}
-              </span>
-              {showQuestBody ? (
-                <ChevronUp className="h-3 w-3 shrink-0 opacity-90" />
-              ) : (
-                <ChevronDown className="h-3 w-3 shrink-0 opacity-90" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenModal('atlas')}
-              className="relative z-10 keycap hover:brightness-125 transition cursor-pointer shrink-0"
-              title="เปิดแผนที่ & เควส [Q]"
-            >
-              Q
-            </button>
-          </div>
-
-          {showQuestBody && (
-            <div className="p-2 space-y-1.5 bg-[#232834]/95">
-              <div className="flex items-start justify-between gap-2">
-                <div className="text-[11px] font-bold text-white leading-snug stud-text-stroke-sm">
-                  {activeQuest ? activeQuest.title : 'สำเร็จเควสหลักครบแล้ว · ผจญภัยอิสระ'}
-                </div>
-                <span className="font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624] shrink-0 leading-none">
-                  {activeQuest ? `${questCur}/${activeQuest.target}` : 'DONE'}
-                </span>
-              </div>
-
-              <div className="rpg-bar-track h-1.5 w-full">
-                <div
-                  className="h-full transition-all duration-200"
-                  style={{
-                    width: `${questPct}%`,
-                    background: questClaimable
-                      ? 'linear-gradient(180deg, #3be826 0%, #1db510 100%)'
-                      : 'linear-gradient(180deg, #ffe033 0%, #eb9e00 100%)',
-                  }}
-                />
-              </div>
-
-              <div className="text-[9.5px] font-semibold text-[#aeb8cc]">
-                {activeQuest
-                  ? `รางวัล: ${rewardParts.join(' · ')}`
-                  : 'ล่าบอส ขุด Mythril และค้าขายในตลาด KUB'}
-              </div>
-
-              {questClaimable && (
-                <button
-                  type="button"
-                  onClick={onClaimQuest}
-                  className="stud-btn stud-btn-green w-full py-1.5 mt-0.5 text-[11px] font-extrabold tracking-wide stud-text-stroke-sm"
-                >
-                  รับรางวัลเควส
-                </button>
-              )}
-            </div>
-          )}
-        </div>
       </div>
 
       {/* TOP-CENTER: Unified Stack (Region Nameplate + Ticker + Rift + World Event + Boss Bar) */}
@@ -954,26 +851,45 @@ export function GameHud({
             </span>
           </div>
 
-          {/* Compact Pinned Quest Tracker directly BELOW Minimap (max 256px, <= 2 entries) */}
+          {/* Stud UI Pinned Quest Tracker directly BELOW Minimap (max 256px, <= 2 entries) */}
           {qs && (
-            <div className="mt-2 w-[244px] max-w-[256px] rounded-[9px] border-2 border-[#161820] bg-slate-950/65 backdrop-blur-sm shadow-[0_3px_0_#161820] p-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-1">
+            <div className="mt-2 w-[248px] max-w-[256px] rpg-frame overflow-hidden">
+              {/* Stud Header Bar */}
+              <div
+                className="stud-header-bar relative px-2.5 py-1.5 flex items-center justify-between gap-1.5 overflow-hidden"
+                style={{
+                  background: hasClaimableQuest
+                    ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
+                    : 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+                }}
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
                 <button
                   type="button"
-                  onClick={() => onOpenModal('quests')}
-                  className="font-display text-[10.5px] font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm inline-flex items-center gap-1 hover:underline"
+                  onClick={() => setQuestCollapsed((v) => !v)}
+                  className="relative z-10 flex-1 min-w-0 inline-flex items-center gap-1.5 text-[10.5px] font-display uppercase tracking-wider font-extrabold text-white stud-text-stroke-sm text-left cursor-pointer"
+                  title="ย่อ/ขยายรายการเควสที่ปักหมุด"
                 >
-                  <ScrollText className="h-3 w-3 text-[#ffd624]" />
-                  <span>Pinned Quests [J]</span>
+                  <ScrollText className="h-3.5 w-3.5 shrink-0 drop-shadow-[0_2px_0_#161820]" />
+                  <span className="truncate">
+                    {hasClaimableQuest ? 'รับรางวัลเควส!' : 'เควสที่ปักหมุด'}
+                  </span>
+                  {questCollapsed ? (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0" />
+                  )}
                 </button>
-                <div className="flex items-center gap-1">
+                <div className="relative z-10 flex items-center gap-1 shrink-0">
                   {onToggleCompass && (
                     <button
                       type="button"
                       onClick={onToggleCompass}
                       title="เปิด/ปิดเข็มทิศ 3D ใต้เท้า"
-                      className={`p-0.5 rounded border border-[#161820] ${
-                        qs.compassEnabled ? 'bg-[#eab308]/25 text-[#ffd624]' : 'bg-slate-800/80 text-slate-400'
+                      className={`p-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] ${
+                        qs.compassEnabled
+                          ? 'bg-[#ffd624] text-[#161820]'
+                          : 'bg-[#2a303e] text-[#94a3b8]'
                       }`}
                     >
                       <Compass className="h-3 w-3" />
@@ -981,47 +897,58 @@ export function GameHud({
                   )}
                   <button
                     type="button"
-                    onClick={() => setQuestCollapsed((v) => !v)}
-                    className="px-1.5 py-0.2 rounded bg-slate-800/80 border border-[#161820] font-mono-code text-[9.5px] font-bold text-slate-200"
+                    onClick={() => onOpenModal('quests')}
+                    className="keycap hover:brightness-125 transition cursor-pointer"
+                    title="เปิดหน้าต่างเควสทั้งหมด [J]"
                   >
-                    {questCollapsed ? '+' : '-'}
+                    J
                   </button>
                 </div>
               </div>
 
               {!questCollapsed && (
-                <div className="space-y-1.5">
+                <div className="p-2 space-y-1.5 bg-[#232834]/95">
                   {qs.activeContract && !qs.activeContract.claimed && (() => {
                     const c = qs.activeContract!
                     const dist = Math.round(
                       Math.hypot(c.targetX - (snapshot.playerX ?? 0), c.targetZ - (snapshot.playerZ ?? 0)),
                     )
+                    const pct = Math.min(100, (c.slainTargets / Math.max(1, c.totalTargets)) * 100)
                     return (
-                      <div className="rounded-[6px] bg-[#2e1065]/75 border border-[#c084fc]/60 px-2 py-1.5 space-y-1">
+                      <div className="rpg-slot border-l-4 border-l-[#c084fc] px-2 py-1.5 space-y-1">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-display text-[10.5px] font-extrabold text-[#e9d5ff] truncate">
+                          <span className="font-display text-[10.5px] font-extrabold text-[#e9d5ff] stud-text-stroke-sm truncate">
                             {c.title}
                           </span>
                           <button
                             type="button"
                             onClick={() => onPingQuestOnAtlas?.(c.id)}
-                            className="font-mono-code text-[9px] text-[#38bdf8] shrink-0 inline-flex items-center gap-0.5"
+                            className="font-mono-code text-[9px] font-bold px-1 py-0.5 rounded bg-[#161820] text-[#38bdf8] shrink-0 inline-flex items-center gap-0.5 hover:brightness-125"
                           >
                             <MapPin className="h-2.5 w-2.5" />
                             Z{c.zoneId}·{dist}m
                           </button>
                         </div>
-                        <div className="flex items-center justify-between font-mono-code text-[9.5px] text-slate-200">
-                          <span>{c.targetNames}</span>
-                          <span className="text-[#ffd624] font-bold">
+                        <div className="flex items-center justify-between font-mono-code text-[9.5px] text-[#cfd7e8]">
+                          <span className="truncate">{c.targetNames}</span>
+                          <span className="text-[#ffd624] font-extrabold">
                             {c.slainTargets}/{c.totalTargets}
                           </span>
+                        </div>
+                        <div className="rpg-bar-track h-1.5 w-full">
+                          <div
+                            className="h-full"
+                            style={{
+                              width: `${pct}%`,
+                              background: 'linear-gradient(180deg, #d8b4fe 0%, #9333ea 100%)',
+                            }}
+                          />
                         </div>
                         {c.completed && onClaimHuntContract && (
                           <button
                             type="button"
                             onClick={onClaimHuntContract}
-                            className="stud-btn stud-btn-gold w-full py-0.5 text-[10px] font-extrabold stud-text-stroke-sm"
+                            className="stud-btn stud-btn-gold w-full py-1 text-[10px] font-extrabold stud-text-stroke-sm"
                           >
                             รับรางวัลสัญญา
                           </button>
@@ -1043,19 +970,20 @@ export function GameHud({
                           )
                         : null
                       const isMain = def.layer === 'main'
+                      const totalReq = prog.objectives.reduce((acc, o) => acc + o.target, 0)
+                      const totalCur = prog.objectives.reduce((acc, o) => acc + Math.min(o.target, o.progress), 0)
+                      const pct = Math.min(100, (totalCur / Math.max(1, totalReq)) * 100)
                       return (
                         <div
                           key={qId}
-                          className={`rounded-[6px] px-2 py-1.5 space-y-1 border ${
-                            isMain
-                              ? 'bg-[#2a1f10]/75 border-[#f59e0b]/60'
-                              : 'bg-[#0f2933]/75 border-[#2dd4bf]/60'
+                          className={`rpg-slot px-2 py-1.5 space-y-1 border-l-4 ${
+                            isMain ? 'border-l-[#ffd624]' : 'border-l-[#38bdf8]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span
-                              className={`font-display text-[10.5px] font-extrabold truncate ${
-                                isMain ? 'text-[#ffd624]' : 'text-[#5eead4]'
+                              className={`font-display text-[10.5px] font-extrabold stud-text-stroke-sm truncate ${
+                                isMain ? 'text-[#ffd624]' : 'text-[#7dd3fc]'
                               }`}
                             >
                               {def.title}
@@ -1064,7 +992,7 @@ export function GameHud({
                               <button
                                 type="button"
                                 onClick={() => onPingQuestOnAtlas?.(qId)}
-                                className="font-mono-code text-[9px] text-[#7dd3fc] shrink-0 inline-flex items-center gap-0.5"
+                                className="font-mono-code text-[9px] font-bold px-1 py-0.5 rounded bg-[#161820] text-[#7dd3fc] shrink-0 inline-flex items-center gap-0.5 hover:brightness-125"
                               >
                                 <MapPin className="h-2.5 w-2.5" />
                                 Z{target.zoneId}·{dist}m
@@ -1076,21 +1004,34 @@ export function GameHud({
                               const ok = o.progress >= o.target
                               return (
                                 <div key={o.id} className="flex items-center justify-between gap-1">
-                                  <span className={`truncate ${ok ? 'text-[#4ade80] line-through' : 'text-slate-200'}`}>
+                                  <span className={`truncate ${ok ? 'text-[#4ade80] line-through' : 'text-[#cfd7e8]'}`}>
                                     {o.label}
                                   </span>
-                                  <span className={ok ? 'text-[#4ade80] font-bold' : 'text-[#ffd624] font-bold'}>
+                                  <span className={ok ? 'text-[#4ade80] font-extrabold' : 'text-[#ffd624] font-extrabold'}>
                                     {o.progress}/{o.target}
                                   </span>
                                 </div>
                               )
                             })}
                           </div>
+                          <div className="rpg-bar-track h-1.5 w-full">
+                            <div
+                              className="h-full"
+                              style={{
+                                width: `${pct}%`,
+                                background: prog.completed
+                                  ? 'linear-gradient(180deg, #3be826 0%, #1db510 100%)'
+                                  : isMain
+                                    ? 'linear-gradient(180deg, #ffe033 0%, #eb9e00 100%)'
+                                    : 'linear-gradient(180deg, #38bdf8 0%, #0284c7 100%)',
+                              }}
+                            />
+                          </div>
                           {prog.completed && onClaimSagaQuest && (
                             <button
                               type="button"
                               onClick={() => onClaimSagaQuest(qId)}
-                              className="stud-btn stud-btn-gold w-full py-0.5 text-[10px] font-extrabold stud-text-stroke-sm"
+                              className="stud-btn stud-btn-gold w-full py-1 text-[10px] font-extrabold stud-text-stroke-sm"
                             >
                               รับรางวัล
                             </button>
