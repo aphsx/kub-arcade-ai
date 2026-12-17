@@ -377,6 +377,35 @@ export function GameHud({
           </div>
         )}
 
+        {/* Active Shrine of Power Buff Pill */}
+        {snapshot.shrineBuffTime > 0 && snapshot.shrineBuffType && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{
+              background:
+                snapshot.shrineBuffType === 'frenzy'
+                  ? 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)'
+                  : snapshot.shrineBuffType === 'fortune'
+                    ? 'linear-gradient(180deg, #eab308 0%, #b45309 100%)'
+                    : 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)',
+            }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Sparkles className="h-3 w-3 text-[#ffd624]" />
+              {snapshot.shrineBuffType === 'frenzy'
+                ? 'Frenzy (+22% ATK · +20% ASPD)'
+                : snapshot.shrineBuffType === 'fortune'
+                  ? 'Fortune (+35% Magic Find)'
+                  : 'Aegis (+30% DEF)'}
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              {Math.floor(snapshot.shrineBuffTime / 60)}:
+              {String(Math.ceil(snapshot.shrineBuffTime % 60)).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+
         {/* Stat Point Allocation Strip */}
         {snapshot.statPts > 0 && (
           <div className="rpg-frame event-glow p-2 space-y-1.5">

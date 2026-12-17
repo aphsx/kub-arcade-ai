@@ -228,26 +228,124 @@ function buildProceduralCloak(cloakItem: ItemTemplate): THREE.Group {
   const col = cloakItem.visualColor || 0xdc2626
   const em = cloakItem.emissiveColor || 0x000000
   const emInt = getRarityEmissiveIntensity(cloakItem.rarity)
-  const mat = makeStandardMat(col, em, emInt, 0.2, 0.7)
-  mat.side = THREE.DoubleSide
 
   if (cloakItem.templateId === 'cloak_wyvern_wings') {
-    const wingGeo = new THREE.BoxGeometry(0.62, 0.92, 0.06)
-    const wingL = new THREE.Mesh(wingGeo, mat)
-    wingL.position.set(-0.42, 0.26, -0.32)
-    wingL.rotation.set(0.22, -0.45, 0.28)
-    group.add(wingL)
+    // Sculpted 3D Dragon / Wyvern Flame Wings: skeletal bone spars + scalloped membrane + spine clasp
+    const membraneMat = makeStandardMat(col, em || 0xf97316, Math.max(emInt, 0.35), 0.15, 0.55)
+    membraneMat.side = THREE.DoubleSide
+    const boneMat = makeStandardMat(0x2a1a17, 0x451a03, 0.12, 0.45, 0.5)
+    const goldMat = makeStandardMat(0xf59e0b, 0xd97706, 0.25, 0.85, 0.25)
 
-    const wingR = new THREE.Mesh(wingGeo, mat)
-    wingR.position.set(0.42, 0.26, -0.32)
-    wingR.rotation.set(0.22, 0.45, -0.28)
-    group.add(wingR)
+    // Central spine mount clasp
+    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat)
+    clasp.scale.set(0.8, 1.35, 0.55)
+    clasp.position.set(0, 0.22, -0.25)
+    group.add(clasp)
+
+    // Build one sculpted scalloped dragon wing shape (pointing +X, +Y)
+    const wingShape = new THREE.Shape()
+    wingShape.moveTo(0, 0)
+    wingShape.quadraticCurveTo(0.28, 0.46, 0.62, 0.72) // leading bone edge up to wrist
+    wingShape.quadraticCurveTo(0.92, 0.84, 1.18, 0.62) // outer wingtip sweep
+    // 3 scalloped trailing arches between wing fingers
+    wingShape.quadraticCurveTo(0.96, 0.34, 0.92, 0.12)
+    wingShape.quadraticCurveTo(0.72, 0.22, 0.58, -0.14)
+    wingShape.quadraticCurveTo(0.38, 0.04, 0.24, -0.26)
+    wingShape.quadraticCurveTo(0.12, -0.06, 0, -0.14)
+    wingShape.closePath()
+
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
+      depth: 0.025,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 1,
+    })
+    wingGeo.center()
+    // Shift pivot back near the wing root
+    wingGeo.translate(0.56, 0.24, 0)
+
+    const buildWingSide = (side: -1 | 1) => {
+      const pivot = new THREE.Group()
+      pivot.position.set(side * 0.12, 0.22, -0.26)
+      pivot.rotation.set(0.18, side * -0.58, side * 0.08)
+
+      const mem = new THREE.Mesh(wingGeo, membraneMat)
+      mem.scale.set(side * 0.82, 0.82, 1)
+      pivot.add(mem)
+
+      // Leading arm bone spar + claw horn at wrist
+      const upperBone = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.68, 6), boneMat)
+      upperBone.position.set(side * 0.24, 0.26, 0.02)
+      upperBone.rotation.z = side * -0.78
+      pivot.add(upperBone)
+
+      const outerBone = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.034, 0.58, 6), boneMat)
+      outerBone.position.set(side * 0.72, 0.52, 0.02)
+      outerBone.rotation.z = side * -1.42
+      pivot.add(outerBone)
+
+      // Wrist horn spike
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.18, 5), goldMat)
+      claw.position.set(side * 0.5, 0.62, 0.02)
+      claw.rotation.z = side * -0.35
+      pivot.add(claw)
+
+      // Secondary finger rib
+      const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.52, 5), boneMat)
+      rib.position.set(side * 0.56, 0.24, 0.018)
+      rib.rotation.z = side * -2.2
+      pivot.add(rib)
+
+      return pivot
+    }
+
+    group.add(buildWingSide(-1))
+    group.add(buildWingSide(1))
   } else {
-    const capeGeo = new THREE.BoxGeometry(0.68, 1.05, 0.06)
-    const cape = new THREE.Mesh(capeGeo, mat)
-    cape.position.set(0, -0.22, -0.28)
+    // Sculpted 3D Adventurer Cape: tapered draped cloth + shoulder mantle + gold clasps
+    const clothMat = makeStandardMat(col, em, emInt, 0.12, 0.82)
+    clothMat.side = THREE.DoubleSide
+    const trimColor = new THREE.Color(col).multiplyScalar(0.65).getHex()
+    const mantleMat = makeStandardMat(trimColor, em, emInt * 0.5, 0.15, 0.85)
+    const claspMat = makeStandardMat(0xf59e0b, 0xd97706, 0.2, 0.85, 0.25)
+
+    // Tapered cape silhouette (narrow at shoulders, flared with V-notch at bottom)
+    const capeShape = new THREE.Shape()
+    capeShape.moveTo(-0.24, 0.42)
+    capeShape.lineTo(0.24, 0.42)
+    capeShape.quadraticCurveTo(0.36, -0.05, 0.42, -0.52)
+    capeShape.lineTo(0.14, -0.44)
+    capeShape.lineTo(0, -0.56)
+    capeShape.lineTo(-0.14, -0.44)
+    capeShape.lineTo(-0.42, -0.52)
+    capeShape.quadraticCurveTo(-0.36, -0.05, -0.24, 0.42)
+    capeShape.closePath()
+
+    const capeGeo = new THREE.ExtrudeGeometry(capeShape, {
+      depth: 0.032,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 1,
+    })
+    const cape = new THREE.Mesh(capeGeo, clothMat)
+    cape.position.set(0, -0.1, -0.27)
     cape.rotation.x = 0.22
     group.add(cape)
+
+    // Draped upper shoulder mantle
+    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.16, 10, 1, false, Math.PI * 0.1, Math.PI * 0.8), mantleMat)
+    mantle.position.set(0, 0.28, -0.14)
+    mantle.rotation.y = Math.PI
+    group.add(mantle)
+
+    // Twin metallic collar clasps
+    for (const sx of [-0.18, 0.18]) {
+      const stud = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), claspMat)
+      stud.position.set(sx, 0.31, -0.22)
+      group.add(stud)
+    }
   }
 
   return group

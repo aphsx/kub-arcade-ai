@@ -888,71 +888,96 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
     plantBush(ctx, gx - 1.2, gz + (dz > 0 ? 1.4 : -1.4), 1.6, Math.abs(dz), 0x80c7b0)
   }
 
-  // 2) Sunken Temple Amphitheater (-98, 56) with reflective moat ring + encroaching forest
+  // 2) Sunken Temple Amphitheater (-98, 56) — stepped mossy stone courtyard + ancient ruins
   const cx = -98
   const cz = 56
   const cy = getTerrainHeight(cx, cz)
   const pillarR = 11.5
 
-  // Reflective temple moat ring around inner dais
-  const moat = new THREE.Mesh(
-    new THREE.RingGeometry(12.2, 15.6, 36),
-    ctx.waterMat,
+  // Weathered circular stone temple floor dais (replaces flat floating blue ring)
+  const templeFloor = new THREE.Mesh(
+    new THREE.CylinderGeometry(13.2, 14.0, 0.28, 24),
+    new THREE.MeshStandardMaterial({ color: 0x5c6b68, roughness: 0.9, flatShading: true }),
   )
-  moat.rotation.x = -Math.PI / 2
-  moat.position.set(cx, cy + 0.05, cz)
-  ctx.scene.add(moat)
+  templeFloor.position.set(cx, cy + 0.06, cz)
+  templeFloor.receiveShadow = true
+  ctx.scene.add(templeFloor)
 
-  // Outer broken ruined walls (r = 18) intertwined with mossy rocks & bushes
+  const innerDais = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.2, 3.8, 0.45, 8),
+    new THREE.MeshStandardMaterial({ color: 0x4b5957, roughness: 0.85, flatShading: true }),
+  )
+  innerDais.position.set(cx, cy + 0.3, cz)
+  innerDais.receiveShadow = true
+  ctx.scene.add(innerDais)
+
+  const runeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(3.45, 0.07, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 }),
+  )
+  runeRing.rotation.x = Math.PI / 2
+  runeRing.position.set(cx, cy + 0.34, cz)
+  ctx.scene.add(runeRing)
+
+  // Outer broken ruined walls (r = 16.5) intertwined with mossy rocks & bushes
   for (let i = 0; i < 10; i++) {
     const ang = (i / 10) * Math.PI * 2
     if (Math.cos(ang) > 0.75 || Math.sin(ang) < -0.82) continue // leave E & N walkways open
-    const wx = cx + Math.cos(ang) * 18.2
-    const wz = cz + Math.sin(ang) * 18.2
-    const wall = ctx.cloneAsset(i % 2 === 0 ? 'cwall_half' : 'pillar', 2.6)
+    const wx = cx + Math.cos(ang) * 16.5
+    const wz = cz + Math.sin(ang) * 16.5
+    const wall = ctx.cloneAsset(i % 2 === 0 ? 'cwall_half' : 'cwall_pillar', 2.4)
     if (wall) {
-      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.2, wz)
+      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.15, wz)
       wall.rotation.y = -ang + Math.PI / 2
       ctx.scene.add(wall)
-      ctx.addObstacle(wx, wz, 1.1)
+      ctx.addObstacle(wx, wz, 1.2)
     }
     plantBush(ctx, wx + Math.cos(ang) * 1.6, wz + Math.sin(ang) * 1.6, 1.75, i, 0x7ac2ab)
     if (i % 3 === 0) plantRock(ctx, wx - Math.cos(ang) * 1.4, wz - Math.sin(ang) * 1.4, 2.2, i, ang, 0x6d8f83)
   }
 
-  // Inner 8-pillar circle
+  // Inner 8-pillar circle (thick stone columns)
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 2 + Math.PI / 8
     if (Math.cos(ang) > 0.72) continue
     const px = cx + Math.cos(ang) * pillarR
     const pz = cz + Math.sin(ang) * pillarR
     const fallen = i === 2 || i === 5
-    const colM = ctx.cloneAsset('pillar', 2.9 + (i % 3) * 0.35)
+    const colM = ctx.cloneAsset(fallen ? 'pillar' : 'cwall_pillar', fallen ? 3.2 : 2.2 + (i % 2) * 0.25)
     if (colM) {
-      colM.position.set(px, getTerrainHeight(px, pz) + (fallen ? 0.5 : 0), pz)
+      colM.position.set(px, getTerrainHeight(px, pz) + (fallen ? 0.45 : -0.1), pz)
       if (fallen) colM.rotation.z = Math.PI / 2.15
       colM.rotation.y = ang
       ctx.scene.add(colM)
-      ctx.addObstacle(px, pz, 0.95)
+      ctx.addObstacle(px, pz, 1.05)
     }
   }
 
-  const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 1.15, 6.2, 6), ruinStone)
-  obelisk.position.set(cx, cy + 3.1, cz)
-  ctx.scene.add(obelisk)
+  // Central Rune Obelisk (Kenney pillar centerpiece + glowing cyan crystal)
+  const obeliskGlb = ctx.cloneAsset('cwall_pillar', 2.6)
+  if (obeliskGlb) {
+    obeliskGlb.position.set(cx, cy + 0.45, cz)
+    ctx.scene.add(obeliskGlb)
+  } else {
+    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.1, 5.4, 6), ruinStone)
+    obelisk.position.set(cx, cy + 2.8, cz)
+    ctx.scene.add(obelisk)
+  }
 
   const crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.95, 0),
+    new THREE.OctahedronGeometry(0.85, 0),
     new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
+      color: 0x38bdf8,
       emissive: 0x06b6d4,
-      emissiveIntensity: 1.0,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
     }),
   )
-  crystal.position.set(cx, cy + 7.0, cz)
+  crystal.scale.set(0.85, 1.35, 0.85)
+  crystal.position.set(cx, cy + 5.6, cz)
   ctx.scene.add(crystal)
-  ctx.animatedProps.push({ mesh: crystal, kind: 'float', baseY: cy + 7.0, phase: 1.0 })
-  ctx.addObstacle(cx, cz, 1.3)
+  ctx.animatedProps.push({ mesh: crystal, kind: 'float', baseY: cy + 5.6, phase: 1.0 })
+  ctx.addObstacle(cx, cz, 1.4)
 
   // Glowing cyan mushroom / spore clusters around ruins
   const mushMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
@@ -1139,63 +1164,89 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     }
   }
 
-  // 3) Animated GLSL Molten Lava Pools flanking the Caldera
+  // 3) Animated GLSL Molten Lava Pools flanking the Caldera (framed by basalt rim rocks)
   const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
   for (const [lx, lz, lr] of [
-    [-34, -92, 11.5],
-    [22, -96, 11.0],
+    [-34, -92, 9.0],
+    [22, -96, 8.8],
   ] as Array<[number, number, number]>) {
+    const ly = getTerrainHeight(lx, lz)
     const lava = new THREE.Mesh(new THREE.CircleGeometry(lr, 28), lavaMat)
     lava.rotation.x = -Math.PI / 2
-    lava.position.set(lx, -0.45, lz)
+    lava.position.set(lx, ly + 0.08, lz)
     ctx.scene.add(lava)
     ctx.addObstacle(lx, lz, lr * 0.85)
+    // Basalt boulder rim around magma pool so edges look natural, never clipped
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + lx * 0.1
+      plantRock(ctx, lx + Math.cos(a) * (lr - 0.4), lz + Math.sin(a) * (lr - 0.4), 1.8 + (i % 3) * 0.5, i, a, 0x5c4b47)
+    }
   }
 
-  // 4) Multi-Stepped Wyvern Altar (-6, -108) with 6 surrounding obsidian pillars
+  // 4) Epic Multi-Stepped Wyvern Altar (-6, -108) with 6 volcanic monoliths & braziers
   const obsidianMat = new THREE.MeshStandardMaterial({
-    color: 0x262124,
+    color: 0x3a3033,
     roughness: 0.72,
     flatShading: true,
   })
   const altar = new THREE.Group()
-  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.8, 0.45, 8), obsidianMat)
+  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.0, 0.45, 8), obsidianMat)
   step1.position.y = 0.22
+  step1.receiveShadow = true
   altar.add(step1)
-  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.1, 0.5, 8), obsidianMat)
+  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 0.5, 8), obsidianMat)
   step2.position.y = 0.65
+  step2.receiveShadow = true
   altar.add(step2)
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(3.2, 3.9, 28),
-    new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+    new THREE.TorusGeometry(4.35, 0.14, 8, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf97316 }),
   )
-  ring.rotation.x = -Math.PI / 2
-  ring.position.y = 0.48
+  ring.rotation.x = Math.PI / 2
+  ring.position.y = 0.5
   altar.add(ring)
   const sigil = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.95, 0),
+    new THREE.OctahedronGeometry(1.05, 0),
     new THREE.MeshStandardMaterial({
-      color: 0xfb7185,
-      emissive: 0xe11d48,
-      emissiveIntensity: 1.1,
+      color: 0xfb923c,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.25,
+      roughness: 0.2,
     }),
   )
-  sigil.position.y = 2.9
+  sigil.scale.set(0.85, 1.35, 0.85)
+  sigil.position.y = 3.1
   altar.add(sigil)
-  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 2.9, phase: 0.5 })
+  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 3.1, phase: 0.5 })
   altar.position.set(cx, cy, cz)
   ctx.scene.add(altar)
-  ctx.addObstacle(cx, cz, 2.2)
+  ctx.addObstacle(cx, cz, 2.6)
 
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2
-    const px = cx + Math.cos(a) * 10.5
-    const pz = cz + Math.sin(a) * 10.5
-    const pil = ctx.cloneAsset('pillar', 3.0)
+    const px = cx + Math.cos(a) * 12.5
+    const pz = cz + Math.sin(a) * 12.5
+    const py = getTerrainHeight(px, pz)
+    const pil = ctx.cloneAsset('cwall_pillar', 2.7)
     if (pil) {
-      pil.position.set(px, getTerrainHeight(px, pz) - 0.1, pz)
+      pil.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (m.isMesh && m.material) {
+          const cm = (Array.isArray(m.material) ? m.material[0] : m.material).clone() as THREE.MeshStandardMaterial
+          if (cm.color) cm.color.setHex(0x4a3d3b)
+          m.material = cm
+        }
+      })
+      pil.position.set(px, py - 0.15, pz)
+      pil.rotation.y = -a
       ctx.scene.add(pil)
-      ctx.addObstacle(px, pz, 0.9)
+      ctx.addObstacle(px, pz, 1.2)
+    }
+    const brazier = ctx.cloneAsset('campfire', 1.7)
+    if (brazier) {
+      brazier.position.set(cx + Math.cos(a) * 9.8, getTerrainHeight(cx + Math.cos(a) * 9.8, cz + Math.sin(a) * 9.8), cz + Math.sin(a) * 9.8)
+      ctx.scene.add(brazier)
+      ctx.animatedProps.push({ mesh: brazier, kind: 'flame', phase: i * 1.1 })
     }
   }
 

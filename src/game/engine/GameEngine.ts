@@ -239,6 +239,16 @@ export class GameEngine {
   private readonly particles: ParticleEntity[] = []
   private readonly worldDrops: WorldDropEntity[] = []
   private readonly enemyFlashTimers = new Map<string, number>()
+  private readonly shrineStates = new Map<
+    string,
+    {
+      cooldown: number
+      orbMat: THREE.MeshStandardMaterial
+      beam: THREE.Mesh
+      ring: THREE.Mesh
+      color: number
+    }
+  >()
 
   private camShake = 0
   private killStreak = 0
@@ -575,78 +585,188 @@ export class GameEngine {
       this.spawnResourceNode('astralOre', ax, az, false)
     }
 
-    // 2. Shrines of Power (Frenzy, Fortune, Aegis)
+    // 2. Shrines of Power (Frenzy, Fortune, Aegis) — Kenney open-source stone pillar + glowing arcane shrine
     const shrineColors = { frenzy: 0xef4444, fortune: 0xfacc15, aegis: 0x38bdf8 } as const
+    const stoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78 })
+    const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.82 })
     for (const sh of SHRINES_OF_POWER) {
       const sy = getTerrainHeight(sh.x, sh.z)
+      const col = shrineColors[sh.kind]
       const g = new THREE.Group()
-      const pillar = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.7, 2.8, 6),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }),
+
+      // Stepped octagonal stone dais
+      const step1 = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.95, 0.34, 8), stoneRimMat)
+      step1.position.y = 0.17
+      step1.receiveShadow = true
+      g.add(step1)
+      const step2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.28, 8), stoneBaseMat)
+      step2.position.y = 0.48
+      step2.receiveShadow = true
+      g.add(step2)
+
+      // Glowing rune ring around pedestal
+      const runeRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.42, 0.06, 8, 24),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85 }),
       )
-      pillar.position.y = 1.4
-      g.add(pillar)
-      const orb = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.55, 0),
-        new THREE.MeshStandardMaterial({
-          color: shrineColors[sh.kind],
-          emissive: shrineColors[sh.kind],
-          emissiveIntensity: 0.9,
+      runeRing.rotation.x = Math.PI / 2
+      runeRing.position.y = 0.38
+      g.add(runeRing)
+
+      // Open-source Kenney pillar.glb centerpiece (fallback to sculpted column if missing)
+      const glbPillar = this.assets.cloneAsset('pillar', 1.75)
+      if (glbPillar) {
+        glbPillar.position.y = 0.55
+        g.add(glbPillar)
+      } else {
+        const fallback = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 2.4, 8), stoneBaseMat)
+        fallback.position.y = 1.75
+        g.add(fallback)
+      }
+
+      // Floating glowing crystal + halo ring
+      const orbGroup = new THREE.Group()
+      const orbMat = new THREE.MeshStandardMaterial({
+        color: col,
+        emissive: col,
+        emissiveIntensity: 1.15,
+        roughness: 0.2,
+        metalness: 0.3,
+      })
+      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), orbMat)
+      orb.scale.set(0.85, 1.35, 0.85)
+      orbGroup.add(orb)
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.78, 0.045, 8, 24),
+        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.78 }),
+      )
+      halo.rotation.x = Math.PI / 3
+      orbGroup.add(halo)
+      orbGroup.position.y = 3.55
+      g.add(orbGroup)
+
+      // Subtle vertical aura beam
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.72, 6.2, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: col,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.DoubleSide,
+          depthWrite: false,
         }),
       )
-      orb.position.y = 3.3
-      g.add(orb)
+      beam.position.y = 3.2
+      g.add(beam)
+
       g.position.set(sh.x, sy, sh.z)
       this.scene.add(g)
-      this.animatedProps.push({ mesh: orb, kind: 'float', baseY: 3.3, phase: sh.x * 0.2 })
+      const shrineOb = { x: sh.x, z: sh.z, r: 1.45 }
+      this.worldObstacles.push(shrineOb)
+      this.obstacleGrid.insert(shrineOb)
+      this.shrineStates.set(sh.id, { cooldown: 0, orbMat, beam, ring: runeRing, color: col })
+      this.animatedProps.push({ mesh: orbGroup, kind: 'float', baseY: 3.55, phase: sh.x * 0.2 })
       this.registerWorldLabel({
         kind: 'interact',
         title: sh.label,
-        action: 'รับบัฟ 90s',
+        action: 'รับบัฟ 90s (CD 3 นาที)',
         hotkey: 'E',
-        pos: new THREE.Vector3(sh.x, sy + 3.8, sh.z),
+        pos: new THREE.Vector3(sh.x, sy + 4.3, sh.z),
         radius: 5.5,
         softRadius: 14,
         hitRoot: g,
         clickRadius: 8,
-        onInteract: () => this.activateShrine(sh.kind, sh.label),
+        onInteract: () => this.activateShrine(sh.id, sh.kind, sh.label),
       })
     }
 
-    // 3. Zone 5 Extraction Shrines (tall glowing beacons visible through dark fog)
+    // 3. Zone 5 Extraction Shrines — stepped obsidian dais + 4 Kenney stone pillars + glowing teal beacon
+    const exStoneMat = new THREE.MeshStandardMaterial({ color: 0x3f3856, roughness: 0.78 })
+    const exTrimMat = new THREE.MeshStandardMaterial({ color: 0x2a243b, roughness: 0.82 })
     for (const ex of EXTRACTION_SHRINES) {
       const ey = getTerrainHeight(ex.x, ex.z)
       const g = new THREE.Group()
+
+      // Stepped circular obsidian sanctuary platform
+      const base1 = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.9, 0.3, 12), exTrimMat)
+      base1.position.y = 0.15
+      base1.receiveShadow = true
+      g.add(base1)
+      const base2 = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.2, 0.24, 12), exStoneMat)
+      base2.position.y = 0.42
+      base2.receiveShadow = true
+      g.add(base2)
+
+      // 4 surrounding Kenney open-source stone pillars angled slightly inward
+      for (let i = 0; i < 4; i++) {
+        const ang = (i * Math.PI) / 2 + Math.PI / 4
+        const px = Math.cos(ang) * 2.15
+        const pz = Math.sin(ang) * 2.15
+        const pil = this.assets.cloneAsset('pillar', 1.45)
+        if (pil) {
+          pil.traverse((o) => {
+            const m = o as THREE.Mesh
+            if (m.isMesh && m.material) {
+              const cm = (Array.isArray(m.material) ? m.material[0] : m.material).clone() as THREE.MeshStandardMaterial
+              if (cm.color) cm.color.setHex(0x53486e)
+              m.material = cm
+            }
+          })
+          pil.position.set(px, 0.3, pz)
+          pil.rotation.y = -ang
+          g.add(pil)
+        }
+      }
+
+      // Glowing teal rune ring + floating extraction crystal
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.9, 0.18, 8, 24),
+        new THREE.TorusGeometry(1.72, 0.08, 8, 28),
         new THREE.MeshStandardMaterial({
           color: 0x2dd4bf,
-          emissive: 0x0d9488,
-          emissiveIntensity: 1.0,
+          emissive: 0x14b8a6,
+          emissiveIntensity: 1.15,
         }),
       )
       ring.rotation.x = Math.PI / 2
-      ring.position.y = 0.24
+      ring.position.y = 0.56
       g.add(ring)
+
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.42, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x5eead4,
+          emissive: 0x14b8a6,
+          emissiveIntensity: 1.25,
+          roughness: 0.2,
+        }),
+      )
+      crystal.scale.set(0.8, 1.4, 0.8)
+      crystal.position.y = 2.45
+      g.add(crystal)
+      this.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 2.45, phase: ex.x * 0.15 })
+
+      // Tall semi-transparent beacon beam visible through Zone 5 fog
       const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.65, 16, 10, 1, true),
+        new THREE.CylinderGeometry(0.28, 0.78, 16, 12, 1, true),
         new THREE.MeshBasicMaterial({
           color: 0x5eead4,
           transparent: true,
-          opacity: 0.34,
+          opacity: 0.22,
           side: THREE.DoubleSide,
+          depthWrite: false,
         }),
       )
-      beam.position.y = 8.0
+      beam.position.y = 8.4
       g.add(beam)
+
       g.position.set(ex.x, ey, ex.z)
       this.scene.add(g)
       this.registerWorldLabel({
         kind: 'interact',
         title: ex.label,
-        action: 'Extract Loot',
+        action: 'ส่งของ Zone 5 เข้าคลังปลอดภัย',
         hotkey: 'E',
-        pos: new THREE.Vector3(ex.x, ey + 3.8, ex.z),
+        pos: new THREE.Vector3(ex.x, ey + 4.1, ex.z),
         radius: 6.5,
         softRadius: 18,
         hitRoot: g,
@@ -713,12 +833,43 @@ export class GameEngine {
     })
   }
 
-  private activateShrine(kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
+  private activateShrine(shrineId: string, kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
+    const st = this.shrineStates.get(shrineId)
+    if (st && st.cooldown > 0) {
+      this.audio.play('hit')
+      this.pushFeed(
+        `แท่นพลังกำลังฟื้นฟู (รออีก ${Math.ceil(st.cooldown)} วินาที)`,
+        'text-[#94a3b8]',
+      )
+      return
+    }
+    if (st) {
+      st.cooldown = 180
+      st.orbMat.color.setHex(0x475569)
+      st.orbMat.emissiveIntensity = 0.08
+      st.beam.visible = false
+      st.ring.visible = false
+    }
+    const col = kind === 'frenzy' ? 0xef4444 : kind === 'fortune' ? 0xfacc15 : 0x38bdf8
     this.state.shrineBuffType = kind
     this.state.shrineBuffTime = 90
     this.audio.play('levelup')
-    this.spawnParticles(this.playerGroup.position.x, 1.5, this.playerGroup.position.z, 0xfacc15, 18)
-    this.pushFeed(`✨ รับพรจาก ${label} (90 วินาที)`, 'text-amber-300 font-bold')
+    this.combatVfx.spawnShockwave(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      4.5,
+      col,
+      0.55,
+    )
+    this.combatVfx.spawnPillar(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      col,
+      1.2,
+      5.5,
+    )
+    this.spawnParticles(this.playerGroup.position.x, this.playerGroup.position.y + 1.5, this.playerGroup.position.z, col, 22)
+    this.pushFeed(`รับพรจาก ${label} (90 วินาที · แท่นฟื้นฟูใน 3 นาที)`, 'text-amber-300 font-bold')
     this.emit()
   }
 
@@ -730,12 +881,28 @@ export class GameEngine {
         extracted += it.qty || 1
       }
     }
+    if (extracted <= 0) {
+      this.pushFeed('แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 5 ค้างในกระเป๋า', 'text-[#94a3b8]')
+      return
+    }
     this.audio.play('levelup')
-    this.spawnParticles(this.playerGroup.position.x, 1.6, this.playerGroup.position.z, 0xc084fc, 24)
+    this.combatVfx.spawnShockwave(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      5.0,
+      0x2dd4bf,
+      0.6,
+    )
+    this.combatVfx.spawnPillar(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      0x5eead4,
+      1.3,
+      7.0,
+    )
+    this.spawnParticles(this.playerGroup.position.x, this.playerGroup.position.y + 1.6, this.playerGroup.position.z, 0x2dd4bf, 24)
     this.pushFeed(
-      extracted > 0
-        ? `🌠 Extract สำเร็จ! เก็บไอเทม Zone 5 (${extracted} ชิ้น) ปลอดภัย 100%`
-        : '🌠 แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 5 ค้างในกระเป๋า',
+      `Extract สำเร็จ! เก็บไอเทม Zone 5 (${extracted} ชิ้น) ปลอดภัย 100%`,
       'text-purple-300 font-bold',
     )
     this.persistWalletProfile()
@@ -4769,6 +4936,17 @@ export class GameEngine {
       if (this.state.shrineBuffTime > 0) {
         this.state.shrineBuffTime = Math.max(0, this.state.shrineBuffTime - dt)
         if (this.state.shrineBuffTime === 0) this.state.shrineBuffType = null
+      }
+      for (const st of this.shrineStates.values()) {
+        if (st.cooldown > 0) {
+          st.cooldown = Math.max(0, st.cooldown - dt)
+          if (st.cooldown === 0) {
+            st.orbMat.color.setHex(st.color)
+            st.orbMat.emissiveIntensity = 1.15
+            st.beam.visible = true
+            st.ring.visible = true
+          }
+        }
       }
       if (this.state.activeRift && !this.state.activeRift.completed) {
         this.state.activeRift.timeLeft = Math.max(0, this.state.activeRift.timeLeft - dt)
