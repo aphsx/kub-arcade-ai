@@ -138,21 +138,52 @@ export function calcXpNext(level: number): number {
 export function getDefaultEnemyDef(type: EnemyType): number {
   switch (type) {
     case 'goblin':
+    case 'goblin_archer':
       return 10
+    case 'forest_wolf':
+      return 12
+    case 'smuggler_marauder':
+      return 18
     case 'chieftain':
       return 20
+    case 'jungle_spider':
+      return 22
     case 'moss_golem':
       return 25
-    case 'stone_golem':
-      return 50
-    case 'wyvern':
-      return 90
+    case 'tideclaw_crab':
+      return 26
     case 'warlord':
       return 35
+    case 'dune_scorpion':
+      return 36
+    case 'captain_dreadtide':
+    case 'sunscarred_mummy':
+      return 42
+    case 'crystal_stalker':
+      return 46
+    case 'stone_golem':
+      return 50
+    case 'pharaoh_colossus':
+    case 'frostfang_wolf':
+      return 58
     case 'colossus':
       return 70
+    case 'glacial_yeti':
+      return 72
+    case 'flame_drake':
+      return 76
+    case 'frostpeak_sovereign':
+      return 84
+    case 'wyvern':
+      return 90
+    case 'ash_templar':
+      return 92
     case 'void_wraith':
       return 130
+    case 'blighted_knight':
+      return 140
+    case 'abyssal_stalker':
+      return 145
     default:
       return 15
   }

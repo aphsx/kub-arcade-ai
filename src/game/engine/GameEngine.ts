@@ -27,12 +27,13 @@ import {
   getEnemyEffectiveDef,
   tickEnemyStatuses,
 } from '@/game/combat/StatusSystem'
+import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { updateEnemiesAi } from '@/game/ai/AiController'
 import {
   checkBossPhaseTransitions,
   type BossControllerContext,
 } from '@/game/ai/BossController'
-import { ChunkManager } from '@/game/world/ChunkManager'
+import { ChunkManager, worldToChunk } from '@/game/world/ChunkManager'
 import {
   EXTRACTION_SHRINES,
   FRONTIER_ENEMY_SPAWNS,
@@ -201,6 +202,15 @@ export class GameEngine {
   private readonly recallVfx = new RecallChannelVfx()
   private readonly combatVfx: CombatVfxManager
   private readonly targetFogColor = new THREE.Color(0x8bc6e8)
+  private readonly targetSunColor = new THREE.Color(0xfff1cf)
+  private readonly targetHemiSky = new THREE.Color(0xdff4ff)
+  private readonly targetHemiGround = new THREE.Color(0x4b6b3c)
+  private readonly targetAmbientParticleColor = new THREE.Color(0xfef08a)
+  private readonly hemiLight: THREE.HemisphereLight
+  private readonly sunLight: THREE.DirectionalLight
+  private readonly ambientPoints: THREE.Points
+  private readonly ambientPositions: Float32Array
+  private readonly ambientSeeds: Float32Array
   private hitStopTimer = 0
   private dummyHits: Array<{ t: number; dmg: number }> = []
   private readonly assets: AssetLibrary
@@ -341,23 +351,48 @@ export class GameEngine {
       280,
     )
 
-    const hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x4b6b3c, 1.45)
-    this.scene.add(hemiLight)
+    this.hemiLight = new THREE.HemisphereLight(0xdff4ff, 0x4b6b3c, 1.45)
+    this.scene.add(this.hemiLight)
 
-    const sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
-    sunLight.position.set(42, 68, 36)
-    sunLight.castShadow = true
-    sunLight.shadow.mapSize.width = 2048
-    sunLight.shadow.mapSize.height = 2048
-    sunLight.shadow.camera.near = 10
-    sunLight.shadow.camera.far = 190
+    this.sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
+    this.sunLight.position.set(42, 68, 36)
+    this.sunLight.castShadow = true
+    this.sunLight.shadow.mapSize.width = 2048
+    this.sunLight.shadow.mapSize.height = 2048
+    this.sunLight.shadow.camera.near = 10
+    this.sunLight.shadow.camera.far = 190
     const d = 78
-    sunLight.shadow.camera.left = -d
-    sunLight.shadow.camera.right = d
-    sunLight.shadow.camera.top = d
-    sunLight.shadow.camera.bottom = -d
-    sunLight.shadow.bias = -0.0005
-    this.scene.add(sunLight)
+    this.sunLight.shadow.camera.left = -d
+    this.sunLight.shadow.camera.right = d
+    this.sunLight.shadow.camera.top = d
+    this.sunLight.shadow.camera.bottom = -d
+    this.sunLight.shadow.bias = -0.0005
+    this.scene.add(this.sunLight)
+
+    // 250-particle per-biome ambient atmosphere emitter (leaves, sea spray, wisps, sand, snow, embers, void ash)
+    const AMBIENT_COUNT = 250
+    this.ambientPositions = new Float32Array(AMBIENT_COUNT * 3)
+    this.ambientSeeds = new Float32Array(AMBIENT_COUNT * 3)
+    for (let i = 0; i < AMBIENT_COUNT; i++) {
+      this.ambientPositions[i * 3] = (Math.random() - 0.5) * 46
+      this.ambientPositions[i * 3 + 1] = Math.random() * 14
+      this.ambientPositions[i * 3 + 2] = (Math.random() - 0.5) * 46
+      this.ambientSeeds[i * 3] = Math.random() * Math.PI * 2
+      this.ambientSeeds[i * 3 + 1] = 0.6 + Math.random() * 0.9
+      this.ambientSeeds[i * 3 + 2] = Math.random()
+    }
+    const ambGeo = new THREE.BufferGeometry()
+    ambGeo.setAttribute('position', new THREE.BufferAttribute(this.ambientPositions, 3))
+    const ambMat = new THREE.PointsMaterial({
+      color: 0xfef08a,
+      size: 0.24,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    })
+    this.ambientPoints = new THREE.Points(ambGeo, ambMat)
+    this.ambientPoints.frustumCulled = false
+    this.scene.add(this.ambientPoints)
 
     this.bindEvents()
   }
@@ -4091,7 +4126,7 @@ export class GameEngine {
     }
 
     // 3) Class-inclusive tiered equipment & item drops with LUK scaling
-    const pools: Record<EnemyType, { tier: number; common: string[]; rare: string[] }> = {
+    const pools: Partial<Record<EnemyType, { tier: number; common: string[]; rare: string[] }>> = {
       goblin: {
         tier: 1,
         common: ['cons_hp_potion', 'good_spice', 'cloak_traveler', 'acc_lucky_charm'],
@@ -4156,7 +4191,12 @@ export class GameEngine {
 
     const computed = computePlayerStats(this.state)
     const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.005 + computed.magicFind * 0.15
-    const table = pools[e.type] || pools.goblin
+    const def = getEnemyDef(e.type)
+    const table = pools[e.type] ?? {
+      tier: Math.max(1, Math.min(4, Math.ceil(def.zoneId / 2))),
+      common: def.lootTable.length ? def.lootTable : ['cons_hp_potion', 'good_silk'],
+      rare: def.lootTable.length ? def.lootTable : ['wpn_elven_bow', 'acc_ruby_ring'],
+    }
     const baseChance =
       e.type === 'wyvern'
         ? 1.0
@@ -4342,8 +4382,14 @@ export class GameEngine {
 
     if (e.type !== 'wyvern' && !e.isEvent) {
       this.scheduleTimeout(() => {
-        const alive = this.enemies.filter((x) => !x.dead).length
-        if (alive < 18) {
+        // Per-chunk active cap instead of legacy global alive < 18 cap
+        const targetChunk = worldToChunk(e.homeX, e.homeZ)
+        const sameChunkAlive = this.enemies.filter((x) => {
+          if (x.dead) return false
+          const c = worldToChunk(x.homeX, x.homeZ)
+          return c.cx === targetChunk.cx && c.cz === targetChunk.cz
+        }).length
+        if (sameChunkAlive < 9) {
           this.spawnEnemy(
             e.type,
             e.homeX + (Math.random() - 0.5) * 4,
@@ -4352,7 +4398,7 @@ export class GameEngine {
             e.homeZ,
           )
         }
-      }, 11000)
+      }, 12000)
     }
     this.emit()
   }
@@ -5085,26 +5131,75 @@ export class GameEngine {
         }
       }
 
-      const zoneAtmo: Record<number, { color: number; density: number }> = {
-        0: { color: 0x8bc6e8, density: 0.0040 }, // Sunhaven sunlit sky
-        1: { color: 0x7fbda8, density: 0.0050 }, // Emerald Deepwood
-        2: { color: 0x8ad4ee, density: 0.0044 }, // Sunlit Coast sea breeze
-        3: { color: 0x5c8f96, density: 0.0074 }, // Whispering Jungle Ruins
-        4: { color: 0xd9a878, density: 0.0056 }, // Sunscarred Badlands ochre haze
-        5: { color: 0x8ea2b8, density: 0.0058 }, // Ironcrag Highlands
-        6: { color: 0xcce2f2, density: 0.0066 }, // Frostpeak Tundra
-        7: { color: 0x4a2924, density: 0.0082 }, // Ashen Caldera
-        8: { color: 0x1c1629, density: 0.0108 }, // Obsidian Frontier
+      const zoneAtmo: Record<
+        number,
+        {
+          color: number
+          density: number
+          sun: number
+          sky: number
+          ground: number
+          particle: number
+          vx: number
+          vy: number
+          vz: number
+        }
+      > = {
+        0: { color: 0x8bc6e8, density: 0.0040, sun: 0xfff3d4, sky: 0xdff4ff, ground: 0x567844, particle: 0xfef08a, vx: 0.5, vy: 0.25, vz: 0.3 }, // Sunhaven sunlit pollen
+        1: { color: 0x7fbda8, density: 0.0050, sun: 0xfef2cc, sky: 0xd1fae5, ground: 0x3b6334, particle: 0x86efac, vx: 1.1, vy: -0.65, vz: 0.6 }, // Emerald Deepwood leaves
+        2: { color: 0x8ad4ee, density: 0.0044, sun: 0xfff7dc, sky: 0xe0f2fe, ground: 0x789860, particle: 0xbae6fd, vx: 2.2, vy: 0.15, vz: -1.4 }, // Sunlit Coast sea spray
+        3: { color: 0x5c8f96, density: 0.0074, sun: 0xbef5ee, sky: 0x99f6e4, ground: 0x244d47, particle: 0x22d3ee, vx: 0.3, vy: 0.55, vz: -0.3 }, // Whispering Ruins cyan wisps
+        4: { color: 0xd9a878, density: 0.0056, sun: 0xffd8a8, sky: 0xfef3c7, ground: 0x8c5a32, particle: 0xfdba74, vx: 3.6, vy: -0.25, vz: 1.4 }, // Badlands desert sand
+        5: { color: 0x8ea2b8, density: 0.0058, sun: 0xe2ecff, sky: 0xcbd5e1, ground: 0x475569, particle: 0xcbd5e1, vx: 1.6, vy: -0.4, vz: 0.8 }, // Ironcrag mountain dust
+        6: { color: 0xcce2f2, density: 0.0066, sun: 0xe8f4ff, sky: 0xf0f9ff, ground: 0x94a3b8, particle: 0xf8fafc, vx: 1.4, vy: -2.4, vz: 0.9 }, // Frostpeak falling snow
+        7: { color: 0x4a2924, density: 0.0082, sun: 0xff9b6a, sky: 0x7c2d12, ground: 0x3b1d17, particle: 0xf97316, vx: 0.8, vy: 2.2, vz: 0.6 }, // Caldera rising embers
+        8: { color: 0x1c1629, density: 0.0108, sun: 0xb794f4, sky: 0x3b1e66, ground: 0x1b122b, particle: 0xc084fc, vx: -0.6, vy: 0.85, vz: 0.5 }, // Obsidian void ash
       }
       const atmo = zoneAtmo[curZone.id] || zoneAtmo[0]
+      const lerpAmt = Math.min(1, dt * 1.8)
       this.targetFogColor.setHex(atmo.color)
+      this.targetSunColor.setHex(atmo.sun)
+      this.targetHemiSky.setHex(atmo.sky)
+      this.targetHemiGround.setHex(atmo.ground)
+      this.targetAmbientParticleColor.setHex(atmo.particle)
       if (this.scene.fog instanceof THREE.FogExp2) {
-        this.scene.fog.color.lerp(this.targetFogColor, Math.min(1, dt * 1.8))
-        this.scene.fog.density += (atmo.density - this.scene.fog.density) * Math.min(1, dt * 1.8)
+        this.scene.fog.color.lerp(this.targetFogColor, lerpAmt)
+        this.scene.fog.density += (atmo.density - this.scene.fog.density) * lerpAmt
       }
       if (this.scene.background instanceof THREE.Color) {
-        this.scene.background.lerp(this.targetFogColor, Math.min(1, dt * 1.8))
+        this.scene.background.lerp(this.targetFogColor, lerpAmt)
       }
+      this.sunLight.color.lerp(this.targetSunColor, lerpAmt)
+      this.hemiLight.color.lerp(this.targetHemiSky, lerpAmt)
+      this.hemiLight.groundColor.lerp(this.targetHemiGround, lerpAmt)
+
+      // Update 250-particle ambient atmosphere around player
+      const ambMat = this.ambientPoints.material as THREE.PointsMaterial
+      ambMat.color.lerp(this.targetAmbientParticleColor, lerpAmt)
+      const pxAmb = this.playerGroup.position.x
+      const pyAmb = this.playerGroup.position.y
+      const pzAmb = this.playerGroup.position.z
+      const posAttr = this.ambientPoints.geometry.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < 250; i++) {
+        const i3 = i * 3
+        const ph = this.ambientSeeds[i3]
+        const sp = this.ambientSeeds[i3 + 1]
+        let ax = this.ambientPositions[i3] + (atmo.vx + Math.sin(tSec * 1.2 + ph) * 0.45) * sp * dt
+        let ay = this.ambientPositions[i3 + 1] + atmo.vy * sp * dt
+        let az = this.ambientPositions[i3 + 2] + (atmo.vz + Math.cos(tSec * 1.1 + ph) * 0.45) * sp * dt
+
+        if (ax - pxAmb > 24) ax -= 48
+        else if (ax - pxAmb < -24) ax += 48
+        if (az - pzAmb > 24) az -= 48
+        else if (az - pzAmb < -24) az += 48
+        if (ay > pyAmb + 14) ay = pyAmb + 0.5
+        else if (ay < pyAmb + 0.2) ay = pyAmb + 13.5
+
+        this.ambientPositions[i3] = ax
+        this.ambientPositions[i3 + 1] = ay
+        this.ambientPositions[i3 + 2] = az
+      }
+      posAttr.needsUpdate = true
       if (this.domRefs.coordsEl) {
         this.domRefs.coordsEl.textContent = `${Math.round(this.playerGroup.position.x)}, ${Math.round(this.playerGroup.position.z)}`
       }

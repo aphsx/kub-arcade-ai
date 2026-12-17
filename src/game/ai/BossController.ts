@@ -307,9 +307,16 @@ export function tryBossOrSpecialAbility(
     return true
   }
 
-  if ((e.type === 'chieftain' || e.type === 'warlord') && dist <= 4.4) {
+  if (
+    (e.type === 'chieftain' ||
+      e.type === 'warlord' ||
+      e.type === 'captain_dreadtide' ||
+      e.type === 'blighted_knight' ||
+      e.type === 'ash_templar') &&
+    dist <= 4.6
+  ) {
     const wind = 0.92
-    e.specialCd = 6.2
+    e.specialCd = 6.0
     e.atkCd = Math.max(e.atkCd, 0.9)
     e.mesh.rotation.y = Math.atan2(dx, dz)
     if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
@@ -317,12 +324,12 @@ export function tryBossOrSpecialAbility(
     ctx.spawnGroundRingAoe({
       x: e.x + (dx / (dist || 1)) * 1.1,
       z: e.z + (dz / (dist || 1)) * 1.1,
-      r: 3.6,
+      r: e.role === 'boss' ? 4.4 : 3.6,
       timer: wind,
       dmg: Math.round(e.dmg * 1.55),
-      color: 0xf59e0b,
-      fxColor: 0xf97316,
-      hitLabel: '🪓 ทุบพื้น!',
+      color: e.type === 'captain_dreadtide' ? 0x0ea5e9 : e.type === 'blighted_knight' ? 0xa855f7 : 0xf59e0b,
+      fxColor: e.type === 'captain_dreadtide' ? 0x38bdf8 : 0xf97316,
+      hitLabel: e.type === 'captain_dreadtide' ? '🌊 คลื่นโจรสลัด!' : '🪓 ทุบพื้น!',
       sourceId: e.id,
     })
     e.aiState = 'windup'
@@ -332,29 +339,38 @@ export function tryBossOrSpecialAbility(
       maxTimer: wind,
       dirX: dx / (dist || 1),
       dirZ: dz / (dist || 1),
-      range: 3.6,
+      range: e.role === 'boss' ? 4.4 : 3.6,
       dmg: Math.round(e.dmg * 1.55),
     }
     return true
   }
 
-  if ((e.type === 'stone_golem' || e.type === 'colossus') && dist <= 5.0) {
-    const wind = 1.08
-    e.specialCd = 6.6
+  if (
+    (e.type === 'stone_golem' ||
+      e.type === 'colossus' ||
+      e.type === 'pharaoh_colossus' ||
+      e.type === 'glacial_yeti' ||
+      e.type === 'abyssal_stalker') &&
+    dist <= 5.4
+  ) {
+    const wind = 1.04
+    e.specialCd = e.role === 'boss' ? 5.2 : 6.6
     e.atkCd = Math.max(e.atkCd, 1.0)
     e.mesh.rotation.y = Math.atan2(dx, dz)
     if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
     ctx.playAudio('boss')
+    const isFrost = e.type === 'glacial_yeti'
+    const isVoid = e.type === 'abyssal_stalker' || e.type === 'colossus'
     ctx.spawnGroundRingAoe({
       x: e.x,
       z: e.z,
-      r: 4.6,
+      r: e.role === 'boss' ? 5.2 : 4.6,
       timer: wind,
       dmg: Math.round(e.dmg * 1.5),
-      color: 0xef4444,
-      fxColor: 0x94a3b8,
+      color: isFrost ? 0x7dd3fc : isVoid ? 0x9333ea : 0xef4444,
+      fxColor: isFrost ? 0xbae6fd : isVoid ? 0xc084fc : 0x94a3b8,
       knockback: 12,
-      hitLabel: '💥 แผ่นดินไหว!',
+      hitLabel: isFrost ? '❄️ ทุบน้ำแข็ง!' : isVoid ? '🌀 แรงสั่นสะเทือนออบซิเดียน!' : '💥 แผ่นดินไหว!',
       sourceId: e.id,
     })
     e.aiState = 'windup'
@@ -364,28 +380,39 @@ export function tryBossOrSpecialAbility(
       maxTimer: wind,
       dirX: dx / (dist || 1),
       dirZ: dz / (dist || 1),
-      range: 4.6,
+      range: e.role === 'boss' ? 5.2 : 4.6,
       dmg: Math.round(e.dmg * 1.5),
     }
     return true
   }
 
-  if (e.type === 'moss_golem' && dist <= 4.0) {
+  if (
+    (e.type === 'moss_golem' ||
+      e.type === 'frostpeak_sovereign' ||
+      e.type === 'sunscarred_mummy' ||
+      e.type === 'flame_drake' ||
+      e.type === 'void_wraith') &&
+    dist <= 9.5
+  ) {
     const wind = 0.95
-    e.specialCd = 6.8
+    e.specialCd = e.role === 'boss' ? 5.0 : 6.8
     e.atkCd = Math.max(e.atkCd, 0.9)
     e.mesh.rotation.y = Math.atan2(dx, dz)
     if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: wind })
+    const isIce = e.type === 'frostpeak_sovereign'
+    const isFire = e.type === 'flame_drake'
+    const tx = e.role === 'boss' || e.type === 'flame_drake' ? ctx.playerPos.x : e.x
+    const tz = e.role === 'boss' || e.type === 'flame_drake' ? ctx.playerPos.z : e.z
     ctx.spawnGroundRingAoe({
-      x: e.x,
-      z: e.z,
-      r: 3.8,
+      x: tx,
+      z: tz,
+      r: e.role === 'boss' ? 4.8 : 3.8,
       timer: wind,
-      dmg: Math.round(e.dmg * 1.35),
-      color: 0x22d3ee,
-      fxColor: 0x22d3ee,
+      dmg: Math.round(e.dmg * 1.38),
+      color: isIce ? 0x7dd3fc : isFire ? 0xf97316 : 0x22d3ee,
+      fxColor: isIce ? 0xbae6fd : isFire ? 0xef4444 : 0x22d3ee,
       knockback: 10,
-      hitLabel: '🔮 คลื่นรูน!',
+      hitLabel: isIce ? '❄️ พายุน้ำแข็ง!' : isFire ? '🔥 วงไฟมังกร!' : '🔮 คลื่นรูน!',
       sourceId: e.id,
     })
     e.aiState = 'windup'
@@ -395,8 +422,8 @@ export function tryBossOrSpecialAbility(
       maxTimer: wind,
       dirX: dx / (dist || 1),
       dirZ: dz / (dist || 1),
-      range: 3.8,
-      dmg: Math.round(e.dmg * 1.35),
+      range: e.role === 'boss' ? 4.8 : 3.8,
+      dmg: Math.round(e.dmg * 1.38),
     }
     return true
   }

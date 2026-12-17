@@ -2,7 +2,10 @@ import * as THREE from 'three'
 import type { BridgeSpec, EnemyType, RoadRect, ZoneDefinition } from '@/game/types'
 import {
   getDominantBiome,
+  getOceanCoastFactor,
+  maxPlayableRadius,
   SUNHAVEN_CENTER,
+  sunhavenPolyDistance,
   valueNoise2D,
 } from '@/game/world/BiomeField'
 
@@ -382,46 +385,102 @@ export function warpedClearingDist(
   return d / (r * warp)
 }
 
-export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = [
-  // Zone 1: Emerald Deepwood
-  { type: 'goblin', x: 66, z: 72, homeX: 74, homeZ: 74 },
-  { type: 'goblin', x: 78, z: 80, homeX: 74, homeZ: 74 },
-  { type: 'goblin', x: 72, z: 66, homeX: 74, homeZ: 74 },
-  { type: 'chieftain', x: 108, z: 48, homeX: 108, homeZ: 46 },
-  { type: 'goblin', x: 102, z: 44, homeX: 108, homeZ: 46 },
-  { type: 'goblin', x: 112, z: 42, homeX: 108, homeZ: 46 },
+const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
+  // Zone 1: Emerald Deepwood — Goblin Warlord Fort + key camps
   { type: 'warlord', x: 124, z: 96, homeX: 124, homeZ: 96 },
   { type: 'chieftain', x: 118, z: 94, homeX: 124, homeZ: 96 },
-  { type: 'goblin', x: 128, z: 92, homeX: 124, homeZ: 96 },
-  // Zone 2: Sunlit Coast & Smuggler's Cove
-  { type: 'goblin', x: -16, z: 162, homeX: -8, homeZ: 168 },
-  { type: 'goblin', x: 8, z: 166, homeX: -8, homeZ: 168 },
-  { type: 'chieftain', x: -36, z: 182, homeX: -36, homeZ: 184 },
+  { type: 'goblin_archer', x: 128, z: 92, homeX: 124, homeZ: 96 },
+  { type: 'chieftain', x: 108, z: 48, homeX: 108, homeZ: 46 },
+  // Zone 2: Sunlit Coast — Captain Dreadtide Cove
+  { type: 'captain_dreadtide', x: -36, z: 182, homeX: -36, homeZ: 184 },
+  { type: 'smuggler_marauder', x: -30, z: 178, homeX: -36, homeZ: 184 },
+  { type: 'tideclaw_crab', x: -42, z: 180, homeX: -36, homeZ: 184 },
   // Zone 3: Whispering Jungle Ruins
-  { type: 'moss_golem', x: -90, z: 60, homeX: -102, homeZ: 58 },
-  { type: 'moss_golem', x: -104, z: 70, homeX: -102, homeZ: 58 },
-  { type: 'moss_golem', x: -114, z: 52, homeX: -102, homeZ: 58 },
-  { type: 'moss_golem', x: -116, z: 22, homeX: -116, homeZ: 22 },
-  // Zone 4: Sunscarred Badlands
-  { type: 'chieftain', x: 156, z: 104, homeX: 158, homeZ: 108 },
-  { type: 'stone_golem', x: 190, z: 132, homeX: 192, homeZ: 134 },
-  // Zone 5: Ironcrag Highlands
-  { type: 'stone_golem', x: 102, z: -72, homeX: 102, homeZ: -76 },
-  { type: 'stone_golem', x: 130, z: -108, homeX: 136, homeZ: -112 },
-  { type: 'stone_golem', x: 142, z: -106, homeX: 136, homeZ: -112 },
+  { type: 'moss_golem', x: -94, z: 60, homeX: -102, homeZ: 58 },
+  { type: 'jungle_spider', x: -108, z: 54, homeX: -102, homeZ: 58 },
+  // Zone 4: Sunscarred Badlands — Pharaoh's Colossus
+  { type: 'pharaoh_colossus', x: 192, z: 134, homeX: 192, homeZ: 134 },
+  { type: 'sunscarred_mummy', x: 186, z: 130, homeX: 192, homeZ: 134 },
+  { type: 'dune_scorpion', x: 196, z: 128, homeX: 192, homeZ: 134 },
+  // Zone 5: Ironcrag Highlands — Obsidian Colossus
   { type: 'colossus', x: 148, z: -64, homeX: 148, homeZ: -64 },
-  // Zone 6: Frostpeak Tundra
-  { type: 'stone_golem', x: 166, z: -148, homeX: 168, homeZ: -152 },
-  { type: 'colossus', x: 196, z: -184, homeX: 198, homeZ: -186 },
-  // Zone 7: Ashen Caldera Approach
-  { type: 'stone_golem', x: -16, z: -84, homeX: -16, homeZ: -84 },
-  { type: 'stone_golem', x: 4, z: -88, homeX: 4, homeZ: -88 },
-  // Zone 8: The Obsidian Frontier (Extraction Zone)
-  { type: 'void_wraith', x: -120, z: -62, homeX: -120, homeZ: -56 },
-  { type: 'void_wraith', x: -152, z: -108, homeX: -156, homeZ: -112 },
-  { type: 'void_wraith', x: -162, z: -118, homeX: -156, homeZ: -112 },
-  { type: 'void_wraith', x: -146, z: -168, homeX: -148, homeZ: -172 },
+  { type: 'stone_golem', x: 142, z: -68, homeX: 148, homeZ: -64 },
+  { type: 'crystal_stalker', x: 152, z: -60, homeX: 148, homeZ: -64 },
+  // Zone 6: Frostpeak Tundra — Frostpeak Sovereign (Ice Lich)
+  { type: 'frostpeak_sovereign', x: 196, z: -184, homeX: 198, homeZ: -186 },
+  { type: 'glacial_yeti', x: 190, z: -178, homeX: 198, homeZ: -186 },
+  { type: 'frostfang_wolf', x: 202, z: -178, homeX: 198, homeZ: -186 },
+  // Zone 7: Ashen Caldera — Approach Guards (Elder Wyvern is summoned at Altar)
+  { type: 'ash_templar', x: -16, z: -84, homeX: -16, homeZ: -84 },
+  { type: 'flame_drake', x: 4, z: -88, homeX: 4, homeZ: -88 },
+  // Zone 8: The Obsidian Frontier — Roaming Apex Abyssal Stalker
+  { type: 'abyssal_stalker', x: -156, z: -112, homeX: -156, homeZ: -112 },
+  { type: 'blighted_knight', x: -150, z: -108, homeX: -156, homeZ: -112 },
+  { type: 'void_wraith', x: -162, z: -116, homeX: -156, homeZ: -112 },
 ]
+
+const BIOME_ROSTER: Record<number, EnemyType[]> = {
+  1: ['goblin', 'goblin_archer', 'forest_wolf', 'goblin', 'chieftain'],
+  2: ['tideclaw_crab', 'smuggler_marauder', 'tideclaw_crab', 'smuggler_marauder'],
+  3: ['moss_golem', 'jungle_spider', 'moss_golem', 'jungle_spider'],
+  4: ['dune_scorpion', 'sunscarred_mummy', 'dune_scorpion', 'sunscarred_mummy'],
+  5: ['stone_golem', 'crystal_stalker', 'stone_golem', 'crystal_stalker'],
+  6: ['frostfang_wolf', 'glacial_yeti', 'frostfang_wolf', 'glacial_yeti'],
+  7: ['flame_drake', 'ash_templar', 'flame_drake', 'ash_templar'],
+  8: ['void_wraith', 'blighted_knight', 'void_wraith', 'blighted_knight'],
+}
+
+function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
+  const spawns: FrontierEnemySpawn[] = [...AUTHORED_BOSS_AND_CAMP_SPAWNS]
+  let seed = 133791
+  const rand = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+
+  // Generate ~60 organic camps (2-3 monsters per camp = 185+ total world spawns)
+  const targetCount = 188
+  let attempts = 0
+  while (spawns.length < targetCount && attempts < 1400) {
+    attempts += 1
+    const ang = rand() * Math.PI * 2
+    const maxR = maxPlayableRadius(ang) - 24
+    const rad = 34 + Math.sqrt(rand()) * Math.max(40, maxR - 34)
+    const cx = Math.cos(ang) * rad
+    const cz = Math.sin(ang) * rad
+
+    if (sunhavenPolyDistance(cx, cz) < 16) continue
+    if (getOceanCoastFactor(cx, cz) > 0.32) continue
+    if (Math.abs(cz + 16) < 16) continue // Avoid river channel
+    if (Math.hypot(cx + 8, cz + 126) < 30) continue // Keep Wyvern arena clear
+    if (getRoadDistance(cx, cz) < 4.5) continue
+
+    const biomeId = getDominantBiome(cx, cz)
+    const roster = BIOME_ROSTER[biomeId]
+    if (!roster || roster.length === 0) continue
+
+    // Keep camps organically spaced
+    if (spawns.some((s) => Math.hypot(s.homeX - cx, s.homeZ - cz) < 18)) continue
+
+    const packSize = 2 + (rand() < 0.55 ? 1 : 0)
+    for (let i = 0; i < packSize && spawns.length < targetCount; i++) {
+      const a = (Math.PI * 2 * i) / packSize + rand() * 0.7
+      const d = 1.8 + rand() * 2.8
+      const type = roster[Math.floor(rand() * roster.length)]
+      spawns.push({
+        type,
+        x: Math.round((cx + Math.cos(a) * d) * 10) / 10,
+        z: Math.round((cz + Math.sin(a) * d) * 10) / 10,
+        homeX: Math.round(cx * 10) / 10,
+        homeZ: Math.round(cz * 10) / 10,
+      })
+    }
+  }
+
+  return spawns
+}
+
+export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = buildOrganicWorldSpawns()
 
 export function getZoneAt(x: number, z: number): ZoneDefinition {
   const id = getDominantBiome(x, z)

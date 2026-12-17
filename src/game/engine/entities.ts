@@ -1,209 +1,18 @@
 import * as THREE from 'three'
+import { ENEMY_REGISTRY, getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
 import { makeUid } from '@/game/data/catalog'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
   EnemyEntity,
-  EnemyRole,
   EnemyType,
   ResourceKind,
   ResourceNode,
   TreasureChest,
 } from '@/game/types'
 
-export const ENEMY_CONFIGS: Record<
-  EnemyType,
-  {
-    name: string
-    role: EnemyRole
-    hp: number
-    def: number
-    dmg: number
-    speed: number
-    xp: number
-    gold: number
-    r: number
-    range: number
-    preferredRange: number
-    vision: number
-    leash: number
-    patrolR: number
-    windup: number
-    atkInterval: number
-    poise: number
-    flying: boolean
-    specialCd: number
-  }
-> = {
-  goblin: {
-    name: 'Goblin Scout',
-    role: 'skirmisher',
-    hp: 100,
-    def: 10,
-    dmg: 14,
-    speed: 5.2,
-    xp: 45,
-    gold: 20,
-    r: 0.72,
-    range: 2.0,
-    preferredRange: 0,
-    vision: 13.5,
-    leash: 24,
-    patrolR: 3.8,
-    windup: 0.28,
-    atkInterval: 1.05,
-    poise: 0.1,
-    flying: false,
-    specialCd: 99,
-  },
-  chieftain: {
-    name: 'Goblin Chieftain',
-    role: 'bruiser',
-    hp: 550,
-    def: 20,
-    dmg: 26,
-    speed: 4.5,
-    xp: 165,
-    gold: 68,
-    r: 1.1,
-    range: 2.65,
-    preferredRange: 0,
-    vision: 15.0,
-    leash: 26,
-    patrolR: 4.2,
-    windup: 0.42,
-    atkInterval: 1.35,
-    poise: 0.55,
-    flying: false,
-    specialCd: 5.5,
-  },
-  warlord: {
-    name: 'GOBLIN WARLORD',
-    role: 'boss',
-    hp: 2600,
-    def: 35,
-    dmg: 42,
-    speed: 4.9,
-    xp: 520,
-    gold: 220,
-    r: 1.45,
-    range: 3.4,
-    preferredRange: 0,
-    vision: 18.0,
-    leash: 28,
-    patrolR: 5.0,
-    windup: 0.48,
-    atkInterval: 1.35,
-    poise: 0.85,
-    flying: false,
-    specialCd: 4.8,
-  },
-  moss_golem: {
-    name: 'Moss Golem',
-    role: 'caster',
-    hp: 380,
-    def: 25,
-    dmg: 24,
-    speed: 3.5,
-    xp: 130,
-    gold: 48,
-    r: 1.1,
-    range: 12.0,
-    preferredRange: 8.5,
-    vision: 15.5,
-    leash: 25,
-    patrolR: 3.8,
-    windup: 0.46,
-    atkInterval: 1.65,
-    poise: 0.4,
-    flying: false,
-    specialCd: 6.5,
-  },
-  stone_golem: {
-    name: 'Ironcrag Golem',
-    role: 'bruiser',
-    hp: 950,
-    def: 50,
-    dmg: 38,
-    speed: 3.3,
-    xp: 260,
-    gold: 88,
-    r: 1.25,
-    range: 2.85,
-    preferredRange: 0,
-    vision: 14.5,
-    leash: 24,
-    patrolR: 3.8,
-    windup: 0.56,
-    atkInterval: 1.7,
-    poise: 0.85,
-    flying: false,
-    specialCd: 6.2,
-  },
-  colossus: {
-    name: 'OBSIDIAN COLOSSUS',
-    role: 'boss',
-    hp: 5800,
-    def: 70,
-    dmg: 58,
-    speed: 3.6,
-    xp: 980,
-    gold: 380,
-    r: 1.85,
-    range: 3.8,
-    preferredRange: 0,
-    vision: 20.0,
-    leash: 30,
-    patrolR: 5.5,
-    windup: 0.62,
-    atkInterval: 1.65,
-    poise: 1.0,
-    flying: false,
-    specialCd: 4.6,
-  },
-  void_wraith: {
-    name: 'Void Wraith',
-    role: 'caster',
-    hp: 2100,
-    def: 130,
-    dmg: 68,
-    speed: 5.4,
-    xp: 640,
-    gold: 195,
-    r: 1.15,
-    range: 13.5,
-    preferredRange: 9.0,
-    vision: 18.0,
-    leash: 30,
-    patrolR: 6.0,
-    windup: 0.42,
-    atkInterval: 1.35,
-    poise: 0.65,
-    flying: true,
-    specialCd: 5.0,
-  },
-  wyvern: {
-    name: 'ELDER WYVERN',
-    role: 'boss',
-    hp: 15000,
-    def: 90,
-    dmg: 74,
-    speed: 5.8,
-    xp: 2400,
-    gold: 750,
-    r: 3.4,
-    range: 5.4,
-    preferredRange: 0,
-    vision: 32,
-    leash: 38,
-    patrolR: 7.5,
-    windup: 0.52,
-    atkInterval: 1.45,
-    poise: 1.0,
-    flying: true,
-    specialCd: 4.0,
-  },
-}
+/** Re-exported data-driven Bestiary from EnemyRegistry (23 archetypes + 6 bosses). */
+export const ENEMY_CONFIGS = ENEMY_REGISTRY
 
 export function createResourceNodeEntity(
   scene: THREE.Scene,
@@ -349,36 +158,19 @@ const WYVERN_ANIM_ALIASES: Record<string, string[]> = {
 
 export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Group {
   const g = new THREE.Group()
-  const assetKey =
-    type === 'warlord'
-      ? 'chieftain'
-      : type === 'colossus'
-        ? 'stone_golem'
-        : type === 'void_wraith'
-          ? 'moss_golem'
-          : type
-  const packed = assets.cloneChar(assetKey)
+  const def = getEnemyDef(type)
+  const packed = assets.loadModelWithFallback(
+    def.modelKey,
+    def.fallbackModelKey,
+    type === 'wyvern' ? undefined : def.tintColor,
+    def.scale,
+  )
 
   if (packed) {
     const model = packed.root
-    const scale =
-      type === 'wyvern'
-        ? 6.2
-        : type === 'colossus'
-          ? 2.05
-          : type === 'warlord'
-            ? 1.78
-            : type === 'void_wraith'
-              ? 1.48
-              : type === 'chieftain'
-                ? 1.32
-                : type.includes('golem')
-                  ? 1.38
-                  : 0.96
-    model.scale.setScalar(scale)
 
     if (type === 'wyvern') {
-      // Quaternius Dragon Evolved → brighter crimson last-boss look
+      // Quaternius Dragon Evolved -> brighter crimson world-boss look
       model.traverse((o) => {
         const mesh = o as THREE.Mesh
         if (!mesh.isMesh || !mesh.material) return
@@ -405,92 +197,55 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
         mesh.material = wasArray ? mapped : mapped[0]
       })
       model.position.y = 1.1
-    } else if (
-      type === 'moss_golem' ||
-      type === 'stone_golem' ||
-      type === 'warlord' ||
-      type === 'colossus' ||
-      type === 'void_wraith'
-    ) {
-      model.traverse((o) => {
-        const mesh = o as THREE.Mesh
-        if (!mesh.isMesh || !mesh.material) return
-        const wasArray = Array.isArray(mesh.material)
-        const src: THREE.Material[] = Array.isArray(mesh.material)
-          ? mesh.material
-          : [mesh.material]
-        const mapped = src.map((m) => {
-          const c = m.clone() as THREE.MeshStandardMaterial
-          if (c.color) {
-            if (type === 'moss_golem') c.color.offsetHSL(0.3, 0.25, -0.05)
-            else if (type === 'warlord') {
-              c.color.lerp(new THREE.Color(0xb91c1c), 0.5)
-              c.emissive?.setHex(0x7f1d1d)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.2
-            } else if (type === 'colossus') {
-              c.color.lerp(new THREE.Color(0x1e293b), 0.6)
-              c.emissive?.setHex(0x6d28d9)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.28
-            } else if (type === 'void_wraith') {
-              c.color.lerp(new THREE.Color(0x3b0764), 0.55)
-              c.emissive?.setHex(0x6b21a8)
-              if (c.emissiveIntensity != null) c.emissiveIntensity = 0.24
-              c.transparent = true
-              c.opacity = 0.84
-            } else c.color.setHex(0x94a3b8)
-          }
-          return c
-        })
-        mesh.material = wasArray ? mapped : mapped[0]
-      })
+    } else if (def.flying) {
+      model.position.y = 0.85
     }
 
     g.add(model)
     const mixer = new THREE.AnimationMixer(model)
-    const actions =
-      type === 'wyvern'
-        ? assets.bindClipAnims(mixer, packed.animations, WYVERN_ANIM_ALIASES)
+    const isDragonRig = def.fallbackModelKey === 'wyvern' && packed.isFallback !== false
+    const actions = isDragonRig
+      ? assets.bindClipAnims(mixer, packed.animations, WYVERN_ANIM_ALIASES)
+      : packed.animMap && !packed.isFallback
+        ? assets.bindClipAnims(mixer, packed.animations, {
+            idle: packed.animMap.idle ? [packed.animMap.idle] : ['Idle'],
+            walk: packed.animMap.walk ? [packed.animMap.walk] : ['Walk'],
+            sprint: packed.animMap.sprint ? [packed.animMap.sprint] : ['Run'],
+            melee: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+            melee_axe: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+            shoot_magic: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+            hit: packed.animMap.hit ? [packed.animMap.hit] : ['Hit'],
+            death: packed.animMap.death ? [packed.animMap.death] : ['Death'],
+          })
         : assets.bindSharedAnims(mixer, model)
     const anim = makeAnimController(mixer, actions)
     g.userData.mixer = mixer
     g.userData.anim = anim
     anim.play('idle', { force: true })
 
-    if (type !== 'wyvern') {
+    if (!isDragonRig && packed.isFallback !== false) {
       const rHand = model.getObjectByName('handslot.r') || model.getObjectByName('handslotr')
       const lHand = model.getObjectByName('handslot.l') || model.getObjectByName('handslotl')
-      if (type === 'chieftain' && rHand) {
-        const w = assets.cloneWeaponModel('axe')
+      if (def.weaponKey && rHand) {
+        const w = assets.cloneWeaponModel(def.weaponKey)
         if (w) {
           w.rotation.set(Math.PI / 2, 0, 0)
           rHand.add(w)
         }
-        if (lHand) {
-          const sh = assets.cloneWeaponModel('shield')
-          if (sh) {
-            sh.rotation.set(0, Math.PI / 2, 0)
-            lHand.add(sh)
-          }
-        }
-      } else if (type === 'moss_golem' && rHand) {
-        const st = assets.cloneWeaponModel('staff')
-        if (st) {
-          st.rotation.set(Math.PI / 2, 0, 0)
-          rHand.add(st)
-        }
-      } else if ((type === 'goblin' || type === 'stone_golem') && rHand) {
-        const bl = assets.cloneWeaponModel('blade')
-        if (bl) {
-          bl.rotation.set(Math.PI / 2, 0, 0)
-          rHand.add(bl)
+      }
+      if (def.shield && lHand) {
+        const sh = assets.cloneWeaponModel('shield')
+        if (sh) {
+          sh.rotation.set(0, Math.PI / 2, 0)
+          lHand.add(sh)
         }
       }
     }
   }
 
   if (type !== 'wyvern') {
-    const isMiniBoss = type === 'warlord' || type === 'colossus'
-    const isBruiser = type === 'chieftain' || type === 'stone_golem'
+    const isMiniBoss = def.role === 'boss'
+    const isBruiser = def.role === 'bruiser'
 
     // Dynamically measure scaled 3D model height so HP bar NEVER clips inside big monsters
     let topY = isMiniBoss ? 4.6 : isBruiser ? 3.2 : type === 'void_wraith' ? 3.6 : 2.3

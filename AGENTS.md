@@ -14,8 +14,8 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 | Layer | Choice |
 |-------|--------|
 | App | Next.js (App Router) + React + TypeScript + Tailwind CSS |
-| 3D & World | Three.js (`src/game/engine/GameEngine.ts`, `src/game/rendering/world/`, `PropInstancer`, `TerrainShader`, `Heightmap`, `SpatialHashGrid`) |
-| Game Systems | `src/game/combat/` (`DamageFormula`, `SkillSystem`, `StatusSystem`), `src/game/economy/` (`AffixGenerator`, `EnhancementSystem`, `BountySystem`), `src/game/adapters/` |
+| 3D & World | Three.js (`src/game/engine/GameEngine.ts`, `src/game/rendering/world/`, `PropInstancer`, `TerrainShader`, `BiomeField`, `Heightmap`, `ChunkManager`, `SpatialHashGrid`) |
+| Game Systems | `src/game/ai/` (`AiController`, `BossController`, `EnemyRegistry`), `src/game/combat/` (`DamageFormula`, `SkillSystem`, `StatusSystem`), `src/game/economy/` (`AffixGenerator`, `EnhancementSystem`, `BountySystem`), `src/game/adapters/` |
 | Game UI | Modular React HUD & modals (`src/components/game/`) — **Stud UI theme** |
 | Wallet | wagmi + viem (injected + WalletConnect) |
 | Contracts | Live on KUB Mainnet `96` (`VerdantRelicNFT`, `VerdantMarketplace`, compiled with `evmVersion: "istanbul"`) |
