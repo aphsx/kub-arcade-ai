@@ -244,10 +244,12 @@ export function startWyvernWingGust(e: EnemyEntity, ctx: BossControllerContext):
 }
 
 /**
- * Checks and triggers multi-phase boss transitions (Elder Wyvern 65% & 30% HP).
+ * Checks and triggers multi-phase boss transitions across all 7 Frontier Bosses.
  */
 export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerContext): void {
-  if (e.type === 'wyvern' && e.phase === 1 && e.hp <= e.maxHp * 0.65) {
+  const hpPct = e.hp / Math.max(1, e.maxHp)
+
+  if (e.type === 'wyvern' && e.phase === 1 && hpPct <= 0.65) {
     e.phase = 2
     e.specialCd = Math.min(e.specialCd, 1.2)
     ctx.playAudio('boss')
@@ -255,13 +257,10 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     ctx.spawnPillar(e.x, e.z, 0xf97316, 4.2, 1.1)
     ctx.spawnExplosion(e.x, e.z, 0xf97316, 8.5, 0.65, 2.0)
     ctx.spawnParticles(e.x, 3.0, e.z, 0xf97316, 26)
-    ctx.spawnEnemy('goblin', e.x - 5, e.z + 3, e.homeX, e.homeZ, true)
-    ctx.spawnEnemy('goblin', e.x + 5, e.z + 3, e.homeX, e.homeZ, true)
-    ctx.pushFeed(
-      '🔥 ELDER WYVERN Phase 2 (65% HP): เรียกลูกสมุน + ฝนดาวตกเพลิง!',
-      'text-amber-300 font-bold',
-    )
-  } else if (e.type === 'wyvern' && e.phase === 2 && e.hp <= e.maxHp * 0.3) {
+    ctx.spawnEnemy('flame_drake', e.x - 5, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.spawnEnemy('flame_drake', e.x + 5, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.pushFeed('ELDER WYVERN Phase 2 (65% HP): เรียก Flame Drake + ฝนดาวตกเพลิง!', 'text-amber-300 font-bold')
+  } else if (e.type === 'wyvern' && e.phase === 2 && hpPct <= 0.3) {
     e.phase = 3
     e.speed *= 1.2
     e.atkInterval = Math.max(0.95, e.atkInterval * 0.8)
@@ -271,10 +270,58 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     ctx.spawnPillar(e.x, e.z, 0xef4444, 5.0, 1.25)
     ctx.spawnExplosion(e.x, e.z, 0xef4444, 10.5, 0.75, 2.2)
     ctx.spawnParticles(e.x, 3.4, e.z, 0xef4444, 34)
-    ctx.pushFeed(
-      '🌋 ELDER WYVERN Phase 3 ENRAGE (30% HP): โจมตีไวสุดขีด + วงไฟรอบสนาม!',
-      'text-rose-300 font-bold',
-    )
+    ctx.pushFeed('ELDER WYVERN Phase 3 ENRAGE (30% HP): โจมตีไวสุดขีด + วงไฟรอบสนาม!', 'text-rose-300 font-bold')
+  } else if (e.type === 'warlord' && e.phase === 1 && hpPct <= 0.55) {
+    e.phase = 2
+    e.speed *= 1.18
+    e.specialCd = 1.0
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.35)
+    ctx.spawnExplosion(e.x, e.z, 0xf59e0b, 6.5, 0.55, 1.6)
+    ctx.spawnEnemy('goblin', e.x - 4, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.spawnEnemy('goblin', e.x + 4, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.pushFeed('GOBLIN WARLORD Phase 2: เป่าแตรศึกเรียกลูกสมุน + กระโดดทุบไวขึ้น!', 'text-amber-300 font-bold')
+  } else if (e.type === 'captain_dreadtide' && e.phase === 1 && hpPct <= 0.5) {
+    e.phase = 2
+    e.atkInterval = Math.max(0.95, e.atkInterval * 0.82)
+    e.specialCd = 1.0
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.38)
+    ctx.spawnExplosion(e.x, e.z, 0x0ea5e9, 7.5, 0.6, 1.8)
+    ctx.pushFeed('CAPTAIN DREADTIDE Phase 2: ระดมยิงปืนใหญ่ + น้ำพุคลื่นยักษ์!', 'text-sky-300 font-bold')
+  } else if (e.type === 'pharaoh_colossus' && e.phase === 1 && hpPct <= 0.55) {
+    e.phase = 2
+    e.specialCd = 1.0
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.42)
+    ctx.spawnPillar(e.x, e.z, 0xfbbf24, 4.5, 1.0)
+    ctx.pushFeed("PHARAOH'S COLOSSUS Phase 2: พายุทรายดูด + เสาหินผุด!", 'text-amber-300 font-bold')
+  } else if (e.type === 'colossus' && e.phase === 1 && hpPct <= 0.5) {
+    e.phase = 2
+    e.speed *= 1.15
+    e.specialCd = 0.9
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.45)
+    ctx.spawnExplosion(e.x, e.z, 0x9333ea, 8.0, 0.65, 2.0)
+    ctx.pushFeed('OBSIDIAN COLOSSUS Phase 2: คลื่นแผ่นดินไหว 3 ชั้น!', 'text-purple-300 font-bold')
+  } else if (e.type === 'frostpeak_sovereign' && e.phase === 1 && hpPct <= 0.55) {
+    e.phase = 2
+    e.specialCd = 1.0
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.42)
+    ctx.spawnExplosion(e.x, e.z, 0x7dd3fc, 8.0, 0.65, 1.8)
+    ctx.spawnEnemy('frostfang_wolf', e.x - 4.5, e.z + 2.5, e.homeX, e.homeZ, true)
+    ctx.spawnEnemy('frostfang_wolf', e.x + 4.5, e.z + 2.5, e.homeX, e.homeZ, true)
+    ctx.pushFeed('FROSTPEAK SOVEREIGN Phase 2: เรียก Frost Wraith + พายุหิมะเยือกแข็ง!', 'text-sky-200 font-bold')
+  } else if (e.type === 'abyssal_stalker' && e.phase === 1 && hpPct <= 0.5) {
+    e.phase = 2
+    e.speed *= 1.22
+    e.atkInterval = Math.max(0.85, e.atkInterval * 0.78)
+    e.specialCd = 0.9
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.48)
+    ctx.spawnPillar(e.x, e.z, 0xa855f7, 4.8, 1.1)
+    ctx.pushFeed('ABYSSAL STALKER Phase 2: วาร์ปเงาสองจังหวะ + ลำแสงสุญญากาศ!', 'text-fuchsia-300 font-bold')
   }
 }
 
@@ -329,9 +376,26 @@ export function tryBossOrSpecialAbility(
       dmg: Math.round(e.dmg * 1.55),
       color: e.type === 'captain_dreadtide' ? 0x0ea5e9 : e.type === 'blighted_knight' ? 0xa855f7 : 0xf59e0b,
       fxColor: e.type === 'captain_dreadtide' ? 0x38bdf8 : 0xf97316,
-      hitLabel: e.type === 'captain_dreadtide' ? '🌊 คลื่นโจรสลัด!' : '🪓 ทุบพื้น!',
+      hitLabel: e.type === 'captain_dreadtide' ? 'คลื่นโจรสลัด!' : 'ทุบพื้น!',
       sourceId: e.id,
     })
+    // Phase 2 Boss Escalation: Captain Dreadtide 4-ring geyser barrage
+    if (e.type === 'captain_dreadtide' && e.phase >= 2) {
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + Math.random() * 0.6
+        ctx.spawnGroundRingAoe({
+          x: ctx.playerPos.x + Math.cos(ang) * 4.2,
+          z: ctx.playerPos.z + Math.sin(ang) * 4.2,
+          r: 3.0,
+          timer: wind + 0.25 + i * 0.16,
+          dmg: Math.round(e.dmg * 1.15),
+          color: 0x38bdf8,
+          fxColor: 0x0ea5e9,
+          hitLabel: 'น้ำพุคลื่นยักษ์!',
+          sourceId: e.id,
+        })
+      }
+    }
     e.aiState = 'windup'
     e.pendingAtk = {
       kind: 'slam',
@@ -370,9 +434,53 @@ export function tryBossOrSpecialAbility(
       color: isFrost ? 0x7dd3fc : isVoid ? 0x9333ea : 0xef4444,
       fxColor: isFrost ? 0xbae6fd : isVoid ? 0xc084fc : 0x94a3b8,
       knockback: 12,
-      hitLabel: isFrost ? '❄️ ทุบน้ำแข็ง!' : isVoid ? '🌀 แรงสั่นสะเทือนออบซิเดียน!' : '💥 แผ่นดินไหว!',
+      hitLabel: isFrost ? 'ทุบน้ำแข็ง!' : isVoid ? 'แรงสั่นสะเทือนออบซิเดียน!' : 'แผ่นดินไหว!',
       sourceId: e.id,
     })
+    // Phase 2 Boss Escalation: Colossus triple seismic rings, Pharaoh rising pillars, Abyssal double-blink slam
+    if (e.type === 'colossus' && e.phase >= 2) {
+      for (let ring = 1; ring <= 2; ring++) {
+        ctx.spawnGroundRingAoe({
+          x: e.x,
+          z: e.z,
+          r: 5.2 + ring * 2.8,
+          timer: wind + ring * 0.45,
+          dmg: Math.round(e.dmg * 1.25),
+          color: 0xa855f7,
+          fxColor: 0xc084fc,
+          knockback: 10,
+          hitLabel: 'คลื่นแผ่นดินไหว!',
+          sourceId: e.id,
+        })
+      }
+    } else if (e.type === 'pharaoh_colossus' && e.phase >= 2) {
+      for (let p = 0; p < 3; p++) {
+        const ang = (p / 3) * Math.PI * 2 + Math.random() * 0.5
+        ctx.spawnGroundRingAoe({
+          x: ctx.playerPos.x + Math.cos(ang) * 3.8,
+          z: ctx.playerPos.z + Math.sin(ang) * 3.8,
+          r: 2.8,
+          timer: wind + 0.2 + p * 0.18,
+          dmg: Math.round(e.dmg * 1.2),
+          color: 0xfbbf24,
+          fxColor: 0xf59e0b,
+          hitLabel: 'เสาหินทะเลทราย!',
+          sourceId: e.id,
+        })
+      }
+    } else if (e.type === 'abyssal_stalker' && e.phase >= 2) {
+      ctx.spawnGroundRingAoe({
+        x: ctx.playerPos.x,
+        z: ctx.playerPos.z,
+        r: 4.2,
+        timer: wind + 0.35,
+        dmg: Math.round(e.dmg * 1.35),
+        color: 0xc084fc,
+        fxColor: 0x9333ea,
+        hitLabel: 'ลำแสงสุญญากาศ!',
+        sourceId: e.id,
+      })
+    }
     e.aiState = 'windup'
     e.pendingAtk = {
       kind: 'slam',
@@ -412,9 +520,25 @@ export function tryBossOrSpecialAbility(
       color: isIce ? 0x7dd3fc : isFire ? 0xf97316 : 0x22d3ee,
       fxColor: isIce ? 0xbae6fd : isFire ? 0xef4444 : 0x22d3ee,
       knockback: 10,
-      hitLabel: isIce ? '❄️ พายุน้ำแข็ง!' : isFire ? '🔥 วงไฟมังกร!' : '🔮 คลื่นรูน!',
+      hitLabel: isIce ? 'พายุน้ำแข็ง!' : isFire ? 'วงไฟมังกร!' : 'คลื่นรูน!',
       sourceId: e.id,
     })
+    if (e.type === 'frostpeak_sovereign' && e.phase >= 2) {
+      for (let i = 0; i < 2; i++) {
+        const ang = Math.random() * Math.PI * 2
+        ctx.spawnGroundRingAoe({
+          x: ctx.playerPos.x + Math.cos(ang) * 4.5,
+          z: ctx.playerPos.z + Math.sin(ang) * 4.5,
+          r: 3.4,
+          timer: wind + 0.3 + i * 0.22,
+          dmg: Math.round(e.dmg * 1.15),
+          color: 0x7dd3fc,
+          fxColor: 0xbae6fd,
+          hitLabel: 'พายุหิมะเยือกแข็ง!',
+          sourceId: e.id,
+        })
+      }
+    }
     e.aiState = 'windup'
     e.pendingAtk = {
       kind: 'slam',

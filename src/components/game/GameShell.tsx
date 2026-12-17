@@ -10,6 +10,7 @@ import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
+import { RiftGateModal } from './modals/RiftGateModal'
 import {
   DEFAULT_GAME_SETTINGS,
   type GameSettings,
@@ -267,6 +268,8 @@ export function GameShell() {
             touchScale={settings.touchScale}
             onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
             onUseHotbarSlot={(slot) => engineRef.current?.useHotbarSlot(slot)}
+            onExtractRiftSafe={() => engineRef.current?.extractRiftSafe()}
+            onPushRiftDeeper={() => engineRef.current?.pushRiftDeeper()}
           />
 
           <SettingsModal
@@ -280,6 +283,16 @@ export function GameShell() {
             onToggleSound={() => engineRef.current?.toggleSound()}
             onChangeZoom={handleChangeZoom}
             onResetZoom={handleResetZoom}
+          />
+
+          <RiftGateModal
+            open={snapshot.activeModal === 'rift'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onEnterRift={(tier, mutators, juiced) =>
+              engineRef.current?.startAbyssalRift(tier, mutators, juiced, false)
+            }
+            onRerollMutatorsCost={() => engineRef.current?.spendRiftRerollGold() ?? false}
           />
 
           <ForgeModal

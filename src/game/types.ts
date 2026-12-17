@@ -147,8 +147,20 @@ export interface ActiveRiftState {
   targetKills: number
   guardianSpawned: boolean
   completed: boolean
+  juiced?: boolean
+  pushedDeeper?: boolean
+  waveTimer?: number
+  meteorTimer?: number
+  arenaX?: number
+  arenaZ?: number
+  arenaRadius?: number
+  portalsSpawned?: boolean
+  unbankedGold?: number
+  unbankedDust?: number
+  unbankedShards?: number
+  unbankedItems?: ItemInstance[]
 }
-export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | 'settings' | null
+export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | 'settings' | 'rift' | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
 export type MarketCurrency = 'KUB' | 'USDT'
@@ -598,6 +610,8 @@ export interface EnemyEntity {
   /** Elite monster modifiers */
   isElite?: boolean
   eliteAffixes?: EliteAffixKind[]
+  eliteAffixCd?: number
+  archetypeCd?: number
   /** Active status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break) */
   statuses?: ActiveStatusEffect[]
   /** Whether spawned by a temporary world event or rift */

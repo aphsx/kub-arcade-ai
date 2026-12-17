@@ -468,37 +468,85 @@ export function createEnemyEntity(
   homeX?: number,
   homeZ?: number,
   isEvent = false,
+  forceElite = false,
 ): EnemyEntity {
   const cfg = ENEMY_CONFIGS[type]
   const mesh = createEnemyMesh(type, assets)
   mesh.position.set(x, getTerrainHeight(x, z), z)
-  scene.add(mesh)
-  const hx = homeX ?? x
-  const hz = homeZ ?? z
-  const maxPoise =
+
+  const canBeElite = cfg.role !== 'boss'
+  const eliteChance = cfg.zoneId >= 6 ? 0.16 : 0.12
+  const isElite = canBeElite && (forceElite || Math.random() < eliteChance)
+  const eliteAffixes: Array<'vampiric' | 'fire_ring' | 'teleporter' | 'frost_aura'> = []
+
+  let hp = cfg.hp
+  let dmg = cfg.dmg
+  let xp = cfg.xp
+  let gold = cfg.gold
+  let maxPoise =
     cfg.role === 'boss'
       ? Math.min(600, 240 + cfg.zoneId * 48)
       : cfg.role === 'bruiser'
         ? Math.min(220, 120 + cfg.zoneId * 12)
         : Math.min(100, 40 + cfg.zoneId * 8)
 
+  if (isElite) {
+    mesh.scale.multiplyScalar(1.25)
+    hp = Math.round(hp * 2.6)
+    dmg = Math.round(dmg * 1.35)
+    xp = Math.round(xp * 3.5)
+    gold = Math.round(gold * 4.0)
+    maxPoise = Math.min(220, Math.round(maxPoise * 1.8))
+
+    const affixPool: Array<'vampiric' | 'fire_ring' | 'teleporter' | 'frost_aura'> = [
+      'vampiric',
+      'fire_ring',
+      'teleporter',
+      'frost_aura',
+    ]
+    const count = cfg.zoneId >= 5 || forceElite ? 2 : 1
+    for (let i = 0; i < count && affixPool.length > 0; i++) {
+      const idx = Math.floor(Math.random() * affixPool.length)
+      eliteAffixes.push(affixPool.splice(idx, 1)[0])
+    }
+
+    // Golden elite ground ring aura
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(cfg.r * 0.95, cfg.r * 1.28, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0xfbbf24,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = 0.08
+    mesh.add(ring)
+  }
+
+  scene.add(mesh)
+  const hx = homeX ?? x
+  const hz = homeZ ?? z
+
   return {
     id: makeUid('mob'),
     type,
     role: cfg.role,
-    name: cfg.name,
+    name: isElite ? `[ELITE] ${cfg.name}` : cfg.name,
     x,
     z,
     homeX: hx,
     homeZ: hz,
-    hp: cfg.hp,
-    maxHp: cfg.hp,
+    hp,
+    maxHp: hp,
     def: cfg.def,
-    dmg: cfg.dmg,
+    dmg,
     speed: cfg.speed,
-    xp: cfg.xp,
-    gold: cfg.gold,
-    r: cfg.r,
+    xp,
+    gold,
+    r: isElite ? cfg.r * 1.15 : cfg.r,
     range: cfg.range,
     preferredRange: cfg.preferredRange,
     vision: cfg.vision,
@@ -523,8 +571,10 @@ export function createEnemyEntity(
     kbX: 0,
     kbZ: 0,
     phase: 1,
-    isElite: false,
-    eliteAffixes: [],
+    isElite,
+    eliteAffixes,
+    eliteAffixCd: isElite ? 3.5 + Math.random() * 2.5 : 0,
+    archetypeCd: 2.5 + Math.random() * 2.0,
     statuses: [],
     isEvent,
     isRift: false,

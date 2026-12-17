@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { resolveCollisions } from '@/game/engine/collision'
 import type { AnimController, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
@@ -72,6 +73,8 @@ export function updateEnemiesAi(
     // Tick cooldowns
     if (e.atkCd > 0) e.atkCd = Math.max(0, e.atkCd - dt)
     if (e.specialCd > 0) e.specialCd = Math.max(0, e.specialCd - dt)
+    if ((e.eliteAffixCd ?? 0) > 0) e.eliteAffixCd = Math.max(0, (e.eliteAffixCd ?? 0) - dt)
+    if ((e.archetypeCd ?? 0) > 0) e.archetypeCd = Math.max(0, (e.archetypeCd ?? 0) - dt)
 
     // Apply & decay knockback velocity
     if (Math.abs(e.kbX) > 0.05 || Math.abs(e.kbZ) > 0.05) {
@@ -263,9 +266,17 @@ export function updateEnemiesAi(
 
           if (inReach && inArc && !inSafe) {
             if (ctx.playerInvuln > 0) {
-              ctx.triggerPerfectDodge('⚡ หลบได้!')
+              ctx.triggerPerfectDodge('หลบได้!')
             } else {
               ctx.damagePlayer(pa.dmg)
+              // Elite Vampiric affix: heal 25% of damage dealt
+              if (e.isElite && e.eliteAffixes?.includes('vampiric')) {
+                const siphon = Math.max(8, Math.round(pa.dmg * 0.25))
+                e.hp = Math.min(e.maxHp, e.hp + siphon)
+                const bar = e.mesh.getObjectByName('hpFill')
+                if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+                ctx.spawnParticles(e.x, 1.6, e.z, 0xef4444, 8)
+              }
             }
           }
         } else if (pa.kind === 'ranged') {
@@ -311,20 +322,116 @@ export function updateEnemiesAi(
       }
     }
 
-    // 4) Special Abilities (Boss, Bruisers, Casters)
-    if ((e.aiState === 'chase' || e.aiState === 'attack') && e.specialCd <= 0 && !inSafe) {
-      if (tryBossOrSpecialAbility(e, dx, dz, dist, cdMul, eAnim, ctx)) {
+    // 4) Special Abilities (Boss, Bruisers, Casters, Elite Affixes & 16 AI Archetypes)
+    if ((e.aiState === 'chase' || e.aiState === 'attack') && !inSafe) {
+      // Elite Affix execution (fire_ring, teleporter, frost_aura)
+      if (e.isElite && e.eliteAffixes && e.eliteAffixes.length > 0 && (e.eliteAffixCd ?? 0) <= 0 && dist < e.vision) {
+        const affix = e.eliteAffixes[Math.floor(Math.random() * e.eliteAffixes.length)]
+        if (affix === 'fire_ring') {
+          e.eliteAffixCd = 6.0
+          ctx.spawnGroundRingAoe({
+            x: e.x,
+            z: e.z,
+            r: 4.5,
+            timer: 0.95,
+            dmg: Math.round(e.dmg * 1.15),
+            color: 0xf97316,
+            fxColor: 0xef4444,
+            hitLabel: 'วงไฟ Elite!',
+            sourceId: e.id,
+          })
+        } else if (affix === 'teleporter' && dist > 3.5) {
+          e.eliteAffixCd = 7.0
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          ctx.spawnParticles(e.x, 1.2, e.z, 0xa855f7, 10)
+          e.x = pPos.x + dirX * 2.4
+          e.z = pPos.z + dirZ * 2.4
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+          ctx.spawnParticles(e.x, 1.2, e.z, 0xc084fc, 12)
+        } else if (affix === 'frost_aura' && dist <= 7.0) {
+          e.eliteAffixCd = 6.5
+          ctx.spawnGroundRingAoe({
+            x: e.x,
+            z: e.z,
+            r: 4.2,
+            timer: 0.85,
+            dmg: Math.round(e.dmg * 0.85),
+            color: 0x38bdf8,
+            fxColor: 0x7dd3fc,
+            hitLabel: 'ไอเย็น Elite!',
+            sourceId: e.id,
+          })
+        }
+      }
+
+      // 16 AI Archetype Signature Behaviors
+      const arch = getEnemyDef(e.type).archetype
+      if ((e.archetypeCd ?? 0) <= 0 && e.role !== 'boss') {
+        if (arch === 'charger' && dist >= 4.2 && dist <= 11.5) {
+          e.archetypeCd = 5.2
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          e.mesh.rotation.y = Math.atan2(dirX, dirZ)
+          ctx.spawnGroundRingAoe({
+            x: pPos.x,
+            z: pPos.z,
+            r: 2.4,
+            timer: 0.72,
+            dmg: Math.round(e.dmg * 1.35),
+            color: 0xef4444,
+            fxColor: 0xf97316,
+            knockback: 10,
+            hitLabel: 'พุ่งชน!',
+            sourceId: e.id,
+          })
+          e.x += dirX * Math.min(4.2, dist * 0.55)
+          e.z += dirZ * Math.min(4.2, dist * 0.55)
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+        } else if ((arch === 'ambusher' || arch === 'assassin' || arch === 'teleporter') && dist >= 4.5 && dist <= 12) {
+          e.archetypeCd = 6.2
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          ctx.spawnParticles(e.x, 1.1, e.z, 0x94a3b8, 8)
+          e.x = pPos.x + dirX * 2.1
+          e.z = pPos.z + dirZ * 2.1
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+          ctx.spawnParticles(e.x, 1.1, e.z, 0xc084fc, 8)
+        } else if (arch === 'burrower' && dist >= 4.0 && dist <= 12) {
+          e.archetypeCd = 6.8
+          ctx.spawnParticles(e.x, 0.5, e.z, 0xa16207, 12)
+          e.x = pPos.x + (Math.random() - 0.5) * 2.5
+          e.z = pPos.z + (Math.random() - 0.5) * 2.5
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+          ctx.spawnGroundRingAoe({
+            x: e.x,
+            z: e.z,
+            r: 3.1,
+            timer: 0.75,
+            dmg: Math.round(e.dmg * 1.3),
+            color: 0xd97706,
+            fxColor: 0xa16207,
+            hitLabel: 'โผล่จากใต้ดิน!',
+            sourceId: e.id,
+          })
+        }
+      }
+
+      if (e.specialCd <= 0 && tryBossOrSpecialAbility(e, dx, dz, dist, cdMul, eAnim, ctx)) {
         continue
       }
     }
 
     // 5) Movement & Basic Attack Execution
+    const archMove = getEnemyDef(e.type).archetype
+    const isRangedArchetype =
+      e.role === 'caster' || archMove === 'ranged_kiter' || archMove === 'caster' || archMove === 'flying_caster'
     if (e.aiState === 'chase') {
       moveToward(pPos.x, pPos.z, e.type === 'wyvern' && e.phase >= 2 ? 1.15 : 1.0, true)
     } else if (e.aiState === 'attack') {
       e.mesh.rotation.y = Math.atan2(dx, dz)
 
-      if (e.role === 'caster') {
+      if (isRangedArchetype) {
         if (dist < e.preferredRange - 2.6 && dist > 2.8) {
           const awayX = e.x - (dx / (dist || 1)) * 3
           const awayZ = e.z - (dz / (dist || 1)) * 3

@@ -165,6 +165,8 @@ interface GameHudProps {
   touchScale?: number
   onCastSkill?: (slot: 0 | 1 | 2) => void
   onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
+  onExtractRiftSafe?: () => void
+  onPushRiftDeeper?: () => void
 }
 
 export function GameHud({
@@ -188,6 +190,8 @@ export function GameHud({
   touchScale = 1,
   onCastSkill,
   onUseHotbarSlot,
+  onExtractRiftSafe,
+  onPushRiftDeeper,
 }: GameHudProps) {
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
@@ -702,20 +706,50 @@ export function GameHud({
         )}
 
         {snapshot.activeRift && (
-          <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
-              <Sparkles className="h-3.5 w-3.5" />
-              RIFT T{snapshot.activeRift.tier}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Timer className="h-3.5 w-3.5 text-[#38bdf8]" />
-              {Math.floor(snapshot.activeRift.timeLeft / 60)}:
-              {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <Skull className="h-3.5 w-3.5 text-[#ff8aa1]" />
-              {snapshot.activeRift.kills}/{snapshot.activeRift.targetKills}
-            </span>
+          <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
+            <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
+                <Sparkles className="h-3.5 w-3.5" />
+                RIFT T{snapshot.activeRift.tier}
+                {snapshot.activeRift.pushedDeeper ? ' (2× GREED)' : ''}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Timer className="h-3.5 w-3.5 text-[#38bdf8]" />
+                {Math.floor(snapshot.activeRift.timeLeft / 60)}:
+                {String(Math.floor(snapshot.activeRift.timeLeft % 60)).padStart(2, '0')}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Skull className="h-3.5 w-3.5 text-[#ff8aa1]" />
+                {snapshot.activeRift.guardianSpawned
+                  ? snapshot.activeRift.portalsSpawned
+                    ? 'GUARDIAN SLAIN'
+                    : 'GUARDIAN ACTIVE'
+                  : `${Math.min(100, Math.round((snapshot.activeRift.kills / Math.max(1, snapshot.activeRift.targetKills)) * 100))}%`}
+              </span>
+            </div>
+            {snapshot.activeRift.portalsSpawned && (
+              <div className="rpg-frame px-3 py-2 flex flex-col sm:flex-row items-center gap-2 bg-[#1e1b2e]/95 border-[#c084fc]">
+                <div className="font-mono-code text-[10px] text-[#fde68a] font-bold">
+                  Unbanked: +{snapshot.activeRift.unbankedGold ?? 0} G · +{snapshot.activeRift.unbankedDust ?? 0} Dust · +{snapshot.activeRift.unbankedShards ?? 0} Shards
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onExtractRiftSafe?.()}
+                    className="stud-btn stud-btn-blue px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  >
+                    Blue Portal: Extract Safe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onPushRiftDeeper?.()}
+                    className="stud-btn stud-btn-pink px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  >
+                    Red Portal: Push T{snapshot.activeRift.tier + 1} (2×, 0 Key)
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

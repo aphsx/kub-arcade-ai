@@ -60,7 +60,12 @@ import {
   getSalvageYield,
   resolveEnhancement,
 } from '@/game/economy/EnhancementSystem'
-import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftManager'
+import {
+  createAbyssalRift,
+  getRiftEnemyMultipliers,
+  RIFT_ARENA_CENTER,
+  RIFT_ARENA_RADIUS,
+} from '@/game/world/RiftManager'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
@@ -310,6 +315,9 @@ export class GameEngine {
   private lastBagFullWarnAt = 0
   private mythicHitCounter = 0
   private hpRegenAcc = 0
+  private riftArenaRing: THREE.Mesh | null = null
+  private savedNormalFogColor: number | null = null
+  private savedNormalFogDensity: number | null = null
 
   private readonly playerGroup = new THREE.Group()
   private playerModelRoot: THREE.Object3D | null = null
@@ -685,7 +693,13 @@ export class GameEngine {
       },
       openModal: (m) => this.openModal(m),
       trySummonBoss: () => this.trySummonBoss(),
-      onRiftInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
+      onRiftInteract: () => {
+        if (this.state.level < 10) {
+          this.pushFeed('Abyssal Rift ปลดล็อกที่ Lv.10!', 'text-amber-300 font-bold')
+          return
+        }
+        this.openModal('rift')
+      },
       addChunkObject: (obj, x, z) => this.attachToChunk(obj, x, z),
     }
   }
@@ -1182,51 +1196,185 @@ export class GameEngine {
     )
   }
 
-  public startAbyssalRift(tier = 1): void {
-    if (this.state.level < 10) {
-      this.pushFeed('🔒 Abyssal Rift ปลดล็อกที่ Lv.10!', 'text-amber-300 font-bold')
-      return
+  public spendRiftRerollGold(): boolean {
+    if (this.state.gold < 50) return false
+    this.state.gold -= 50
+    this.audio.play('coin')
+    this.persistWalletProfile()
+    this.emit()
+    return true
+  }
+
+  private clearRiftArenaVisuals(): void {
+    if (this.riftArenaRing) {
+      this.scene.remove(this.riftArenaRing)
+      this.riftArenaRing.geometry.dispose()
+      ;(this.riftArenaRing.material as THREE.Material).dispose()
+      this.riftArenaRing = null
     }
-    if (this.state.activeRift && !this.state.activeRift.completed) {
-      this.pushFeed('⚠️ คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
-      return
+    if (this.savedNormalFogColor !== null && this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(this.savedNormalFogColor)
+      this.scene.fog.density = this.savedNormalFogDensity ?? 0.0045
+      this.savedNormalFogColor = null
+      this.savedNormalFogDensity = null
     }
-    if (this.state.mats.riftKey < 1) {
-      this.pushFeed('🔑 ต้องใช้ 1 Rift Key (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
-      return
+    // Remove any lingering Rift enemies
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (this.enemies[i].isRift) {
+        this.scene.remove(this.enemies[i].mesh)
+        this.enemies.splice(i, 1)
+      }
     }
-    this.state.mats.riftKey -= 1
-    const rift = createAbyssalRift(tier, () => this.adapters.rng.nextFloat())
-    this.state.activeRift = rift
-    const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators)
-    // Teleport to Whispering Ruins / Rift Clearing (height-safe) and spawn scaled Rift pack
-    const riftX = ZONES[3].spawn.x
-    const riftZ = ZONES[3].spawn.z
-    const riftY = getWalkableHeight(riftX, riftZ) + 0.05
-    this.playerGroup.position.set(riftX, riftY, riftZ)
-    resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
-      obstacleGrid: this.obstacleGrid,
-    })
-    this.snapCamFollow()
-    const types: EnemyType[] = ['goblin', 'moss_golem', 'stone_golem', 'void_wraith']
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2
-      const rx = riftX + Math.cos(ang) * 11
-      const rz = riftZ + Math.sin(ang) * 11
-      const t = types[Math.min(types.length - 1, Math.floor((rift.tier - 1) / 3) + (i % 2))]
-      const mob = this.spawnEnemy(t, rx, rz, -98, 56, true)
+  }
+
+  private spawnRiftWave(rift: NonNullable<GameState['activeRift']>, count: number): void {
+    const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
+    const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
+    const rad = (rift.arenaRadius ?? RIFT_ARENA_RADIUS) - 6
+    const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
+    const tierPools: EnemyType[][] = [
+      ['goblin', 'goblin_archer', 'forest_wolf', 'chieftain'],
+      ['moss_golem', 'jungle_spider', 'dune_scorpion', 'sunscarred_mummy'],
+      ['stone_golem', 'crystal_stalker', 'frostfang_wolf', 'glacial_yeti'],
+      ['void_wraith', 'ash_templar', 'flame_drake', 'blighted_knight'],
+    ]
+    const pool = tierPools[Math.min(tierPools.length - 1, Math.floor((rift.tier - 1) / 3))]
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.55
+      const dist = 10 + Math.random() * Math.max(6, rad - 12)
+      const rx = cx + Math.cos(ang) * dist
+      const rz = cz + Math.sin(ang) * dist
+      const t = pool[Math.floor(Math.random() * pool.length)]
+      const mob = this.spawnEnemy(t, rx, rz, cx, cz, true, Math.random() < 0.25)
       mob.isRift = true
+      mob.vision = 48
+      mob.leash = 52
       mob.maxHp = Math.round(mob.maxHp * mults.hpMult)
       mob.hp = mob.maxHp
       mob.def = Math.round(mob.def * mults.defMult)
       mob.dmg = Math.round(mob.dmg * mults.dmgMult)
     }
+  }
+
+  public startAbyssalRift(
+    tier = 1,
+    mutators?: string[],
+    juiced = false,
+    pushedDeeper = false,
+    carryUnbanked?: { gold: number; dust: number; shards: number; items: ItemInstance[] },
+  ): void {
+    if (this.state.level < 10) {
+      this.pushFeed('Abyssal Rift ปลดล็อกที่ Lv.10!', 'text-amber-300 font-bold')
+      return
+    }
+    if (!pushedDeeper && this.state.activeRift && !this.state.activeRift.completed) {
+      this.pushFeed('คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
+      return
+    }
+    if (!pushedDeeper) {
+      if (this.state.mats.riftKey < 1) {
+        this.pushFeed('ต้องใช้ 1 Rift Key (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
+        return
+      }
+      if (juiced && (this.state.gold < 120 || this.state.mats.rune < 1)) {
+        this.pushFeed('ต้องใช้ 120 Gold + 1 Runestone สำหรับ Juice Rift', 'text-rose-300')
+        return
+      }
+      this.state.mats.riftKey -= 1
+      if (juiced) {
+        this.state.gold -= 120
+        this.state.mats.rune -= 1
+      }
+    }
+
+    this.clearRiftArenaVisuals()
+    const rift = createAbyssalRift(tier, () => this.adapters.rng.nextFloat(), {
+      mutators,
+      juiced,
+      pushedDeeper,
+    })
+    if (carryUnbanked) {
+      rift.unbankedGold = carryUnbanked.gold
+      rift.unbankedDust = carryUnbanked.dust
+      rift.unbankedShards = carryUnbanked.shards
+      rift.unbankedItems = carryUnbanked.items
+    }
+    this.state.activeRift = rift
+
+    // Isolated Void Arena + distinct violet-crimson FogExp2 override
+    const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
+    const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
+    const rad = rift.arenaRadius ?? RIFT_ARENA_RADIUS
+    const arenaY = getWalkableHeight(cx, cz) + 0.08
+    if (this.scene.fog instanceof THREE.FogExp2 && this.savedNormalFogColor === null) {
+      this.savedNormalFogColor = this.scene.fog.color.getHex()
+      this.savedNormalFogDensity = this.scene.fog.density
+      this.scene.fog.color.setHex(0x1f0a2e)
+      this.scene.fog.density = 0.011
+    }
+    const ringGeo = new THREE.RingGeometry(rad - 0.8, rad + 0.4, 48)
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xa855f7,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    this.riftArenaRing = new THREE.Mesh(ringGeo, ringMat)
+    this.riftArenaRing.rotation.x = -Math.PI / 2
+    this.riftArenaRing.position.set(cx, arenaY + 0.25, cz)
+    this.scene.add(this.riftArenaRing)
+
+    this.playerGroup.position.set(cx, arenaY, cz)
+    this.snapCamFollow()
+    this.spawnRiftWave(rift, 6)
+    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx, arenaY + 0.5, cz), 0xa855f7)
     this.audio.play('boss')
     this.pushFeed(
-      `🌀 เปิด Abyssal Rift Tier ${rift.tier}! Mutators: ${rift.mutators.join(', ')}`,
+      `${pushedDeeper ? 'PUSH DEEPER 2×! ' : ''}เปิด Abyssal Rift Tier ${rift.tier}! Mutators: ${rift.mutators.join(', ')}`,
       'text-purple-300 font-bold',
     )
+    this.persistWalletProfile()
     this.emit()
+  }
+
+  public extractRiftSafe(): void {
+    const rift = this.state.activeRift
+    if (!rift || !rift.portalsSpawned) return
+    const g = rift.unbankedGold ?? 0
+    const d = rift.unbankedDust ?? 0
+    const s = rift.unbankedShards ?? 0
+    const items = rift.unbankedItems ?? []
+    this.state.gold += g
+    this.state.mats.arcaneDust += d
+    this.state.mats.reforgeShards += s
+    for (const it of items) {
+      applyIconUrlToItem(it)
+      this.addItemToPlayerPack(it)
+    }
+    this.clearRiftArenaVisuals()
+    this.state.activeRift = null
+    this.playerGroup.position.set(HUB_SPAWN.x, getWalkableHeight(HUB_SPAWN.x, HUB_SPAWN.z), HUB_SPAWN.z)
+    this.snapCamFollow()
+    this.audio.play('levelup')
+    this.pushFeed(
+      `Extract Rift สำเร็จ! รับ +${g} G, +${d} Dust, +${s} Shards${items.length ? ` และไอเทม ${items.length} ชิ้น` : ''}`,
+      'text-emerald-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public pushRiftDeeper(): void {
+    const rift = this.state.activeRift
+    if (!rift || !rift.portalsSpawned) return
+    const carry = {
+      gold: rift.unbankedGold ?? 0,
+      dust: rift.unbankedDust ?? 0,
+      shards: rift.unbankedShards ?? 0,
+      items: rift.unbankedItems ?? [],
+    }
+    this.startAbyssalRift(rift.tier + 1, undefined, rift.juiced, true, carry)
   }
 
   public castSkill(slot: 0 | 1 | 2): void {
@@ -1675,8 +1823,9 @@ export class GameEngine {
     homeX?: number,
     homeZ?: number,
     isEvent = false,
+    forceElite = false,
   ): EnemyEntity {
-    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ, isEvent)
+    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ, isEvent, forceElite)
     this.enemies.push(e)
     if (type === 'wyvern') this.state.bossActive = e
     return e
@@ -5137,23 +5286,83 @@ export class GameEngine {
       this.state.defeatedBosses.push(e.type)
     }
     if (e.isRift && this.state.activeRift && !this.state.activeRift.completed) {
-      this.state.activeRift.kills += 1
-      if (
-        !this.state.activeRift.guardianSpawned &&
-        this.state.activeRift.kills >= this.state.activeRift.targetKills
-      ) {
-        this.state.activeRift.guardianSpawned = true
-        const guardian = this.spawnEnemy('colossus', e.x + 3, e.z + 3, e.homeX, e.homeZ, true)
-        guardian.isRift = true
-        guardian.name = `RIFT GUARDIAN (T${this.state.activeRift.tier})`
-        this.pushFeed(`🌀 RIFT GUARDIAN ปรากฏตัวแล้ว! ปราบเพื่อปิด Abyssal Rift Tier ${this.state.activeRift.tier}`, 'text-purple-300 font-bold')
-      } else if (this.state.activeRift.guardianSpawned && e.role === 'boss') {
-        const rift = this.state.activeRift
+      const rift = this.state.activeRift
+      // Volatile Dead mutator: mobs explode on death after 0.9s red telegraph ring
+      if (rift.mutators.some((m) => m.includes('Volatile Dead'))) {
+        this.spawnGroundRingAoe({
+          x: e.x,
+          z: e.z,
+          r: 3.4,
+          timer: 0.9,
+          dmg: Math.round(e.dmg * 1.1),
+          color: 0xef4444,
+          fxColor: 0xf97316,
+          hitLabel: 'Volatile Dead!',
+          sourceId: e.id,
+        })
+      }
+      if (!rift.guardianSpawned) {
+        rift.kills += e.isElite ? 2 : 1
+        if (rift.kills >= rift.targetKills) {
+          rift.guardianSpawned = true
+          // Clear remaining Rift trash before Guardian arrives
+          for (let i = this.enemies.length - 1; i >= 0; i--) {
+            if (this.enemies[i].isRift && this.enemies[i].id !== e.id) {
+              this.scene.remove(this.enemies[i].mesh)
+              this.enemies.splice(i, 1)
+            }
+          }
+          const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
+          const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
+          const guardianTypes: EnemyType[] = ['colossus', 'frostpeak_sovereign', 'abyssal_stalker']
+          const gType = guardianTypes[(rift.tier - 1) % guardianTypes.length]
+          const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
+          const guardian = this.spawnEnemy(gType, cx, cz - 8, cx, cz, true)
+          guardian.isRift = true
+          guardian.maxHp = Math.round(guardian.maxHp * mults.hpMult * 0.9)
+          guardian.hp = guardian.maxHp
+          guardian.dmg = Math.round(guardian.dmg * mults.dmgMult)
+          guardian.name = `RIFT GUARDIAN (T${rift.tier})`
+          this.state.bossActive = guardian
+          this.triggerCamShake(0.45)
+          this.audio.play('boss')
+          this.pushFeed(
+            `RIFT GUARDIAN ปรากฏตัวแล้ว! ปราบเพื่อรับน้ำพุไอเทม Abyssal Rift Tier ${rift.tier}`,
+            'text-purple-300 font-bold',
+          )
+        }
+      } else if (rift.guardianSpawned && e.role === 'boss') {
         rift.completed = true
+        rift.portalsSpawned = true
         const clearSec = Math.round(rift.maxTime - rift.timeLeft)
+        const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
         this.state.riftBestTier = Math.max(this.state.riftBestTier, rift.tier)
-        this.state.mats.arcaneDust += 10 + rift.tier * 3
-        this.state.mats.reforgeShards += 2 + Math.floor(rift.tier / 2)
+        const bonusGold = Math.round((180 + rift.tier * 65) * mults.goldMult)
+        const bonusDust = Math.round((12 + rift.tier * 4) * mults.dustMult)
+        const bonusShards = Math.round((2 + Math.floor(rift.tier / 2)) * mults.dustMult)
+        const bonusXp = Math.round((450 + rift.tier * 140) * (rift.pushedDeeper ? 1.5 : 1))
+        this.gainXp(bonusXp)
+        rift.unbankedGold = (rift.unbankedGold ?? 0) + bonusGold
+        rift.unbankedDust = (rift.unbankedDust ?? 0) + bonusDust
+        rift.unbankedShards = (rift.unbankedShards ?? 0) + bonusShards
+        // Rift-exclusive drop roll: Dragonward Scroll or Rift Soul Card
+        if (Math.random() < (rift.juiced ? 0.55 : 0.35)) {
+          this.state.mats.dragonwardScroll = (this.state.mats.dragonwardScroll ?? 0) + 1
+          this.pushFeed('Rift Exclusive! รับ Dragonward Scroll +1', 'text-amber-300 font-bold')
+        }
+        const riftGearPool = ['wpn_sunforged_blade', 'wpn_dragon_bow', 'wpn_void_fang', 'wpn_inferno_cleaver', 'wpn_celestial_staff', 'body_dragonscale', 'head_wyvern_crest']
+        const pick = riftGearPool[Math.floor(Math.random() * riftGearPool.length)]
+        const dropItem = this.rollFarmedItem(pick, Math.min(4, 2 + Math.floor(rift.tier / 3)))
+        if (dropItem) {
+          rift.unbankedItems = [...(rift.unbankedItems ?? []), dropItem]
+        }
+        // Spawn Blue & Red portal swirls at arena center
+        const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
+        const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
+        const ay = getWalkableHeight(cx, cz) + 0.5
+        this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx - 4, ay, cz), 0x38bdf8)
+        this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx + 4, ay, cz), 0xef4444)
+        this.audio.play('levelup')
         if (this.state.walletAddress) {
           void this.adapters.leaderboard.submitRiftClear({
             walletAddress: this.state.walletAddress,
@@ -5165,10 +5374,9 @@ export class GameEngine {
           })
         }
         this.pushFeed(
-          `🏆 เคลียร์ Abyssal Rift Tier ${rift.tier} ใน ${clearSec}s! รับ +${10 + rift.tier * 3} Dust & Reforge Shards`,
+          `เคลียร์ Rift T${rift.tier} ใน ${clearSec}s! เลือก Blue Portal (เก็บของปลอดภัย) หรือ Red Portal (Push Deeper T${rift.tier + 1} 2×)!`,
           'text-amber-300 font-bold',
         )
-        this.state.activeRift = null
       }
     }
   }
@@ -5538,6 +5746,17 @@ export class GameEngine {
 
     if (this.state.hp <= 0) {
       this.state.dying = true
+      if (this.state.activeRift) {
+        const lostLoot = this.state.activeRift.pushedDeeper
+        this.clearRiftArenaVisuals()
+        this.state.activeRift = null
+        this.pushFeed(
+          lostLoot
+            ? 'พ่ายแพ้ขณะ Push Deeper! สูญเสียของรางวัลที่ยังไม่ได้ Extract ใน Rift ทั้งหมด'
+            : 'พ่ายแพ้ใน Abyssal Rift — กลับสู่ Sunhaven Citadel',
+          'text-rose-400 font-bold',
+        )
+      }
       const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
       // Death Penalty: Zones 1-4 (-5% current-level XP, -10% durability, reset streak & food)
       const xpLost = Math.floor(this.state.xp * 0.05)
@@ -5991,11 +6210,50 @@ export class GameEngine {
         }
       }
       if (this.state.activeRift && !this.state.activeRift.completed) {
-        this.state.activeRift.timeLeft = Math.max(0, this.state.activeRift.timeLeft - dt)
-        if (this.state.activeRift.timeLeft === 0) {
-          this.pushFeed('⏳ หมดเวลา Abyssal Rift! วาร์ปกลับ Sunhaven Citadel', 'text-rose-300 font-bold')
+        const rift = this.state.activeRift
+        rift.timeLeft = Math.max(0, rift.timeLeft - dt)
+        // Enforce isolated Void Arena boundary (cannot walk out)
+        const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
+        const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
+        const maxR = (rift.arenaRadius ?? RIFT_ARENA_RADIUS) - 1.5
+        const rdx = this.playerGroup.position.x - cx
+        const rdz = this.playerGroup.position.z - cz
+        const rDist = Math.hypot(rdx, rdz)
+        if (rDist > maxR && rDist > 0.01) {
+          this.playerGroup.position.x = cx + (rdx / rDist) * maxR
+          this.playerGroup.position.z = cz + (rdz / rDist) * maxR
+        }
+        // Continuous Wave Spawner (never soft-locks!)
+        if (!rift.guardianSpawned) {
+          rift.waveTimer = Math.max(0, (rift.waveTimer ?? 2.0) - dt)
+          const aliveRiftMobs = this.enemies.filter((e) => !e.dead && e.isRift).length
+          if (rift.waveTimer <= 0 && aliveRiftMobs < 5) {
+            this.spawnRiftWave(rift, 5)
+            rift.waveTimer = 3.5
+          }
+        }
+        // Meteor Hazard mutator: periodic meteor telegraph every 10s
+        if (rift.mutators.some((m) => m.includes('Meteor Hazard'))) {
+          rift.meteorTimer = Math.max(0, (rift.meteorTimer ?? 10.0) - dt)
+          if (rift.meteorTimer <= 0) {
+            rift.meteorTimer = 10.0
+            this.spawnGroundRingAoe({
+              x: this.playerGroup.position.x,
+              z: this.playerGroup.position.z,
+              r: 3.6,
+              timer: 1.15,
+              dmg: Math.round(90 + rift.tier * 22),
+              color: 0xf97316,
+              fxColor: 0xef4444,
+              hitLabel: 'Meteor Hazard!',
+            })
+          }
+        }
+        if (rift.timeLeft === 0) {
+          this.pushFeed('หมดเวลา Abyssal Rift! วาร์ปกลับ Sunhaven Citadel', 'text-rose-300 font-bold')
+          this.clearRiftArenaVisuals()
           this.state.activeRift = null
-          this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+          this.playerGroup.position.set(HUB_SPAWN.x, getWalkableHeight(HUB_SPAWN.x, HUB_SPAWN.z), HUB_SPAWN.z)
           this.snapCamFollow()
           this.emit()
         }
