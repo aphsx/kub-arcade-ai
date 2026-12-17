@@ -421,21 +421,6 @@ function buildGoblinCamp(
   const rz = -Math.sin(back)
   const baseY = getTerrainHeight(cx, cz)
 
-  // Trodden-earth camp clearing ground patch so camps sit naturally in the world
-  const dirtPatch = new THREE.Mesh(
-    new THREE.CircleGeometry(opts.largeTent ? 9.5 : 7.8, 18),
-    new THREE.MeshStandardMaterial({
-      color: 0x5c4a38,
-      roughness: 0.96,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
-  )
-  dirtPatch.rotation.x = -Math.PI / 2
-  dirtPatch.position.set(cx, baseY + 0.06, cz)
-  dirtPatch.receiveShadow = true
-  ctx.scene.add(dirtPatch)
-
   // Main Tent behind fire (hero-proportioned scale 4.2-4.8 instead of dollhouse 2.5)
   const tx = cx + fx * 5.2
   const tz = cz + fz * 5.2
