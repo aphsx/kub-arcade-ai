@@ -1,4 +1,32 @@
-import type { ClassId, ResourceType } from '@/game/types'
+import type { ClassId, MasteryPerkKey, ResourceType } from '@/game/types'
+
+export function getSkillUnlockLevel(slot: 0 | 1 | 2): number {
+  if (slot === 0) return 1
+  if (slot === 1) return 5
+  return 10
+}
+
+export function getSkillRankInfo(level: number): {
+  rank: 1 | 2 | 3
+  dmgMult: number
+  cdMult: number
+  poiseMult: number
+} {
+  if (level >= 35) return { rank: 3, dmgMult: 1.3, cdMult: 0.82, poiseMult: 1.35 }
+  if (level >= 20) return { rank: 2, dmgMult: 1.15, cdMult: 0.9, poiseMult: 1.15 }
+  return { rank: 1, dmgMult: 1.0, cdMult: 1.0, poiseMult: 1.0 }
+}
+
+export const MASTERY_PERK_OPTIONS: Array<{
+  key: MasteryPerkKey
+  label: string
+  desc: string
+}> = [
+  { key: 'bossDmg', label: 'Boss Slayer', desc: '+3% Boss DMG per rank' },
+  { key: 'critDmg', label: 'Lethal Precision', desc: '+3% Crit DMG per rank' },
+  { key: 'poiseBreak', label: 'Stagger Breaker', desc: '+5% Poise DMG per rank' },
+  { key: 'goldFind', label: 'Gilded Fortune', desc: '+3% Gold Find per rank' },
+]
 
 export interface SkillSpec {
   slot: 0 | 1 | 2

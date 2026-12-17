@@ -1,10 +1,11 @@
 'use client'
 
-import { Backpack } from 'lucide-react'
+import { Backpack, RotateCcw, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
 import { CLASSES } from '@/game/data/catalog'
 import {
   CLASS_LABELS,
@@ -25,7 +26,7 @@ import {
   GRID_ROWS,
   TOTAL_CELLS,
 } from '@/game/systems/tetris'
-import type { EquipmentSlotId, GameUISnapshot, ItemInstance, StatKey } from '@/game/types'
+import type { EquipmentSlotId, GameUISnapshot, ItemInstance, MasteryPerkKey, StatKey } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
 
 interface InventoryModalProps {
@@ -47,6 +48,8 @@ interface InventoryModalProps {
   onSalvageItem: (itemUid: string) => void
   onSellItem: (itemUid: string) => void
   onAllocateStat: (key: StatKey) => void
+  onRespecStats?: () => void
+  onChooseMasteryPerk?: (key: MasteryPerkKey) => void
   onOpenMarket: () => void
 }
 
@@ -125,6 +128,8 @@ export function InventoryModal({
   onSalvageItem,
   onSellItem,
   onAllocateStat,
+  onRespecStats,
+  onChooseMasteryPerk,
   onOpenMarket,
 }: InventoryModalProps) {
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null)
@@ -689,6 +694,57 @@ export function InventoryModal({
                 </div>
               ))}
             </div>
+
+            {/* Stat Respec (Zone 0 Sunhaven only) */}
+            {onRespecStats && (
+              <div className="flex items-center justify-between pt-1">
+                <span className="font-mono-code text-[9.5px] text-[#9aa5bd]">
+                  {snapshot.currentZone.id === 0
+                    ? `Respec: ${150 + snapshot.level * 25} G`
+                    : 'Respec ในเมือง Sunhaven'}
+                </span>
+                <button
+                  type="button"
+                  disabled={snapshot.currentZone.id !== 0}
+                  onClick={onRespecStats}
+                  className={`stud-btn px-2 py-0.5 text-[9.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 ${
+                    snapshot.currentZone.id === 0
+                      ? 'stud-btn-orange'
+                      : 'stud-btn-slate opacity-50 cursor-not-allowed'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Respec Stats</span>
+                </button>
+              </div>
+            )}
+
+            {/* Mastery Perks (Lv.50+ every 5 Mastery levels) */}
+            {snapshot.masteryPerkPoints > 0 && onChooseMasteryPerk && (
+              <div className="rpg-slot p-2 space-y-1.5 border-[#ffd624]">
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="font-display font-extrabold text-[#ffd624] stud-text-stroke-sm inline-flex items-center gap-1">
+                    <Sparkles className="h-3 w-3" />
+                    Mastery Perk ({snapshot.masteryPerkPoints} pt)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {MASTERY_PERK_OPTIONS.map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => onChooseMasteryPerk(p.key)}
+                      className="stud-btn stud-btn-gold px-1.5 py-1 text-left"
+                    >
+                      <div className="font-display text-[9.5px] font-extrabold stud-text-stroke-sm">
+                        {p.label} (R{snapshot.masteryPerks[p.key] ?? 0})
+                      </div>
+                      <div className="font-mono-code text-[8.5px] text-white/90">{p.desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

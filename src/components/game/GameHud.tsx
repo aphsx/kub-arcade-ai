@@ -5,14 +5,17 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
+  Droplet,
   EyeOff,
   Flame,
+  FlaskConical,
   Gem,
   Hammer,
   Hexagon,
   Home,
   KeyRound,
   Link2,
+  Lock,
   Map as MapIcon,
   Mountain,
   ScrollText,
@@ -26,6 +29,7 @@ import {
   Swords,
   Timer,
   Trees,
+  Utensils,
   Volume2,
   VolumeX,
   Warehouse,
@@ -35,7 +39,7 @@ import {
 import { type RefObject, useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
-import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import { CLASSES } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { RARITY_STYLE } from '@/game/data/rarity'
@@ -160,6 +164,7 @@ interface GameHudProps {
   touchMode?: boolean
   touchScale?: number
   onCastSkill?: (slot: 0 | 1 | 2) => void
+  onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
 }
 
 export function GameHud({
@@ -182,6 +187,7 @@ export function GameHud({
   touchMode = false,
   touchScale = 1,
   onCastSkill,
+  onUseHotbarSlot,
 }: GameHudProps) {
   const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
@@ -371,6 +377,59 @@ export function GameHud({
             <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
               <Wind className="h-3 w-3 text-[#7dd3fc] drop-shadow-[0_2px_0_#161820]" />
               Road Sprint (+40% SPD · -40% Dash CD)
+            </span>
+          </div>
+        )}
+
+        {/* Food Buff Pill */}
+        {snapshot.foodBuffTime > 0 && snapshot.foodBuffType && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #f97316 0%, #c2410c 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Utensils className="h-3 w-3 text-[#fde047] drop-shadow-[0_2px_0_#161820]" />
+              {snapshot.foodBuffType === 'atk' ? 'Food (+15% ATK)' : 'Food (+20% MaxHP)'}
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              {Math.floor(snapshot.foodBuffTime / 60)}:
+              {String(Math.ceil(snapshot.foodBuffTime % 60)).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+
+        {/* Weapon Oil Buff Pill */}
+        {snapshot.oilBuffTime > 0 && snapshot.oilBuffType && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Droplet className="h-3 w-3 text-[#f0abfc] drop-shadow-[0_2px_0_#161820]" />
+              Oil: {snapshot.oilBuffType.toUpperCase()}
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              {Math.floor(snapshot.oilBuffTime / 60)}:
+              {String(Math.ceil(snapshot.oilBuffTime % 60)).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+
+        {/* Perfect Dodge Buff Pill */}
+        {snapshot.perfectDodgeBuff > 0 && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #eab308 0%, #a16207 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Zap className="h-3 w-3 text-white drop-shadow-[0_2px_0_#161820]" />
+              Perfect Dodge (+22% CRIT · +18% SPD)
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-white stud-text-stroke-sm">
+              {snapshot.perfectDodgeBuff.toFixed(1)}s
             </span>
           </div>
         )}
@@ -697,6 +756,23 @@ export function GameHud({
                 }}
               />
             </div>
+            {/* Boss Poise Bar */}
+            <div className="mt-1 flex items-center gap-1.5">
+              <div className="rpg-bar-track h-1.5 flex-1 p-[1px]">
+                <div
+                  className="h-full rounded-[2px] transition-all duration-100"
+                  style={{
+                    width: `${Math.max(0, (snapshot.bossInfo.poise / Math.max(1, snapshot.bossInfo.maxPoise)) * 100)}%`,
+                    background: snapshot.bossInfo.poiseBroken
+                      ? '#ef4444'
+                      : 'linear-gradient(90deg, #f59e0b 0%, #fde047 100%)',
+                  }}
+                />
+              </div>
+              <span className="font-mono-code text-[8.5px] font-extrabold text-[#ffd624] uppercase shrink-0">
+                {snapshot.bossInfo.poiseBroken ? 'BROKEN +35% DMG' : 'POISE'}
+              </span>
+            </div>
           </div>
         )}
       </div>
@@ -1017,12 +1093,16 @@ export function GameHud({
                 </span>
               </button>
 
-              {/* Class Q / E / R Active Skill Buttons (replaces legacy ATK button in Stud UI style) */}
+              {/* Class Q / E / R Active Skill Buttons (with Lv.5 / Lv.10 unlock gates & Rank badge) */}
               {(() => {
                 const kit = CLASS_KITS[snapshot.classId]
                 const themes = SKILL_THEMES[snapshot.classId]
-                const locked = !snapshot.computedStats.hasWeaponMastery
+                const noMastery = !snapshot.computedStats.hasWeaponMastery
+                const rankInfo = getSkillRankInfo(snapshot.level)
                 return kit.skills.map((sk, idx) => {
+                  const reqLv = getSkillUnlockLevel(sk.slot)
+                  const levelLocked = snapshot.level < reqLv
+                  const locked = noMastery || levelLocked
                   const cd = snapshot.skillCds[sk.slot] || 0
                   const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
                   const onCd = cd > 0.05
@@ -1034,7 +1114,11 @@ export function GameHud({
                       type="button"
                       onClick={() => onCastSkill?.(sk.slot)}
                       disabled={onCd || locked}
-                      title={`${sk.name} [${sk.key} / ${sk.slot + 1}] — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`}
+                      title={
+                        levelLocked
+                          ? `${sk.name} [${sk.key}] — ปลดล็อกที่ Lv.${reqLv}`
+                          : `${sk.name} [${sk.key}] (Rank ${rankInfo.rank}) — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`
+                      }
                       className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
                         locked
                           ? 'opacity-45 grayscale cursor-not-allowed'
@@ -1056,14 +1140,96 @@ export function GameHud({
                         {sk.name.split(' ')[0]}
                       </span>
                       <span className="keycap absolute top-0.5 right-0.5 z-20">{sk.key}</span>
-                      {onCd && (
+                      {levelLocked ? (
+                        <div className="absolute inset-0 z-20 bg-black/55 flex flex-col items-center justify-center">
+                          <Lock className="h-3.5 w-3.5 text-[#ffd624]" />
+                          <span className="font-mono-code text-[8.5px] font-extrabold text-[#ffd624]">
+                            Lv.{reqLv}
+                          </span>
+                        </div>
+                      ) : onCd ? (
                         <div className="absolute inset-0 z-20 flex items-center justify-center font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
                           {cd.toFixed(1)}
                         </div>
-                      )}
+                      ) : rankInfo.rank > 1 ? (
+                        <span className="absolute bottom-0.5 left-0.5 z-20 font-mono-code text-[8px] font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                          R{rankInfo.rank}
+                        </span>
+                      ) : null}
                     </button>
                   )
                 })
+              })()}
+
+              {/* Consumable Quick-Slots [1] Potion, [2] Food, [3] Oil */}
+              {(() => {
+                const potCount = snapshot.gridItems
+                  .filter((it) => it.category === 'consumable' && it.healAmount > 0 && !it.templateId.includes('food'))
+                  .reduce((s, it) => s + (it.qty || 1), 0)
+                const foodCount = snapshot.gridItems
+                  .filter((it) => it.templateId.includes('food'))
+                  .reduce((s, it) => s + (it.qty || 1), 0)
+                const oilCount = snapshot.gridItems
+                  .filter((it) => it.templateId.includes('oil'))
+                  .reduce((s, it) => s + (it.qty || 1), 0)
+                const potCd = snapshot.potionCd || 0
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onUseHotbarSlot?.(1)}
+                      disabled={potCd > 0.05 || potCount === 0}
+                      title="HP Potion [1] (CD 3s)"
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                        potCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                      }`}
+                      style={{ background: 'linear-gradient(180deg, #f43f5e 0%, #9f1239 100%)' }}
+                    >
+                      <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                      <FlaskConical className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                      <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
+                        {potCd > 0.05 ? `${potCd.toFixed(1)}s` : `x${potCount}`}
+                      </span>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">1</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onUseHotbarSlot?.(2)}
+                      disabled={foodCount === 0}
+                      title="Food Buff [2]"
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                        foodCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                      }`}
+                      style={{ background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)' }}
+                    >
+                      <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                      <Utensils className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                      <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
+                        {snapshot.foodBuffTime > 0 ? `${Math.ceil(snapshot.foodBuffTime)}s` : `x${foodCount}`}
+                      </span>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">2</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onUseHotbarSlot?.(3)}
+                      disabled={oilCount === 0}
+                      title="Weapon Oil [3]"
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                        oilCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                      }`}
+                      style={{ background: 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)' }}
+                    >
+                      <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                      <Droplet className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                      <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
+                        {snapshot.oilBuffTime > 0 ? `${Math.ceil(snapshot.oilBuffTime)}s` : `x${oilCount}`}
+                      </span>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">3</span>
+                    </button>
+                  </>
+                )
               })()}
             </>
           )}

@@ -266,6 +266,7 @@ export function GameShell() {
             touchMode={effectiveTouchMode}
             touchScale={settings.touchScale}
             onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
+            onUseHotbarSlot={(slot) => engineRef.current?.useHotbarSlot(slot)}
           />
 
           <SettingsModal
@@ -319,6 +320,8 @@ export function GameShell() {
             onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
+            onRespecStats={() => engineRef.current?.respecStats()}
+            onChooseMasteryPerk={(k) => engineRef.current?.chooseMasteryPerk(k)}
             onOpenMarket={() => engineRef.current?.openModal('market')}
           />
 

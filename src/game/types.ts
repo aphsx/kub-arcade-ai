@@ -76,6 +76,7 @@ export type EnemyType =
   | 'blighted_knight'
   | 'abyssal_stalker'
 export type StatKey = 'str' | 'agi' | 'int' | 'vit' | 'luk'
+export type MasteryPerkKey = 'bossDmg' | 'critDmg' | 'poiseBreak' | 'goldFind'
 export type ResourceType = 'mana' | 'rage' | 'energy'
 export type ArmorSetId = 'ironcrag_sentinel' | 'whispering_arcanist' | 'shadowstalker' | 'dragonforged_sovereign'
 export type StatusEffectKind = 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'
@@ -553,6 +554,15 @@ export interface EnemyEntity {
   atkInterval: number
   /** Resistance to hit-flinch & knockback (0 = flinches easily, 1 = immune) */
   poise: number
+  /** Breakable Poise gauge (regular 40-100, bruiser/elite 120-220, boss 240-600) */
+  maxPoise: number
+  poiseCurrent: number
+  poiseBrokenTimer: number
+  poiseRegenDelay: number
+  /** Accumulated DoT display timers for readable floating status numbers */
+  dotFloatAcc?: number
+  dotBurnAcc?: number
+  dotBleedAcc?: number
   /** Flying enemies ignore river and small ground obstacles */
   flying: boolean
   aiState: EnemyAiState
@@ -595,6 +605,15 @@ export interface ProjectileEntity {
   dmg: number
   radius: number
   color?: number
+  /** Remaining enemy pierces (0 = stops on first hit) */
+  pierceLeft?: number
+  hitEnemyIds?: Set<string>
+  /** Explosive AoE splash radius on impact */
+  splashRadius?: number
+  /** Status applied on hit/splash */
+  inflictStatus?: StatusEffectKind
+  /** Poise damage dealt on hit */
+  poiseDmg?: number
 }
 
 export interface AoeWarning {
@@ -724,6 +743,15 @@ export interface GameState {
   mageCastCount: number
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
+  oilBuffTime?: number
+  oilBuffType?: 'flame' | 'bleed' | 'frost' | null
+  potionCd?: number
+  potionMaxCd?: number
+  rmbHeavyCd?: number
+  rmbHeavyMaxCd?: number
+  comboStep?: 0 | 1 | 2
+  masteryPerks?: Partial<Record<MasteryPerkKey, number>>
+  masteryPerkPoints?: number
   shrineBuffTime: number
   shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
   activeRift: ActiveRiftState | null
@@ -792,6 +820,16 @@ export interface GameUISnapshot {
   shieldHp: number
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
+  oilBuffTime: number
+  oilBuffType: 'flame' | 'bleed' | 'frost' | null
+  potionCd: number
+  potionMaxCd: number
+  rmbHeavyCd: number
+  rmbHeavyMaxCd: number
+  comboStep: 0 | 1 | 2
+  perfectDodgeBuff: number
+  masteryPerks: Partial<Record<MasteryPerkKey, number>>
+  masteryPerkPoints: number
   shrineBuffTime: number
   shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
   activeRift: ActiveRiftState | null
@@ -826,7 +864,14 @@ export interface GameUISnapshot {
   questCounts: QuestCounts
   currentZone: ZoneDefinition
   activeEvent: WorldEventInfo | null
-  bossInfo: { name: string; hp: number; maxHp: number } | null
+  bossInfo: {
+    name: string
+    hp: number
+    maxHp: number
+    poise: number
+    maxPoise: number
+    poiseBroken: boolean
+  } | null
   feed: FeedEntry[]
   revision: number
 }

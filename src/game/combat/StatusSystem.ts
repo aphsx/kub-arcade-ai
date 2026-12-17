@@ -53,22 +53,23 @@ export function tickEnemyStatuses(
   enemy: EnemyEntity,
   dt: number,
   isMoving: boolean,
-): { dotDamage: number; expired: ActiveStatusEffect[] } {
+): { dotDamage: number; burnDamage: number; bleedDamage: number; expired: ActiveStatusEffect[] } {
   if (!enemy.statuses || enemy.statuses.length === 0) {
-    return { dotDamage: 0, expired: [] }
+    return { dotDamage: 0, burnDamage: 0, bleedDamage: 0, expired: [] }
   }
 
-  let dotDamage = 0
+  let burnDamage = 0
+  let bleedDamage = 0
   const expired: ActiveStatusEffect[] = []
 
   for (let i = enemy.statuses.length - 1; i >= 0; i--) {
     const s = enemy.statuses[i]
     s.remaining -= dt
     if (s.kind === 'burn' && s.dps) {
-      dotDamage += s.dps * dt
+      burnDamage += s.dps * dt
     } else if (s.kind === 'bleed' && s.dps) {
       // Bleed ticks 50% faster on moving enemies
-      dotDamage += s.dps * dt * (isMoving ? 1.5 : 1.0)
+      bleedDamage += s.dps * dt * (isMoving ? 1.5 : 1.0)
     }
     if (s.remaining <= 0) {
       expired.push(s)
@@ -76,5 +77,5 @@ export function tickEnemyStatuses(
     }
   }
 
-  return { dotDamage, expired }
+  return { dotDamage: burnDamage + bleedDamage, burnDamage, bleedDamage, expired }
 }

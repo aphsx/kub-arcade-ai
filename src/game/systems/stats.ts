@@ -85,8 +85,8 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     const mult = qualMult * durMult * weaponMasteryMult
     const plus = it.plus || 0
 
-    if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * 5 : 0)) * mult
-    if (it.baseDef) out.def += (it.baseDef + (s !== 'weapon' ? plus * 3 : 0)) * mult
+    if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * 3.5 : 0)) * mult
+    if (it.baseDef) out.def += (it.baseDef + (s !== 'weapon' ? plus * 2.2 : 0)) * mult
     if (it.baseHp) out.hp += it.baseHp * mult
     if (it.baseCrit) {
       const raw = it.baseCrit > 1 ? it.baseCrit / 100 : it.baseCrit
@@ -94,9 +94,15 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     }
     if (it.baseSpd) out.spd += it.baseSpd * durMult
 
-    // +10 Enhancement milestone: +10% Armor Penetration
+    // Crisp Enhancement milestones: +7 Crit, +10 Armor Pen, +12 Socket, +15 Boss DMG
+    if (plus >= 7) {
+      out.crit += 0.04
+    }
     if (plus >= 10) {
       out.armorPenPct += 0.1
+    }
+    if (plus >= 15) {
+      out.bossDmgPct += 0.1
     }
 
     // Procedural Affixes
@@ -215,7 +221,7 @@ export function getEffectiveStats(state: GameState) {
 
 export function getPlayerMaxHp(state: GameState): number {
   const { vit, agg } = getEffectiveStats(state)
-  let base = state.baseMaxHp + (state.level - 1) * 18 + (vit - 1) * 18 + agg.hp
+  let base = state.baseMaxHp + (state.level - 1) * 16 + (vit - 1) * 14 + agg.hp
   base *= 1 + agg.maxHpPct
   if (state.foodBuffTime > 0 && state.foodBuffType === 'hp') base *= 1.2
   return Math.max(60, Math.round(base))
@@ -231,11 +237,13 @@ export function getPlayerAtk(state: GameState): number {
     vit: state.stats.vit ?? 10,
     luk: state.stats.luk,
   })
-  let total = wAtk + statAtk + (state.level - 1) * 1.6
-  let mult = 1 + agg.atkPct
+  const total = wAtk + statAtk + (state.level - 1) * 1.25
+  // Diminishing returns on stacked %ATK past 35%
+  const softAtkPct = agg.atkPct <= 0.35 ? agg.atkPct : 0.35 + (agg.atkPct - 0.35) * 0.5
+  let mult = 1 + softAtkPct
 
-  // Barbarian passive: up to +35% ATK as HP drops
-  if (state.classId === 'barbarian') {
+  // Barbarian passive (unlocked at Lv.5): up to +35% ATK as HP drops
+  if (state.classId === 'barbarian' && state.level >= 5) {
     const missingRatio = Math.max(0, 1 - state.hp / Math.max(1, state.maxHp))
     mult += missingRatio * 0.35
   }
@@ -248,21 +256,24 @@ export function getPlayerAtk(state: GameState): number {
 
 export function getPlayerDef(state: GameState): number {
   const { vit, agg } = getEffectiveStats(state)
-  let total = (state.baseDef || 5) + (vit - 1) * 1.2 + agg.def + Math.floor((state.level - 1) * 0.8)
+  // Keep endgame mitigation in 45-65% band (never invincible vs bosses)
+  const rawTotal = (state.baseDef || 5) + (vit - 1) * 0.85 + agg.def * 0.72 + Math.floor((state.level - 1) * 0.55)
+  const softDef = rawTotal <= 120 ? rawTotal : 120 + (rawTotal - 120) * 0.45
   let mult = 1 + agg.defPct
   if (state.shrineBuffTime > 0 && state.shrineBuffType === 'aegis') mult += 0.3
-  return Math.max(1, Math.round(total * mult))
+  return Math.max(1, Math.round(softDef * mult))
 }
 
 export function getPlayerCrit(state: GameState): number {
   const { luk, agg } = getEffectiveStats(state)
   const base = 0.05
-  return Math.min(0.8, base + agg.crit + (luk - 1) * 0.012)
+  return Math.min(0.75, base + agg.crit + (luk - 1) * 0.01)
 }
 
 export function getPlayerCritDmg(state: GameState): number {
   const { luk, agg } = getEffectiveStats(state)
-  return 1.65 + (luk - 1) * 0.008 + agg.critDmgPct
+  const perkCrit = (state.masteryPerks?.critDmg ?? 0) * 0.03
+  return 1.6 + (luk - 1) * 0.006 + agg.critDmgPct + perkCrit
 }
 
 export function getPlayerSpeed(state: GameState): number {
@@ -290,7 +301,7 @@ export function computePlayerStats(state: GameState): ComputedStats {
   const cdr = Math.min(0.45, agg.cdrPct + (int * 0.22) / (int + 80))
 
   let lifeLeech = agg.lifeLeechPct
-  if (state.classId === 'barbarian') {
+  if (state.classId === 'barbarian' && state.level >= 5) {
     const missingRatio = Math.max(0, 1 - state.hp / Math.max(1, state.maxHp))
     lifeLeech += missingRatio * 0.12
   }
@@ -299,6 +310,8 @@ export function computePlayerStats(state: GameState): ComputedStats {
     agg.magicFindPct +
     (state.masteryLevel || 0) * 0.01 +
     (state.shrineBuffTime > 0 && state.shrineBuffType === 'fortune' ? 0.35 : 0)
+
+  const bossDmg = agg.bossDmgPct + (state.masteryPerks?.bossDmg ?? 0) * 0.03
 
   return {
     atk: getPlayerAtk(state),
@@ -310,7 +323,7 @@ export function computePlayerStats(state: GameState): ComputedStats {
     aps: getPlayerAps(state),
     armorPen: Math.min(0.85, agg.armorPenPct),
     lifeLeech,
-    bossDmg: agg.bossDmgPct,
+    bossDmg,
     magicFind,
     cdr,
     maxResource,
@@ -327,9 +340,9 @@ export function extractItemStats(item: ItemInstance | null | undefined): Extract
   const plus = Number(item.plus) || 0
   const qual = (item.quality ?? 100) / 100
   const baseAtk = Number(item.baseAtk || 0)
-  const atk = Math.round((baseAtk + (baseAtk > 0 ? plus * 5 : 0)) * qual)
+  const atk = Math.round((baseAtk + (baseAtk > 0 ? plus * 3.5 : 0)) * qual)
   const baseDef = Number(item.baseDef || 0)
-  const def = Math.round((baseDef + (baseDef > 0 && baseAtk === 0 ? plus * 3 : 0)) * qual)
+  const def = Math.round((baseDef + (baseDef > 0 && baseAtk === 0 ? plus * 2.2 : 0)) * qual)
   const maxHp = Math.round(Number(item.baseHp || 0) * qual)
   const rawCrit = Number(item.baseCrit || 0)
   const critPct = rawCrit > 0 && rawCrit <= 1 ? Math.round(rawCrit * 100) : Math.round(rawCrit)

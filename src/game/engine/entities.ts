@@ -433,6 +433,26 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     barFill.name = 'hpFill'
     barGroup.add(barFill)
 
+    // Optional gold Poise bar beneath HP bar for Bosses & Bruisers
+    if (isMiniBoss || isBruiser) {
+      const pH = isMiniBoss ? 0.11 : 0.08
+      const pBg = new THREE.Mesh(
+        getSharedHpGeo(`pbg_${tierKey}`, barW, pH),
+        getSharedHpMat(0x161820, 0.92),
+      )
+      pBg.position.set(0, -(barH * 0.5 + pH * 0.5 + 0.04), 0)
+      pBg.renderOrder = 999
+      barGroup.add(pBg)
+
+      const pFillGeo = new THREE.PlaneGeometry(innerW, Math.max(0.04, pH - 0.03))
+      pFillGeo.translate(innerW * 0.5, 0, 0)
+      const pFill = new THREE.Mesh(pFillGeo, getSharedHpMat(0xfbbf24, 0.96))
+      pFill.name = 'poiseFill'
+      pFill.position.set(-innerW * 0.5, -(barH * 0.5 + pH * 0.5 + 0.04), 0.01)
+      pFill.renderOrder = 1000
+      barGroup.add(pFill)
+    }
+
     g.add(barGroup)
   }
 
@@ -455,6 +475,13 @@ export function createEnemyEntity(
   scene.add(mesh)
   const hx = homeX ?? x
   const hz = homeZ ?? z
+  const maxPoise =
+    cfg.role === 'boss'
+      ? Math.min(600, 240 + cfg.zoneId * 48)
+      : cfg.role === 'bruiser'
+        ? Math.min(220, 120 + cfg.zoneId * 12)
+        : Math.min(100, 40 + cfg.zoneId * 8)
+
   return {
     id: makeUid('mob'),
     type,
@@ -480,6 +507,10 @@ export function createEnemyEntity(
     windup: cfg.windup,
     atkInterval: cfg.atkInterval,
     poise: cfg.poise,
+    maxPoise,
+    poiseCurrent: maxPoise,
+    poiseBrokenTimer: 0,
+    poiseRegenDelay: 0,
     flying: cfg.flying,
     aiState: 'patrol',
     patrolTx: x,

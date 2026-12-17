@@ -18,10 +18,11 @@ import {
   calcDamageToEnemy,
   calcDefenseMitigation,
   calcXpNext,
+  getMultishotPerProjectileMul,
   hasClassWeaponMastery,
   MAX_PLAYER_LEVEL,
 } from '@/game/combat/DamageFormula'
-import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import {
   applyStatusToEnemy,
   getEnemyEffectiveDef,
@@ -144,6 +145,7 @@ import type {
   GameUISnapshot,
   ItemInstance,
   MapLayerFlags,
+  MasteryPerkKey,
   MarketCurrency,
   MarketFilter,
   MarketListing,
@@ -224,6 +226,23 @@ export class GameEngine {
   private readonly ambientSeeds: Float32Array
   private hitStopTimer = 0
   private roadSprintActive = false
+  private dashInvulnTimer = 0
+  private hurtInvulnTimer = 0
+  private skillInvulnTimer = 0
+  private comboStep: 0 | 1 | 2 = 0
+  private comboResetTimer = 0
+  private readonly activeSkillZones: Array<{
+    kind: 'holy' | 'arrow_rain'
+    x: number
+    z: number
+    radius: number
+    remaining: number
+    tickAcc: number
+    interval: number
+    forceCrit: boolean
+    rankMul: number
+    poiseMul: number
+  }> = []
   private readonly assets: AssetLibrary
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
@@ -476,6 +495,16 @@ export class GameEngine {
       shieldHp: Math.round(this.state.shieldHp),
       foodBuffTime: this.state.foodBuffTime,
       foodBuffType: this.state.foodBuffType,
+      oilBuffTime: this.state.oilBuffTime ?? 0,
+      oilBuffType: this.state.oilBuffType ?? null,
+      potionCd: this.state.potionCd ?? 0,
+      potionMaxCd: this.state.potionMaxCd ?? 3,
+      rmbHeavyCd: this.state.rmbHeavyCd ?? 0,
+      rmbHeavyMaxCd: this.state.rmbHeavyMaxCd ?? 2.2,
+      comboStep: this.comboStep,
+      perfectDodgeBuff: this.perfectDodgeBuff,
+      masteryPerks: { ...(this.state.masteryPerks ?? {}) },
+      masteryPerkPoints: this.state.masteryPerkPoints ?? 0,
       shrineBuffTime: this.state.shrineBuffTime,
       shrineBuffType: this.state.shrineBuffType,
       activeRift: this.state.activeRift ? { ...this.state.activeRift } : null,
@@ -521,8 +550,11 @@ export class GameEngine {
       bossInfo: this.state.bossActive
         ? {
             name: this.state.bossActive.name,
-            hp: this.state.bossActive.hp,
+            hp: Math.max(0, Math.round(this.state.bossActive.hp)),
             maxHp: this.state.bossActive.maxHp,
+            poise: Math.max(0, Math.round(this.state.bossActive.poiseCurrent)),
+            maxPoise: this.state.bossActive.maxPoise,
+            poiseBroken: this.state.bossActive.poiseBrokenTimer > 0,
           }
         : null,
       feed: this.feed.slice(),
@@ -1117,7 +1149,31 @@ export class GameEngine {
     }
   }
 
+  /** Collision-safe displacement helper used by dashes, lunges, and skill blinks. */
+  private stepMovePlayerWithCollision(dx: number, dz: number): void {
+    const dist = Math.hypot(dx, dz)
+    if (dist < 0.001) return
+    const steps = Math.max(1, Math.ceil(dist / 0.45))
+    const sx = dx / steps
+    const sz = dz / steps
+    for (let i = 0; i < steps; i++) {
+      this.playerGroup.position.x += sx
+      this.playerGroup.position.z += sz
+      resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+        obstacleGrid: this.obstacleGrid,
+      })
+    }
+    this.playerGroup.position.y = getWalkableHeight(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+    )
+  }
+
   public startAbyssalRift(tier = 1): void {
+    if (this.state.level < 10) {
+      this.pushFeed('🔒 Abyssal Rift ปลดล็อกที่ Lv.10!', 'text-amber-300 font-bold')
+      return
+    }
     if (this.state.activeRift && !this.state.activeRift.completed) {
       this.pushFeed('⚠️ คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
       return
@@ -1170,9 +1226,15 @@ export class GameEngine {
     const kit = CLASS_KITS[this.state.classId]
     const spec = kit.skills[slot]
     if (!spec) return
+    const reqLv = getSkillUnlockLevel(slot)
+    if (this.state.level < reqLv) {
+      this.pushFeed(`🔒 สกิล ${spec.key} (${spec.name}) ปลดล็อกที่ Lv.${reqLv}`, 'text-amber-300')
+      return
+    }
     if (this.state.skillCds[slot] > 0) return
 
     const computed = computePlayerStats(this.state)
+    const rankInfo = getSkillRankInfo(this.state.level)
     if (!hasClassWeaponMastery(this.state.classId, this.state.equipment.weapon)) {
       this.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${this.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
       return
@@ -1183,7 +1245,7 @@ export class GameEngine {
     }
 
     this.state.resource = Math.max(0, this.state.resource - spec.cost)
-    const cd = Math.max(1.2, spec.cooldown * (1 - computed.cdr))
+    const cd = Math.max(1.2, spec.cooldown * rankInfo.cdMult * (1 - computed.cdr))
     this.state.skillCds[slot] = cd
     this.state.skillMaxCds[slot] = cd
 
@@ -1199,9 +1261,9 @@ export class GameEngine {
     const dirX = dx / len
     const dirZ = dz / len
 
-    // Mage passive: every 3rd skill is guaranteed 100% Crit
+    // Mage passive (unlocked at Lv.5): every 3rd skill is guaranteed 100% Crit
     let forceCrit = false
-    if (this.state.classId === 'mage') {
+    if (this.state.classId === 'mage' && this.state.level >= 5) {
       this.state.mageCastCount += 1
       if (this.state.mageCastCount >= 3) {
         forceCrit = true
@@ -1211,22 +1273,35 @@ export class GameEngine {
     }
 
     this.audio.play(slot === 2 ? 'boss' : 'crit')
-    this.spawnParticles(px, 1.3, pz, spec.color, slot === 2 ? 24 : 14)
-    this.spawnFloatingText(px, 2.7, pz, `${spec.icon} ${spec.name}!`, 'text-amber-200 font-bold')
+    this.spawnFloatingText(px, 2.7, pz, `${spec.name}!`, 'text-amber-200 font-bold')
 
     const hitInRadius = (
       cx: number,
       cz: number,
       radius: number,
       mul: number,
-      status?: { kind: 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'; dur: number; dps?: number },
+      statuses?: Array<{ kind: 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'; dur: number; dps?: number }>,
+      poiseDmg = 28,
+      overrideCrit?: boolean,
     ) => {
       for (const e of this.enemies) {
         if (e.dead) continue
         if (Math.hypot(e.x - cx, e.z - cz) <= radius + e.r) {
-          this.applyHitToEnemy(e, mul, true, forceCrit)
-          if (status && !e.dead) {
-            applyStatusToEnemy(e, status.kind, status.dur, { dps: status.dps })
+          this.applyHitToEnemy(
+            e,
+            mul * rankInfo.dmgMult,
+            true,
+            overrideCrit ?? forceCrit,
+            poiseDmg * rankInfo.poiseMult,
+          )
+          if (statuses && !e.dead) {
+            for (const st of statuses) {
+              applyStatusToEnemy(e, st.kind, st.dur, { dps: st.dps })
+              this.vfxManager.spawnStatusTick(
+                new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z),
+                st.kind,
+              )
+            }
           }
         }
       }
@@ -1235,64 +1310,120 @@ export class GameEngine {
     const cls = this.state.classId
     if (cls === 'knight') {
       if (slot === 0) {
-        this.playerGroup.position.x += dirX * 3.2
-        this.playerGroup.position.z += dirZ * 3.2
-        this.combatVfx.spawnShockwave(this.playerGroup.position.x, this.playerGroup.position.z, 0x60a5fa, 4.4, 0.36)
-        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 1.75, { kind: 'stun', dur: 1.2 })
-        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 4.2, 0.01, { kind: 'armor_break', dur: 5 })
+        this.stepMovePlayerWithCollision(dirX * 3.2, dirZ * 3.2)
+        const nx = this.playerGroup.position.x
+        const nz = this.playerGroup.position.z
+        this.vfxManager.spawnShockwave(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 4.4, 0x60a5fa, 0.36)
+        hitInRadius(
+          nx,
+          nz,
+          4.2,
+          1.75,
+          [
+            { kind: 'stun', dur: 1.2 },
+            { kind: 'armor_break', dur: 5 },
+          ],
+          52,
+        )
       } else if (slot === 1) {
         this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
         this.state.shieldTime = 4.0
-        this.combatVfx.spawnShockwave(px, pz, 0x38bdf8, 3.0, 0.35)
+        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.0, 0x38bdf8, 0.35)
       } else {
-        this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.28))
-        this.combatVfx.spawnPillar(px, pz, 0xfacc15, 2.2, 0.9)
-        this.combatVfx.spawnShockwave(px, pz, 0xfacc15, 6.8, 0.65)
-        hitInRadius(px, pz, 6.5, 2.8, { kind: 'armor_break', dur: 6 })
+        // Real 6s pulsing holy consecration field (1.0s ticks: +6% MaxHP heal + 0.75x AoE)
+        this.vfxManager.spawnHolyZone(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.5, 6.0)
+        this.activeSkillZones.push({
+          kind: 'holy',
+          x: px,
+          z: pz,
+          radius: 6.5,
+          remaining: 6.0,
+          tickAcc: 1.0,
+          interval: 1.0,
+          forceCrit,
+          rankMul: rankInfo.dmgMult,
+          poiseMul: rankInfo.poiseMult,
+        })
       }
     } else if (cls === 'barbarian') {
       if (slot === 0) {
-        this.combatVfx.spawnShockwave(px, pz, 0xf97316, 5.4, 0.35)
-        this.spawnMeleeSlashArc(5.0, Math.PI * 1.95, 0xf97316)
-        hitInRadius(px, pz, 5.2, 1.85)
+        this.vfxManager.spawnWhirlwindBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.2)
+        hitInRadius(px, pz, 5.2, 1.85, undefined, 34)
       } else if (slot === 1) {
         this.state.warCryTime = 6.0
-        this.combatVfx.spawnShockwave(px, pz, 0xef4444, 6.4, 0.45)
-        hitInRadius(px, pz, 6.0, 0.85, { kind: 'bleed', dur: 4, dps: computed.atk * 0.35 })
+        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4, 0xef4444, 0.45)
+        hitInRadius(px, pz, 6.0, 0.85, [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.35 }], 26)
       } else {
-        this.playerGroup.position.x += dirX * 4.5
-        this.playerGroup.position.z += dirZ * 4.5
+        this.stepMovePlayerWithCollision(dirX * 4.5, dirZ * 4.5)
+        const nx = this.playerGroup.position.x
+        const nz = this.playerGroup.position.z
         this.triggerCamShake(0.42)
-        this.combatVfx.spawnExplosion(this.playerGroup.position.x, this.playerGroup.position.z, 0xdc2626, 5.2, 0.45)
-        hitInRadius(this.playerGroup.position.x, this.playerGroup.position.z, 6.0, 3.2, { kind: 'stun', dur: 1.4 })
+        this.vfxManager.spawnEarthshatter(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 6.0)
+        for (const e of this.enemies) {
+          if (e.dead) continue
+          if (Math.hypot(e.x - nx, e.z - nz) <= 6.0 + e.r) {
+            const massivePoise = e.role === 'boss' ? e.maxPoise * 0.6 : e.maxPoise * 1.1
+            this.applyHitToEnemy(e, 3.2 * rankInfo.dmgMult, true, forceCrit, massivePoise)
+            if (!e.dead) applyStatusToEnemy(e, 'stun', 1.4)
+          }
+        }
       }
     } else if (cls === 'mage') {
       if (slot === 0) {
-        const tx = px + dirX * Math.min(14, len)
-        const tz = pz + dirZ * Math.min(14, len)
-        this.combatVfx.spawnExplosion(tx, tz, 0xf97316, 4.2, 0.4)
-        this.spawnParticles(tx, 1.2, tz, 0xf97316, 18)
-        hitInRadius(tx, tz, 4.5, 2.1, { kind: 'burn', dur: 3, dps: computed.atk * 0.45 })
+        // Traveling Fireball orb (28u/s) that explodes in 3.6u AoE + Burn on impact
+        const orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.38, 10, 10),
+          new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+        )
+        const sx = px + dirX * 1.1
+        const sz = pz + dirZ * 1.1
+        orb.position.set(sx, getWalkableHeight(sx, sz) + 1.3, sz)
+        this.scene.add(orb)
+        this.vfxManager.spawnProjectileTrail(orb, 0xf97316)
+        this.projectiles.push({
+          mesh: orb,
+          vx: dirX * 28,
+          vz: dirZ * 28,
+          life: 0.9,
+          ax: dirX,
+          az: dirZ,
+          owner: 'player',
+          dmg: 2.1 * rankInfo.dmgMult,
+          radius: 0.65,
+          color: 0xf97316,
+          splashRadius: 3.6,
+          inflictStatus: 'burn',
+          poiseDmg: 32 * rankInfo.poiseMult,
+        })
       } else if (slot === 1) {
-        this.combatVfx.spawnShockwave(px, pz, 0x38bdf8, 5.8, 0.48)
-        hitInRadius(px, pz, 5.5, 1.25, { kind: 'freeze', dur: 2.0 })
-        this.playerGroup.position.x -= dirX * 4.5
-        this.playerGroup.position.z -= dirZ * 4.5
+        this.vfxManager.spawnFrostNova(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.5)
+        hitInRadius(px, pz, 5.5, 1.25, [{ kind: 'freeze', dur: 2.0 }], 30)
+        this.stepMovePlayerWithCollision(-dirX * 4.5, -dirZ * 4.5)
       } else {
+        // 6 staggered meteors over 4.2s (0.7s intervals)
         const tx = px + dirX * Math.min(15, len)
         const tz = pz + dirZ * Math.min(15, len)
-        this.triggerCamShake(0.45)
-        this.combatVfx.spawnSkyVolley(tx, tz, 6.5, 0xf97316, 12)
-        this.combatVfx.spawnExplosion(tx, tz, 0xc084fc, 5.5, 0.55)
-        this.spawnParticles(tx, 2.0, tz, 0xc084fc, 28)
-        hitInRadius(tx, tz, 6.8, 3.4, { kind: 'burn', dur: 4, dps: computed.atk * 0.5 })
+        for (let m = 0; m < 6; m++) {
+          const ang = (m / 6) * Math.PI * 2 + Math.random() * 0.6
+          const rad = m === 0 ? 0 : 1.5 + Math.random() * 4.2
+          const mx = tx + Math.cos(ang) * rad
+          const mz = tz + Math.sin(ang) * rad
+          this.scheduleTimeout(() => {
+            if (this.disposed || this.state.dying) return
+            this.triggerCamShake(0.28)
+            this.vfxManager.spawnMeteorImpact(new THREE.Vector3(mx, getWalkableHeight(mx, mz), mz), 4.2)
+            this.audio.play('boss')
+            hitInRadius(mx, mz, 4.2, 0.95, [{ kind: 'burn', dur: 4, dps: computed.atk * 0.45 }], 24)
+          }, m * 700)
+        }
       }
     } else if (cls === 'ranger') {
       if (slot === 0) {
+        // Piercing Volley Fan arrows
         const w = this.state.equipment.weapon || this.state.equipped
         const count = 5 + Math.max(0, (w.multishot || 1) - 1)
         const baseAng = Math.atan2(dirX, dirZ)
-        this.combatVfx.spawnShockwave(px, pz, 0x4ade80, 2.6, 0.25)
+        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 2.6, 0x4ade80, 0.25)
         for (let i = 0; i < count; i++) {
           const ang = baseAng + (i - (count - 1) / 2) * 0.14
           const mesh = new THREE.Mesh(
@@ -1313,39 +1444,79 @@ export class GameEngine {
             ax: Math.sin(ang),
             az: Math.cos(ang),
             owner: 'player',
-            dmg: 1.25,
+            dmg: 1.25 * rankInfo.dmgMult,
             radius: 0.55,
             color: 0x4ade80,
+            pierceLeft: 6,
+            hitEnemyIds: new Set<string>(),
+            poiseDmg: 16 * rankInfo.poiseMult,
           })
         }
       } else if (slot === 1) {
-        this.combatVfx.spawnShockwave(px, pz, 0x2dd4bf, 4.8, 0.45)
-        hitInRadius(px, pz, 4.8, 0.9, { kind: 'slow', dur: 3.5 })
-        this.playerGroup.position.x -= dirX * 5.0
-        this.playerGroup.position.z -= dirZ * 5.0
+        this.vfxManager.spawnCaltropBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
+        hitInRadius(px, pz, 4.8, 0.9, [{ kind: 'slow', dur: 3.5 }], 22)
+        this.stepMovePlayerWithCollision(-dirX * 5.0, -dirZ * 5.0)
       } else {
+        // 4.0s pulsing arrow rain zone (0.5s ticks, guaranteed crit + Armor Break)
         const tx = px + dirX * Math.min(16, len)
         const tz = pz + dirZ * Math.min(16, len)
-        this.combatVfx.spawnSkyVolley(tx, tz, 6.5, 0xfacc15, 18)
-        this.spawnParticles(tx, 2.2, tz, 0xfacc15, 26)
-        hitInRadius(tx, tz, 6.5, 3.1, { kind: 'armor_break', dur: 5 })
+        this.vfxManager.spawnArrowRainZone(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 6.5, 4.0)
+        this.activeSkillZones.push({
+          kind: 'arrow_rain',
+          x: tx,
+          z: tz,
+          radius: 6.5,
+          remaining: 4.0,
+          tickAcc: 0.5,
+          interval: 0.5,
+          forceCrit: true,
+          rankMul: rankInfo.dmgMult,
+          poiseMul: rankInfo.poiseMult,
+        })
       }
     } else if (cls === 'rogue') {
       if (slot === 0) {
+        // 3 rapid timed slashes over 0.36s
         this.state.comboPoints = Math.min(5, this.state.comboPoints + 2)
-        this.combatVfx.spawnXSlash(px + dirX * 1.8, pz + dirZ * 1.8, 0xec4899, 2.6)
-        hitInRadius(px + dirX * 1.6, pz + dirZ * 1.6, 3.6, 1.9, { kind: 'bleed', dur: 4, dps: computed.atk * 0.4 })
+        for (let s = 0; s < 3; s++) {
+          this.scheduleTimeout(() => {
+            if (this.disposed || this.state.dying) return
+            const cx = this.playerGroup.position.x + dirX * 1.6
+            const cz = this.playerGroup.position.z + dirZ * 1.6
+            this.vfxManager.spawnSlashArc(new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 1.15, cz), {
+              style: 'dagger',
+              radius: 3.2,
+              yaw: Math.atan2(dirX, dirZ),
+              flip: s % 2 === 1,
+              color: 0xec4899,
+            })
+            this.audio.play('swing')
+            hitInRadius(cx, cz, 3.6, 0.68, s === 2 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.4 }] : undefined, 16)
+          }, s * 120)
+        }
       } else if (slot === 1) {
         this.state.stealthTime = 2.5
         this.perfectDodgeBuff = Math.max(this.perfectDodgeBuff, 2.5)
-        this.combatVfx.spawnExplosion(px, pz, 0xa855f7, 3.2, 0.4, 0.8)
+        this.vfxManager.spawnSmokeVeil(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.2)
       } else {
+        // 7 rapid timed blink-strikes over 1.05s with skill invulnerability
+        this.skillInvulnTimer = Math.max(this.skillInvulnTimer, 1.1)
         this.state.invuln = Math.max(this.state.invuln, 1.1)
         const bonus = 1 + this.state.comboPoints * 0.25
         this.state.comboPoints = 0
-        this.combatVfx.spawnXSlash(px, pz, 0xf43f5e, 4.2)
-        this.combatVfx.spawnShockwave(px, pz, 0xf43f5e, 6.2, 0.42)
-        hitInRadius(px, pz, 6.2, 2.9 * bonus, { kind: 'bleed', dur: 4, dps: computed.atk * 0.45 })
+        for (let s = 0; s < 7; s++) {
+          this.scheduleTimeout(() => {
+            if (this.disposed || this.state.dying) return
+            const cx = this.playerGroup.position.x
+            const cz = this.playerGroup.position.z
+            const ang = (s / 7) * Math.PI * 2
+            const from = new THREE.Vector3(cx + Math.cos(ang) * 2.2, getWalkableHeight(cx, cz) + 1, cz + Math.sin(ang) * 2.2)
+            const to = new THREE.Vector3(cx - Math.cos(ang) * 2.2, getWalkableHeight(cx, cz) + 1, cz - Math.sin(ang) * 2.2)
+            this.vfxManager.spawnShadowBlink(from, to)
+            this.audio.play('swing')
+            hitInRadius(cx, cz, 6.2, 0.45 * bonus, s === 6 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.45 }] : undefined, 14)
+          }, s * 150)
+        }
       }
     }
 
@@ -2303,6 +2474,228 @@ export class GameEngine {
     this.emit()
   }
 
+  public respecStats(): void {
+    const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+    if (curZone.id !== 0) {
+      this.pushFeed('🏛️ ต้องอยู่ในเมือง Sunhaven Citadel เพื่อรีเซ็ตสเตตัส', 'text-amber-300')
+      return
+    }
+    const cost = 150 + this.state.level * 25
+    if (this.state.gold < cost) {
+      this.pushFeed(`🪙 Gold ไม่พอสำหรับการรีเซ็ต (ต้องการ ${cost} G)`, 'text-rose-300')
+      return
+    }
+    const base = CLASSES[this.state.classId].baseStats
+    const spent =
+      Math.max(0, this.state.stats.str - base.str) +
+      Math.max(0, this.state.stats.agi - base.agi) +
+      Math.max(0, (this.state.stats.int ?? base.int) - base.int) +
+      Math.max(0, (this.state.stats.vit ?? base.vit) - base.vit) +
+      Math.max(0, this.state.stats.luk - base.luk)
+    if (spent <= 0) {
+      this.pushFeed('ℹ️ ยังไม่มีแต้มสเตตัสที่ถูกอัพให้รีเซ็ต', 'text-slate-300')
+      return
+    }
+    this.state.gold -= cost
+    this.state.stats = { ...base }
+    this.state.statPts += spent
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = Math.min(this.state.hp, this.state.maxHp)
+    this.audio.play('levelup')
+    this.pushFeed(`🔄 รีเซ็ตสเตตัสสำเร็จ! คืน ${spent} แต้ม (จ่าย ${cost} G)`, 'text-emerald-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public chooseMasteryPerk(key: MasteryPerkKey): void {
+    const pts = this.state.masteryPerkPoints ?? 0
+    if (pts <= 0) return
+    if (!this.state.masteryPerks) this.state.masteryPerks = {}
+    this.state.masteryPerks[key] = (this.state.masteryPerks[key] ?? 0) + 1
+    this.state.masteryPerkPoints = pts - 1
+    this.audio.play('levelup')
+    this.pushFeed(`⭐ ปลดล็อก Mastery Perk: ${key} (Rank ${this.state.masteryPerks[key]})`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public useHotbarSlot(slot: 1 | 2 | 3): void {
+    if (!this.state.started || this.state.dying || this.activeModal) return
+    if (slot === 1) {
+      if ((this.state.potionCd ?? 0) > 0) return
+      const potions = this.state.gridItems
+        .filter((it) => it.category === 'consumable' && it.healAmount > 0 && !it.templateId.includes('food'))
+        .sort((a, b) => b.healAmount - a.healAmount)
+      if (potions.length === 0) {
+        this.pushFeed('🧪 ไม่มียาฟื้นฟูเลือดในกระเป๋า [1]', 'text-slate-300')
+        return
+      }
+      this.useItem(potions[0].uid)
+      this.state.potionCd = this.state.potionMaxCd ?? 3
+      this.emit()
+      return
+    }
+    if (slot === 2) {
+      const food = this.state.gridItems.find((it) => it.templateId.includes('food'))
+      if (!food) {
+        this.pushFeed('🍖 ไม่มีอาหารบัฟในกระเป๋า [2]', 'text-slate-300')
+        return
+      }
+      this.useItem(food.uid)
+      return
+    }
+    const oil = this.state.gridItems.find((it) => it.templateId.includes('oil'))
+    if (oil) {
+      this.useItem(oil.uid)
+      return
+    }
+    const elixir = this.state.gridItems.find((it) => it.templateId === 'cons_elixir')
+    if (elixir && (this.state.potionCd ?? 0) <= 0) {
+      this.useItem(elixir.uid)
+      this.state.potionCd = this.state.potionMaxCd ?? 3
+      this.emit()
+      return
+    }
+    this.pushFeed('🛢️ ไม่มี Weapon Oil ในกระเป๋า [3]', 'text-slate-300')
+  }
+
+  public triggerRmbHeavy(): void {
+    if (!this.state.started || this.state.dying || this.activeModal) return
+    if ((this.state.rmbHeavyCd ?? 0) > 0) return
+    const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+    if (curZone.id === 0) return
+
+    this.state.rmbHeavyCd = this.state.rmbHeavyMaxCd ?? 2.2
+    this.combatIdleTimer = 0
+    if (this.touchMode) this.updateTouchFacingAim()
+
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    const dx = this.aimPoint.x - px
+    const dz = this.aimPoint.z - pz
+    const len = Math.hypot(dx, dz) || 1
+    const dirX = dx / len
+    const dirZ = dz / len
+    const yaw = Math.atan2(dirX, dirZ)
+    this.playerGroup.rotation.y = yaw
+
+    const wModel = this.getEquippedWeaponModel()
+    const combat = this.getWeaponCombatProfile()
+    const isDagger = combat.attack === 'melee_stab'
+    const computed = computePlayerStats(this.state)
+
+    if (wModel === 'bow') {
+      this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
+      this.audio.play('shoot')
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.09, 0.04, 1.8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
+      )
+      mesh.rotation.x = Math.PI / 2
+      mesh.rotation.z = -yaw
+      const sx = px + dirX * 1.0
+      const sz = pz + dirZ * 1.0
+      mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
+      this.scene.add(mesh)
+      this.vfxManager.spawnProjectileTrail(mesh, 0xfbbf24)
+      this.projectiles.push({
+        mesh,
+        vx: dirX * 42,
+        vz: dirZ * 42,
+        life: 0.85,
+        ax: dirX,
+        az: dirZ,
+        owner: 'player',
+        dmg: 1.95,
+        radius: 0.55,
+        color: 0xfbbf24,
+        pierceLeft: 4,
+        hitEnemyIds: new Set<string>(),
+        poiseDmg: 36,
+      })
+    } else if (wModel === 'staff') {
+      this.setPlayerAnim('shoot_magic', { force: true, loop: false, lock: 0.38 })
+      this.audio.play('shoot')
+      const orb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 10, 10),
+        new THREE.MeshBasicMaterial({ color: 0xc084fc }),
+      )
+      const sx = px + dirX * 1.0
+      const sz = pz + dirZ * 1.0
+      orb.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
+      this.scene.add(orb)
+      this.vfxManager.spawnProjectileTrail(orb, 0xc084fc)
+      this.projectiles.push({
+        mesh: orb,
+        vx: dirX * 28,
+        vz: dirZ * 28,
+        life: 0.85,
+        ax: dirX,
+        az: dirZ,
+        owner: 'player',
+        dmg: 1.85,
+        radius: 0.62,
+        color: 0xc084fc,
+        splashRadius: 3.4,
+        inflictStatus: 'burn',
+        poiseDmg: 34,
+      })
+    } else if (wModel === 'axe') {
+      this.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.45 })
+      this.audio.play('crit')
+      this.triggerCamShake(0.26)
+      const tx = px + dirX * 1.5
+      const tz = pz + dirZ * 1.5
+      this.vfxManager.spawnShockwave(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 3.8, 0xf97316, 0.42)
+      this.vfxManager.spawnSlashArc(new THREE.Vector3(px, this.playerGroup.position.y + 1.2, pz), {
+        style: 'finisher',
+        radius: 3.6,
+        yaw,
+        color: 0xf97316,
+      })
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - tx, e.z - tz) <= 3.8 + e.r) {
+          this.applyHitToEnemy(e, 2.1, true, false, 58)
+        }
+      }
+    } else if (isDagger) {
+      this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.28 })
+      this.audio.play('swing')
+      const tx = px + dirX * 1.4
+      const tz = pz + dirZ * 1.4
+      this.combatVfx.spawnXSlash(tx, tz, 0xc084fc, 2.5)
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - tx, e.z - tz) <= 2.8 + e.r) {
+          const bonusCrit = Math.random() < 0.25
+          this.applyHitToEnemy(e, 0.85, true, bonusCrit, 18)
+          if (!e.dead) {
+            this.applyHitToEnemy(e, 0.85, true, bonusCrit, 18)
+            if (!e.dead) applyStatusToEnemy(e, 'bleed', 4.0, { dps: computed.atk * 0.35 })
+          }
+        }
+      }
+    } else {
+      this.setPlayerAnim('melee_blade', { force: true, loop: false, lock: 0.36 })
+      this.stepMovePlayerWithCollision(dirX * 2.2, dirZ * 2.2)
+      const nx = this.playerGroup.position.x
+      const nz = this.playerGroup.position.z
+      this.audio.play('crit')
+      this.vfxManager.spawnSlashArc(new THREE.Vector3(nx, this.playerGroup.position.y + 1.15, nz), {
+        style: 'finisher',
+        radius: 3.3,
+        yaw,
+        color: 0x38bdf8,
+      })
+      const targets = this.enemiesInMeleeArc(3.4, 0.15, 4)
+      for (const e of targets) {
+        this.applyHitToEnemy(e, 1.85, true, false, 46)
+      }
+    }
+    this.emit()
+  }
+
   public setVirtualKey(key: string, pressed: boolean): void {
     this.keys[key.toLowerCase()] = pressed
   }
@@ -2450,8 +2843,11 @@ export class GameEngine {
       getRoadDistance(this.playerGroup.position.x, this.playerGroup.position.z) < 4.0
     this.state.dashCd = onRoadOutOfCombat ? this.state.dashMaxCd * 0.6 : this.state.dashMaxCd
     this.state.dashTime = 0.18
-    this.state.invuln = 0.36
-    this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
+    this.dashInvulnTimer = 0.36
+    this.state.invuln = Math.max(this.state.invuln, 0.36)
+    // Dash-Cancel: immediately cancel attack recovery
+    this.state.fireCd = Math.min(this.state.fireCd, 0.05)
+    this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.24 })
     this.audio.play('dash')
     this.vfxManager.spawnDashBurst(
       new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 0.8, this.playerGroup.position.z),
@@ -3707,53 +4103,33 @@ export class GameEngine {
     raymarchTerrain(ray, this.aimPoint)
   }
 
-  private spawnMeleeSlashArc(range: number, arcAngle: number, colorHex: number): void {
-    const outerR = Math.max(1.15, Math.min(range * 0.92, 3.2))
-    const innerR = Math.max(0.45, outerR - 0.55)
-    const geo = new THREE.RingGeometry(innerR, outerR, 14, 1, -arcAngle / 2, arcAngle)
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.62,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    const mesh = new THREE.Mesh(geo, mat)
-    const yaw = this.playerGroup.rotation.y
-    mesh.position.set(
-      this.playerGroup.position.x,
-      this.playerGroup.position.y + 1.12,
-      this.playerGroup.position.z,
-    )
-    mesh.rotation.order = 'YXZ'
-    mesh.rotation.y = yaw - Math.PI / 2
-    mesh.rotation.x = -Math.PI / 2
-    this.scene.add(mesh)
-    this.slashArcs.push({ mesh, life: 0.14, maxLife: 0.14 })
-  }
-
   private triggerCamShake(amount: number): void {
     this.camShake = Math.min(0.85, Math.max(this.camShake, amount))
   }
 
-  private triggerPerfectDodge(label = '⚡ หลบได้!'): void {
-    this.perfectDodgeBuff = 1.8
+  private triggerPerfectDodge(_label = 'PERFECT DODGE!'): void {
+    // True Perfect Dodge: triggers ONLY during active Space Dash i-frames (never hurt/skill invuln)
+    if (this.dashInvulnTimer <= 0) return
+    this.perfectDodgeBuff = 2.0
     this.state.dashCd = Math.max(0, this.state.dashCd - 0.55)
     this.audio.play('dash')
-    this.spawnParticles(
-      this.playerGroup.position.x,
-      1.1,
-      this.playerGroup.position.z,
-      0x38bdf8,
-      10,
+    this.vfxManager.spawnDashBurst(
+      new THREE.Vector3(
+        this.playerGroup.position.x,
+        this.playerGroup.position.y + 0.9,
+        this.playerGroup.position.z,
+      ),
+      new THREE.Vector3(this.dashDirX, 0, this.dashDirZ),
+      true,
     )
     this.spawnFloatingText(
       this.playerGroup.position.x,
-      2.4,
+      2.5,
       this.playerGroup.position.z,
-      label,
-      'text-sky-300 font-bold',
+      'PERFECT DODGE!',
+      'text-amber-300 font-extrabold text-sm',
     )
+    this.emit()
   }
 
   private flashEnemyMesh(e: EnemyEntity): void {
@@ -3929,7 +4305,43 @@ export class GameEngine {
     return inst
   }
 
-  private applyHitToEnemy(e: EnemyEntity, mul = 1, isMelee = false, forceCrit = false): void {
+  private applyPoiseDamage(e: EnemyEntity, rawPoiseDmg: number): void {
+    if (e.dead || rawPoiseDmg <= 0 || e.poiseBrokenTimer > 0) return
+    const perkMult = 1 + (this.state.masteryPerks?.poiseBreak ?? 0) * 0.05
+    e.poiseCurrent = Math.max(0, e.poiseCurrent - rawPoiseDmg * perkMult)
+    e.poiseRegenDelay = 4.0
+    const pBar = e.mesh.getObjectByName('poiseFill')
+    if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
+
+    if (e.poiseCurrent <= 0) {
+      e.poiseBrokenTimer = 2.5
+      this.clearEnemyPendingAttack(e)
+      if (!e.statuses) e.statuses = []
+      const existingStun = e.statuses.find((s) => s.kind === 'stun')
+      if (existingStun) existingStun.remaining = Math.max(existingStun.remaining, 2.5)
+      else e.statuses.push({ kind: 'stun', remaining: 2.5 })
+
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.05)
+      this.triggerCamShake(0.28)
+      this.vfxManager.spawnPoiseBreak(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z))
+      this.audio.play('crit')
+      this.spawnFloatingText(
+        e.x,
+        e.type === 'wyvern' ? 4.8 : 2.8,
+        e.z,
+        'POISE BREAK!',
+        'text-amber-300 font-extrabold text-sm',
+      )
+    }
+  }
+
+  private applyHitToEnemy(
+    e: EnemyEntity,
+    mul = 1,
+    isMelee = false,
+    forceCrit = false,
+    poiseDmg = 14,
+  ): void {
     this.combatIdleTimer = 0
     const computed = computePlayerStats(this.state)
     const critChance = getPlayerCrit(this.state) + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
@@ -3938,15 +4350,17 @@ export class GameEngine {
     if (isStealthCrit) this.state.stealthTime = 0
 
     let critDmg = getPlayerCritDmg(this.state)
-    // Rogue passive: +40% Crit DMG after Perfect Dodge or Stealth
-    if (this.state.classId === 'rogue' && (this.perfectDodgeBuff > 0 || isStealthCrit)) {
+    // Rogue passive (Lv.5+): +40% Crit DMG after Perfect Dodge or Stealth
+    if (this.state.classId === 'rogue' && this.state.level >= 5 && (this.perfectDodgeBuff > 0 || isStealthCrit)) {
       critDmg += 0.4
     }
 
     let bonusDmgMult = 1
     if (e.role === 'boss') bonusDmgMult += computed.bossDmg
-    // Ranger passive: +20% bonus damage beyond 8 units
-    if (this.state.classId === 'ranger') {
+    // Poise Break bonus: +35% incoming damage during break
+    if (e.poiseBrokenTimer > 0) bonusDmgMult *= 1.35
+    // Ranger passive (Lv.5+): +20% bonus damage beyond 8 units
+    if (this.state.classId === 'ranger' && this.state.level >= 5) {
       const dist = Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z)
       if (dist >= 8) bonusDmgMult += 0.2
     }
@@ -3962,6 +4376,18 @@ export class GameEngine {
       bonusDmgMult,
     )
     e.hp -= dmg
+    this.applyPoiseDamage(e, poiseDmg * (isCrit ? 1.25 : 1.0))
+
+    // Weapon Oil buff proc
+    if ((this.state.oilBuffTime ?? 0) > 0 && this.state.oilBuffType && !e.dead) {
+      if (this.state.oilBuffType === 'flame') {
+        applyStatusToEnemy(e, 'burn', 3.0, { dps: computed.atk * 0.25 })
+      } else if (this.state.oilBuffType === 'bleed') {
+        applyStatusToEnemy(e, 'bleed', 3.5, { dps: computed.atk * 0.25 })
+      } else if (this.state.oilBuffType === 'frost') {
+        applyStatusToEnemy(e, 'slow', 2.5, { magnitude: 0.4 })
+      }
+    }
 
     // Barbarian Rage gain on hit
     if (this.state.classId === 'barbarian') {
@@ -4053,15 +4479,30 @@ export class GameEngine {
         : w?.rarity === 'epic'
           ? 0x38bdf8
           : w?.emissiveColor || w?.visualColor || 0xe2e8f0
-    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.audio.play('swing')
+
+    // 3-Hit Combo Chain: Step 0 (0.95x), Step 1 (1.08x +15% arc, flipped), Step 2 Finisher (1.45x +25% reach, 2.5x Poise, hit-stop)
+    const step = this.comboStep
+    const stepDmgMul = step === 2 ? 1.45 : step === 1 ? 1.08 : 0.95
+    const stepReach = step === 2 ? combat.range * 1.25 : combat.range
+    const stepArc = step === 1 ? combat.arcAngle * 1.15 : step === 2 ? combat.arcAngle * 1.2 : combat.arcAngle
     const wModel = this.getEquippedWeaponModel()
+    const basePoise = wModel === 'axe' ? 24 : wModel === 'blade' && combat.attack !== 'melee_stab' ? 18 : 12
+    const stepPoise = step === 2 ? basePoise * 2.5 : basePoise
+
+    this.comboStep = ((step + 1) % 3) as 0 | 1 | 2
+    this.state.comboStep = this.comboStep
+    this.comboResetTimer = 1.1
+
+    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
+    this.audio.play(step === 2 ? 'crit' : 'swing')
     const slashStyle =
-      wModel === 'axe'
-        ? 'axe'
-        : combat.attack === 'melee_stab'
-          ? 'dagger'
-          : 'sword'
+      step === 2
+        ? 'finisher'
+        : wModel === 'axe'
+          ? 'axe'
+          : combat.attack === 'melee_stab'
+            ? 'dagger'
+            : 'sword'
     this.vfxManager.spawnSlashArc(
       new THREE.Vector3(
         this.playerGroup.position.x,
@@ -4070,16 +4511,21 @@ export class GameEngine {
       ),
       {
         style: slashStyle,
-        radius: combat.range,
-        arcAngle: combat.arcAngle,
+        radius: stepReach,
+        arcAngle: stepArc,
         yaw: this.playerGroup.rotation.y,
-        color: slashColor,
+        flip: step === 1,
+        color: step === 2 ? 0xfbbf24 : slashColor,
       },
     )
 
-    const targets = this.enemiesInMeleeArc(combat.range, combat.minDot, combat.maxTargets)
+    const targets = this.enemiesInMeleeArc(stepReach, combat.minDot, combat.maxTargets)
+    if (step === 2 && targets.length > 0) {
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.045)
+      this.triggerCamShake(0.2)
+    }
     for (const e of targets) {
-      this.applyHitToEnemy(e, combat.dmgMul, true)
+      this.applyHitToEnemy(e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
     }
 
     // Melee weapons can also chop trees / mine ore & rune nodes within reach
@@ -4144,6 +4590,7 @@ export class GameEngine {
         )
       }
       const spd = pStyle.speed || 34
+      const perProjMul = dmgMul * getMultishotPerProjectileMul(count)
       this.projectiles.push({
         mesh: proj,
         vx: Math.sin(ang) * spd,
@@ -4152,9 +4599,10 @@ export class GameEngine {
         ax: Math.sin(ang),
         az: Math.cos(ang),
         owner: 'player',
-        dmg: dmgMul,
+        dmg: perProjMul,
         radius: pStyle.shape === 'orb' ? 0.52 : 0.45,
         color,
+        poiseDmg: 10,
       })
     }
     this.audio.play('shoot')
@@ -4186,10 +4634,26 @@ export class GameEngine {
         this.state.level += 1
         this.state.xpNext = calcXpNext(this.state.level)
         this.state.statPts += 2
+        if (this.state.level === 5) {
+          this.pushFeed('🔓 Lv.5 ปลดล็อกสกิล [E] และ Class Passive!', 'text-amber-300 font-bold')
+        } else if (this.state.level === 10) {
+          this.pushFeed('🔓 Lv.10 ปลดล็อกท่าไม้ตาย [R] และประตู Abyssal Rift!', 'text-purple-300 font-bold')
+        } else if (this.state.level === 20) {
+          this.pushFeed('⭐ Lv.20 Skill Rank 2! สกิลแรงขึ้น +15%, คูลดาวน์ลดลง -10%', 'text-amber-300 font-bold')
+        } else if (this.state.level === 35) {
+          this.pushFeed('⭐ Lv.35 Skill Rank 3! สกิลแรงขึ้น +30%, คูลดาวน์ลดลง -18%, โบนัส Poise DMG!', 'text-amber-300 font-bold')
+        }
       } else {
         this.state.masteryLevel += 1
         this.state.xpNext = calcXpNext(MAX_PLAYER_LEVEL + this.state.masteryLevel)
         this.state.statPts += 1
+        if (this.state.masteryLevel % 5 === 0) {
+          this.state.masteryPerkPoints = (this.state.masteryPerkPoints ?? 0) + 1
+          this.pushFeed(
+            `🏆 Mastery Lv.${this.state.masteryLevel}! รับ +1 Mastery Perk Point (เลือกได้ในหน้าต่าง Inventory)`,
+            'text-amber-300 font-bold',
+          )
+        }
       }
       this.state.maxHp = getPlayerMaxHp(this.state)
       this.state.hp = this.state.maxHp
@@ -4730,7 +5194,18 @@ export class GameEngine {
     }
 
     this.state.hp = Math.max(0, this.state.hp - finalDmg)
-    this.state.invuln = 0.28
+    this.hurtInvulnTimer = 0.28
+    this.state.invuln = Math.max(this.state.invuln, 0.28)
+    // Knight passive (Lv.5+): Shield reflects Poise damage to nearby melee attackers
+    if (this.state.classId === 'knight' && this.state.level >= 5 && this.state.equipment.offhand?.offhandModel === 'shield') {
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z) <= e.range + 1.5) {
+          this.applyPoiseDamage(e, 26)
+          break
+        }
+      }
+    }
     this.audio.play('hurt')
     this.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
     this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
@@ -4828,11 +5303,11 @@ export class GameEngine {
         this.triggerDash()
       }
     } else if (k === '1') {
-      if (!this.activeModal) this.castSkill(0)
+      if (!this.activeModal) this.useHotbarSlot(1)
     } else if (k === '2') {
-      if (!this.activeModal) this.castSkill(1)
+      if (!this.activeModal) this.useHotbarSlot(2)
     } else if (k === '3') {
-      if (!this.activeModal) this.castSkill(2)
+      if (!this.activeModal) this.useHotbarSlot(3)
     } else if (k === 'r') {
       if (!this.activeModal) this.castSkill(2)
     } else if (k === 'e') {
@@ -4898,6 +5373,14 @@ export class GameEngine {
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 2 && e.target === this.canvas) {
+      e.preventDefault()
+      this.audio.init()
+      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
+      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+      this.triggerRmbHeavy()
+      return
+    }
     if (e.button !== 0) return
     if (e.target === this.canvas) {
       this.audio.init()
@@ -4984,6 +5467,10 @@ export class GameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight)
   }
 
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    if (e.target === this.canvas) e.preventDefault()
+  }
+
   private bindEvents(): void {
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
@@ -4992,6 +5479,7 @@ export class GameEngine {
     window.addEventListener('mouseup', this.onMouseUp)
     window.addEventListener('wheel', this.onWheel, { passive: true })
     window.addEventListener('resize', this.onResize)
+    this.canvas.addEventListener('contextmenu', this.onContextMenu)
     this.canvas.addEventListener('touchstart', this.onCanvasTouchStart, { passive: true })
     this.canvas.addEventListener('touchmove', this.onCanvasTouchMove, { passive: true })
     this.canvas.addEventListener('touchend', this.onCanvasTouchEnd, { passive: true })
@@ -5122,6 +5610,59 @@ export class GameEngine {
         this.state.foodBuffTime = Math.max(0, this.state.foodBuffTime - dt)
         if (this.state.foodBuffTime === 0) this.state.foodBuffType = null
       }
+      if ((this.state.oilBuffTime ?? 0) > 0) {
+        this.state.oilBuffTime = Math.max(0, (this.state.oilBuffTime ?? 0) - dt)
+        if (this.state.oilBuffTime === 0) this.state.oilBuffType = null
+      }
+      if ((this.state.potionCd ?? 0) > 0) {
+        this.state.potionCd = Math.max(0, (this.state.potionCd ?? 0) - dt)
+        skillHudDirty = true
+      }
+      if ((this.state.rmbHeavyCd ?? 0) > 0) {
+        this.state.rmbHeavyCd = Math.max(0, (this.state.rmbHeavyCd ?? 0) - dt)
+        skillHudDirty = true
+      }
+      if (this.comboResetTimer > 0) {
+        this.comboResetTimer = Math.max(0, this.comboResetTimer - dt)
+        if (this.comboResetTimer === 0 && this.comboStep !== 0) {
+          this.comboStep = 0
+          this.state.comboStep = 0
+        }
+      }
+      if (this.dashInvulnTimer > 0) this.dashInvulnTimer = Math.max(0, this.dashInvulnTimer - dt)
+      if (this.hurtInvulnTimer > 0) this.hurtInvulnTimer = Math.max(0, this.hurtInvulnTimer - dt)
+      if (this.skillInvulnTimer > 0) this.skillInvulnTimer = Math.max(0, this.skillInvulnTimer - dt)
+
+      // Tick persistent skill zones (Knight Judgement Holy Field & Ranger Storm of Arrows)
+      for (let zi = this.activeSkillZones.length - 1; zi >= 0; zi--) {
+        const z = this.activeSkillZones[zi]
+        z.remaining -= dt
+        z.tickAcc += dt
+        if (z.tickAcc >= z.interval) {
+          z.tickAcc -= z.interval
+          if (z.kind === 'holy') {
+            this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.06))
+            for (const e of this.enemies) {
+              if (e.dead) continue
+              if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
+                this.applyHitToEnemy(e, 0.75 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
+                if (!e.dead) applyStatusToEnemy(e, 'armor_break', 4)
+              }
+            }
+          } else {
+            for (const e of this.enemies) {
+              if (e.dead) continue
+              if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
+                this.applyHitToEnemy(e, 0.55 * z.rankMul, false, true, 10 * z.poiseMul)
+                if (!e.dead) applyStatusToEnemy(e, 'armor_break', 5)
+              }
+            }
+          }
+        }
+        if (z.remaining <= 0) {
+          this.activeSkillZones.splice(zi, 1)
+        }
+      }
       if (this.state.shrineBuffTime > 0) {
         this.state.shrineBuffTime = Math.max(0, this.state.shrineBuffTime - dt)
         if (this.state.shrineBuffTime === 0) this.state.shrineBuffType = null
@@ -5152,13 +5693,47 @@ export class GameEngine {
         this.emit()
       }
 
-      // Tick enemy status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break)
+      // Tick enemy status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break) + Poise Break/Regen
       for (const e of this.enemies) {
-        if (e.dead || !e.statuses || e.statuses.length === 0) continue
+        if (e.dead) continue
+        if (e.poiseBrokenTimer > 0) {
+          e.poiseBrokenTimer = Math.max(0, e.poiseBrokenTimer - dt)
+          if (e.poiseBrokenTimer === 0) {
+            e.poiseCurrent = e.maxPoise
+            const pBar = e.mesh.getObjectByName('poiseFill')
+            if (pBar) pBar.scale.x = 1
+          }
+        } else if (e.poiseRegenDelay > 0) {
+          e.poiseRegenDelay = Math.max(0, e.poiseRegenDelay - dt)
+        } else if (e.poiseCurrent < e.maxPoise) {
+          e.poiseCurrent = Math.min(e.maxPoise, e.poiseCurrent + e.maxPoise * 0.2 * dt)
+          const pBar = e.mesh.getObjectByName('poiseFill')
+          if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
+        }
+
+        if (!e.statuses || e.statuses.length === 0) continue
         const moving = e.aiState === 'chase' || e.aiState === 'patrol'
-        const { dotDamage } = tickEnemyStatuses(e, dt, moving)
+        const { dotDamage, burnDamage, bleedDamage } = tickEnemyStatuses(e, dt, moving)
         if (dotDamage > 0) {
           e.hp -= dotDamage
+          e.dotBurnAcc = (e.dotBurnAcc ?? 0) + burnDamage
+          e.dotBleedAcc = (e.dotBleedAcc ?? 0) + bleedDamage
+          e.dotFloatAcc = (e.dotFloatAcc ?? 0) + dt
+          if (e.dotFloatAcc >= 0.55) {
+            e.dotFloatAcc = 0
+            if (e.dotBurnAcc >= 1) {
+              const bDmg = Math.round(e.dotBurnAcc)
+              e.dotBurnAcc = 0
+              this.spawnFloatingText(e.x, e.type === 'wyvern' ? 3.9 : 2.1, e.z, `${bDmg}`, 'text-[#fb923c] font-bold')
+              this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'burn')
+            }
+            if (e.dotBleedAcc >= 1) {
+              const blDmg = Math.round(e.dotBleedAcc)
+              e.dotBleedAcc = 0
+              this.spawnFloatingText(e.x + 0.35, e.type === 'wyvern' ? 3.7 : 1.95, e.z, `${blDmg}`, 'text-[#ef4444] font-bold')
+              this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'bleed')
+            }
+          }
           const bar = e.mesh.getObjectByName('hpFill')
           if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
           if (e.hp <= 0) this.handleEnemyKill(e)
@@ -5591,9 +6166,37 @@ export class GameEngine {
             const cz = prevZ + segZ * tSeg
             const d = Math.hypot(cx - e.x, cz - e.z)
             if (d < e.r + p.radius + 0.35) {
-              this.applyHitToEnemy(e, p.dmg || 1, false)
-              hit = true
-              break
+              if (p.hitEnemyIds?.has(e.id)) continue
+              p.hitEnemyIds?.add(e.id)
+              this.applyHitToEnemy(e, p.dmg || 1, false, false, p.poiseDmg ?? 10)
+              if (p.inflictStatus && !e.dead) {
+                const cAtk = computePlayerStats(this.state).atk
+                applyStatusToEnemy(e, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })
+              }
+              if (p.splashRadius && p.splashRadius > 0) {
+                this.vfxManager.spawnFireballExplosion(
+                  new THREE.Vector3(cx, getWalkableHeight(cx, cz), cz),
+                  p.splashRadius,
+                )
+                const cAtk = computePlayerStats(this.state).atk
+                for (const other of this.enemies) {
+                  if (other.dead || other.id === e.id) continue
+                  if (Math.hypot(other.x - cx, other.z - cz) <= p.splashRadius + other.r) {
+                    this.applyHitToEnemy(other, (p.dmg || 1) * 0.75, false, false, (p.poiseDmg ?? 16) * 0.7)
+                    if (p.inflictStatus && !other.dead) {
+                      applyStatusToEnemy(other, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })
+                    }
+                  }
+                }
+                hit = true
+                break
+              }
+              if (p.pierceLeft && p.pierceLeft > 0) {
+                p.pierceLeft -= 1
+              } else {
+                hit = true
+                break
+              }
             }
           }
 
@@ -6216,6 +6819,7 @@ export class GameEngine {
     window.removeEventListener('mouseup', this.onMouseUp)
     window.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('resize', this.onResize)
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu)
     this.canvas.removeEventListener('touchstart', this.onCanvasTouchStart)
     this.canvas.removeEventListener('touchmove', this.onCanvasTouchMove)
     this.canvas.removeEventListener('touchend', this.onCanvasTouchEnd)

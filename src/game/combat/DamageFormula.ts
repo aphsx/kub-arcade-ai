@@ -52,10 +52,19 @@ export function hasClassWeaponMastery(
 }
 
 /**
+ * Soft diminishing returns on primary stat contribution past 40 so Lv.1-25 feels snappy
+ * while Lv.45+ endgame scaling stays bounded (preventing 55x DPS collapse).
+ */
+function softScaleStat(raw: number): number {
+  const s = Math.max(0, raw - 1)
+  return s <= 40 ? s : 40 + (s - 40) * 0.52
+}
+
+/**
  * Primary stat contribution to ATK based on equipped weapon archetype.
- * - Melee (sword/axe/unarmed): STR * 1.6
- * - Ranged physical / agile (bow/dagger): AGI * 1.5
- * - Arcane (staff): INT * 1.8
+ * - Melee (sword/axe/unarmed): STR * 1.45 (soft-capped past 40)
+ * - Ranged physical / agile (bow/dagger): AGI * 1.35 (soft-capped past 40)
+ * - Arcane (staff): INT * 1.6 (soft-capped past 40)
  */
 export function calcPrimaryStatAtk(
   classId: ClassId,
@@ -64,12 +73,20 @@ export function calcPrimaryStatAtk(
 ): number {
   const model = weapon?.weaponModel ?? null
   if (model === 'staff' || (!model && classId === 'mage')) {
-    return (stats.int - 1) * 1.8
+    return softScaleStat(stats.int) * 1.6
   }
   if (model === 'bow' || (model === 'blade' && isDaggerItem(weapon)) || (!model && (classId === 'ranger' || classId === 'rogue'))) {
-    return (stats.agi - 1) * 1.5
+    return softScaleStat(stats.agi) * 1.35
   }
-  return (stats.str - 1) * 1.6
+  return softScaleStat(stats.str) * 1.45
+}
+
+/**
+ * Per-projectile multiplier for multishot weapons:
+ * multishot >= 2 deals 0.62x per projectile (max 1.24x point-blank + wide AoE, not free 2.0x DPS).
+ */
+export function getMultishotPerProjectileMul(multishot: number): number {
+  return multishot >= 2 ? 0.62 : 1.0
 }
 
 /**
@@ -119,7 +136,7 @@ export function calcAttackSpeed(
 
   const baseAps = BASE_WEAPON_APS[key]
   const safeAgi = Math.max(0, agi)
-  const agiScale = (safeAgi * 1.8) / (safeAgi + 60)
+  const agiScale = (safeAgi * 1.25) / (safeAgi + 70)
   return Math.max(0.5, baseAps * (1 + agiScale + equipAspdPct))
 }
 
