@@ -1,6 +1,6 @@
 'use client'
 
-import { Backpack, RotateCcw, Sparkles } from 'lucide-react'
+import { Backpack, Lock, RotateCcw, Sparkles, Unlock } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
@@ -51,7 +51,9 @@ interface InventoryModalProps {
   onSalvageAllJunk?: () => void
   onSocketCard?: (cardUid: string, slotId: EquipmentSlotId) => void
   onExtractCard?: (slotId: EquipmentSlotId, cardIdx: number) => void
-  onReforgeItem?: (itemUid: string) => void
+  onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
+  onCorruptItem?: (itemUid: string) => void
+  onToggleLockItem?: (itemUid: string) => void
   onSplitStack?: (itemUid: string) => void
   onSellItem: (itemUid: string) => void
   onAllocateStat: (key: StatKey) => void
@@ -137,6 +139,8 @@ export function InventoryModal({
   onSocketCard,
   onExtractCard,
   onReforgeItem,
+  onCorruptItem,
+  onToggleLockItem,
   onSplitStack,
   onSellItem,
   onAllocateStat,
@@ -145,6 +149,7 @@ export function InventoryModal({
   onOpenMarket,
 }: InventoryModalProps) {
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null)
+  const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
   const [pendingDiscardUid, setPendingDiscardUid] = useState<string | null>(null)
   const [dragVisual, setDragVisual] = useState<ActiveDragState | null>(null)
   const [portalTarget, setPortalTarget] = useState<HTMLDialogElement | null>(null)
@@ -977,6 +982,16 @@ export function InventoryModal({
                           Equipped
                         </span>
                       )}
+                      {selItem.locked && (
+                        <span className="font-mono-code text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded-[5px] bg-[#334155] border-2 border-[#161820] text-[#ffd624]">
+                          LOCKED
+                        </span>
+                      )}
+                      {selItem.corrupted && (
+                        <span className="font-mono-code text-[9.5px] font-extrabold uppercase px-1.5 py-0.5 rounded-[5px] bg-[#581c87] border-2 border-[#c084fc] text-[#f3e8ff]">
+                          {selItem.bricked ? 'BRICKED' : 'CORRUPTED'}
+                        </span>
+                      )}
                     </div>
                     <div className="font-mono-code text-[10px] text-[#b4bed4] mt-0.5 flex items-center gap-2 flex-wrap">
                       <span>
@@ -1094,21 +1109,42 @@ export function InventoryModal({
                 )}
               </div>
 
-              {/* Rolled Affixes, Sockets/Cards, Armor Set & Mythic Passive */}
-              {(selItem.affixes?.length || selItem.sockets || selItem.setId || selItem.mythicPassive) && (
-                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80 max-h-[110px] overflow-y-auto">
+              {/* Rolled Affixes (clickable to Lock 1 for Locked Reforge), Abyssal Implicit, Sockets/Cards, Armor Set & Mythic Passive */}
+              {(selItem.affixes?.length || selItem.abyssalImplicit || selItem.sockets || selItem.setId || selItem.mythicPassive) && (
+                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80 max-h-[120px] overflow-y-auto">
+                  {selItem.abyssalImplicit && (
+                    <div className="text-[#d8b4fe] font-extrabold text-[10.5px]">
+                      Abyssal Implicit: {selItem.abyssalImplicit.label}
+                    </div>
+                  )}
                   {selItem.affixes && selItem.affixes.length > 0 && (
                     <div className="flex flex-wrap gap-1">
-                      {selItem.affixes.map((af, idx) => (
-                        <span
-                          key={`${af.stat}-${idx}`}
-                          className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-[#232836] border border-[#161820] ${
-                            af.tier >= 3 ? 'text-[#ffd624]' : af.tier === 2 ? 'text-[#38bdf8]' : 'text-[#cbd5e1]'
-                          }`}
-                        >
-                          [T{af.tier}] {af.label}
-                        </span>
-                      ))}
+                      {selItem.affixes.map((af, idx) => {
+                        const isAffixLocked = lockedAffixIdx === idx
+                        return (
+                          <button
+                            key={`${af.stat}-${idx}`}
+                            type="button"
+                            onClick={() => setLockedAffixIdx(isAffixLocked ? null : idx)}
+                            title="คลิกเพื่อล็อก Affix นี้ไว้สำหรับ Locked Reforge"
+                            className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded border transition ${
+                              isAffixLocked
+                                ? 'bg-[#422006] border-[#ffd624] text-[#ffd624]'
+                                : 'bg-[#232836] border-[#161820]'
+                            } ${
+                              !isAffixLocked
+                                ? af.tier >= 3
+                                  ? 'text-[#ffd624]'
+                                  : af.tier === 2
+                                    ? 'text-[#38bdf8]'
+                                    : 'text-[#cbd5e1]'
+                                : ''
+                            }`}
+                          >
+                            {isAffixLocked ? '[LOCK] ' : ''}[T{af.tier}] {af.label}
+                          </button>
+                        )
+                      })}
                     </div>
                   )}
                   {selItem.mythicPassive && (
@@ -1207,19 +1243,52 @@ export function InventoryModal({
                     </button>
                   ))
                 })()}
-                {selItem.slot && onReforgeItem && (
+                {onToggleLockItem && (
                   <button
                     type="button"
-                    disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1}
-                    onClick={() => onReforgeItem(selItem.uid)}
-                    className={`stud-btn px-2.5 py-1 text-[10.5px] stud-text-stroke-sm ${
-                      snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1
-                        ? 'stud-btn-blue'
-                        : 'stud-btn-slate opacity-60'
+                    onClick={() => onToggleLockItem(selItem.uid)}
+                    className={`stud-btn px-2.5 py-1 text-[10.5px] stud-text-stroke-sm inline-flex items-center gap-1 ${
+                      selItem.locked ? 'stud-btn-gold' : 'stud-btn-slate'
                     }`}
-                    title="ใช้ 5 Arcane Dust + 1 Reforge Shard รีโรล Affix"
+                    title="ล็อก/ปลดล็อกไอเทม (กันเผลอแยกส่วน/เผา/Corrupt)"
                   >
-                    Reforge
+                    {selItem.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                    <span>{selItem.locked ? 'Locked' : 'Lock'}</span>
+                  </button>
+                )}
+                {selItem.slot && !selItem.corrupted && onReforgeItem && (
+                  <button
+                    type="button"
+                    disabled={
+                      lockedAffixIdx !== null
+                        ? snapshot.mats.arcaneDust < 15 ||
+                          snapshot.mats.reforgeShards < 3 ||
+                          snapshot.mats.rune < 2 ||
+                          snapshot.gold < 350
+                        : snapshot.mats.arcaneDust < 5 ||
+                          snapshot.mats.reforgeShards < 1 ||
+                          snapshot.gold < 120
+                    }
+                    onClick={() => onReforgeItem(selItem.uid, lockedAffixIdx ?? undefined)}
+                    className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] stud-text-stroke-sm disabled:opacity-55"
+                    title={
+                      lockedAffixIdx !== null
+                        ? 'Locked Reforge: 15 Dust + 3 Shards + 2 Runes + 350 G'
+                        : 'Reforge: 5 Dust + 1 Shard + 120 G'
+                    }
+                  >
+                    {lockedAffixIdx !== null ? 'Locked Reforge' : 'Reforge'}
+                  </button>
+                )}
+                {selItem.slot && !selItem.corrupted && !selItem.locked && onCorruptItem && (
+                  <button
+                    type="button"
+                    disabled={(snapshot.mats.corruptionOrb ?? 0) < 1}
+                    onClick={() => onCorruptItem(selItem.uid)}
+                    className="stud-btn stud-btn-pink px-2.5 py-1 text-[10.5px] stud-text-stroke-sm disabled:opacity-55"
+                    title="ใช้ 1 Corruption Orb เดิมพัน Abyssal Implicit / Overcharge / Mutate / Brick"
+                  >
+                    Corrupt (1 Orb)
                   </button>
                 )}
                 {resolvedSelection.source === 'grid' && selItem.stackable && selItem.qty > 1 && onSplitStack && (

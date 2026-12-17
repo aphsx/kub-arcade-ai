@@ -163,6 +163,10 @@ export interface WalletPlayerSave {
   vaultGold?: number
   questIndex?: number
   questCounts?: QuestCounts
+  questSystem?: import('@/game/types').QuestSystemState
+  atlasPingPos?: { x: number; z: number; label: string } | null
+  playerX?: number
+  playerZ?: number
   marketHistory?: MarketHistoryEntry[]
   updatedAt: number
 }

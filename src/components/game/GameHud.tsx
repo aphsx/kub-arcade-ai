@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Compass,
   Crosshair,
   Droplet,
   EyeOff,
@@ -17,6 +18,7 @@ import {
   Link2,
   Lock,
   Map as MapIcon,
+  MapPin,
   Mountain,
   ScrollText,
   Settings,
@@ -41,7 +43,7 @@ import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import { CLASSES } from '@/game/data/catalog'
-import { QUEST_CHAIN } from '@/game/data/quests'
+import { getQuestDef, resolveQuestTargetCoords } from '@/game/systems/QuestManager'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
 import { CharacterPreview3D } from '@/game/rendering/characterPreview3D'
@@ -167,6 +169,10 @@ interface GameHudProps {
   onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
   onExtractRiftSafe?: () => void
   onPushRiftDeeper?: () => void
+  onClaimSagaQuest?: (questId: string) => void
+  onClaimHuntContract?: () => void
+  onToggleCompass?: () => void
+  onPingQuestOnAtlas?: (questId?: string) => void
   latestMarketTx?: { kind?: string; itemName?: string; priceFormatted?: string; currency?: string } | null
 }
 
@@ -193,11 +199,27 @@ export function GameHud({
   onUseHotbarSlot,
   onExtractRiftSafe,
   onPushRiftDeeper,
+  onClaimSagaQuest,
+  onClaimHuntContract,
+  onToggleCompass,
+  onPingQuestOnAtlas,
   latestMarketTx,
 }: GameHudProps) {
   const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
   const [questCollapsed, setQuestCollapsed] = useState(false)
   const [bossCompassCollapsed, setBossCompassCollapsed] = useState(false)
+  const [visibleBannerId, setVisibleBannerId] = useState<string | null>(null)
+
+  const latestBanner = snapshot.questSystem?.lastBanner ?? null
+  useEffect(() => {
+    if (!latestBanner) return
+    const showId = window.setTimeout(() => setVisibleBannerId(latestBanner.id), 0)
+    const hideId = window.setTimeout(() => setVisibleBannerId((cur) => (cur === latestBanner.id ? null : cur)), 3500)
+    return () => {
+      window.clearTimeout(showId)
+      window.clearTimeout(hideId)
+    }
+  }, [latestBanner])
 
   // Deduplicated live ticker fed by single >=15s poller in useVerdantContracts
   const tickerText = latestMarketTx
@@ -261,12 +283,22 @@ export function GameHud({
   const packUsedCells = countUsedCells(snapshot.gridItems)
   const packAlmostFull = packUsedCells >= Math.floor(TOTAL_CELLS * 0.8)
   const recallCdSec = Math.ceil(snapshot.homeRecallCd)
-
-  const activeQuest = QUEST_CHAIN[snapshot.questIndex]
-  const questCur = activeQuest
-    ? Math.min(activeQuest.target, snapshot.questCounts[activeQuest.key] || 0)
-    : 0
-  const questPct = activeQuest ? (questCur / activeQuest.target) * 100 : 100
+  const qs = snapshot.questSystem
+  const hasClaimableQuest = Boolean(
+    qs &&
+      (Object.values(qs.quests).some((q) => q.completed && !q.claimed) ||
+        (qs.activeContract?.completed && !qs.activeContract.claimed)),
+  )
+  const activeQuest = null as null | {
+    title: string
+    target: number
+    rewardGold: number
+    rewardXp: number
+    rewardKub?: number
+    rewardSeal?: number
+  }
+  const questCur = 0
+  const questPct = 0
   const questClaimable = Boolean(activeQuest && questCur >= activeQuest.target)
 
   const rewardParts: string[] = []
@@ -681,6 +713,28 @@ export function GameHud({
           </div>
         )}
 
+        {latestBanner && visibleBannerId === latestBanner.id && !snapshot.bossInfo && (
+          <div
+            className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${
+              latestBanner.tone === 'purple'
+                ? 'bg-[#2e1065]/95 border-[#c084fc] text-[#f3e8ff]'
+                : latestBanner.tone === 'cyan'
+                  ? 'bg-[#082f49]/95 border-[#38bdf8] text-[#e0f2fe]'
+                  : 'bg-[#422006]/95 border-[#ffd624] text-[#fef3c7]'
+            }`}
+          >
+            <div className="font-mono-code text-[9.5px] font-extrabold uppercase tracking-widest opacity-90">
+              {latestBanner.badge}
+            </div>
+            <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
+              {latestBanner.title}
+            </div>
+            {latestBanner.subtitle && (
+              <div className="text-[10px] opacity-90">{latestBanner.subtitle}</div>
+            )}
+          </div>
+        )}
+
         {snapshot.activeRift && (
           <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
             <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
@@ -806,6 +860,19 @@ export function GameHud({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={() => onOpenModal('quests')}
+              title="เปิดหน้าต่างเควส & ใบสั่งเผาของ [J]"
+              className="relative stud-btn stud-btn-gold px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
+            >
+              <ScrollText className="h-3.5 w-3.5" />
+              <span>เควส</span>
+              <span className="hidden sm:inline keycap">J</span>
+              {hasClaimableQuest && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#3be826] border border-[#161820] animate-ping" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => onOpenModal('atlas')}
               title="เปิดแผนที่โลก & วาร์ป [Q]"
               className="stud-btn stud-btn-blue px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
@@ -886,6 +953,155 @@ export function GameHud({
               0, 74
             </span>
           </div>
+
+          {/* Compact Pinned Quest Tracker directly BELOW Minimap (max 256px, <= 2 entries) */}
+          {qs && (
+            <div className="mt-2 w-[244px] max-w-[256px] rounded-[9px] border-2 border-[#161820] bg-slate-950/65 backdrop-blur-sm shadow-[0_3px_0_#161820] p-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  onClick={() => onOpenModal('quests')}
+                  className="font-display text-[10.5px] font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm inline-flex items-center gap-1 hover:underline"
+                >
+                  <ScrollText className="h-3 w-3 text-[#ffd624]" />
+                  <span>Pinned Quests [J]</span>
+                </button>
+                <div className="flex items-center gap-1">
+                  {onToggleCompass && (
+                    <button
+                      type="button"
+                      onClick={onToggleCompass}
+                      title="เปิด/ปิดเข็มทิศ 3D ใต้เท้า"
+                      className={`p-0.5 rounded border border-[#161820] ${
+                        qs.compassEnabled ? 'bg-[#eab308]/25 text-[#ffd624]' : 'bg-slate-800/80 text-slate-400'
+                      }`}
+                    >
+                      <Compass className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setQuestCollapsed((v) => !v)}
+                    className="px-1.5 py-0.2 rounded bg-slate-800/80 border border-[#161820] font-mono-code text-[9.5px] font-bold text-slate-200"
+                  >
+                    {questCollapsed ? '+' : '-'}
+                  </button>
+                </div>
+              </div>
+
+              {!questCollapsed && (
+                <div className="space-y-1.5">
+                  {qs.activeContract && !qs.activeContract.claimed && (() => {
+                    const c = qs.activeContract!
+                    const dist = Math.round(
+                      Math.hypot(c.targetX - (snapshot.playerX ?? 0), c.targetZ - (snapshot.playerZ ?? 0)),
+                    )
+                    return (
+                      <div className="rounded-[6px] bg-[#2e1065]/75 border border-[#c084fc]/60 px-2 py-1.5 space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-display text-[10.5px] font-extrabold text-[#e9d5ff] truncate">
+                            {c.title}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onPingQuestOnAtlas?.(c.id)}
+                            className="font-mono-code text-[9px] text-[#38bdf8] shrink-0 inline-flex items-center gap-0.5"
+                          >
+                            <MapPin className="h-2.5 w-2.5" />
+                            Z{c.zoneId}·{dist}m
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between font-mono-code text-[9.5px] text-slate-200">
+                          <span>{c.targetNames}</span>
+                          <span className="text-[#ffd624] font-bold">
+                            {c.slainTargets}/{c.totalTargets}
+                          </span>
+                        </div>
+                        {c.completed && onClaimHuntContract && (
+                          <button
+                            type="button"
+                            onClick={onClaimHuntContract}
+                            className="stud-btn stud-btn-gold w-full py-0.5 text-[10px] font-extrabold stud-text-stroke-sm"
+                          >
+                            รับรางวัลสัญญา
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })()}
+
+                  {qs.pinnedIds
+                    .slice(0, qs.activeContract && !qs.activeContract.claimed ? 1 : 2)
+                    .map((qId) => {
+                      const def = getQuestDef(qId)
+                      const prog = qs.quests[qId]
+                      if (!def || !prog || prog.claimed) return null
+                      const target = resolveQuestTargetCoords(qs, qId)
+                      const dist = target
+                        ? Math.round(
+                            Math.hypot(target.x - (snapshot.playerX ?? 0), target.z - (snapshot.playerZ ?? 0)),
+                          )
+                        : null
+                      const isMain = def.layer === 'main'
+                      return (
+                        <div
+                          key={qId}
+                          className={`rounded-[6px] px-2 py-1.5 space-y-1 border ${
+                            isMain
+                              ? 'bg-[#2a1f10]/75 border-[#f59e0b]/60'
+                              : 'bg-[#0f2933]/75 border-[#2dd4bf]/60'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span
+                              className={`font-display text-[10.5px] font-extrabold truncate ${
+                                isMain ? 'text-[#ffd624]' : 'text-[#5eead4]'
+                              }`}
+                            >
+                              {def.title}
+                            </span>
+                            {target && dist !== null && (
+                              <button
+                                type="button"
+                                onClick={() => onPingQuestOnAtlas?.(qId)}
+                                className="font-mono-code text-[9px] text-[#7dd3fc] shrink-0 inline-flex items-center gap-0.5"
+                              >
+                                <MapPin className="h-2.5 w-2.5" />
+                                Z{target.zoneId}·{dist}m
+                              </button>
+                            )}
+                          </div>
+                          <div className="space-y-0.5 font-mono-code text-[9.5px]">
+                            {prog.objectives.map((o) => {
+                              const ok = o.progress >= o.target
+                              return (
+                                <div key={o.id} className="flex items-center justify-between gap-1">
+                                  <span className={`truncate ${ok ? 'text-[#4ade80] line-through' : 'text-slate-200'}`}>
+                                    {o.label}
+                                  </span>
+                                  <span className={ok ? 'text-[#4ade80] font-bold' : 'text-[#ffd624] font-bold'}>
+                                    {o.progress}/{o.target}
+                                  </span>
+                                </div>
+                              )
+                            })}
+                          </div>
+                          {prog.completed && onClaimSagaQuest && (
+                            <button
+                              type="button"
+                              onClick={() => onClaimSagaQuest(qId)}
+                              className="stud-btn stud-btn-gold w-full py-0.5 text-[10px] font-extrabold stud-text-stroke-sm"
+                            >
+                              รับรางวัล
+                            </button>
+                          )}
+                        </div>
+                      )
+                    })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

@@ -11,7 +11,19 @@ import {
 } from '@/game/assets/itemIconBaker'
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
-import { QUEST_CHAIN } from '@/game/data/quests'
+import { QUEST_CHAIN, SCRIP_EXCHANGE_ITEMS } from '@/game/data/quests'
+import {
+  buildSingleRequisition,
+  canFulfillRequisition,
+  createHuntContractForLevel,
+  ensureQuestSystem,
+  generateRequisitionBoard,
+  getActiveMainAct,
+  getQuestDef,
+  isItemEligibleForRequisition,
+  recordQuestEvent,
+  resolveQuestTargetCoords,
+} from '@/game/systems/QuestManager'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { createDefaultAdapters, type GameAdapters } from '@/game/adapters'
 import {
@@ -52,11 +64,13 @@ import {
   MONSTER_CARDS,
   rollAffixesForItem,
   rollMonsterCardDrop,
+  synthesizeSoulCardResult,
 } from '@/game/economy/AffixGenerator'
 import {
-  calcRepairAllCost,
+  calcRepairRequirements,
   getEnhanceRule,
   getSalvageYield,
+  resolveAbyssalCorruption,
   resolveEnhancement,
 } from '@/game/economy/EnhancementSystem'
 import {
@@ -322,6 +336,8 @@ export class GameEngine {
   private footstepTimer = 0
   private ambienceCheckTimer = 0
   private riftArenaRing: THREE.Mesh | null = null
+  private footCompassMesh: THREE.Mesh | null = null
+  private questBeaconMesh: THREE.Mesh | null = null
   private savedNormalFogColor: number | null = null
   private savedNormalFogDensity: number | null = null
 
@@ -555,6 +571,10 @@ export class GameEngine {
       marketHistory: this.state.marketHistory.slice(),
       questIndex: this.state.questIndex,
       questCounts: { ...this.state.questCounts },
+      questSystem: ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat()),
+      atlasPingPos: this.state.atlasPingPos ?? null,
+      playerX: this.playerGroup.position.x,
+      playerZ: this.playerGroup.position.z,
       currentZone,
       activeEvent: this.state.activeEvent
         ? {
@@ -1158,6 +1178,9 @@ export class GameEngine {
       `Extract สำเร็จ! เก็บไอเทม Zone 8 (${extracted} ชิ้น${astralOreExtracted > 0 ? ` · +${astralOreExtracted} Astral Ore เข้าคลัง` : ''}) ปลอดภัย 100%`,
       'text-purple-300 font-bold',
     )
+    if (astralOreExtracted > 0) {
+      recordQuestEvent(this.state, { kind: 'extract_astral', zoneId: 8, amount: astralOreExtracted })
+    }
     this.persistWalletProfile()
     this.emit()
   }
@@ -2011,6 +2034,10 @@ export class GameEngine {
       vaultGold: this.state.vaultGold,
       questIndex: this.state.questIndex,
       questCounts: { ...this.state.questCounts },
+      questSystem: ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat()),
+      atlasPingPos: this.state.atlasPingPos ?? null,
+      playerX: this.playerGroup.position.x,
+      playerZ: this.playerGroup.position.z,
       marketHistory: this.state.marketHistory.slice(0, 60).map((h) => ({ ...h })),
       updatedAt: this.lastProfileSaveAt,
     }
@@ -2111,6 +2138,10 @@ export class GameEngine {
     if (saved.questCounts) {
       this.state.questCounts = { ...this.state.questCounts, ...saved.questCounts }
     }
+    if (saved.questSystem) {
+      this.state.questSystem = saved.questSystem
+    }
+    ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
     if (Array.isArray(saved.marketHistory)) {
       this.state.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
     }
@@ -3066,6 +3097,10 @@ export class GameEngine {
       this.pushFeed(`ไม่มีอุปกรณ์สวมใส่ในช่อง ${slotId}`, 'text-[#e5989b]')
       return
     }
+    if (item.corrupted) {
+      this.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถตีบวกต่อได้`, 'text-purple-300 font-bold')
+      return
+    }
     const rule = getEnhanceRule(item.plus || 0)
     if (!rule) {
       this.pushFeed(`${item.name} ตีบวกเต็ม +15 แล้ว!`, 'text-amber-300')
@@ -3122,6 +3157,7 @@ export class GameEngine {
         'text-rose-400 font-bold',
       )
     } else if (outcome.success) {
+      recordQuestEvent(this.state, { kind: 'enhance_plus', amount: outcome.newPlus })
       const statLine = slotId === 'weapon' ? `ATK ${getPlayerAtk(this.state)}` : `DEF ${getPlayerDef(this.state)}`
       this.pushFeed(
         `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ! (${statLine})${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
@@ -3144,45 +3180,399 @@ export class GameEngine {
 
   public repairAllEquipped(): void {
     const items = Object.values(this.state.equipment)
-    const cost = calcRepairAllCost(items)
-    if (cost <= 0) {
-      this.pushFeed('🔧 อุปกรณ์ทุกชิ้นสภาพสมบูรณ์ 100%', 'text-slate-300')
+    const req = calcRepairRequirements(items)
+    if (req.gold <= 0) {
+      this.pushFeed('อุปกรณ์ทุกชิ้นสภาพสมบูรณ์ 100%', 'text-slate-300')
       return
     }
-    if (this.state.gold < cost) {
-      this.pushFeed(`Gold ไม่พอซ่อมแซม (ต้องการ ${cost} G)`, 'text-rose-300')
+    if (
+      this.state.gold < req.gold ||
+      this.state.mats.iron < req.iron ||
+      this.state.mats.rune < req.rune ||
+      this.state.mats.arcaneDust < req.arcaneDust
+    ) {
+      const parts = [`${req.gold} G`]
+      if (req.iron > 0) parts.push(`${req.iron} Iron`)
+      if (req.rune > 0) parts.push(`${req.rune} Rune`)
+      if (req.arcaneDust > 0) parts.push(`${req.arcaneDust} Dust`)
+      this.pushFeed(`วัตถุดิบไม่พอซ่อมแซม (ต้องการ ${parts.join(' + ')})`, 'text-rose-300')
       return
     }
-    this.state.gold -= cost
+    this.state.gold -= req.gold
+    this.state.mats.iron -= req.iron
+    this.state.mats.rune -= req.rune
+    this.state.mats.arcaneDust -= req.arcaneDust
     for (const it of items) {
       if (it && it.slot) it.durability = it.maxDurability ?? 100
     }
     this.audio.play('forge')
-    this.pushFeed(`🔧 ซ่อมแซมอุปกรณ์ทุกชิ้นเต็ม 100% (-${cost} G)`, 'text-emerald-300 font-semibold')
+    this.pushFeed(
+      `ซ่อมแซมอุปกรณ์ทุกชิ้นเต็ม 100% (-${req.gold} G${req.iron ? `, -${req.iron} Iron` : ''}${req.rune ? `, -${req.rune} Rune` : ''}${req.arcaneDust ? `, -${req.arcaneDust} Dust` : ''})`,
+      'text-emerald-300 font-semibold',
+    )
     this.persistWalletProfile()
     this.emit()
   }
 
-  public reforgeItemAffixes(itemUid: string): void {
+  public toggleItemLock(itemUid: string): void {
+    const item =
+      this.state.gridItems.find((x) => x.uid === itemUid) ||
+      this.state.storageItems.find((x) => x.uid === itemUid) ||
+      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
+    if (!item) return
+    item.locked = !item.locked
+    this.audio.play('loot')
+    this.pushFeed(
+      item.locked ? `ล็อกไอเทม ${item.name} แล้ว (กันเผลอแยกส่วน/เผา)` : `ปลดล็อกไอเทม ${item.name} แล้ว`,
+      'text-slate-200',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public corruptItem(itemUid: string): void {
     const item =
       this.state.gridItems.find((x) => x.uid === itemUid) ||
       (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
     if (!item || !item.slot) return
-    if (this.state.mats.arcaneDust < 5 || this.state.mats.reforgeShards < 1) {
-      this.pushFeed('ต้องการ 5 Arcane Dust + 1 Reforging Shard เพื่อรีโรล Affix', 'text-rose-300')
+    if (item.locked) {
+      this.pushFeed('ปลดล็อกไอเทมก่อนใช้ Abyssal Corruption!', 'text-amber-300')
       return
     }
-    this.state.mats.arcaneDust -= 5
-    this.state.mats.reforgeShards -= 1
-    rollAffixesForItem(item, 2, () => this.adapters.rng.nextFloat())
+    if (item.corrupted) {
+      this.pushFeed(`${item.name} ถูก Corrupt ไปแล้ว ไม่สามารถทำซ้ำได้`, 'text-purple-300')
+      return
+    }
+    const tier = Math.max(1, Math.ceil((item.reqLevel ?? 1) / 12))
+    const goldCost = 250 + tier * 150
+    if ((this.state.mats.corruptionOrb ?? 0) < 1 || this.state.gold < goldCost) {
+      this.pushFeed(`ต้องการ 1 Corruption Orb + ${goldCost} G สำหรับ Abyssal Corruption`, 'text-rose-300')
+      return
+    }
+    this.state.mats.corruptionOrb = Math.max(0, (this.state.mats.corruptionOrb ?? 0) - 1)
+    this.state.gold -= goldCost
+    const res = resolveAbyssalCorruption(item, () => this.adapters.rng.nextFloat())
+    this.audio.play(res.kind === 'brick' ? 'hurt' : 'boss')
+    this.vfxManager.spawnEnhanceResult(
+      new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 1.2, this.playerGroup.position.z),
+      res.kind === 'brick' ? 'destroy' : 'mythic',
+    )
+    this.pushFeed(`${res.headline} ${res.detail}`, res.kind === 'brick' ? 'text-rose-400 font-bold' : 'text-purple-300 font-bold')
+    recordQuestEvent(this.state, { kind: 'corrupt_item', amount: 1 })
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public synthesizeSoulCards(cardUids: string[]): void {
+    const unique = Array.from(new Set(cardUids)).slice(0, 3)
+    if (unique.length < 3) {
+      this.pushFeed('เลือก Monster Soul Card ที่ปลดล็อกแล้ว 3 ใบเพื่อสังเคราะห์', 'text-amber-300')
+      return
+    }
+    const items = unique
+      .map((uid) => this.state.gridItems.find((x) => x.uid === uid && x.cardId && !x.locked))
+      .filter((x): x is ItemInstance => Boolean(x))
+    if (items.length < 3) {
+      this.pushFeed('การ์ดบางใบถูกล็อกหรือไม่อยู่ในกระเป๋า', 'text-rose-300')
+      return
+    }
+    if (this.state.mats.arcaneDust < 10 || this.state.gold < 180) {
+      this.pushFeed('ต้องการ 10 Arcane Dust + 180 G เพื่อสังเคราะห์ Soul Card', 'text-rose-300')
+      return
+    }
+    this.state.mats.arcaneDust -= 10
+    this.state.gold -= 180
+    const burnedIds = items.map((x) => x.cardId!)
+    for (const it of items) {
+      const idx = this.state.gridItems.findIndex((x) => x.uid === it.uid)
+      if (idx >= 0) {
+        if (this.state.gridItems[idx].qty > 1) this.state.gridItems[idx].qty -= 1
+        else this.state.gridItems.splice(idx, 1)
+      }
+    }
+    const newCardId = synthesizeSoulCardResult(burnedIds, () => this.adapters.rng.nextFloat())
+    const newCard = createItemInstance(newCardId, { tradable: true, origin: 'craft' })
+    if (newCard) {
+      applyIconUrlToItem(newCard)
+      this.addItemToPlayerPack(newCard)
+      this.audio.play('levelup')
+      this.pushFeed(`สังเคราะห์ Soul Card สำเร็จ! ได้รับ ${newCard.name}`, 'text-amber-300 font-bold')
+    }
+    recordQuestEvent(this.state, { kind: 'synthesize_card', amount: 1 })
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public reforgeItemAffixes(itemUid: string, lockedAffixIndex?: number): void {
+    const item =
+      this.state.gridItems.find((x) => x.uid === itemUid) ||
+      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
+    if (!item || !item.slot) return
+    if (item.corrupted) {
+      this.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถรีโรล Affix ได้`, 'text-purple-300 font-bold')
+      return
+    }
+    const isLocked = typeof lockedAffixIndex === 'number' && lockedAffixIndex >= 0
+    const dustNeed = isLocked ? 15 : 5
+    const shardNeed = isLocked ? 3 : 1
+    const runeNeed = isLocked ? 2 : 0
+    const goldNeed = isLocked ? 350 : 120
+    if (
+      this.state.mats.arcaneDust < dustNeed ||
+      this.state.mats.reforgeShards < shardNeed ||
+      this.state.mats.rune < runeNeed ||
+      this.state.gold < goldNeed
+    ) {
+      this.pushFeed(
+        isLocked
+          ? `Locked Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shards + ${runeNeed} Runes + ${goldNeed} G`
+          : `Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shard + ${goldNeed} G`,
+        'text-rose-300',
+      )
+      return
+    }
+    this.state.mats.arcaneDust -= dustNeed
+    this.state.mats.reforgeShards -= shardNeed
+    this.state.mats.rune -= runeNeed
+    this.state.gold -= goldNeed
+    rollAffixesForItem(item, isLocked ? 3 : 2, () => this.adapters.rng.nextFloat(), lockedAffixIndex)
     this.audio.play('forge')
     this.vfxManager.spawnEnhanceResult(
       new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 1.2, this.playerGroup.position.z),
       'success',
     )
-    this.pushFeed(`รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`, 'text-cyan-300 font-semibold')
+    this.pushFeed(
+      `${isLocked ? 'Locked ' : ''}รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`,
+      'text-cyan-300 font-semibold',
+    )
+    recordQuestEvent(this.state, { kind: 'reforge_item', amount: 1 })
     this.persistWalletProfile()
     this.emit()
+  }
+
+  public claimSagaQuest(questId: string): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    const def = getQuestDef(questId)
+    const prog = qs.quests[questId]
+    if (!def || !prog || !prog.completed || prog.claimed) return
+    prog.claimed = true
+
+    if (def.rewards.gold) this.state.gold += def.rewards.gold
+    if (def.rewards.xp) this.gainXp(def.rewards.xp)
+    if (def.rewards.statPts) this.state.statPts += def.rewards.statPts
+    if (def.rewards.mats) {
+      for (const [k, v] of Object.entries(def.rewards.mats) as Array<[keyof GameState['mats'], number]>) {
+        if (v) this.state.mats[k] = ((this.state.mats[k] as number) || 0) + v
+      }
+    }
+    if (def.rewards.rareGearRoll) {
+      const rarePool = ['wpn_runeblade', 'wpn_elven_bow', 'wpn_arcane_staff', 'wpn_shadow_fang', 'body_emerald_mail']
+      const inst = this.rollFarmedItem(rarePool[Math.floor(Math.random() * rarePool.length)], 2)
+      if (inst) this.addItemToPlayerPack(inst)
+    }
+
+    if (def.layer === 'main') {
+      const nextAct = getActiveMainAct(qs)
+      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
+      if (nextAct && !qs.pinnedIds.includes(nextAct.id)) {
+        qs.pinnedIds = [nextAct.id, ...qs.pinnedIds].slice(0, 2)
+        qs.lastBanner = {
+          id: `act_${Date.now()}`,
+          badge: `ACT ${nextAct.actNumber} UNLOCKED`,
+          title: nextAct.title,
+          subtitle: nextAct.summary,
+          tone: 'gold',
+        }
+      }
+    } else {
+      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
+    }
+
+    this.audio.play('levelup')
+    this.pushFeed(
+      `รับรางวัลเควส "${def.title}" สำเร็จ!${def.rewards.statPts ? ` (+${def.rewards.statPts} Stat Pts)` : ''}`,
+      'text-amber-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public togglePinQuest(questId: string): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    if (qs.pinnedIds.includes(questId)) {
+      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
+    } else {
+      qs.pinnedIds = [questId, ...qs.pinnedIds].slice(0, 2)
+    }
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public fulfillRequisition(reqId: string, selectedItemUids: string[] = []): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    const idx = qs.requisitions.findIndex((r) => r.id === reqId)
+    if (idx < 0) return
+    const order = qs.requisitions[idx]
+    if (!canFulfillRequisition(this.state, order, selectedItemUids)) {
+      this.pushFeed('ยังส่งมอบใบสั่งนี้ไม่ได้ — ตรวจสอบวัตถุดิบหรืออุปกรณ์ที่ปลดล็อกแล้ว', 'text-rose-300')
+      return
+    }
+    if (order.matCosts) {
+      for (const [k, need] of Object.entries(order.matCosts) as Array<[keyof GameState['mats'], number]>) {
+        if (need) this.state.mats[k] = Math.max(0, ((this.state.mats[k] as number) || 0) - need)
+      }
+    }
+    const burnCount = order.gearBurn?.count ?? order.cardBurnCount ?? 0
+    if (burnCount > 0) {
+      const eligible = this.state.gridItems.filter((it) => isItemEligibleForRequisition(it, order))
+      const chosen =
+        selectedItemUids.length >= burnCount
+          ? selectedItemUids
+              .map((uid) => eligible.find((it) => it.uid === uid))
+              .filter((x): x is ItemInstance => Boolean(x))
+              .slice(0, burnCount)
+          : eligible.slice(0, burnCount)
+      for (const it of chosen) {
+        const gIdx = this.state.gridItems.findIndex((x) => x.uid === it.uid)
+        if (gIdx >= 0) {
+          if (this.state.gridItems[gIdx].qty > 1) this.state.gridItems[gIdx].qty -= 1
+          else this.state.gridItems.splice(gIdx, 1)
+        }
+      }
+    }
+    this.gainXp(order.rewards.xp)
+    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) + order.rewards.frontierScrip
+    for (const [k, v] of Object.entries(order.rewards.mats) as Array<[keyof GameState['mats'], number]>) {
+      if (v) this.state.mats[k] = ((this.state.mats[k] as number) || 0) + v
+    }
+    qs.requisitionsCompleted += 1
+    qs.requisitions[idx] = buildSingleRequisition(this.state.level, order.kind, () =>
+      this.adapters.rng.nextFloat(),
+    )
+    qs.lastBanner = {
+      id: `req_${Date.now()}`,
+      badge: 'REQUISITION FULFILLED',
+      title: order.title,
+      subtitle: `+${order.rewards.frontierScrip} Frontier Scrip · +${order.rewards.xp} XP`,
+      tone: 'cyan',
+    }
+    this.audio.play('levelup')
+    this.pushFeed(`ส่งมอบ "${order.title}" สำเร็จ! รับ +${order.rewards.frontierScrip} Frontier Scrip`, 'text-cyan-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public rerollRequisitionBoard(): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    const cost = 80 + this.state.level * 10
+    if (this.state.gold < cost) {
+      this.pushFeed(`ต้องใช้ ${cost} G เพื่อรีโรลบอร์ดใบสั่ง`, 'text-rose-300')
+      return
+    }
+    this.state.gold -= cost
+    qs.requisitions = generateRequisitionBoard(this.state.level, () => this.adapters.rng.nextFloat())
+    this.audio.play('coin')
+    this.pushFeed(`รีโรลบอร์ด Frontier Requisitions แล้ว (-${cost} G)`, 'text-cyan-300')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public exchangeFrontierScrip(exchangeId: string): void {
+    const spec = SCRIP_EXCHANGE_ITEMS.find((x) => x.id === exchangeId)
+    if (!spec) return
+    if ((this.state.mats.frontierScrip ?? 0) < spec.scripCost) {
+      this.pushFeed(`Frontier Scrip ไม่พอ (ต้องการ ${spec.scripCost})`, 'text-rose-300')
+      return
+    }
+    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) - spec.scripCost
+    this.state.mats[spec.matKey] = ((this.state.mats[spec.matKey] as number) || 0) + spec.qty
+    this.audio.play('loot')
+    this.pushFeed(`แลก ${spec.label} สำเร็จ (-${spec.scripCost} Scrip)`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public activateHuntContract(): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    if (qs.activeContract && !qs.activeContract.completed) {
+      this.pushFeed('มี Hunt Contract กำลังดำเนินอยู่แล้ว — ปราบเป้าหมายปัจจุบันก่อน!', 'text-amber-300')
+      return
+    }
+    const fee = 150 + this.state.level * 15
+    if ((this.state.mats.huntContract ?? 0) < 1 || this.state.gold < fee) {
+      this.pushFeed(`ต้องการ 1 Hunt Contract Scroll + ${fee} G เพื่อเริ่มสัญญาออกล่า`, 'text-rose-300')
+      return
+    }
+    this.state.mats.huntContract = Math.max(0, (this.state.mats.huntContract ?? 0) - 1)
+    this.state.gold -= fee
+    const { contract, spawnTypes } = createHuntContractForLevel(this.state.level, () =>
+      this.adapters.rng.nextFloat(),
+    )
+    const spawnedIds: string[] = []
+    spawnTypes.forEach((t, i) => {
+      const ang = (i / Math.max(1, spawnTypes.length)) * Math.PI * 2
+      const sx = contract.targetX + Math.cos(ang) * 4.5
+      const sz = contract.targetZ + Math.sin(ang) * 4.5
+      const mob = this.spawnEnemy(t, sx, sz, contract.targetX, contract.targetZ, true, true)
+      mob.name = `[CONTRACT] ${mob.name}`
+      spawnedIds.push(mob.id)
+    })
+    contract.enemyIds = spawnedIds
+    qs.activeContract = contract
+    qs.lastBanner = {
+      id: `hc_${Date.now()}`,
+      badge: `HUNT CONTRACT · Z${contract.zoneId}`,
+      title: contract.title,
+      subtitle: `เป้าหมายปรากฏตัวที่โซน ${contract.zoneId} — ดูหมุดสีทองบนแผนที่!`,
+      tone: 'purple',
+    }
+    this.audio.play('boss')
+    this.pushFeed(`เริ่ม Hunt Contract: ${contract.title} (โซน ${contract.zoneId})!`, 'text-purple-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public claimHuntContract(): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    const c = qs.activeContract
+    if (!c || !c.completed || c.claimed) return
+    c.claimed = true
+    const xpGain = 650 + c.tier * 450
+    const shardsGain = 2 + c.tier
+    const scripGain = 18 + c.tier * 8
+    this.gainXp(xpGain)
+    this.state.mats.reforgeShards += shardsGain
+    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) + scripGain
+    if (Math.random() < 0.45) {
+      this.state.mats.corruptionOrb = (this.state.mats.corruptionOrb ?? 0) + 1
+      this.pushFeed('โบนัส Hunt Contract! รับ Abyssal Corruption Orb ×1!', 'text-purple-300 font-bold')
+    }
+    qs.contractsCompleted += 1
+    qs.activeContract = null
+    this.audio.play('levelup')
+    this.pushFeed(
+      `ปิดสัญญา "${c.title}" สำเร็จ! รับ +${xpGain} XP, +${shardsGain} Shards, +${scripGain} Scrip`,
+      'text-amber-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public toggleCompass(): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    qs.compassEnabled = !qs.compassEnabled
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public pingQuestOnAtlas(questId?: string): void {
+    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    const target = resolveQuestTargetCoords(qs, questId)
+    if (target) {
+      this.state.atlasPingPos = { x: target.x, z: target.z, label: target.label }
+    }
+    this.openModal('atlas')
   }
 
   public extractCardFromEquipped(targetSlot: EquipmentSlotId, cardIdx = 0): void {
@@ -3221,7 +3611,7 @@ export class GameEngine {
       const it = this.state.gridItems[i]
       if (!it.slot) continue
       if (it.rarity !== 'common' && it.rarity !== 'uncommon') continue
-      if (it.plus > 0 || (it.socketedCards && it.socketedCards.length > 0)) continue
+      if (it.locked || it.plus > 0 || (it.socketedCards && it.socketedCards.length > 0)) continue
       const yld = getSalvageYield(it.rarity, it.plus)
       const qty = Math.max(1, it.qty || 1)
       totalGold += yld.gold * qty
@@ -3237,11 +3627,12 @@ export class GameEngine {
     this.state.gold += totalGold
     this.state.mats.arcaneDust += totalDust
     this.state.mats.reforgeShards += totalShards
-    this.audio.play('coin')
+    this.audio.play('salvage')
     this.pushFeed(
       `แยกส่วนอุปกรณ์ ${count} ชิ้น รับ +${totalGold} G, +${totalDust} Dust${totalShards > 0 ? `, +${totalShards} Shards` : ''}`,
       'text-[#f3d48c] font-semibold',
     )
+    recordQuestEvent(this.state, { kind: 'salvage_item', amount: count })
     this.persistWalletProfile()
     this.emit()
   }
@@ -3290,6 +3681,7 @@ export class GameEngine {
     else this.state.gridItems.splice(idx, 1)
     this.audio.play('levelup')
     this.pushFeed(`🃏 ใส่ ${cardItem.name} ลงใน ${target.name} สำเร็จ!`, 'text-amber-300 font-bold')
+    recordQuestEvent(this.state, { kind: 'socket_card', amount: 1 })
     this.persistWalletProfile()
     this.emit()
   }
@@ -3304,6 +3696,7 @@ export class GameEngine {
     const sunstoneNeed = r.cost.sunstone ?? 0
     const frostNeed = r.cost.frostcrystal ?? 0
     const astralNeed = r.cost.astralOre ?? 0
+    const wardShardNeed = r.cost.dragonwardShard ?? 0
     if (
       gold < r.cost.gold ||
       mats.wood < r.cost.wood ||
@@ -3316,7 +3709,8 @@ export class GameEngine {
       (mats.coral ?? 0) < coralNeed ||
       (mats.sunstone ?? 0) < sunstoneNeed ||
       (mats.frostcrystal ?? 0) < frostNeed ||
-      (mats.astralOre ?? 0) < astralNeed
+      (mats.astralOre ?? 0) < astralNeed ||
+      (mats.dragonwardShard ?? 0) < wardShardNeed
     ) {
       return
     }
@@ -3332,6 +3726,8 @@ export class GameEngine {
     this.state.mats.sunstone = Math.max(0, (this.state.mats.sunstone ?? 0) - sunstoneNeed)
     this.state.mats.frostcrystal = Math.max(0, (this.state.mats.frostcrystal ?? 0) - frostNeed)
     this.state.mats.astralOre = Math.max(0, (this.state.mats.astralOre ?? 0) - astralNeed)
+    this.state.mats.dragonwardShard = Math.max(0, (this.state.mats.dragonwardShard ?? 0) - wardShardNeed)
+    recordQuestEvent(this.state, { kind: 'craft_item', amount: 1 })
     this.audio.play('forge')
 
     if (r.type === 'seal') {
@@ -3577,12 +3973,17 @@ export class GameEngine {
       }
     }
     if (!removed) return
+    if (removed.locked) {
+      this.pushFeed('ไอเทมนี้ถูกล็อกอยู่ — ปลดล็อกก่อนแยกส่วน', 'text-amber-300')
+      return
+    }
     const yld = getSalvageYield(removed.rarity, removed.plus)
     const qty = Math.max(1, removed.qty || 1)
     this.state.gold += yld.gold * qty
     this.state.mats.arcaneDust += yld.arcaneDust * qty
     this.state.mats.reforgeShards += yld.reforgeShards * qty
-    this.audio.play('coin')
+    this.audio.play('salvage')
+    recordQuestEvent(this.state, { kind: 'salvage_item', amount: qty })
     this.pushFeed(
       `ขาย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
       'text-[#f3d48c]',
@@ -3987,6 +4388,9 @@ export class GameEngine {
       playerZ: this.playerGroup.position.z,
       playerYaw: this.playerGroup.rotation.y,
       discoveredWaystones: this.discoveredWaystones,
+      questTarget:
+        this.state.atlasPingPos ??
+        resolveQuestTargetCoords(ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())),
       selectedZoneId,
       hoveredZoneId,
       layers,
@@ -5201,6 +5605,7 @@ export class GameEngine {
         this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx - 4, ay, cz), 0x38bdf8)
         this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx + 4, ay, cz), 0xef4444)
         this.audio.play('levelup')
+        recordQuestEvent(this.state, { kind: 'clear_rift', amount: 1 })
         if (this.state.walletAddress) {
           void this.adapters.leaderboard.submitRiftClear({
             walletAddress: this.state.walletAddress,
@@ -5312,6 +5717,39 @@ export class GameEngine {
       )
     }
 
+    const killZone = getZoneAt(e.x, e.z).id
+    recordQuestEvent(this.state, {
+      kind: 'kill_zone_mobs',
+      zoneId: killZone,
+      amount: 1,
+      isElite: e.isElite,
+      isBoss: e.role === 'boss',
+    })
+    recordQuestEvent(this.state, {
+      kind: 'kill_enemy',
+      targetKey: e.type,
+      zoneId: killZone,
+      amount: 1,
+      isElite: e.isElite,
+      isBoss: e.role === 'boss',
+    })
+    const qsNow = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+    if (qsNow.activeContract && !qsNow.activeContract.completed && qsNow.activeContract.enemyIds.includes(e.id)) {
+      qsNow.activeContract.slainTargets += 1
+      if (qsNow.activeContract.slainTargets >= qsNow.activeContract.totalTargets) {
+        qsNow.activeContract.completed = true
+        qsNow.lastBanner = {
+          id: `hc_done_${Date.now()}`,
+          badge: 'HUNT CONTRACT COMPLETE',
+          title: qsNow.activeContract.title,
+          subtitle: 'กดรับรางวัลที่ Quest Tracker ด้านขวา หรือ [J]',
+          tone: 'purple',
+        }
+        this.audio.play('levelup')
+        this.pushFeed(`ปราบเป้าหมาย Hunt Contract ครบแล้ว! กดรับรางวัลได้เลย`, 'text-purple-300 font-bold')
+      }
+    }
+
     this.tryDropLootFromEnemy(e, 1 + streakBonus)
     this.persistWalletProfile()
     e.despawnIn = 0.9
@@ -5364,11 +5802,13 @@ export class GameEngine {
       this.state.mats.rune += 1
       this.gainXp(30)
       this.advanceQuest('runesMined', 1)
+      recordQuestEvent(this.state, { kind: 'harvest_mat', targetKey: 'rune', zoneId: 3, amount: 1 })
       this.spawnFloatingText(n.x, 1.8, n.z, '+1 🔮 Runestone', 'text-cyan-300')
     } else if (n.kind === 'mythril') {
       this.state.mats.mythril += 1
       this.gainXp(45)
       this.advanceQuest('mythrilMined', 1)
+      recordQuestEvent(this.state, { kind: 'harvest_mat', targetKey: 'mythril', zoneId: 5, amount: 1 })
       this.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril', 'text-sky-300')
       this.pushFeed(
         '💎 ขุดได้ Mythril Ore — เอาไปคราฟต์หรือตั้งขายในตลาด KUB [B] ได้เลย!',
@@ -5695,6 +6135,8 @@ export class GameEngine {
       }
     } else if (k === 'i') {
       this.openModal(this.activeModal === 'inventory' ? null : 'inventory')
+    } else if (k === 'j') {
+      this.openModal(this.activeModal === 'quests' ? null : 'quests')
     } else if (k === 'b') {
       this.openModal(this.activeModal === 'market' ? null : 'market')
     } else if (k === 'q') {
@@ -6362,6 +6804,7 @@ export class GameEngine {
         )
         if (wd <= 6.0) {
           this.discoveredWaystones.add(ws.id)
+          recordQuestEvent(this.state, { kind: 'discover_waystone', zoneId: ws.zoneId, amount: 1 })
           this.audio.play('levelup')
           this.spawnParticles(ws.x, getTerrainHeight(ws.x, ws.z) + 2.2, ws.z, 0x38bdf8, 18)
           this.pushFeed(`🧭 ค้นพบ Waystone: ${ws.th}! ปลดล็อก Fast Travel ในแผนที่ [Q]`, 'text-sky-300 font-bold')
@@ -7198,9 +7641,66 @@ export class GameEngine {
       l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
     }
 
+    // 3D Foot Compass Chevron (r = 1.6u orbiting feet) & Soft Golden Vertical Beacon (< 65u)
+    if (this.state.started) {
+      const qsComp = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+      const compTarget = qsComp.compassEnabled ? resolveQuestTargetCoords(qsComp) : null
+      if (compTarget) {
+        if (!this.footCompassMesh) {
+          const geo = new THREE.ConeGeometry(0.28, 0.72, 3)
+          geo.rotateX(Math.PI / 2)
+          this.footCompassMesh = new THREE.Mesh(
+            geo,
+            new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, depthWrite: false }),
+          )
+          this.scene.add(this.footCompassMesh)
+        }
+        const dx = compTarget.x - this.playerGroup.position.x
+        const dz = compTarget.z - this.playerGroup.position.z
+        const dist = Math.hypot(dx, dz)
+        if (dist > 3.5) {
+          const ang = Math.atan2(dx, dz)
+          this.footCompassMesh.visible = true
+          this.footCompassMesh.position.set(
+            this.playerGroup.position.x + Math.sin(ang) * 1.6,
+            this.playerGroup.position.y + 0.32,
+            this.playerGroup.position.z + Math.cos(ang) * 1.6,
+          )
+          this.footCompassMesh.rotation.y = ang
+        } else {
+          this.footCompassMesh.visible = false
+        }
+        if (dist < 65 && dist > 3.0) {
+          if (!this.questBeaconMesh) {
+            this.questBeaconMesh = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.22, 0.55, 22, 10, 1, true),
+              new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                transparent: true,
+                opacity: 0.22,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+              }),
+            )
+            this.scene.add(this.questBeaconMesh)
+          }
+          this.questBeaconMesh.visible = true
+          this.questBeaconMesh.position.set(compTarget.x, getWalkableHeight(compTarget.x, compTarget.z) + 11, compTarget.z)
+        } else if (this.questBeaconMesh) {
+          this.questBeaconMesh.visible = false
+        }
+      } else {
+        if (this.footCompassMesh) this.footCompassMesh.visible = false
+        if (this.questBeaconMesh) this.questBeaconMesh.visible = false
+      }
+    }
+
     // Throttle minimap redraws to ~12 Hz (every 85ms) instead of 60 Hz
     if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 85) {
       this.lastMinimapDraw = now
+      const qsMini = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+      const questTarget = resolveQuestTargetCoords(qsMini)
       drawMinimap(this.domRefs.minimapCanvas, {
         river: this.river,
         resourceNodes: this.resourceNodes,
@@ -7211,6 +7711,7 @@ export class GameEngine {
         playerZ: this.playerGroup.position.z,
         playerYaw: this.playerGroup.rotation.y,
         discoveredWaystones: this.discoveredWaystones,
+        questTarget,
       })
     }
 

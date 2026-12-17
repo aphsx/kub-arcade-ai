@@ -30,7 +30,9 @@ interface ForgeModalProps {
   onEnhance: () => void
   onEnhanceSlot?: (slotId: EquipmentSlotId, useProtection: boolean) => void
   onRepairAll?: () => void
-  onReforgeItem?: (itemUid: string) => void
+  onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
+  onCorruptItem?: (itemUid: string) => void
+  onSynthesizeCards?: (cardUids: string[]) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -133,11 +135,14 @@ export function ForgeModal({
   onEnhanceSlot,
   onRepairAll,
   onReforgeItem,
+  onCorruptItem,
+  onSynthesizeCards,
   onCraft,
 }: ForgeModalProps) {
   const [forgingKey, setForgingKey] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
   const [useProtection, setUseProtection] = useState(false)
+  const [synthPicked, setSynthPicked] = useState<string[]>([])
   const forgeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -339,19 +344,86 @@ export function ForgeModal({
                 </div>
               ))}
             </div>
-            {targetItem && onReforgeItem && (
+            {targetItem && !targetItem.corrupted && onReforgeItem && (
               <button
                 type="button"
-                disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || Boolean(forgingKey)}
+                disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || snapshot.gold < 120 || Boolean(forgingKey)}
                 onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid))}
                 className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                  snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 ? 'stud-btn-blue' : 'stud-btn-slate'
+                  snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 && snapshot.gold >= 120 ? 'stud-btn-blue' : 'stud-btn-slate'
                 }`}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                <span>Reforge Affixes (5 Dust + 1 Shard)</span>
+                <span>Reforge Affixes (5 Dust + 1 Shard + 120 G)</span>
               </button>
             )}
+            {targetItem && !targetItem.corrupted && !targetItem.locked && onCorruptItem && (
+              <button
+                type="button"
+                disabled={(snapshot.mats.corruptionOrb ?? 0) < 1 || Boolean(forgingKey)}
+                onClick={() => runWithForgeAnim('corrupt', () => onCorruptItem(targetItem.uid))}
+                className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm ${
+                  (snapshot.mats.corruptionOrb ?? 0) >= 1 ? 'stud-btn-pink' : 'stud-btn-slate opacity-60'
+                }`}
+              >
+                Abyssal Corrupt (1 Orb · Have {snapshot.mats.corruptionOrb ?? 0})
+              </button>
+            )}
+            {onSynthesizeCards && (() => {
+              const unlockedCards = snapshot.gridItems.filter((it) => Boolean(it.cardId) && !it.locked)
+              return (
+                <div className="rpg-slot p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono-code">
+                    <span className="font-bold text-[#fde68a]">Soul Card Synthesis (3→1)</span>
+                    <span className="text-[#94a3b8]">10 Dust + 180 G</span>
+                  </div>
+                  {unlockedCards.length < 3 ? (
+                    <div className="text-[9.5px] text-[#94a3b8]">
+                      ต้องการ Soul Card ที่ปลดล็อกแล้ว 3 ใบในกระเป๋า (มี {unlockedCards.length})
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                        {unlockedCards.map((c) => {
+                          const picked = synthPicked.includes(c.uid)
+                          return (
+                            <button
+                              key={c.uid}
+                              type="button"
+                              onClick={() =>
+                                setSynthPicked((prev) =>
+                                  prev.includes(c.uid)
+                                    ? prev.filter((x) => x !== c.uid)
+                                    : [...prev.slice(-2), c.uid],
+                                )
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                picked
+                                  ? 'bg-[#eab308] text-[#161820] border-[#161820]'
+                                  : 'bg-[#1e222d] text-[#cbd5e1] border-[#334155]'
+                              }`}
+                            >
+                              {c.name}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={synthPicked.length < 3 || snapshot.mats.arcaneDust < 10 || snapshot.gold < 180}
+                        onClick={() => {
+                          onSynthesizeCards(synthPicked)
+                          setSynthPicked([])
+                        }}
+                        className="stud-btn stud-btn-gold w-full py-1 text-[10.5px] font-extrabold stud-text-stroke-sm disabled:opacity-55"
+                      >
+                        Synthesize 3→1 Card ({synthPicked.length}/3)
+                      </button>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
           </div>
 
           {/* On-Chain Owned NFT Relics + Enhance */}
@@ -463,6 +535,7 @@ export function ForgeModal({
               const sunstoneNeed = r.cost.sunstone ?? 0
               const frostNeed = r.cost.frostcrystal ?? 0
               const astralNeed = r.cost.astralOre ?? 0
+              const wardShardNeed = r.cost.dragonwardShard ?? 0
               const can =
                 snapshot.gold >= r.cost.gold &&
                 snapshot.mats.wood >= r.cost.wood &&
@@ -475,7 +548,8 @@ export function ForgeModal({
                 (snapshot.mats.coral ?? 0) >= coralNeed &&
                 (snapshot.mats.sunstone ?? 0) >= sunstoneNeed &&
                 (snapshot.mats.frostcrystal ?? 0) >= frostNeed &&
-                (snapshot.mats.astralOre ?? 0) >= astralNeed
+                (snapshot.mats.astralOre ?? 0) >= astralNeed &&
+                (snapshot.mats.dragonwardShard ?? 0) >= wardShardNeed
 
               return (
                 <div
@@ -555,6 +629,9 @@ export function ForgeModal({
                         )}
                         {astralNeed > 0 && (
                           <CostChip label="Astral" need={astralNeed} have={snapshot.mats.astralOre ?? 0} />
+                        )}
+                        {wardShardNeed > 0 && (
+                          <CostChip label="WardShard" need={wardShardNeed} have={snapshot.mats.dragonwardShard ?? 0} />
                         )}
                       </div>
                     </div>

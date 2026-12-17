@@ -11,6 +11,7 @@ import { AtlasModal } from './modals/AtlasModal'
 import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
+import { QuestModal } from './modals/QuestModal'
 import { RiftGateModal } from './modals/RiftGateModal'
 import {
   DEFAULT_GAME_SETTINGS,
@@ -279,7 +280,25 @@ export function GameShell() {
             onUseHotbarSlot={(slot) => engineRef.current?.useHotbarSlot(slot)}
             onExtractRiftSafe={() => engineRef.current?.extractRiftSafe()}
             onPushRiftDeeper={() => engineRef.current?.pushRiftDeeper()}
+            onClaimSagaQuest={(id) => engineRef.current?.claimSagaQuest(id)}
+            onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
+            onToggleCompass={() => engineRef.current?.toggleCompass()}
+            onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
             latestMarketTx={verdantContracts.txs[0] ?? null}
+          />
+
+          <QuestModal
+            open={snapshot.activeModal === 'quests'}
+            snapshot={snapshot}
+            onClose={() => engineRef.current?.closeModal()}
+            onClaimQuest={(id) => engineRef.current?.claimSagaQuest(id)}
+            onTogglePinQuest={(id) => engineRef.current?.togglePinQuest(id)}
+            onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
+            onFulfillRequisition={(id, uids) => engineRef.current?.fulfillRequisition(id, uids)}
+            onRerollRequisitions={() => engineRef.current?.rerollRequisitionBoard()}
+            onExchangeScrip={(id) => engineRef.current?.exchangeFrontierScrip(id)}
+            onActivateHuntContract={() => engineRef.current?.activateHuntContract()}
+            onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
           />
 
           <SettingsModal
@@ -323,7 +342,9 @@ export function GameShell() {
             onEnhance={() => engineRef.current?.enhanceWeapon()}
             onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
             onRepairAll={() => engineRef.current?.repairAllEquipped()}
-            onReforgeItem={(uid) => engineRef.current?.reforgeItemAffixes(uid)}
+            onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
+            onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
+            onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
             onCraft={(id) => engineRef.current?.craftRecipe(id)}
           />
 
@@ -346,7 +367,9 @@ export function GameShell() {
             onSalvageAllJunk={() => engineRef.current?.salvageAllJunk()}
             onSocketCard={(cardUid, slotId) => engineRef.current?.socketCardIntoEquipped(cardUid, slotId)}
             onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
-            onReforgeItem={(uid) => engineRef.current?.reforgeItemAffixes(uid)}
+            onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
+            onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
+            onToggleLockItem={(uid) => engineRef.current?.toggleItemLock(uid)}
             onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}

@@ -512,7 +512,7 @@ export function resolveQuestTargetCoords(
   const nextObj = prog?.objectives.find((o) => o.progress < o.target)
 
   if (def.zoneId === 0) {
-    const forge = getSunhavenLandmark('forge_anvil')
+    const forge = getSunhavenLandmark('forge')
     return { x: forge.x, z: forge.z, zoneId: 0, label: def.title }
   }
 

@@ -37,6 +37,7 @@ export interface MinimapRenderData {
   playerZ: number
   playerYaw: number
   discoveredWaystones?: Set<string>
+  questTarget?: { x: number; z: number; label?: string } | null
 }
 
 export interface WorldMapRenderData extends MinimapRenderData {
@@ -474,6 +475,23 @@ export function drawMinimap(
     mctx.arc(toM(qz.spawn.x), toM(qz.spawn.z), 6 + Math.sin(now * 0.006) * 2.5, 0, Math.PI * 2)
     mctx.stroke()
   }
+  if (data.questTarget) {
+    const qx = toM(data.questTarget.x)
+    const qy = toM(data.questTarget.z)
+    mctx.save()
+    mctx.translate(qx, qy)
+    mctx.rotate(Math.PI / 4)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(-5.2, -5.2, 10.4, 10.4)
+    mctx.fillStyle = '#ffd624'
+    mctx.fillRect(-3.6, -3.6, 7.2, 7.2)
+    mctx.restore()
+    mctx.strokeStyle = '#ffd624'
+    mctx.lineWidth = 1.8
+    mctx.beginPath()
+    mctx.arc(qx, qy, 7 + Math.sin(now * 0.01) * 2.5, 0, Math.PI * 2)
+    mctx.stroke()
+  }
   if (data.activeEvent) {
     mctx.strokeStyle = '#38bdf8'
     mctx.lineWidth = 2.2
@@ -677,15 +695,33 @@ export function drawWorldMapCanvas(
     })
   }
 
-  // 6) Active Quest & World Event rings
-  const activeQ = QUEST_CHAIN[data.questIndex]
-  if (activeQ && ZONES[activeQ.zoneId]) {
-    const qz = ZONES[activeQ.zoneId]
+  // 6) Active Quest / Hunt Contract Diamond & Pulsing Highlight Ring
+  if (data.questTarget) {
+    const qx = toX(data.questTarget.x)
+    const qy = toY(data.questTarget.z)
     ctx.strokeStyle = '#ffd624'
-    ctx.lineWidth = 2.5
+    ctx.lineWidth = 3
     ctx.beginPath()
-    ctx.arc(toX(qz.spawn.x), toY(qz.spawn.z), 14 + pulse * 4, 0, Math.PI * 2)
+    ctx.arc(qx, qy, 16 + pulse * 5, 0, Math.PI * 2)
     ctx.stroke()
+    ctx.save()
+    ctx.translate(qx, qy)
+    ctx.rotate(Math.PI / 4)
+    ctx.fillStyle = '#161820'
+    ctx.fillRect(-7.5, -7.5, 15, 15)
+    ctx.fillStyle = '#ffd624'
+    ctx.fillRect(-5.2, -5.2, 10.4, 10.4)
+    ctx.restore()
+  } else {
+    const activeQ = QUEST_CHAIN[data.questIndex]
+    if (activeQ && ZONES[activeQ.zoneId]) {
+      const qz = ZONES[activeQ.zoneId]
+      ctx.strokeStyle = '#ffd624'
+      ctx.lineWidth = 2.5
+      ctx.beginPath()
+      ctx.arc(toX(qz.spawn.x), toY(qz.spawn.z), 14 + pulse * 4, 0, Math.PI * 2)
+      ctx.stroke()
+    }
   }
   if (data.activeEvent) {
     ctx.strokeStyle = '#38bdf8'
