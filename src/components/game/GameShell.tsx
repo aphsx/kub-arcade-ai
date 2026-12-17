@@ -124,7 +124,7 @@ export function GameShell() {
     setSnapshot(engine.getSnapshot())
     const unsub = engine.subscribe((next) => {
       setSnapshot(next)
-      if (next.assetsReady) {
+      if (next.previewReady || next.assetsReady) {
         setPreviewHelpers((prev) => (prev?.assetsReady ? prev : engine.getPreviewHelpers()))
       }
     })

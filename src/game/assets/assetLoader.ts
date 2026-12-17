@@ -215,15 +215,38 @@ export class AssetLibrary {
     })
   }
 
-  public preloadAll(onProgress?: (text: string) => void): Promise<void> {
-    if (this.ready) return Promise.resolve()
+  public preloadAll(
+    onProgress?: (text: string) => void,
+    onStartCharsReady?: () => void,
+  ): Promise<void> {
+    if (this.ready) {
+      onStartCharsReady?.()
+      return Promise.resolve()
+    }
     if (this.preloadPromise) return this.preloadPromise
+
+    const START_SCREEN_CHAR_KEYS: ReadonlySet<CharAssetKey> = new Set([
+      'knight',
+      'barbarian',
+      'mage',
+      'ranger',
+      'rogue',
+      'rig_general',
+      'bow',
+      'blade',
+      'axe',
+      'staff',
+      'shield',
+    ])
 
     this.preloadPromise = (async () => {
       const propEntries = Object.entries(ASSET_URLS) as Array<[PropAssetKey, string]>
-      const charEntries = Object.entries(CHAR_URLS) as Array<[CharAssetKey, string]>
+      const allCharEntries = Object.entries(CHAR_URLS) as Array<[CharAssetKey, string]>
+      const priorityCharEntries = allCharEntries.filter(([k]) => START_SCREEN_CHAR_KEYS.has(k))
+      const restCharEntries = allCharEntries.filter(([k]) => !START_SCREEN_CHAR_KEYS.has(k))
+
       let done = 0
-      let total = propEntries.length + charEntries.length
+      let total = propEntries.length + allCharEntries.length
       let lastEmitAt = 0
 
       const emitProgress = (label: string, force = false) => {
@@ -234,6 +257,26 @@ export class AssetLibrary {
         onProgress(`${label} ${done}/${total}…`)
       }
 
+      const loadCharEntry = async ([key, url]: [CharAssetKey, string]) => {
+        try {
+          const gltf = await this.loadGLTF(url)
+          prepareCharScene(gltf.scene)
+          this.charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] }
+        } catch (err) {
+          console.warn('Char asset failed', key, url, err)
+          this.charGLTFs[key] = null
+        }
+        done += 1
+        emitProgress('Loading world assets')
+      }
+
+      // Phase 1 (Priority): load only the 5 hero classes + idle rig + starter weapons first
+      // so StartScreen 3D previews appear immediately without queuing behind 70+ world props.
+      await Promise.all(priorityCharEntries.map(loadCharEntry))
+      this.sharedRigAnimations = [...(this.charGLTFs.rig_general?.animations || [])]
+      onStartCharsReady?.()
+
+      // Phase 2 (Parallel): load remaining enemy rigs, props, and optional CC0 packs concurrently.
       const loadProps = Promise.all(
         propEntries.map(async ([key, url]) => {
           try {
@@ -249,22 +292,8 @@ export class AssetLibrary {
         }),
       )
 
-      const loadChars = Promise.all(
-        charEntries.map(async ([key, url]) => {
-          try {
-            const gltf = await this.loadGLTF(url)
-            prepareCharScene(gltf.scene)
-            this.charGLTFs[key] = { scene: gltf.scene, animations: gltf.animations || [] }
-          } catch (err) {
-            console.warn('Char asset failed', key, url, err)
-            this.charGLTFs[key] = null
-          }
-          done += 1
-          emitProgress('Loading world assets')
-        }),
-      )
+      const loadRestChars = Promise.all(restCharEntries.map(loadCharEntry))
 
-      // Optional CC0 packs run in parallel with core props & characters (eliminates sequential waterfall)
       const loadTownV2 = this.preloadTownV2IfPresent((deltaTotal) => {
         total += deltaTotal
       }, () => {
@@ -272,7 +301,7 @@ export class AssetLibrary {
         emitProgress('Loading world assets')
       })
 
-      await Promise.all([loadProps, loadChars, loadTownV2])
+      await Promise.all([loadProps, loadRestChars, loadTownV2])
 
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),

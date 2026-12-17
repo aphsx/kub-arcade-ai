@@ -305,6 +305,7 @@ export class GameEngine {
   private touchMode = false
   private pinchLastDist: number | null = null
   private activeModal: ModalId = null
+  private previewReady = false
   private assetsReady = false
   private assetStatusText = 'Loading world assets…'
   private feed: FeedEntry[] = []
@@ -449,6 +450,7 @@ export class GameEngine {
     return {
       started: this.state.started,
       paused: this.state.paused,
+      previewReady: this.previewReady,
       assetsReady: this.assetsReady,
       assetStatusText: this.assetStatusText,
       activeModal: this.activeModal,
@@ -530,21 +532,30 @@ export class GameEngine {
       cloneChar: this.assets.cloneChar,
       cloneWeaponModel: this.assets.cloneWeaponModel,
       sharedRigAnimations: this.assets.sharedRigAnimations,
-      assetsReady: this.assetsReady,
+      assetsReady: this.previewReady || this.assetsReady,
     }
   }
 
   public async bootstrap(): Promise<void> {
     try {
-      await this.assets.preloadAll((text) => {
-        if (this.disposed) return
-        this.assetStatusText = text
-        this.emit()
-      })
+      await this.assets.preloadAll(
+        (text) => {
+          if (this.disposed) return
+          this.assetStatusText = text
+          this.emit()
+        },
+        () => {
+          if (this.disposed) return
+          this.previewReady = true
+          this.emit()
+        },
+      )
     } catch (err) {
       console.warn('Asset preload issue', err)
     }
     if (this.disposed) return
+
+    this.previewReady = true
 
     this.buildWorld()
     this.buildPlayerMesh()

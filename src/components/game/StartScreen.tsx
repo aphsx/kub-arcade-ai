@@ -100,10 +100,10 @@ export function StartScreen({
   const canvasRefs = useRef<Partial<Record<ClassId, HTMLCanvasElement | null>>>({})
   const previewsRef = useRef<Partial<Record<ClassId, CharacterPreview3D>>>({})
 
-  // Mount all 5 live 3D class previews once assets are ready & screen is visible
+  // Mount all 5 live 3D class previews as soon as priority hero models finish loading
   useEffect(() => {
     const previews = previewsRef.current
-    if (!visible || !assetsReady || !previewHelpers) {
+    if (!visible || !previewHelpers?.assetsReady) {
       for (const cid of CLASS_ORDER) {
         const p = previews[cid]
         if (p) {
@@ -149,7 +149,7 @@ export function StartScreen({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, assetsReady, previewHelpers])
+  }, [visible, previewHelpers])
 
   useEffect(() => {
     for (const cid of CLASS_ORDER) {

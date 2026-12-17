@@ -752,6 +752,7 @@ export interface GameState {
 export interface GameUISnapshot {
   started: boolean
   paused: boolean
+  previewReady: boolean
   assetsReady: boolean
   assetStatusText: string
   activeModal: ModalId
