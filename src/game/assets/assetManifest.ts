@@ -94,3 +94,11 @@ export const CHAR_URLS = {
 } as const
 
 export type CharAssetKey = keyof typeof CHAR_URLS
+
+export {
+  EXPANSION_MONSTERS,
+  EXPANSION_PROPS,
+  type ExpansionAnimMap,
+  type ExpansionMonsterEntry,
+  type ExpansionPropEntry,
+} from './expansionManifest.generated'

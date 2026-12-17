@@ -1,12 +1,22 @@
 import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { ASSET_URLS, CHAR_URLS, type CharAssetKey, type PropAssetKey } from './assetManifest'
+import {
+  ASSET_URLS,
+  CHAR_URLS,
+  EXPANSION_MONSTERS,
+  EXPANSION_PROPS,
+  type CharAssetKey,
+  type ExpansionAnimMap,
+  type PropAssetKey,
+} from './assetManifest'
 import type { AnimController } from '@/game/types'
 
 export interface ClonedCharacter {
   root: THREE.Object3D
   animations: THREE.AnimationClip[]
+  isFallback?: boolean
+  animMap?: ExpansionAnimMap
 }
 
 interface StoredCharGLTF {
@@ -137,6 +147,8 @@ export class AssetLibrary {
   private readonly loader = new GLTFLoader()
   private readonly propTemplates: Partial<Record<PropAssetKey, THREE.Group | null>> = {}
   private readonly charGLTFs: Partial<Record<CharAssetKey, StoredCharGLTF | null>> = {}
+  private readonly expansionCache = new Map<string, StoredCharGLTF | null>()
+  private readonly expansionInFlight = new Map<string, Promise<StoredCharGLTF | null>>()
   private preloadPromise: Promise<void> | null = null
   public sharedRigAnimations: THREE.AnimationClip[] = []
   public ready = false
@@ -338,6 +350,106 @@ export class AssetLibrary {
       actions[alias] = action
     }
     return actions
+  }
+
+  private applyTint(root: THREE.Object3D, tintColor: number): void {
+    const tint = new THREE.Color(tintColor)
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh || !mesh.material) return
+      const cloneMat = (m: THREE.Material) => {
+        const c = m.clone() as THREE.MeshStandardMaterial
+        if (c.color) c.color.multiply(tint)
+        return c
+      }
+      mesh.material = Array.isArray(mesh.material)
+        ? mesh.material.map(cloneMat)
+        : cloneMat(mesh.material)
+    })
+  }
+
+  /**
+   * Lazy-loads an expansion monster/prop `.glb` on demand (never during initial boot)
+   * and caches the parsed GLTF in memory.
+   */
+  public preloadExpansionKey(primaryKey: string): Promise<boolean> {
+    if (this.expansionCache.has(primaryKey)) {
+      return Promise.resolve(this.expansionCache.get(primaryKey) !== null)
+    }
+    const existing = this.expansionInFlight.get(primaryKey)
+    if (existing) {
+      return existing.then((v) => v !== null)
+    }
+    const entry = EXPANSION_MONSTERS[primaryKey] ?? EXPANSION_PROPS[primaryKey]
+    if (!entry) return Promise.resolve(false)
+
+    const p = this.loadGLTF(entry.url)
+      .then((gltf) => {
+        prepareCharScene(gltf.scene)
+        const stored: StoredCharGLTF = { scene: gltf.scene, animations: gltf.animations || [] }
+        this.expansionCache.set(primaryKey, stored)
+        this.expansionInFlight.delete(primaryKey)
+        return stored
+      })
+      .catch((err) => {
+        console.warn('Expansion model lazy-load failed', primaryKey, entry.url, err)
+        this.expansionCache.set(primaryKey, null)
+        this.expansionInFlight.delete(primaryKey)
+        return null
+      })
+
+    this.expansionInFlight.set(primaryKey, p)
+    return p.then((v) => v !== null)
+  }
+
+  /**
+   * Zero-crash resilient lazy loader for expansion monsters & biome props:
+   * - If `primaryKey` is already cached in `expansionCache`, returns it scaled & optionally tinted.
+   * - Otherwise triggers background lazy-load (if registered in expansionManifest) and immediately
+   *   clones `fallbackKey` (from the built-in 105 `.glb` assets) with `tintColor` + `scaleOverride`.
+   */
+  public loadModelWithFallback(
+    primaryKey: string,
+    fallbackKey: CharAssetKey | PropAssetKey,
+    tintColor?: number,
+    scaleOverride?: number,
+  ): ClonedCharacter | null {
+    const monsterMeta = EXPANSION_MONSTERS[primaryKey]
+    const propMeta = EXPANSION_PROPS[primaryKey]
+    const cached = this.expansionCache.get(primaryKey)
+
+    if (cached) {
+      const root = monsterMeta ? SkeletonUtils.clone(cached.scene) : cached.scene.clone(true)
+      prepareCharScene(root)
+      const baseScale = monsterMeta?.autoScale ?? propMeta?.autoScale ?? 1
+      root.scale.setScalar(scaleOverride ?? baseScale)
+      if (tintColor !== undefined) this.applyTint(root, tintColor)
+      return {
+        root,
+        animations: cached.animations.length ? cached.animations : this.sharedRigAnimations,
+        isFallback: false,
+        animMap: monsterMeta?.animMap,
+      }
+    }
+
+    // Trigger non-blocking lazy load if available in expansion manifest
+    if (monsterMeta || propMeta) {
+      void this.preloadExpansionKey(primaryKey)
+    }
+
+    // Seamless fallback to built-in character or prop model
+    if (fallbackKey in CHAR_URLS) {
+      const cloned = this.cloneChar(fallbackKey)
+      if (!cloned) return null
+      if (scaleOverride !== undefined) cloned.root.scale.setScalar(scaleOverride)
+      if (tintColor !== undefined) this.applyTint(cloned.root, tintColor)
+      return { ...cloned, isFallback: true }
+    }
+
+    const propObj = this.cloneAsset(fallbackKey as PropAssetKey, scaleOverride ?? 1)
+    if (!propObj) return null
+    if (tintColor !== undefined) this.applyTint(propObj, tintColor)
+    return { root: propObj, animations: [], isFallback: true }
   }
 }
 
