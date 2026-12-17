@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import type { ProceduralTextures } from '@/game/assets/textures'
 import { BRIDGES } from '@/game/data/zones'
@@ -15,6 +16,12 @@ import {
   CALDERA_LAVA_Y,
   getTerrainHeight,
 } from '@/game/world/Heightmap'
+import {
+  TEMPLE,
+  TEMPLE_BRIDGES,
+  TEMPLE_LANDMARKS,
+  WHISPERING_TEMPLE,
+} from '@/game/world/ruins/whisperingRuinsBlueprint'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SeededNoise } from './noise'
 import type { PropInstancer } from './PropInstancer'
@@ -527,154 +534,769 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
 }
 
 export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
-  const ruinStone = new THREE.MeshStandardMaterial({
-    map: ctx.textures.stone,
-    color: 0x8ea0b2,
-    roughness: 0.88,
-  })
-  const mossStone = new THREE.MeshStandardMaterial({
-    map: ctx.textures.stone,
-    color: 0x678f80,
-    roughness: 0.9,
-  })
+  const { x: cx, z: cz } = WHISPERING_TEMPLE
+  const moss = TEMPLE.mossTint
+  const cyan = TEMPLE.runeCyan
+  const islandY = TEMPLE.islandHeight
+  const noise = ctx.noise
 
-  // 1) Broken Aqueduct Gate (-56, 72) along West approach
-  for (const dz of [-3.2, 3.2]) {
-    const gx = -56
-    const gz = 72 + dz
-    const gate = ctx.cloneAsset('cwall_pillar', 2.5) || ctx.cloneAsset('pillar', 2.5)
-    if (gate) {
-      gate.position.set(gx, getTerrainHeight(gx, gz) - 0.15, gz)
-      ctx.scene.add(gate)
-      ctx.addObstacle(gx, gz, 0.9)
-    }
-    const lan = ctx.cloneAsset('lantern', 1.6)
-    if (lan) {
-      lan.position.set(gx + 1.4, getTerrainHeight(gx + 1.4, gz), gz)
-      ctx.scene.add(lan)
-    }
-    plantBush(ctx, gx - 1.2, gz + (dz > 0 ? 1.4 : -1.4), 1.6, Math.abs(dz), 0x80c7b0)
+  /** Loads a Town v2 / CC0 model with the mossy weathered stone tint; null-safe. */
+  const placeTown = (
+    key: TownV2AssetKey,
+    x: number,
+    y: number,
+    z: number,
+    opts: {
+      scale?: number
+      rotY?: number
+      rotX?: number
+      rotZ?: number
+      tint?: number | null
+    } = {},
+  ): THREE.Object3D | null => {
+    const m = ctx.loadTownModel?.(key, opts.tint === null ? undefined : (opts.tint ?? moss))
+    if (!m) return null
+    m.position.set(x, y, z)
+    m.rotation.set(opts.rotX ?? 0, opts.rotY ?? 0, opts.rotZ ?? 0)
+    if (opts.scale !== undefined) m.scale.setScalar(opts.scale)
+    ctx.scene.add(m)
+    return m
   }
 
-  // 2) Sunken Temple Amphitheater (-102, 58) — aligned with Heightmap flat plateau
-  const cx = -102
-  const cz = 58
-  const cy = getTerrainHeight(cx, cz)
-  const pillarR = 11.5
-
-  // Weathered circular stone temple floor dais (replaces flat floating blue ring)
-  const templeFloor = new THREE.Mesh(
-    new THREE.CylinderGeometry(13.2, 14.0, 0.28, 24),
-    new THREE.MeshStandardMaterial({ color: 0x5c6b68, roughness: 0.9, flatShading: true }),
+  // ------------------------------------------------------------------
+  // 1) Sunken Moat — translucent emerald-teal water ring + shoreline dressing
+  // ------------------------------------------------------------------
+  const moat = new THREE.Mesh(
+    new THREE.RingGeometry(7.1, 14.7, 72),
+    ctx.waterMat,
   )
-  templeFloor.position.set(cx, cy + 0.06, cz)
-  templeFloor.receiveShadow = true
-  ctx.scene.add(templeFloor)
+  moat.rotation.x = -Math.PI / 2
+  moat.position.set(cx, TEMPLE.waterY, cz)
+  moat.receiveShadow = true
+  ctx.scene.add(moat)
+  ctx.animatedProps.push({ mesh: moat, kind: 'water' })
 
-  const innerDais = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.2, 3.8, 0.45, 8),
-    new THREE.MeshStandardMaterial({ color: 0x4b5957, roughness: 0.85, flatShading: true }),
-  )
-  innerDais.position.set(cx, cy + 0.3, cz)
-  innerDais.receiveShadow = true
-  ctx.scene.add(innerDais)
+  // Soft shoreline foam rings (additive, zero-cost shimmer)
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: 0xbfeee0,
+    transparent: true,
+    opacity: 0.14,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  })
+  for (const [rIn, rOut] of [
+    [13.9, 14.8],
+    [7.0, 7.9],
+  ] as const) {
+    const foam = new THREE.Mesh(new THREE.RingGeometry(rIn, rOut, 64), foamMat)
+    foam.rotation.x = -Math.PI / 2
+    foam.position.set(cx, TEMPLE.waterY + 0.03, cz)
+    ctx.scene.add(foam)
+  }
 
-  const runeRing = new THREE.Mesh(
-    new THREE.TorusGeometry(3.45, 0.07, 8, 24),
-    new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.78 }),
-  )
-  runeRing.rotation.x = Math.PI / 2
-  runeRing.position.set(cx, cy + 0.34, cz)
-  ctx.scene.add(runeRing)
+  // Lily pads + reed clumps hugging both moat banks
+  const lilySpots: Array<[number, number, number]> = []
+  for (let i = 0; i < 18; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const r = noise.srange(12.4, 14.2)
+    lilySpots.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r, noise.srange(0.8, 1.5)])
+  }
+  for (const [lx, lz, ls] of lilySpots) {
+    instancerSafeAdd(ctx, 'kn_lily_large', lx, TEMPLE.waterY + 0.02, lz, {
+      scale: ls,
+      rotY: noise.srand() * Math.PI * 2,
+      colorHex: [0x2f7d4f, 0x3f9e5f, 0x256b44][Math.floor(noise.srand() * 3)],
+    })
+  }
+  for (let i = 0; i < 22; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const bank = i % 2 === 0 ? noise.srange(8.0, 8.9) : noise.srange(13.6, 14.6)
+    const rx = cx + Math.cos(a) * bank
+    const rz = cz + Math.sin(a) * bank
+    instancerSafeAdd(ctx, 'bush_sm', rx, getTerrainHeight(rx, rz) - 0.12, rz, {
+      scale: noise.srange(0.9, 1.5),
+      rotY: noise.srand() * Math.PI * 2,
+      colorHex: 0x27503c,
+      sway: true,
+    })
+  }
 
-  // Outer broken ruined walls (r = 16.5) intertwined with mossy rocks & bushes
+  // ------------------------------------------------------------------
+  // 2) Three walkable stone bridges across the moat (SSOT: TEMPLE_BRIDGES)
+  // ------------------------------------------------------------------
+  const bridgeStoneMat = new THREE.MeshStandardMaterial({
+    map: ctx.textures.stone,
+    color: 0x6d7f6a,
+    roughness: 0.92,
+  })
+  const bridgeDarkMat = new THREE.MeshStandardMaterial({
+    map: ctx.textures.stone,
+    color: 0x4c5a4b,
+    roughness: 0.95,
+  })
+  for (const spec of TEMPLE_BRIDGES) {
+    const ux = Math.cos(spec.angle)
+    const uz = Math.sin(spec.angle)
+    // Deck center sits mid-span; length covers inner landing -> outer bank + ramps
+    const midR = (TEMPLE.bridgeInnerR + TEMPLE.bridgeOuterR) * 0.5 + 0.6
+    const bx = cx + ux * midR
+    const bz = cz + uz * midR
+    const deckLen = TEMPLE.bridgeOuterR - TEMPLE.bridgeInnerR + 3.4
+    const deckY = 0.55
+
+    const glb = placeTown('kc_bridge_straight', bx, deckY - 0.15, bz, {
+      scale: 2.4,
+      rotY: Math.PI / 2 - spec.angle,
+      tint: null,
+    })
+    if (!glb) {
+      // Procedural stone deck + rails + support posts (always matches walkable Y)
+      const bridge = new THREE.Group()
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(TEMPLE.bridgeWidth, 0.5, deckLen),
+        bridgeStoneMat,
+      )
+      deck.position.y = deckY
+      deck.castShadow = true
+      deck.receiveShadow = true
+      bridge.add(deck)
+      for (const side of [-1, 1]) {
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.22, 0.55, deckLen),
+          bridgeDarkMat,
+        )
+        rail.position.set(side * (TEMPLE.bridgeHalfWidth - 0.05), deckY + 0.5, 0)
+        rail.castShadow = true
+        bridge.add(rail)
+      }
+      for (const pr of [-deckLen * 0.32, 0, deckLen * 0.32]) {
+        const post = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22, 0.3, 1.6, 6),
+          bridgeDarkMat,
+        )
+        post.position.set(0, deckY - 0.9, pr)
+        bridge.add(post)
+      }
+      // Stone abutments tying the deck into both banks
+      for (const end of [-1, 1]) {
+        const abut = new THREE.Mesh(
+          new THREE.BoxGeometry(TEMPLE.bridgeWidth + 1.2, 0.7, 1.4),
+          bridgeDarkMat,
+        )
+        abut.position.set(0, deckY - 0.15, end * (deckLen / 2 + 0.4))
+        abut.receiveShadow = true
+        bridge.add(abut)
+      }
+      bridge.position.set(bx, 0, bz)
+      bridge.rotation.y = Math.PI / 2 - spec.angle
+      ctx.scene.add(bridge)
+    }
+    // Mossy boulders flanking each bridge mouth
+    for (const side of [-1, 1]) {
+      const px = -uz * side
+      const pz = ux * side
+      for (const endR of [TEMPLE.bridgeInnerR - 0.6, TEMPLE.bridgeOuterR + 1.2]) {
+        const rx = cx + ux * endR + px * (TEMPLE.bridgeHalfWidth + 0.9)
+        const rz = cz + uz * endR + pz * (TEMPLE.bridgeHalfWidth + 0.9)
+        const ry = getTerrainHeight(rx, rz)
+        if (ry < -0.4) continue
+        instancerSafeAdd(ctx, 'kc_rocks_small', rx, ry - 0.15, rz, {
+          scale: noise.srange(0.9, 1.6),
+          rotY: noise.srand() * Math.PI * 2,
+          colorHex: 0x55684f,
+          castShadow: true,
+        })
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // 3) Inner Sanctum — 2-tier stepped stone dais + Waystone obelisk
+  // ------------------------------------------------------------------
+  const daisStoneMat = new THREE.MeshStandardMaterial({
+    map: ctx.textures.stone,
+    color: moss,
+    roughness: 0.95,
+  })
+  const dais = new THREE.Group()
+  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(5.9, 6.6, 0.44, 8), daisStoneMat)
+  tier1.position.y = islandY + 0.22
+  tier1.castShadow = true
+  tier1.receiveShadow = true
+  dais.add(tier1)
+  const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.7, 0.4, 8), daisStoneMat)
+  tier2.position.y = islandY + 0.44 + 0.2
+  tier2.castShadow = true
+  tier2.receiveShadow = true
+  dais.add(tier2)
+  dais.position.set(cx, 0, cz)
+  ctx.scene.add(dais)
+
+  // KayKit floor tiles paving both tier tops (broken/partial ring = ruins)
+  const tileTop1 = islandY + 0.44
+  const tileTop2 = islandY + 0.84
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + 0.22
+    if (i % 4 === 3) continue // missing tiles = collapsed floor
+    const tx = cx + Math.cos(a) * 5.1
+    const tz = cz + Math.sin(a) * 5.1
+    placeTown('kk_floor_tile_large', tx, tileTop1, tz, {
+      scale: 1.35,
+      rotY: -a - Math.PI / 4,
+      tint: 0x8a9a86,
+    })
+  }
   for (let i = 0; i < 10; i++) {
-    const ang = (i / 10) * Math.PI * 2
-    if (Math.cos(ang) > 0.75 || Math.sin(ang) < -0.82) continue // leave E & N walkways open
-    const wx = cx + Math.cos(ang) * 16.5
-    const wz = cz + Math.sin(ang) * 16.5
-    const wall = ctx.cloneAsset(i % 2 === 0 ? 'cwall_half' : 'cwall_pillar', 2.4)
-    if (wall) {
-      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.15, wz)
-      wall.rotation.y = -ang + Math.PI / 2
-      ctx.scene.add(wall)
-      ctx.addObstacle(wx, wz, 1.2)
-    }
-    plantBush(ctx, wx + Math.cos(ang) * 1.6, wz + Math.sin(ang) * 1.6, 1.75, i, 0x7ac2ab)
-    if (i % 3 === 0) plantRock(ctx, wx - Math.cos(ang) * 1.4, wz - Math.sin(ang) * 1.4, 2.2, i, ang, 0x6d8f83)
+    const a = (i / 10) * Math.PI * 2 + 0.5
+    if (i % 5 === 2) continue
+    const tx = cx + Math.cos(a) * 3.3
+    const tz = cz + Math.sin(a) * 3.3
+    placeTown('kk_floor_tile_large', tx, tileTop2, tz, {
+      scale: 1.15,
+      rotY: -a - Math.PI / 4,
+      tint: 0x8a9a86,
+    })
   }
 
-  // Inner 8-pillar circle (thick stone columns)
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8
-    if (Math.cos(ang) > 0.72) continue
-    const px = cx + Math.cos(ang) * pillarR
-    const pz = cz + Math.sin(ang) * pillarR
-    const fallen = i === 2 || i === 5
-    const colM = ctx.cloneAsset(fallen ? 'pillar' : 'cwall_pillar', fallen ? 3.2 : 2.2 + (i % 2) * 0.25)
-    if (colM) {
-      colM.position.set(px, getTerrainHeight(px, pz) + (fallen ? 0.45 : -0.1), pz)
-      if (fallen) colM.rotation.z = Math.PI / 2.15
-      colM.rotation.y = ang
-      ctx.scene.add(colM)
-      ctx.addObstacle(px, pz, 1.05)
-    }
-  }
-
-  // Central Rune Obelisk (Kenney pillar centerpiece + glowing cyan crystal)
-  const obeliskGlb = ctx.cloneAsset('cwall_pillar', 2.6)
-  if (obeliskGlb) {
-    obeliskGlb.position.set(cx, cy + 0.45, cz)
-    ctx.scene.add(obeliskGlb)
+  // Waystone Obelisk — glowing cyan rune core bound to the ws_ruins trigger
+  const obelisk = placeTown('kk_pillar_decorated', cx, tileTop2, cz, {
+    scale: 2.1,
+    tint: null,
+  })
+  if (obelisk) {
+    // Re-seat the model so its base sits on the upper dais
+    const bb = new THREE.Box3().setFromObject(obelisk)
+    obelisk.position.y = tileTop2 - bb.min.y
   } else {
-    const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.1, 5.4, 6), ruinStone)
-    obelisk.position.set(cx, cy + 2.8, cz)
-    ctx.scene.add(obelisk)
+    const fallbackObelisk = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.95, 4.4, 6),
+      daisStoneMat,
+    )
+    fallbackObelisk.position.set(cx, tileTop2 + 2.2, cz)
+    fallbackObelisk.castShadow = true
+    ctx.scene.add(fallbackObelisk)
   }
-
-  const crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.85, 0),
+  const runeCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.72, 0),
     new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x06b6d4,
-      emissiveIntensity: 1.15,
-      roughness: 0.2,
+      color: cyan,
+      emissive: 0x0d9488,
+      emissiveIntensity: 1.5,
+      roughness: 0.15,
     }),
   )
-  crystal.scale.set(0.85, 1.35, 0.85)
-  crystal.position.set(cx, cy + 5.6, cz)
-  ctx.scene.add(crystal)
-  ctx.animatedProps.push({ mesh: crystal, kind: 'float', baseY: cy + 5.6, phase: 1.0 })
-  ctx.addObstacle(cx, cz, 1.4)
+  runeCore.scale.set(0.8, 1.4, 0.8)
+  runeCore.position.set(cx, tileTop2 + 4.6, cz)
+  ctx.scene.add(runeCore)
+  ctx.animatedProps.push({ mesh: runeCore, kind: 'float', baseY: tileTop2 + 4.6, phase: 0.4 })
+  const runeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.15, 0.05, 8, 28),
+    new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.7 }),
+  )
+  runeRing.rotation.x = Math.PI / 2
+  runeRing.position.set(cx, tileTop2 + 0.12, cz)
+  ctx.scene.add(runeRing)
+  ctx.addObstacle(cx, cz, 1.35)
 
-  // Glowing cyan mushroom / spore clusters around ruins
-  const mushMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2
-    const mx = cx + Math.cos(a) * (15.8 + (i % 3) * 1.4)
-    const mz = cz + Math.sin(a) * (15.8 + (i % 3) * 1.4)
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.28, 6, 5), mushMat)
-    cap.position.set(mx, getTerrainHeight(mx, mz) + 0.25, mz)
-    ctx.scene.add(cap)
+  // Waystone PointLight #1 of 2 (mystical cyan glow; campfire is #2)
+  const wsLight = new THREE.PointLight(cyan, 55, 17, 1.6)
+  wsLight.position.set(cx, tileTop2 + 4.2, cz)
+  wsLight.userData.baseI = 55
+  ctx.scene.add(wsLight)
+  ctx.animatedProps.push({ mesh: wsLight, kind: 'light', phase: 0.8 })
+
+  // Northern half framing: 3 arched/broken walls + 4 leaning pillars + torches
+  const wallAngles = [-Math.PI / 2 - 0.88, -Math.PI / 2, -Math.PI / 2 + 0.88]
+  wallAngles.forEach((a, i) => {
+    const wx = cx + Math.cos(a) * 5.5
+    const wz = cz + Math.sin(a) * 5.5
+    const wy = getTerrainHeight(wx, wz)
+    const wall = placeTown(i === 1 ? 'kk_wall_broken' : 'kk_wall_arched', wx, wy - 0.1, wz, {
+      scale: 1.5,
+      rotY: -a - Math.PI / 2,
+      rotZ: i === 2 ? 0.05 : 0,
+    })
+    if (wall) ctx.addObstacle(wx, wz, 1.15)
+  })
+  const pillarOffsets = [-1.18, -0.42, 0.42, 1.18]
+  pillarOffsets.forEach((off, i) => {
+    const a = -Math.PI / 2 + off
+    const px = cx + Math.cos(a) * 4.4
+    const pz = cz + Math.sin(a) * 4.4
+    const broken = i === 1 || i === 3
+    const py = getTerrainHeight(px, pz)
+    const pil = placeTown('kk_pillar_decorated', px, broken ? py - 0.5 : py - 0.05, pz, {
+      scale: 1.45,
+      rotZ: broken ? (i === 1 ? 1.32 : -1.28) : i % 2 === 0 ? 0.07 : -0.09,
+      tint: null,
+    })
+    if (pil) ctx.addObstacle(px, pz, 0.85)
+  })
+  // Cyan-flamed torches (emissive cones — no extra PointLights)
+  const torchAngles = [-Math.PI / 2 - 1.5, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45, -Math.PI / 2 + 1.5]
+  torchAngles.forEach((a, i) => {
+    const tx = cx + Math.cos(a) * 4.9
+    const tz = cz + Math.sin(a) * 4.9
+    const ty = getTerrainHeight(tx, tz)
+    const torch = placeTown('kk_torch_lit', tx, ty, tz, {
+      scale: 1.35,
+      tint: null,
+    })
+    if (!torch) return
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.75, 6),
+      new THREE.MeshBasicMaterial({
+        color: cyan,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    )
+    flame.position.set(tx, ty + 1.75, tz)
+    ctx.scene.add(flame)
+    ctx.animatedProps.push({ mesh: flame, kind: 'flame', phase: i * 1.3 })
+  })
+
+  // Rubble, mossy rocks and glowing mushroom clusters hugging the dais
+  for (let i = 0; i < 14; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const r = noise.srange(6.9, 13.2)
+    const rx = cx + Math.cos(a) * r
+    const rz = cz + Math.sin(a) * r
+    const ry = getTerrainHeight(rx, rz)
+    if (ry < -0.35) continue
+    placeTown('kk_rubble_half', rx, ry - 0.12, rz, {
+      scale: noise.srange(0.9, 1.6),
+      rotY: noise.srand() * Math.PI * 2,
+      rotZ: noise.srange(-0.12, 0.12),
+      tint: 0x9aa88e,
+    })
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.31
+    const rr = i % 2 === 0 ? noise.srange(13.9, 15.4) : noise.srange(8.1, 9.0)
+    const rx = cx + Math.cos(a) * rr
+    const rz = cz + Math.sin(a) * rr
+    const ry = getTerrainHeight(rx, rz)
+    if (ry < -0.55) continue
+    instancerSafeAdd(
+      ctx,
+      i % 3 === 0 ? 'kc_rocks_large' : 'kc_rocks_small',
+      rx,
+      ry - 0.2,
+      rz,
+      {
+        scale: noise.srange(0.8, 1.7),
+        rotY: noise.srand() * Math.PI * 2,
+        colorHex: 0x55684f,
+        castShadow: true,
+      },
+    )
   }
 
-  // Runestones inside the overgrown temple + northern marsh
+  // ------------------------------------------------------------------
+  // 4) Bioluminescent Spirit-Spore mushrooms (instanced, emissive)
+  // ------------------------------------------------------------------
+  const mushSpots: Array<{ x: number; y: number; z: number; s: number; violet: boolean }> = []
+  const addMushSpot = (mx: number, mz: number, violet: boolean) => {
+    const my = getTerrainHeight(mx, mz)
+    if (my < -0.3) return
+    mushSpots.push({
+      x: mx,
+      y: my + 0.04,
+      z: mz,
+      s: noise.srange(0.55, 1.45),
+      violet,
+    })
+  }
+  // Moat banks + island edge
+  for (let i = 0; i < 40; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const r = i % 3 === 0 ? noise.srange(8.2, 9.4) : noise.srange(12.2, 14.0)
+    addMushSpot(cx + Math.cos(a) * r, cz + Math.sin(a) * r, noise.srand() < 0.3)
+  }
+  // Dais corners & outer ruin ring
+  for (let i = 0; i < 34; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const r = noise.srange(7.2, 23)
+    addMushSpot(cx + Math.cos(a) * r, cz + Math.sin(a) * r, noise.srand() < 0.35)
+  }
+  buildGlowMushroomInstanced(ctx, mushSpots)
+
+  // ------------------------------------------------------------------
+  // 5) Outer landmarks — Aqueduct Gate, Explorer Camp, micro-ruins
+  // ------------------------------------------------------------------
+  buildAqueductGate(ctx, placeTown)
+  buildExplorerCamp(ctx, placeTown)
+  for (const mr of TEMPLE_LANDMARKS.microRuins) {
+    buildMicroRuin(ctx, placeTown, mr.x, mr.z)
+  }
+
+  // ------------------------------------------------------------------
+  // 6) Drifting cyan Spirit Spore particles around the temple
+  // ------------------------------------------------------------------
+  const sporeCount = 130
+  const sporePos = new Float32Array(sporeCount * 3)
+  for (let i = 0; i < sporeCount; i++) {
+    const a = noise.srand() * Math.PI * 2
+    const r = Math.sqrt(noise.srand()) * 26
+    const sx = cx + Math.cos(a) * r
+    const sz = cz + Math.sin(a) * r
+    sporePos[i * 3] = sx
+    sporePos[i * 3 + 1] = getTerrainHeight(sx, sz) + noise.srange(0.4, 6.5)
+    sporePos[i * 3 + 2] = sz
+  }
+  const sporeGeo = new THREE.BufferGeometry()
+  sporeGeo.setAttribute('position', new THREE.BufferAttribute(sporePos, 3))
+  const spores = new THREE.Points(
+    sporeGeo,
+    new THREE.PointsMaterial({
+      color: cyan,
+      size: 0.32,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    }),
+  )
+  spores.frustumCulled = false
+  spores.userData = { minY: islandY + 0.3, maxY: islandY + 7.5 }
+  ctx.scene.add(spores)
+  ctx.animatedProps.push({ mesh: spores, kind: 'spores' })
+
+  // ------------------------------------------------------------------
+  // 7) Rune nodes, treasure & labels (all coords from blueprint SSOT)
+  // ------------------------------------------------------------------
   ;[
-    [-98, 63],
-    [-98, 49],
-    [-105, 56],
-    [-92, 52],
+    [-90, 50],
+    [-114, 66],
+    [-95, 76],
+    [-108, 40],
+    [-88, 66],
+    [-116, 52],
     [-86, 20],
     [-98, 12],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('rune', nx, nz))
-  ctx.spawnTreasureChest(cx - 1.5, cz - 5.5, 95, false)
+  ctx.spawnTreasureChest(-94, 74, 95, false)
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'Whispering Ruins (Sunken Temple)',
-    pos: new THREE.Vector3(cx, cy + 4.4, cz + 0.5),
-    softRadius: 20,
+    pos: new THREE.Vector3(cx, tileTop2 + 6.4, cz),
+    softRadius: 22,
   })
-  void mossStone
+  ctx.registerWorldLabel({
+    kind: 'interact',
+    title: 'เสาวาร์ปโบราณสถาน',
+    action: 'เปิดแผนที่ Waystone [Q]',
+    pos: new THREE.Vector3(cx, tileTop2 + 5.6, cz),
+    radius: 6,
+    softRadius: 14,
+    onInteract: () => ctx.openModal('atlas'),
+  })
+}
+
+/** Thin instancer wrapper so optional CC0 keys never crash when absent. */
+function instancerSafeAdd(
+  ctx: WorldBuilderContext,
+  key: TownV2AssetKey | PropAssetKey,
+  x: number,
+  y: number,
+  z: number,
+  opts: {
+    scale: number
+    rotY?: number
+    colorHex?: number
+    sway?: boolean
+    castShadow?: boolean
+  },
+): void {
+  ctx.instancer.add({
+    key,
+    x,
+    y,
+    z,
+    rotY: opts.rotY ?? 0,
+    scale: opts.scale,
+    colorHex: opts.colorHex,
+    sway: opts.sway ?? false,
+    canopyFade: false,
+    castShadow: opts.castShadow ?? false,
+  })
+}
+
+/**
+ * Merged stem+cap mushroom geometry instanced twice (cyan / violet emissive)
+ * for the Zone 3 Spirit Spore bioluminescence layer. Zero dynamic lights.
+ */
+function buildGlowMushroomInstanced(
+  ctx: WorldBuilderContext,
+  spots: Array<{ x: number; y: number; z: number; s: number; violet: boolean }>,
+): void {
+  if (spots.length === 0) return
+  const stem = new THREE.CylinderGeometry(0.05, 0.09, 0.24, 5)
+  stem.translate(0, 0.12, 0)
+  const cap = new THREE.SphereGeometry(0.17, 7, 5, 0, Math.PI * 2, 0, Math.PI / 2)
+  cap.scale(1, 0.72, 1)
+  cap.translate(0, 0.22, 0)
+  const geo = mergeGeometries([stem, cap])
+  if (!geo) return
+
+  const dummy = new THREE.Object3D()
+  for (const violet of [false, true]) {
+    const list = spots.filter((s) => s.violet === violet)
+    if (list.length === 0) continue
+    const mat = new THREE.MeshStandardMaterial({
+      color: violet ? 0x6f56c9 : 0x1f9e8f,
+      emissive: violet ? TEMPLE.sporeViolet : TEMPLE.runeCyan,
+      emissiveIntensity: 1.7,
+      roughness: 0.6,
+    })
+    const inst = new THREE.InstancedMesh(geo, mat, list.length)
+    inst.castShadow = false
+    inst.receiveShadow = false
+    const col = new THREE.Color()
+    list.forEach((s, i) => {
+      dummy.position.set(s.x, s.y, s.z)
+      dummy.rotation.set(0, (i * 2.399) % (Math.PI * 2), 0)
+      dummy.scale.setScalar(s.s)
+      dummy.updateMatrix()
+      inst.setMatrixAt(i, dummy.matrix)
+      inst.setColorAt(i, col.setScalar(0.85 + ((i * 13) % 7) * 0.04))
+    })
+    inst.instanceMatrix.needsUpdate = true
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+    inst.computeBoundingSphere()
+    inst.frustumCulled = true
+    ctx.scene.add(inst)
+  }
+}
+
+/** Broken Aqueduct Gate ~22u along the NE trail approach into the ruins. */
+function buildAqueductGate(
+  ctx: WorldBuilderContext,
+  placeTown: (
+    key: TownV2AssetKey,
+    x: number,
+    y: number,
+    z: number,
+    opts?: {
+      scale?: number
+      rotY?: number
+      rotX?: number
+      rotZ?: number
+      tint?: number | null
+    },
+  ) => THREE.Object3D | null,
+): void {
+  const g = TEMPLE_LANDMARKS.aqueductGate
+  // Trail direction gate -> temple
+  const dx = WHISPERING_TEMPLE.x - g.x
+  const dz = WHISPERING_TEMPLE.z - g.z
+  const dLen = Math.hypot(dx, dz) || 1
+  const ux = dx / dLen
+  const uz = dz / dLen
+  const px = -uz
+  const pz = ux
+  const gateAng = Math.atan2(uz, ux)
+
+  for (const side of [-1, 1]) {
+    const wx = g.x + px * side * 3.1
+    const wz = g.z + pz * side * 3.1
+    const wy = getTerrainHeight(wx, wz)
+    const wall = placeTown('kk_wall_arched', wx, wy - 0.15, wz, {
+      scale: 1.7,
+      rotY: -gateAng - Math.PI / 2,
+      tint: null,
+    })
+    if (wall) ctx.addObstacle(wx, wz, 1.3)
+    const colX = g.x + px * side * 4.9
+    const colZ = g.z + pz * side * 4.9
+    const colY = getTerrainHeight(colX, colZ)
+    const pil = placeTown('kk_pillar_decorated', colX, colY - 0.05, colZ, {
+      scale: 1.6,
+      rotZ: side * 0.06,
+      tint: null,
+    })
+    if (pil) ctx.addObstacle(colX, colZ, 0.9)
+    // Fallen rubble + hanging vines at the gate mouth
+    placeTown('kk_rubble_half', g.x + px * side * 1.8, getTerrainHeight(g.x + px * side * 1.8, g.z + pz * side * 1.8) - 0.1, g.z + pz * side * 1.8, {
+      scale: 1.2,
+      rotY: side,
+      tint: 0x9aa88e,
+    })
+    instancerSafeAdd(ctx, 'kn_fern', g.x + px * side * 2.6, getTerrainHeight(g.x + px * side * 2.6, g.z + pz * side * 2.6) - 0.05, g.z + pz * side * 2.6, {
+      scale: 1.4,
+      rotY: side * 2,
+      colorHex: 0x1f4a38,
+      sway: true,
+    })
+  }
+}
+
+/** Abandoned explorer camp vignette ~26u SW of the temple. */
+function buildExplorerCamp(
+  ctx: WorldBuilderContext,
+  placeTown: (
+    key: TownV2AssetKey,
+    x: number,
+    y: number,
+    z: number,
+    opts?: {
+      scale?: number
+      rotY?: number
+      rotX?: number
+      rotZ?: number
+      tint?: number | null
+    },
+  ) => THREE.Object3D | null,
+): void {
+  const c = TEMPLE_LANDMARKS.explorerCamp
+  const ground = (x: number, z: number) => getTerrainHeight(x, z)
+
+  // Trampled dirt patch
+  placeTown('ks_patch_dirt', c.x, ground(c.x, c.z) + 0.03, c.z, {
+    scale: 2.6,
+    tint: null,
+  })
+  // Canvas tent
+  const tent = placeTown('ks_tent_canvas', c.x - 3.4, ground(c.x - 3.4, c.z + 2.2) - 0.05, c.z + 2.2, {
+    scale: 2.3,
+    rotY: 0.7,
+    tint: null,
+  })
+  if (tent) ctx.addObstacle(c.x - 3.4, c.z + 2.2, 2.0)
+  // Campfire pit + warm flame cone (PointLight #2 of 2)
+  const fireX = c.x + 0.5
+  const fireZ = c.z - 0.5
+  placeTown('ks_campfire_pit', fireX, ground(fireX, fireZ), fireZ, {
+    scale: 1.8,
+    tint: null,
+  })
+  const fireFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.3, 1.1, 7),
+    new THREE.MeshBasicMaterial({
+      color: 0xffa030,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  )
+  fireFlame.position.set(fireX, ground(fireX, fireZ) + 0.85, fireZ)
+  ctx.scene.add(fireFlame)
+  ctx.animatedProps.push({ mesh: fireFlame, kind: 'flame', phase: 2.2 })
+  const fireLight = new THREE.PointLight(0xff9a3c, 42, 13, 1.7)
+  fireLight.position.set(fireX, ground(fireX, fireZ) + 1.6, fireZ)
+  fireLight.userData.baseI = 42
+  ctx.scene.add(fireLight)
+  ctx.animatedProps.push({ mesh: fireLight, kind: 'light', phase: 1.9 })
+  // Supplies: wood stack, signpost, crates & chest
+  placeTown('ks_resource_wood', c.x + 3.6, ground(c.x + 3.6, c.z + 1.4), c.z + 1.4, {
+    scale: 1.5,
+    rotY: -0.4,
+    tint: null,
+  })
+  placeTown('ks_resource_wood', c.x + 4.1, ground(c.x + 4.1, c.z + 0.6), c.z + 0.6, {
+    scale: 1.2,
+    rotY: 0.9,
+    tint: null,
+  })
+  placeTown('ks_signpost', c.x - 1.2, ground(c.x - 1.2, c.z - 3.4), c.z - 3.4, {
+    scale: 1.6,
+    rotY: 2.4,
+    tint: null,
+  })
+  placeTown('ks_box_large', c.x + 2.4, ground(c.x + 2.4, c.z - 2.2), c.z - 2.2, {
+    scale: 1.4,
+    rotY: 0.3,
+    tint: null,
+  })
+  const chest = placeTown('ks_chest', c.x - 4.6, ground(c.x - 4.6, c.z - 1.4), c.z - 1.4, {
+    scale: 1.3,
+    rotY: -0.8,
+    tint: null,
+  })
+  if (chest) ctx.addObstacle(c.x - 4.6, c.z - 1.4, 0.9)
+  // Mossy rocks ringing the clearing
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.4
+    const rr = noiseFreeRand(i) * 3.4 + 5.2
+    const rx = c.x + Math.cos(a) * rr
+    const rz = c.z + Math.sin(a) * rr
+    instancerSafeAdd(ctx, i % 2 ? 'kc_rocks_small' : 'kc_rocks_large', rx, ground(rx, rz) - 0.15, rz, {
+      scale: 0.8 + (i % 3) * 0.35,
+      rotY: i,
+      colorHex: 0x55684f,
+      castShadow: true,
+    })
+  }
+}
+
+/** Deterministic 0..1 hash for camp dressing (no noise state needed). */
+function noiseFreeRand(i: number): number {
+  const s = Math.sin(i * 127.1 + 311.7) * 43758.5453
+  return s - Math.floor(s)
+}
+
+/** Half-buried ruin cluster: broken wall + leaning pillars + glow shrooms. */
+function buildMicroRuin(
+  ctx: WorldBuilderContext,
+  placeTown: (
+    key: TownV2AssetKey,
+    x: number,
+    y: number,
+    z: number,
+    opts?: {
+      scale?: number
+      rotY?: number
+      rotX?: number
+      rotZ?: number
+      tint?: number | null
+    },
+  ) => THREE.Object3D | null,
+  x: number,
+  z: number,
+): void {
+  const rot = (x * 0.37 + z * 0.11) % Math.PI
+  const wall = placeTown('kk_wall_broken', x, getTerrainHeight(x, z) - 0.4, z, {
+    scale: 1.35,
+    rotY: rot,
+    rotZ: 0.06,
+    tint: 0x8a9a86,
+  })
+  if (wall) ctx.addObstacle(x, z, 1.2)
+  for (const [ox, oz, lean] of [
+    [1.9, 0.8, 0.11],
+    [-1.7, -1.1, -0.09],
+  ] as const) {
+    const px = x + ox
+    const pz = z + oz
+    const pil = placeTown('kk_pillar', px, getTerrainHeight(px, pz) - 0.1, pz, {
+      scale: 1.4,
+      rotY: rot + 0.6,
+      rotZ: lean,
+      tint: null,
+    })
+    if (pil) ctx.addObstacle(px, pz, 0.8)
+  }
+  // Glow mushroom cluster marking the spawn anchor
+  for (let i = 0; i < 5; i++) {
+    const a = rot + i * 1.9
+    const mx = x + Math.cos(a) * (1.2 + (i % 3) * 0.7)
+    const mz = z + Math.sin(a) * (1.2 + (i % 3) * 0.7)
+    const my = getTerrainHeight(mx, mz)
+    if (my < -0.2) continue
+    const cap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22 * (1 + (i % 2) * 0.4), 6, 5),
+      new THREE.MeshBasicMaterial({
+        color: i % 3 === 0 ? TEMPLE.sporeViolet : TEMPLE.runeCyan,
+      }),
+    )
+    cap.position.set(mx, my + 0.2, mz)
+    ctx.scene.add(cap)
+  }
 }
 
 export function buildIroncragMines(ctx: WorldBuilderContext): void {

@@ -661,7 +661,9 @@ export class GameEngine {
     for (const ws of WAYSTONES) {
       // Zone 0 Sunhaven waystone is built inside buildSunhavenCitadel from
       // SUNHAVEN_LANDMARKS (single source of truth).
-      if (ws.zoneId === 0) continue
+      // Zone 3 Whispering Ruins waystone obelisk is built inside
+      // buildWhisperingRuins from whisperingRuinsBlueprint (single source).
+      if (ws.zoneId === 0 || ws.zoneId === 3) continue
       const wy = getTerrainHeight(ws.x, ws.z)
       const g = new THREE.Group()
       const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 0.45, 6), wsBaseMat)
@@ -4463,7 +4465,7 @@ export class GameEngine {
     // Open clearings on the 320x320 map (zero tree/river overlap)
     const spots = [
       { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 74, z: 74 },
-      { zoneId: 3, name: 'โบราณสถานตะวันตก', x: -102, z: 58 },
+      { zoneId: 3, name: 'โบราณสถานตะวันตก', x: -126, z: 40 },
       { zoneId: 5, name: 'เหมือง Ironcrag', x: 102, z: -76 },
     ]
     const spot = spots[Math.floor(Math.random() * spots.length)]
@@ -4874,6 +4876,23 @@ export class GameEngine {
           (0.72 +
             0.22 * Math.sin(tSec * 11 + (p.phase || 0)) +
             0.12 * Math.sin(tSec * 23.7 + (p.phase || 0) * 1.7))
+      } else if (p.kind === 'spores') {
+        // Drifting cyan Spirit Spore motes around the Whispering Ruins temple:
+        // slow upward bob with wrap inside the authored minY/maxY band.
+        const attr = (p.mesh as THREE.Points).geometry.attributes
+          .position as THREE.BufferAttribute
+        const arr = attr.array as Float32Array
+        const band = p.mesh.userData as { minY?: number; maxY?: number }
+        const minY = band.minY ?? 0
+        const maxY = band.maxY ?? 8
+        const speed = 0.22 + (p.phase || 0) * 0.05
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i + 1] += speed * dt
+          arr[i] += Math.sin(tSec * 0.6 + i * 0.9) * 0.1 * dt
+          arr[i + 2] += Math.cos(tSec * 0.5 + i * 0.6) * 0.08 * dt
+          if (arr[i + 1] > maxY) arr[i + 1] = minY
+        }
+        attr.needsUpdate = true
       } else if (p.kind === 'embers') {
         // Rising ember particles above carved lava basins
         const attr = (p.mesh as THREE.Points).geometry.attributes
@@ -5188,7 +5207,7 @@ export class GameEngine {
         0: { color: 0x8bc6e8, density: 0.0040, sun: 0xfff3d4, sky: 0xdff4ff, ground: 0x567844, hemi: 1.45, particle: 0xfef08a, vx: 0.5, vy: 0.25, vz: 0.3 }, // Sunhaven sunlit pollen
         1: { color: 0x7fbda8, density: 0.0050, sun: 0xfef2cc, sky: 0xd1fae5, ground: 0x3b6334, hemi: 1.45, particle: 0x86efac, vx: 1.1, vy: -0.65, vz: 0.6 }, // Emerald Deepwood leaves
         2: { color: 0x8ad4ee, density: 0.0044, sun: 0xfff7dc, sky: 0xe0f2fe, ground: 0x789860, hemi: 1.45, particle: 0xbae6fd, vx: 2.2, vy: 0.15, vz: -1.4 }, // Sunlit Coast sea spray
-        3: { color: 0x5c8f96, density: 0.0074, sun: 0xbef5ee, sky: 0x99f6e4, ground: 0x244d47, hemi: 1.45, particle: 0x22d3ee, vx: 0.3, vy: 0.55, vz: -0.3 }, // Whispering Ruins cyan wisps
+        3: { color: 0x1d3b38, density: 0.0058, sun: 0xd8f0d8, sky: 0xbfe8d8, ground: 0x2d4f32, hemi: 1.42, particle: 0x2ee8d6, vx: 0.25, vy: 0.5, vz: -0.2 }, // Whispering Ruins misty jungle teal + cyan spirit spores
         4: { color: 0xd9a878, density: 0.0056, sun: 0xffd8a8, sky: 0xfef3c7, ground: 0x8c5a32, hemi: 1.45, particle: 0xfdba74, vx: 3.6, vy: -0.25, vz: 1.4 }, // Badlands desert sand
         5: { color: 0x8ea2b8, density: 0.0058, sun: 0xe2ecff, sky: 0xcbd5e1, ground: 0x475569, hemi: 1.45, particle: 0xcbd5e1, vx: 1.6, vy: -0.4, vz: 0.8 }, // Ironcrag mountain dust
         6: { color: 0xcce2f2, density: 0.0066, sun: 0xe8f4ff, sky: 0xf0f9ff, ground: 0x94a3b8, hemi: 1.45, particle: 0xf8fafc, vx: 1.4, vy: -2.4, vz: 0.9 }, // Frostpeak falling snow

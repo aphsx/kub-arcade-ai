@@ -255,9 +255,9 @@ export class AssetLibrary {
         ...(this.charGLTFs.animRanged?.animations || []),
       ]
 
-      // Optional CC0 Town v2 packs (Kenney Castle, KayKit Dungeon, Kenney Survival).
-      // Reads optional index.json written by scripts/fetch-sunhaven-cc0.mjs so missing
-      // packs cause zero 404 console spam and zero crashes.
+      // Optional CC0 packs: Sunhaven Town v2 (`/models/town_v2/index.json`) plus the
+      // Kenney Nature Kit (`/models/cc0/index.json`, written by fetch-kenney-cc0.mjs).
+      // Missing indexes cause zero 404 console spam and zero crashes.
       await this.preloadTownV2IfPresent(onProgress)
 
       this.ready = true
@@ -268,13 +268,17 @@ export class AssetLibrary {
 
   private async preloadTownV2IfPresent(onProgress?: (text: string) => void): Promise<void> {
     try {
-      const res = await fetch('/models/town_v2/index.json')
-      if (!res.ok) {
-        this.townV2AvailableUrls = new Set()
-        return
+      const available = new Set<string>()
+      for (const indexUrl of ['/models/town_v2/index.json', '/models/cc0/index.json']) {
+        try {
+          const res = await fetch(indexUrl)
+          if (!res.ok) continue
+          const data = (await res.json()) as { files?: string[] }
+          for (const f of Array.isArray(data.files) ? data.files : []) available.add(f)
+        } catch {
+          // Index absent (offline/CI): that pack simply contributes no URLs
+        }
       }
-      const data = (await res.json()) as { files?: string[] }
-      const available = new Set(Array.isArray(data.files) ? data.files : [])
       this.townV2AvailableUrls = available
       const entries = (
         Object.entries(TOWN_V2_ASSETS) as Array<[TownV2AssetKey, (typeof TOWN_V2_ASSETS)[TownV2AssetKey]]>

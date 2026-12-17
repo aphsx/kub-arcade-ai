@@ -20,40 +20,81 @@ const MODELS_OUT = path.join(ROOT, 'public', 'models', 'cc0')
 const AUDIO_OUT = path.join(ROOT, 'public', 'audio', 'cc0')
 const FORCE = process.argv.includes('--force')
 const DRY_RUN = process.argv.includes('--dry-run')
-const TIMEOUT_MS = 15_000
+const TIMEOUT_MS = 120_000
 
 const KENNEY_KITS = [
   {
-    id: 'nature-kit',
+    // Kenney Nature Kit (CC0) — Whispering Jungle foliage for Zone 3.
+    // Installed to public/models/cc0/kenney_nature/ (registered in assetManifest.ts).
+    id: 'kenney_nature',
     kind: 'models',
+    pageUrl: 'https://kenney.nl/assets/nature-kit',
     url: 'https://kenney.nl/media/pages/assets/nature-kit/7be7008074-1677698939/kenney_nature-kit.zip',
     exts: ['.glb'],
   },
   {
     id: 'graveyard-kit',
     kind: 'models',
+    pageUrl: 'https://kenney.nl/assets/graveyard-kit',
     url: 'https://kenney.nl/media/pages/assets/graveyard-kit/0c352527e1-1677698689/kenney_graveyard-kit.zip',
     exts: ['.glb'],
   },
   {
     id: 'pirate-kit',
     kind: 'models',
+    pageUrl: 'https://kenney.nl/assets/pirate-kit',
     url: 'https://kenney.nl/media/pages/assets/pirate-kit/f8a22f3c42-1677698952/kenney_pirate-kit.zip',
     exts: ['.glb'],
   },
   {
     id: 'modular-dungeon-kit',
     kind: 'models',
+    pageUrl: 'https://kenney.nl/assets/modular-dungeon-kit',
     url: 'https://kenney.nl/media/pages/assets/modular-dungeon-kit/20c2d5e64f-1677698891/kenney_modular-dungeon-kit.zip',
     exts: ['.glb'],
   },
   {
     id: 'rpg-audio',
     kind: 'audio',
+    pageUrl: 'https://kenney.nl/assets/rpg-audio',
     url: 'https://kenney.nl/media/pages/assets/rpg-audio/38c14b211a-1677699015/kenney_rpg-audio.zip',
     exts: ['.ogg', '.wav', '.mp3'],
   },
 ]
+
+/**
+ * Kenney gates zips behind a JS donation popup: the asset page carries a
+ * `data-download-id` (hex of "assets/<slug>") which resolves a fresh signed
+ * URL via /download-link/<id>. Returns candidate zip URLs, freshest first.
+ */
+async function resolveKitZipUrls(kit) {
+  const urls = []
+  try {
+    const page = await fetch(kit.pageUrl, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (page.ok) {
+      const html = await page.text()
+      const idMatch = html.match(/data-download-id='([0-9a-f]+)'/i)
+      if (idMatch) {
+        const linkRes = await fetch(`https://kenney.nl/download-link/${idMatch[1]}`, {
+          headers: { Referer: kit.pageUrl, Accept: 'application/json' },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        })
+        if (linkRes.ok) {
+          const data = await linkRes.json()
+          if (typeof data.url === 'string' && data.url.startsWith('https://kenney.nl/')) {
+            urls.push(data.url)
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to static URL
+  }
+  urls.push(kit.url)
+  return urls
+}
 
 function walkFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out
@@ -71,10 +112,10 @@ function extractZip(zipPath, destDir) {
     execFileSync(
       'powershell',
       ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${destDir}' -Force`],
-      { stdio: 'ignore', timeout: 30_000 },
+      { stdio: 'ignore', timeout: 120_000 },
     )
   } else {
-    execFileSync('unzip', ['-qo', zipPath, '-d', destDir], { stdio: 'ignore', timeout: 30_000 })
+    execFileSync('unzip', ['-qo', zipPath, '-d', destDir], { stdio: 'ignore', timeout: 120_000 })
   }
 }
 
@@ -95,11 +136,30 @@ async function fetchKit(kit) {
 
   try {
     console.log(`[fetch] Downloading ${kit.id}...`)
-    const res = await fetch(kit.url, { signal: controller.signal })
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText}`)
+    const candidateUrls = await resolveKitZipUrls(kit)
+    let res = null
+    let lastErr = 'no download URL resolved'
+    for (const url of candidateUrls) {
+      try {
+        const r = await fetch(url, { signal: controller.signal })
+        if (!r.ok) {
+          lastErr = `HTTP ${r.status} ${r.statusText}`
+          continue
+        }
+        const buf = Buffer.from(await r.arrayBuffer())
+        // Verify PK zip magic so HTML error pages are never treated as archives
+        if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) {
+          lastErr = 'response is not a valid ZIP archive'
+          continue
+        }
+        res = { buf }
+        break
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err)
+      }
     }
-    const buf = Buffer.from(await res.arrayBuffer())
+    if (!res) throw new Error(lastErr)
+    const buf = res.buf
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `kenney-${kit.id}-`))
     const zipPath = path.join(tmpRoot, `${kit.id}.zip`)
     const unpackDir = path.join(tmpRoot, 'unpacked')
@@ -130,12 +190,32 @@ async function fetchKit(kit) {
   }
 }
 
+/**
+ * Writes public/models/cc0/index.json listing every .glb actually on disk so the
+ * runtime AssetLibrary only fetches files that exist (zero 404 console noise).
+ */
+function writeCc0IndexManifest() {
+  if (DRY_RUN || !fs.existsSync(MODELS_OUT)) return
+  const files = walkFiles(MODELS_OUT)
+    .filter((f) => path.extname(f).toLowerCase() === '.glb')
+    .map((f) => '/' + path.relative(path.join(ROOT, 'public'), f).replace(/\\/g, '/'))
+    .sort()
+  const indexPath = path.join(MODELS_OUT, 'index.json')
+  fs.writeFileSync(
+    indexPath,
+    JSON.stringify({ generatedAt: new Date().toISOString(), files }, null, 2) + '\n',
+    'utf8',
+  )
+  console.log(`[ok] Wrote ${path.relative(ROOT, indexPath)} (${files.length} cc0 .glb assets)`)
+}
+
 async function main() {
   console.log('=== Kenney CC0 Asset Kit Fetcher ===')
   const results = []
   for (const kit of KENNEY_KITS) {
     results.push(await fetchKit(kit))
   }
+  writeCc0IndexManifest()
   const ok = results.filter((r) => r.status === 'ok').length
   const skipped = results.filter((r) => r.status === 'skipped').length
   const failed = results.filter((r) => r.status === 'failed').length

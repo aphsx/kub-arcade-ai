@@ -25,6 +25,7 @@ import {
   NUM_BIOMES,
 } from '@/game/world/BiomeField'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
+import { TEMPLE, TEMPLE_BRIDGES, WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
 
 export interface MinimapRenderData {
   river: RiverPoint[]
@@ -217,12 +218,53 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
     ctx.stroke()
   }
 
-  // Sunken Temple Moat Ring (Zone 3)
-  ctx.strokeStyle = '#38bdf8'
-  ctx.lineWidth = 3.5
-  ctx.beginPath()
-  ctx.arc(toX(-102), toY(58), 14 * scale, 0, Math.PI * 2)
-  ctx.stroke()
+  // Whispering Jungle Ruins — sunken temple island, moat ring & 3 bridges
+  // (Single Source of Truth: whisperingRuinsBlueprint)
+  {
+    const tx = toX(WHISPERING_TEMPLE.x)
+    const tz = toY(WHISPERING_TEMPLE.z)
+    // Outer ruin ring (faint)
+    ctx.strokeStyle = 'rgba(45, 212, 191, 0.28)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(tx, tz, TEMPLE.ruinOuterRadius * scale, 0, Math.PI * 2)
+    ctx.stroke()
+    // Moat water ring
+    ctx.fillStyle = 'rgba(31, 110, 108, 0.6)'
+    ctx.beginPath()
+    ctx.arc(tx, tz, TEMPLE.moatOuterRadius * scale, 0, Math.PI * 2)
+    ctx.arc(tx, tz, TEMPLE.moatInnerRadius * scale, 0, Math.PI * 2, true)
+    ctx.fill('evenodd')
+    ctx.strokeStyle = '#2dd4bf'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(tx, tz, TEMPLE.moatOuterRadius * scale, 0, Math.PI * 2)
+    ctx.stroke()
+    // Raised sanctum island
+    ctx.fillStyle = '#4a6350'
+    ctx.beginPath()
+    ctx.arc(tx, tz, TEMPLE.islandRadius * scale, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#8fb8a4'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    // 3 walkable stone bridges across the moat
+    ctx.save()
+    ctx.translate(tx, tz)
+    for (const b of TEMPLE_BRIDGES) {
+      ctx.save()
+      ctx.rotate(b.angle)
+      const r0 = TEMPLE.bridgeInnerR * scale
+      const r1 = (TEMPLE.bridgeOuterR + 1.6) * scale
+      const hw = TEMPLE.bridgeHalfWidth * scale
+      ctx.fillStyle = '#161820'
+      ctx.fillRect(r0 - 2, -hw - 1.5, r1 - r0 + 4, hw * 2 + 3)
+      ctx.fillStyle = '#9fb3a4'
+      ctx.fillRect(r0, -hw, r1 - r0, hw * 2)
+      ctx.restore()
+    }
+    ctx.restore()
+  }
 
   // Great River
   if (river.length > 1) {

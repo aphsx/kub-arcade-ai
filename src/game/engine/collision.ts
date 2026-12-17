@@ -6,7 +6,7 @@ import {
   SUNHAVEN_CENTER,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
-import { getTerrainHeight } from '@/game/world/Heightmap'
+import { getTempleMoatBlock, getTerrainHeight } from '@/game/world/Heightmap'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 
 export interface CollisionOptions {
@@ -104,6 +104,15 @@ export function resolveCollisions(
       const k = d > 0.01 ? lim / d : 0
       pos.x = d > 0.01 ? p.x + (pos.x - p.x) * k : p.x + p.nx * sd * lim
       pos.z = d > 0.01 ? p.z + (pos.z - p.z) * k : p.z + p.nz * sd * lim
+    }
+  }
+
+  // Whispering Jungle Ruins: sunken moat water blocks walkers (3 bridges exempt)
+  if (!onDeck) {
+    const moatPush = getTempleMoatBlock(pos.x, pos.z)
+    if (moatPush) {
+      pos.x += moatPush.x
+      pos.z += moatPush.z
     }
   }
 

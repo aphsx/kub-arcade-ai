@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
+import { WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
 import {
   CLEARINGS,
   getRoadDistance,
@@ -19,6 +20,7 @@ import {
 } from '@/game/world/BiomeField'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
 import type { WorldBuilderContext } from './biomes'
+import type { InstancedPropKey } from './PropInstancer'
 import { smoothstep, type SeededNoise } from './noise'
 import { buildWaterGeometry, riverEdgeDistance } from './river'
 
@@ -54,7 +56,7 @@ export function computeForestDensity(
   const zone = getZoneAt(x, z)
   if (zone.id === 1) d += 0.16 // Emerald Deepwood
   else if (zone.id === 2) d -= 0.22 // Sunlit Coast (open beaches & palms/scrub)
-  else if (zone.id === 3) d += 0.18 // Overgrown Whispering Jungle Ruins
+  else if (zone.id === 3) d += 0.32 // Overgrown Whispering Jungle Ruins (~75% canopy)
   else if (zone.id === 4) d -= 0.34 // Sunscarred Badlands (arid)
   else if (zone.id === 5) d -= 0.06 // Ironcrag alpine pines
   else if (zone.id === 6) d += 0.04 // Frostpeak snow pines
@@ -64,7 +66,7 @@ export function computeForestDensity(
   return d
 }
 
-const ZONE_TREE_PALETTES: Record<number, { primary: PropAssetKey[]; accent: PropAssetKey[]; tint: number[] }> = {
+const ZONE_TREE_PALETTES: Record<number, { primary: InstancedPropKey[]; accent: InstancedPropKey[]; tint: number[] }> = {
   0: {
     primary: ['tree_oak', 'tree_detailed', 'tree_fat'],
     accent: ['tree_oak_fall', 'tree_detailed_fall', 'tree_small'],
@@ -81,9 +83,10 @@ const ZONE_TREE_PALETTES: Record<number, { primary: PropAssetKey[]; accent: Prop
     tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
   },
   3: {
-    primary: ['tree_tall', 'tree_pine_round', 'tree_plateau', 'tree_oak'],
-    accent: ['tree_small', 'tree_simple'],
-    tint: [0x9ed9c4, 0x85c7b4, 0xb2e0ca],
+    // Dark-emerald jungle canopy: Kenney Nature trees tinted deep teal-green
+    primary: ['kn_tree_oak', 'kn_tree_detailed', 'tree_tall', 'tree_plateau'],
+    accent: ['kn_tree_detailed', 'tree_small', 'tree_simple'],
+    tint: [0x1f5c46, 0x276b52, 0x1a4a3a, 0x2e7a5c, 0x17402f],
   },
   4: {
     primary: ['tree_plateau', 'tree_simple'],
@@ -116,7 +119,7 @@ const ZONE_GRASS_COLORS: Record<number, number[]> = {
   0: [0x5ea844, 0x6cb84e, 0x4e943a],
   1: [0x57a63e, 0x6bbd4b, 0x468e34, 0x7bc252],
   2: [0x8eb854, 0xa4c462, 0x78a648],
-  3: [0x3d8a73, 0x4ca186, 0x327562],
+  3: [0x2d4f32, 0x3d422e, 0x27452c, 0x35543a], // mossy humus + damp earth
   4: [0xb39459, 0x9e7d47],
   5: [0x6b8268, 0x7c9178, 0x5d735c],
   6: [0xadc9d6, 0xc2dce8, 0x9ab8c7],
@@ -345,6 +348,12 @@ export function growWilds(
       const treeProb = smoothstep(0.34, 0.64, d)
       const roll = noise.srand()
 
+      // Zone 3 temple clearing: keep the sunken ruins, moat and the 3 bridge
+      // approaches open of canopy (SSOT radius from whisperingRuinsBlueprint).
+      const templeClearing =
+        zoneId === 3 &&
+        Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z) < 26
+
       // Perimeter mountain/glacier crags along North/East/NW outer boundary
       if (distR > maxR - 14 && getOceanCoastFactor(x, z) < 0.1 && noise.srand() < 0.48) {
         instancer.add({
@@ -371,7 +380,8 @@ export function growWilds(
         roll < treeProb * 0.62 &&
         isClear(x, z, 0.5) &&
         !calderaBlocked &&
-        !calderaBelt
+        !calderaBelt &&
+        !templeClearing
       ) {
         placeInstancedTree(x, z, zoneId, 0.88 + 0.34 * treeProb, false)
 
@@ -382,7 +392,7 @@ export function growWilds(
           const dist = noise.srange(2.6, 4.4)
           const cx = x + Math.cos(ang) * dist
           const cz = z + Math.sin(ang) * dist
-          if (isClear(cx, cz, 0.25) && !calderaBlocked && !calderaBelt) {
+          if (isClear(cx, cz, 0.25) && !calderaBlocked && !calderaBelt && !templeClearing) {
             placeInstancedTree(cx, cz, zoneId, 0.82, true)
           }
         }
@@ -399,8 +409,10 @@ export function growWilds(
                 : zoneId === 4
                   ? 0xc4a26c
                   : zoneId === 3
-                    ? 0x8cc9b3
+                    ? 0x2e6b52
                     : 0xeaf7d8
+        const bushKeys: InstancedPropKey[] =
+          zoneId === 3 ? ['kn_plant_bush_large', 'kn_fern'] : ['bush', 'bush_sm']
         for (let b = 0; b < bushCount; b++) {
           const ang = noise.srand() * Math.PI * 2
           const dist = noise.srange(1.2, 3.0)
@@ -409,7 +421,7 @@ export function growWilds(
           const by = getTerrainHeight(bx, bz)
           if (by < 0.08 || getSlope(bx, bz, by) > 0.48) continue
           instancer.add({
-            key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
+            key: bushKeys[Math.floor(noise.srand() * bushKeys.length)],
             x: bx,
             y: by - 0.06,
             z: bz,
@@ -431,8 +443,15 @@ export function growWilds(
           const ry = getTerrainHeight(rx, rz)
           if (ry >= 0.05) {
             const isLog = zoneId <= 3 && noise.srand() < 0.35
+            const clutterKeys: InstancedPropKey[] =
+              zoneId === 3
+                ? ['kn_log_stack', 'kn_stump_round', 'kn_rock_large_a']
+                : ['log_stack', 'rock_a', 'rock_b']
             instancer.add({
-              key: isLog ? 'log_stack' : rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+              key:
+                zoneId === 3 || isLog
+                  ? clutterKeys[Math.floor(noise.srand() * clutterKeys.length)]
+                  : rockKeys[Math.floor(noise.srand() * rockKeys.length)],
               x: rx,
               y: ry - (isLog ? 0.05 : 0.25),
               z: rz,
@@ -451,9 +470,24 @@ export function growWilds(
           (getRoadDistance(x, z) > 0.6 && getRoadDistance(x, z) < 3.4 && noise.srand() < 0.36)) &&
         isClear(x, z, -0.6) &&
         !calderaBlocked &&
-        !calderaBelt
+        !calderaBelt &&
+        !templeClearing
       ) {
-        if (zoneId <= 3 && noise.srand() < 0.32) {
+        if (zoneId === 3) {
+          // Zone 3 road-verge: fern & grass_large instead of open wildflowers
+          instancer.add({
+            key: noise.srand() < 0.6 ? 'kn_fern' : 'kn_grass_large',
+            x,
+            y: y - 0.06,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.0, 1.9),
+            colorHex: jitterColorHex(noise.srand() < 0.5 ? 0x2e6b52 : 0x3f7a58, noise),
+            sway: true,
+            canopyFade: false,
+            castShadow: false,
+          })
+        } else if (zoneId <= 3 && noise.srand() < 0.32) {
           instancer.add({
             key: flowerKeys[Math.floor(noise.srand() * flowerKeys.length)],
             x,
@@ -478,6 +512,81 @@ export function growWilds(
             canopyFade: false,
             castShadow: false,
           })
+        }
+      }
+
+      // Zone 3 Whispering Jungle — Layers 2-4 micro-clutter: fern understory,
+      // fallen logs/stumps/mossy rocks and bioluminescent mushroom specks.
+      if (
+        zoneId === 3 &&
+        !templeClearing &&
+        !calderaBlocked &&
+        !calderaBelt &&
+        y > 0.08 &&
+        getSlope(x, z, y) < 0.5 &&
+        isClear(x, z, -0.6) &&
+        noise.srand() < 0.42
+      ) {
+        const roll3 = noise.srand()
+        const jitterPos = noise.srange(-0.4, 0.4) * CELL
+        const cx3 = x + jitterPos
+        const cz3 = z + noise.srange(-0.4, 0.4) * CELL
+        const cy3 = getTerrainHeight(cx3, cz3)
+        if (cy3 > 0.05) {
+          if (roll3 < 0.34) {
+            instancer.add({
+              key: noise.srand() < 0.55 ? 'kn_fern' : 'kn_plant_bush_small',
+              x: cx3,
+              y: cy3 - 0.05,
+              z: cz3,
+              rotY: noise.srand() * Math.PI * 2,
+              scale: noise.srange(0.9, 1.8),
+              colorHex: jitterColorHex(0x2e6b52, noise),
+              sway: true,
+              canopyFade: false,
+              castShadow: false,
+            })
+          } else if (roll3 < 0.58) {
+            instancer.add({
+              key: noise.srand() < 0.5 ? 'kn_log_stack' : 'kn_stump_round',
+              x: cx3,
+              y: cy3 - 0.08,
+              z: cz3,
+              rotY: noise.srand() * Math.PI * 2,
+              scale: noise.srange(0.8, 1.4),
+              colorHex: 0x4a3d2c,
+              sway: false,
+              canopyFade: false,
+              castShadow: false,
+            })
+          } else if (roll3 < 0.78) {
+            instancer.add({
+              key: noise.srand() < 0.6 ? 'kn_grass_large' : 'kn_rock_large_a',
+              x: cx3,
+              y: cy3 - (roll3 < 0.68 ? 0.05 : 0.2),
+              z: cz3,
+              rotY: noise.srand() * Math.PI * 2,
+              scale: noise.srange(0.8, 1.6),
+              colorHex: roll3 < 0.68 ? 0x3f7a58 : 0x55684f,
+              sway: roll3 < 0.68,
+              canopyFade: false,
+              castShadow: false,
+            })
+          } else {
+            // Layer 4: spirit-spore mushroom specks (tinted cyan / violet)
+            instancer.add({
+              key: 'kn_mushroom_red',
+              x: cx3,
+              y: cy3,
+              z: cz3,
+              rotY: noise.srand() * Math.PI * 2,
+              scale: noise.srange(0.7, 1.5),
+              colorHex: noise.srand() < 0.65 ? 0x2ee8d6 : 0x9a6bff,
+              sway: false,
+              canopyFade: false,
+              castShadow: false,
+            })
+          }
         }
       }
 

@@ -21,6 +21,7 @@ export const ASSET_URLS = {
   rock_tall: '/models/props/rock_tallC.glb',
   rock_tall2: '/models/props/rock_tallE.glb',
   rock_tall3: '/models/props/rock_tallA.glb',
+  grass_large: '/models/props/grass_large.glb',
   bridge_wood: '/models/props/bridge_wood.glb',
   campfire: '/models/props/campfire_stones.glb',
   tent: '/models/props/tent_detailedOpen.glb',
@@ -71,7 +72,11 @@ export const ASSET_URLS = {
 
 export type PropAssetKey = keyof typeof ASSET_URLS
 
-export type TownV2Pack = 'kenney_castle' | 'kaykit_dungeon' | 'kenney_survival'
+export type TownV2Pack =
+  | 'kenney_castle'
+  | 'kaykit_dungeon'
+  | 'kenney_survival'
+  | 'kenney_nature'
 
 export interface TownV2AssetEntry {
   url: string
@@ -130,6 +135,12 @@ export const TOWN_V2_ASSETS = {
     url: '/models/town_v2/kenney_castle/rocks-large.glb',
     pack: 'kenney_castle',
     fallbackKey: 'rock_a',
+  },
+  kc_bridge_straight: {
+    url: '/models/town_v2/kenney_castle/bridge-straight.glb',
+    pack: 'kenney_castle',
+    // No fallbackKey: when the Castle pack is absent the builder uses its
+    // procedural mossy stone deck so bridges always read as stone, not wood.
   },
 
   // 2. KayKit Dungeon Pack (https://kaylousberg.itch.io/kaykit-dungeon-pack)
@@ -228,10 +239,20 @@ export const TOWN_V2_ASSETS = {
     url: '/models/town_v2/kaykit_dungeon/candle_triple.glb',
     pack: 'kaykit_dungeon',
   },
+  kk_wall_broken: {
+    url: '/models/town_v2/kaykit_dungeon/wall_broken.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'cwall_half',
+  },
+  kk_stairs_wide: {
+    url: '/models/town_v2/kaykit_dungeon/stairs_wide.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'cstairs',
+  },
 
   // 3. Kenney Survival Kit (https://kenney.nl/assets/survival-kit)
   ks_structure_wood: {
-    url: '/models/town_v2/kenney_survival/structure-wood.glb',
+    url: '/models/town_v2/kenney_survival/structure.glb',
     pack: 'kenney_survival',
     fallbackKey: 'wall_wood',
   },
@@ -259,9 +280,13 @@ export const TOWN_V2_ASSETS = {
     fallbackKey: 'campfire',
   },
   ks_resource_iron: {
-    url: '/models/town_v2/kenney_survival/resource-iron.glb',
+    url: '/models/town_v2/kenney_survival/resource-stone.glb',
     pack: 'kenney_survival',
     fallbackKey: 'rock_c',
+  },
+  ks_chest: {
+    url: '/models/town_v2/kenney_survival/chest.glb',
+    pack: 'kenney_survival',
   },
   ks_resource_wood: {
     url: '/models/town_v2/kenney_survival/resource-wood.glb',
@@ -290,8 +315,70 @@ export const TOWN_V2_ASSETS = {
     pack: 'kenney_survival',
   },
   ks_patch_dirt: {
-    url: '/models/town_v2/kenney_survival/patch-dirt.glb',
+    // Survival kit names it patch-grass(-large); reads as trampled jungle floor.
+    url: '/models/town_v2/kenney_survival/patch-grass-large.glb',
     pack: 'kenney_survival',
+  },
+
+  // 4. Kenney Nature Kit (CC0) — Whispering Jungle foliage (`public/models/cc0/kenney_nature/`)
+  //    Fetched by scripts/fetch-kenney-cc0.mjs; every key falls back to the built-in
+  //    Kenney-nature props already shipped under /models/props|trees when absent.
+  kn_tree_oak: {
+    url: '/models/cc0/kenney_nature/tree_oak.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'tree_oak',
+  },
+  kn_tree_detailed: {
+    url: '/models/cc0/kenney_nature/tree_detailed.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'tree_detailed',
+  },
+  kn_plant_bush_large: {
+    url: '/models/cc0/kenney_nature/plant_bushLarge.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'bush',
+  },
+  kn_plant_bush_small: {
+    url: '/models/cc0/kenney_nature/plant_bushSmall.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'bush_sm',
+  },
+  kn_fern: {
+    // Kenney Nature Kit has no literal fern.glb — plant_flatTall is the
+    // closest slender understory silhouette.
+    url: '/models/cc0/kenney_nature/plant_flatTall.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'bush',
+  },
+  kn_lily_large: {
+    url: '/models/cc0/kenney_nature/lily_large.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'flower_purple',
+  },
+  kn_mushroom_red: {
+    url: '/models/cc0/kenney_nature/mushroom_redGroup.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'bush_sm',
+  },
+  kn_log_stack: {
+    url: '/models/cc0/kenney_nature/log_stack.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'log_stack',
+  },
+  kn_stump_round: {
+    url: '/models/cc0/kenney_nature/stump_round.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'log_stack',
+  },
+  kn_rock_large_a: {
+    url: '/models/cc0/kenney_nature/rock_largeA.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'rock_a',
+  },
+  kn_grass_large: {
+    url: '/models/cc0/kenney_nature/grass_large.glb',
+    pack: 'kenney_nature',
+    fallbackKey: 'grass_large',
   },
 } as const satisfies Record<string, TownV2AssetEntry>
 

@@ -93,7 +93,8 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'LV 12–22 • วิหารจมน้ำ + ป่าทึบปกคลุม + บึงหมอกทางเหนือ',
     color: '#2dd4bf',
     mapColor: '#2a8072',
-    spawn: { x: -102, z: 58 },
+    // Spawn on the West bridge approach (temple center is now the sunken dais)
+    spawn: { x: -121, z: 58 },
     tier: 'Tier 3 (LV 12-22)',
     desc: 'ซากวิหารเอลฟ์ที่ถูกป่าดึกดำบรรพ์กลืนกิน มีคูน้ำสะท้อนแสง เสาศิลาโบราณ แร่รูน และบึงหมอกนำไปสู่สะพานต้องสาป',
   },
@@ -264,7 +265,8 @@ const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
     [-42, 86],
     [-58, 72],
     [-82, 64],
-    [-102, 58],
+    [-104, 60],
+    [-120, 58], // West stone bridge landing over the temple moat
     [-116, 26],
     [-120, 4],
     [-118, -16],
@@ -373,8 +375,13 @@ export const CLEARINGS: Array<[number, number, number]> = [
   // Zone 2: Sunlit Coast cove
   [-8, 168, 14],
   [-36, 184, 12],
-  // Zone 3: Whispering Jungle Ruins
-  [-102, 58, 14],
+  // Zone 3: Whispering Jungle Ruins — bridge landings, camp & gate approaches
+  // (temple center itself is the raised sanctum island, not a clearing)
+  [-122, 58, 7],
+  [-116, 45, 6],
+  [-88, 71, 6],
+  [-119, 77, 9],
+  [-84, 66, 7],
   [-62, 70, 8],
   // Zone 4: Sunscarred Badlands
   [158, 108, 15],
@@ -426,9 +433,10 @@ const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'captain_dreadtide', x: -36, z: 182, homeX: -36, homeZ: 184 },
   { type: 'smuggler_marauder', x: -30, z: 178, homeX: -36, homeZ: 184 },
   { type: 'tideclaw_crab', x: -42, z: 180, homeX: -36, homeZ: 184 },
-  // Zone 3: Whispering Jungle Ruins
-  { type: 'moss_golem', x: -94, z: 60, homeX: -102, homeZ: 58 },
-  { type: 'jungle_spider', x: -108, z: 54, homeX: -102, homeZ: 58 },
+  // Zone 3: Whispering Jungle Ruins — anchored on micro-ruin clearings
+  // (outside the carved moat ring; temple center is the sanctum dais)
+  { type: 'moss_golem', x: -88, z: 46, homeX: -88, homeZ: 46 },
+  { type: 'jungle_spider', x: -110, z: 42, homeX: -110, homeZ: 42 },
   // Zone 4: Sunscarred Badlands — Pharaoh's Colossus
   { type: 'pharaoh_colossus', x: 192, z: 134, homeX: 192, homeZ: 134 },
   { type: 'sunscarred_mummy', x: 186, z: 130, homeX: 192, homeZ: 134 },

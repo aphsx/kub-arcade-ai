@@ -1,4 +1,30 @@
 {
-  "generatedAt": "2026-12-17T13:22:55.140Z",
-  "files": []
+  "generatedAt": "2026-12-17T14:13:34.448Z",
+  "files": [
+    "/models/town_v2/kenney_castle/bridge-straight.glb",
+    "/models/town_v2/kenney_castle/flag-banner-long.glb",
+    "/models/town_v2/kenney_castle/gate.glb",
+    "/models/town_v2/kenney_castle/rocks-large.glb",
+    "/models/town_v2/kenney_castle/rocks-small.glb",
+    "/models/town_v2/kenney_castle/stairs-stone.glb",
+    "/models/town_v2/kenney_castle/tower-square-mid.glb",
+    "/models/town_v2/kenney_castle/wall-half.glb",
+    "/models/town_v2/kenney_castle/wall.glb",
+    "/models/town_v2/kenney_survival/barrel.glb",
+    "/models/town_v2/kenney_survival/box-large.glb",
+    "/models/town_v2/kenney_survival/box.glb",
+    "/models/town_v2/kenney_survival/campfire-pit.glb",
+    "/models/town_v2/kenney_survival/chest.glb",
+    "/models/town_v2/kenney_survival/fence.glb",
+    "/models/town_v2/kenney_survival/patch-grass-large.glb",
+    "/models/town_v2/kenney_survival/resource-stone.glb",
+    "/models/town_v2/kenney_survival/resource-wood.glb",
+    "/models/town_v2/kenney_survival/signpost.glb",
+    "/models/town_v2/kenney_survival/structure-canvas.glb",
+    "/models/town_v2/kenney_survival/structure-roof.glb",
+    "/models/town_v2/kenney_survival/structure.glb",
+    "/models/town_v2/kenney_survival/tent-canvas.glb",
+    "/models/town_v2/kenney_survival/workbench-anvil.glb",
+    "/models/town_v2/kenney_survival/workbench-grind.glb"
+  ]
 }

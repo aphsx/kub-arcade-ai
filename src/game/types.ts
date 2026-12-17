@@ -445,7 +445,7 @@ export interface WorldObstacle {
 
 export interface AnimatedProp {
   mesh: THREE.Object3D
-  kind: 'water' | 'sway' | 'flame' | 'float' | 'rune' | 'light' | 'embers'
+  kind: 'water' | 'sway' | 'flame' | 'float' | 'rune' | 'light' | 'embers' | 'spores'
   phase?: number
   baseY?: number
 }

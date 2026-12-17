@@ -9,6 +9,11 @@ import {
   ridgedFbm2D,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
+import {
+  TEMPLE,
+  templeBridgeFrame,
+  WHISPERING_TEMPLE,
+} from '@/game/world/ruins/whisperingRuinsBlueprint'
 
 let activeRiver: RiverPoint[] = []
 
@@ -222,11 +227,26 @@ export function getTerrainHeight(x: number, z: number): number {
     }
   }
 
-  // 4. Zone 3: Whispering Ruins flat sunken temple (-102, 58)
-  const ruinDist = Math.hypot(x + 102, z - 58)
-  if (ruinDist < 26) {
-    const rf = smoothstep(14, 24, ruinDist)
-    h = h * rf + 0.12 * (1 - rf)
+  // 4. Zone 3: Whispering Jungle Ruins — sunken temple island + carved moat.
+  //    Raised sanctum island (r<=7.5, +0.8) -> sloped banks -> moat bed (-1.1)
+  //    ring (7.5<r<=13.5) -> gently undulating mossy outer ruin ring (to r=24).
+  const ruinDist = Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z)
+  if (ruinDist < TEMPLE.sculptRadius) {
+    const wIsland = 1 - smoothstep(TEMPLE.islandRadius - 0.5, TEMPLE.islandRadius + 1.1, ruinDist)
+    const wOuter = smoothstep(
+      TEMPLE.moatOuterRadius - 1.1,
+      TEMPLE.moatOuterRadius + 0.9,
+      ruinDist,
+    )
+    const wMoat = Math.max(0, 1 - wIsland - wOuter)
+    const moatRipple = (fbm2D(x * 0.22 + 11.3, z * 0.22 + 5.9, 2) - 0.5) * 0.35
+    const outerUndulate = 0.16 + (fbm2D(x * 0.07 + 2.2, z * 0.07 + 9.4, 3) - 0.5) * 0.5
+    const target =
+      TEMPLE.islandHeight * wIsland +
+      (TEMPLE.moatBedY + moatRipple) * wMoat +
+      outerUndulate * wOuter
+    const mask = 1 - smoothstep(TEMPLE.ruinOuterRadius, TEMPLE.sculptRadius, ruinDist)
+    h = h * (1 - mask) + target * mask
   }
 
   // 5. Zone 8: Hollow Keep flat dais (-156, -112)
@@ -272,6 +292,78 @@ export function getTerrainHeight(x: number, z: number): number {
 }
 
 /**
+ * Strict bridge-deck corridor test shared by walkable height & moat collision.
+ * Returns the corridor frame only when the point is genuinely on a bridge
+ * deck (narrow lateral window matching the 3.6u walkable width).
+ */
+function templeBridgeDeckFrame(
+  x: number,
+  z: number,
+): { radial: number } | null {
+  const f = templeBridgeFrame(x, z)
+  if (!f) return null
+  if (Math.abs(f.lateral) > TEMPLE.bridgeDeckLat) return null
+  if (f.radial < TEMPLE.bridgeInnerR - 0.4 || f.radial > TEMPLE.bridgeOuterR + 1.8) {
+    return null
+  }
+  return { radial: f.radial }
+}
+
+/**
+ * Walkable Y of the 3 stone bridges crossing the Whispering Jungle moat.
+ * Flat deck with a gentle crown; outer end ramps down onto the ruin ring.
+ */
+export function getTempleBridgeDeckHeight(x: number, z: number): number | null {
+  const f = templeBridgeDeckFrame(x, z)
+  if (!f) return null
+  const t = (f.radial - TEMPLE.bridgeInnerR) / (TEMPLE.bridgeOuterR - TEMPLE.bridgeInnerR)
+  const deck = 0.62 + 0.16 * Math.sin(Math.PI * Math.min(1, Math.max(0, t)))
+  if (f.radial > 13.8) {
+    const u = smoothstep(13.8, 15.8, f.radial)
+    return deck * (1 - u) + getTerrainHeight(x, z) * u
+  }
+  return deck
+}
+
+/**
+ * 2-tier stepped stone dais walkable height on the temple island (matches the
+ * visual dais built in buildWhisperingRuins). Returns null off the island.
+ */
+export function getTempleDaisHeight(x: number, z: number): number | null {
+  const d = Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z)
+  if (d > 6.9) return null
+  const base = TEMPLE.islandHeight
+  if (d <= 4.4) return base + 0.82
+  if (d <= 6.4) return base + 0.42
+  return base + 0.42 * (1 - smoothstep(6.4, 6.9, d))
+}
+
+/**
+ * Sunken moat water collision: entities inside the carved moat ring are pushed
+ * radially out to the nearest bank UNLESS they are on one of the 3 bridges.
+ * Returns the XZ push delta, or null when the point is safe to stand on.
+ */
+export function getTempleMoatBlock(x: number, z: number): { x: number; z: number } | null {
+  const dx = x - WHISPERING_TEMPLE.x
+  const dz = z - WHISPERING_TEMPLE.z
+  const r = Math.hypot(dx, dz)
+  if (r < TEMPLE.moatInnerRadius + 0.35 || r > TEMPLE.moatOuterRadius - 0.35) {
+    return null
+  }
+  if (templeBridgeDeckFrame(x, z) !== null) return null
+  if (getTerrainHeight(x, z) > -0.3) return null
+  const mid = (TEMPLE.moatInnerRadius + TEMPLE.moatOuterRadius) * 0.5
+  const targetR =
+    r < mid ? TEMPLE.moatInnerRadius + 0.6 : TEMPLE.moatOuterRadius - 0.6
+  const ux = dx / r
+  const uz = dz / r
+  return {
+    x: WHISPERING_TEMPLE.x + ux * targetR - x,
+    z: WHISPERING_TEMPLE.z + uz * targetR - z,
+  }
+}
+
+/**
  * Returns walkable surface Y for player/enemies: lifts smoothly onto bridge decks
  * when crossing over the carved riverbed!
  */
@@ -289,6 +381,12 @@ export function getWalkableHeight(x: number, z: number): number {
       return 0.24 + 0.32 * (1 - 4 * t * t)
     }
   }
+  // Whispering Jungle Ruins: 3 stone bridges over the sunken moat
+  const templeDeck = getTempleBridgeDeckHeight(x, z)
+  if (templeDeck !== null) return templeDeck
+  // Whispering Jungle Ruins: 2-tier stepped sanctum dais on the island
+  const templeDais = getTempleDaisHeight(x, z)
+  if (templeDais !== null) return templeDais
   // Wyvern Sanctum: stepped obsidian boss dais is walkable (stairs on 4 cardinals)
   const dais = getAltarDaisHeight(x, z)
   if (dais !== null) return dais

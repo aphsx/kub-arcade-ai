@@ -44,6 +44,7 @@ const KENNEY_PACKS = [
       'flag-banner-long.glb',
       'rocks-small.glb',
       'rocks-large.glb',
+      'bridge-straight.glb',
     ]),
   },
   {
@@ -53,20 +54,22 @@ const KENNEY_PACKS = [
       'https://kenney.nl/media/pages/assets/survival-kit/61c6282a10-1677699082/kenney_survival-kit.zip',
     ],
     wantedFiles: new Set([
-      'structure-wood.glb',
+      'structure.glb',
+      'structure-canvas.glb',
       'structure-roof.glb',
       'workbench-anvil.glb',
       'workbench-grind.glb',
       'tent-canvas.glb',
       'campfire-pit.glb',
-      'resource-iron.glb',
+      'chest.glb',
+      'resource-stone.glb',
       'resource-wood.glb',
       'barrel.glb',
       'box.glb',
       'box-large.glb',
       'fence.glb',
       'signpost.glb',
-      'patch-dirt.glb',
+      'patch-grass-large.glb',
     ]),
   },
 ]
@@ -93,6 +96,8 @@ const KAYKIT_DUNGEON_WANTED = new Set([
   'banner_yellow.glb',
   'bottle_A_brown.glb',
   'candle_triple.glb',
+  'wall_broken.glb',
+  'stairs_wide.glb',
 ])
 
 const KAYKIT_LOWER_MAP = new Map(
@@ -142,6 +147,25 @@ async function resolveKenneyZipUrls(pack) {
     const res = await fetchWithTimeout(pack.pageUrl)
     if (res.ok) {
       const html = await res.text()
+      // Kenney gates zips behind a donation popup: resolve the fresh signed
+      // URL via /download-link/<data-download-id> (hex of "assets/<slug>").
+      const idMatch = html.match(/data-download-id='([0-9a-f]+)'/i)
+      if (idMatch) {
+        try {
+          const linkRes = await fetch(`https://kenney.nl/download-link/${idMatch[1]}`, {
+            headers: { Referer: pack.pageUrl, Accept: 'application/json' },
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          })
+          if (linkRes.ok) {
+            const data = await linkRes.json()
+            if (typeof data.url === 'string' && data.url.startsWith('https://kenney.nl/')) {
+              urls.push(data.url)
+            }
+          }
+        } catch {
+          // Fall through to static scraping
+        }
+      }
       const matches = html.match(/https:\/\/kenney\.nl\/media\/pages\/assets\/[^"'<>]+\.zip/gi)
       if (matches) {
         for (const m of matches) {

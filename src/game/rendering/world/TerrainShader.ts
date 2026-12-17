@@ -14,13 +14,15 @@ import {
   type ChunkManager,
 } from '@/game/world/ChunkManager'
 import { getTerrainHeight } from '@/game/world/Heightmap'
+import { TEMPLE_BRIDGES, WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
 import { smoothstep, type SeededNoise } from './noise'
 import { riverEdgeDistance } from './river'
 
 /**
  * Generates dual 512x512 RGBA Splatmap DataTextures covering all 6+ terrain weights:
  * - SplatA: R = Dirt/Roads/Riverbanks, G = Forest Humus, B = Coastal/Badlands Sand, A = Alpine Stone/Cliffs
- * - SplatB: R = Frostpeak Snow/Ice, G = Volcanic Ash (Zone 7), B = Obsidian Corruption (Zone 8), A = Reserved
+ * - SplatB: R = Frostpeak Snow/Ice, G = Volcanic Ash (Zone 7), B = Obsidian Corruption (Zone 8), A = Wet Bank
+ * - SplatC (Zone 3 Whispering Jungle): R = mossy humus, G = sunken flagstones, B = bridge trails, A = reserved
  * Builds 7x7 chunked terrain meshes (80x80 units, 48x48 segs each) attached to ChunkManager.
  */
 export function buildChunkedTerrainSplatMeshes(
@@ -37,6 +39,7 @@ export function buildChunkedTerrainSplatMeshes(
   const S = 512
   const dataA = new Uint8Array(S * S * 4)
   const dataB = new Uint8Array(S * S * 4)
+  const dataC = new Uint8Array(S * S * 4)
 
   for (let py = 0; py < S; py++) {
     const wz = (py / (S - 1)) * span - halfSpan
@@ -136,6 +139,47 @@ export function buildChunkedTerrainSplatMeshes(
       dataB[idx + 1] = Math.min(255, Math.round(ash * 255))
       dataB[idx + 2] = Math.min(255, Math.round(obsidian * 255))
       dataB[idx + 3] = Math.min(255, Math.round(wetBank * 255))
+
+      // --- Zone 3 Whispering Jungle splat (SSOT: whisperingRuinsBlueprint) ---
+      const jungleW = Math.max(0, bw[3] - 0.18) / 0.82
+      const tdx = wx - WHISPERING_TEMPLE.x
+      const tdz = wz - WHISPERING_TEMPLE.z
+      const templeD = Math.hypot(tdx, tdz)
+      let jungle = 0
+      let flagstone = 0
+      let trail = 0
+      if (jungleW > 0.05 && templeD > 5.5) {
+        // R: dark mossy humus floor (damp earth variation baked via dirt tex)
+        jungle = jungleW * smoothstep(0.25, 0.6, fd + noise.vnoise(wx * 0.11, wz * 0.11) * 0.2) * (1 - dirt * 0.7)
+        // G: scattered sunken flagstone patches near ruins & trails
+        const flagN = noise.vnoise(wx * 0.42 + 40, wz * 0.42 + 17)
+        const nearRuins = 1 - smoothstep(26, 44, templeD)
+        flagstone =
+          jungleW *
+          nearRuins *
+          smoothstep(0.58, 0.78, flagN) *
+          (1 - smoothstep(1.6, 3.4, rd)) *
+          0.85
+        // B: feathered dirt trails (3.2u) along the 3 moat bridge approaches
+        if (templeD > 4 && templeD < 26) {
+          const pa = Math.atan2(tdz, tdx)
+          let spokeD = 999
+          for (const b of TEMPLE_BRIDGES) {
+            let da = Math.abs(pa - b.angle) % (Math.PI * 2)
+            if (da > Math.PI) da = Math.PI * 2 - da
+            spokeD = Math.min(spokeD, templeD * Math.sin(da))
+          }
+          trail =
+            jungleW *
+            smoothstep(2.4, 0.8, spokeD + (noise.vnoise(wx * 0.5, wz * 0.5) - 0.5) * 1.2) *
+            smoothstep(5, 8, templeD) *
+            (1 - smoothstep(21, 25, templeD))
+        }
+      }
+      dataC[idx] = Math.min(255, Math.round(jungle * 255))
+      dataC[idx + 1] = Math.min(255, Math.round(flagstone * 255))
+      dataC[idx + 2] = Math.min(255, Math.round(trail * 255))
+      dataC[idx + 3] = 0
     }
   }
 
@@ -149,6 +193,11 @@ export function buildChunkedTerrainSplatMeshes(
   splatTexB.minFilter = THREE.LinearFilter
   splatTexB.needsUpdate = true
 
+  const splatTexC = new THREE.DataTexture(dataC, S, S, THREE.RGBAFormat)
+  splatTexC.magFilter = THREE.LinearFilter
+  splatTexC.minFilter = THREE.LinearFilter
+  splatTexC.needsUpdate = true
+
   const mat = new THREE.MeshStandardMaterial({
     map: textures.grass,
     roughness: 0.94,
@@ -158,6 +207,7 @@ export function buildChunkedTerrainSplatMeshes(
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSplatA = { value: splatTexA }
     shader.uniforms.uSplatB = { value: splatTexB }
+    shader.uniforms.uSplatC = { value: splatTexC }
     shader.uniforms.uDirt = { value: textures.dirt }
     shader.uniforms.uStone = { value: textures.stone }
     shader.uniforms.uSpan = { value: span }
@@ -179,6 +229,7 @@ export function buildChunkedTerrainSplatMeshes(
       `#include <common>
       uniform sampler2D uSplatA;
       uniform sampler2D uSplatB;
+      uniform sampler2D uSplatC;
       uniform sampler2D uDirt;
       uniform sampler2D uStone;
       uniform float uSpan;
@@ -222,6 +273,7 @@ export function buildChunkedTerrainSplatMeshes(
         vec2 splatUv = clamp((vTerrainWorld.xz + uSpan * 0.5) / uSpan, 0.0, 1.0);
         vec4 spA = texture2D(uSplatA, splatUv);
         vec4 spB = texture2D(uSplatB, splatUv);
+        vec4 spC = texture2D(uSplatC, splatUv);
 
         vec3 cGrass = texture2D(map, tileUv).rgb;
         vec3 cDirt = texture2D(uDirt, tileUv * 1.15).rgb;
@@ -245,6 +297,22 @@ export function buildChunkedTerrainSplatMeshes(
         blended = mix(blended, cSnow, spB.r * 0.94);
         blended = mix(blended, cAsh, spB.g * 0.94);
         blended = mix(blended, cObsidian, spB.b * 0.94);
+
+        // --- Zone 3 Whispering Jungle ground (#2D4F32 humus / #3D422E damp earth) ---
+        if (spC.r > 0.01) {
+          vec3 cJungle = mix(vec3(0.145, 0.27, 0.17), vec3(0.22, 0.30, 0.19), cDirt.r * 0.8 + cStoneTex.g * 0.2);
+          blended = mix(blended, cJungle, spC.r * 0.88);
+        }
+        // Sunken mossy flagstone patches near the ruins
+        if (spC.g > 0.01) {
+          vec3 cFlag = cStone * vec3(0.52, 0.58, 0.50) * (0.85 + 0.3 * cDirt.r);
+          blended = mix(blended, cFlag, spC.g * 0.8);
+        }
+        // Feathered dirt trails to the 3 moat bridges
+        if (spC.b > 0.01) {
+          vec3 cTrail = cDirt * vec3(0.72, 0.78, 0.68);
+          blended = mix(blended, cTrail, spC.b * 0.85);
+        }
 
         // --- Wet riverbank damp earth (organic mud edge, no beige ribbon) ---
         float wet = spB.a;
@@ -318,7 +386,7 @@ export function buildChunkedTerrainSplatMeshes(
       totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * (vrCrackGlow + vrShoreGlow * 0.8);`,
     )
   }
-  mat.customProgramCacheKey = () => 'vr_splat_terrain_6w_v2'
+  mat.customProgramCacheKey = () => 'vr_splat_terrain_7w_v3'
 
   const meshes: THREE.Mesh[] = []
   const SEG = 48
