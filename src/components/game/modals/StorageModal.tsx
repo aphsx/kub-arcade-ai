@@ -11,12 +11,14 @@ import {
   TrendingUp,
   Warehouse,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { npcSalvageGold } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
 import {
+  canPlace,
   countUsedCells,
   getDims,
   getStorageTier,
@@ -32,8 +34,10 @@ interface StorageModalProps {
   open: boolean
   snapshot: GameUISnapshot
   onClose: () => void
-  onDepositItem: (uid: string) => void
-  onWithdrawItem: (uid: string) => void
+  onDepositItem: (uid: string, gx?: number, gy?: number, rotated?: boolean) => void
+  onWithdrawItem: (uid: string, gx?: number, gy?: number, rotated?: boolean) => void
+  onMovePackItem?: (uid: string, gx: number, gy: number, rotated: boolean) => void
+  onMoveStorageItem?: (uid: string, gx: number, gy: number, rotated: boolean) => void
   onDepositAll: (keepConsumables: boolean) => void
   onWithdrawAll: () => void
   onAutoPackPack: () => void
@@ -75,30 +79,56 @@ function formatRestTime(sec: number): string {
   return `${m}:${r.toString().padStart(2, '0')}`
 }
 
+interface DragState {
+  source: 'pack' | 'storage'
+  item: ItemInstance
+  rotated: boolean
+  startX: number
+  startY: number
+  curX: number
+  curY: number
+  active: boolean
+  cellW: number
+  cellH: number
+  targetBoard: 'pack' | 'storage' | null
+  targetGx: number
+  targetGy: number
+  targetValid: boolean
+}
+
 interface GridBoardProps {
+  boardRef: RefObject<HTMLDivElement | null>
   items: ItemInstance[]
   cols: number
   rows: number
   selectedUid: string | null
+  draggingUid: string | null
+  dropPreview: { gx: number; gy: number; w: number; h: number; valid: boolean } | null
   filter?: StorageFilter
   emptyText: string
   onSelect: (uid: string) => void
   onDoubleClickItem: (uid: string) => void
+  onStartDrag: (item: ItemInstance, e: React.PointerEvent) => void
 }
 
 function TetrisReadoutGrid({
+  boardRef,
   items,
   cols,
   rows,
   selectedUid,
+  draggingUid,
+  dropPreview,
   filter = 'all',
   emptyText,
   onSelect,
   onDoubleClickItem,
+  onStartDrag,
 }: GridBoardProps) {
   return (
     <div className="w-full">
       <div
+        ref={boardRef}
         style={{
           aspectRatio: `${cols} / ${rows}`,
           touchAction: 'none',
@@ -121,7 +151,24 @@ function TetrisReadoutGrid({
           ))}
         </div>
 
-        {items.length === 0 && (
+        {/* Live Drop Preview Highlight */}
+        {dropPreview && (
+          <div
+            style={{
+              left: `${(dropPreview.gx / cols) * 100}%`,
+              top: `${(dropPreview.gy / rows) * 100}%`,
+              width: `${(dropPreview.w / cols) * 100}%`,
+              height: `${(dropPreview.h / rows) * 100}%`,
+            }}
+            className={`pointer-events-none absolute z-30 rounded-[6px] border-2 transition-[left,top] duration-75 ${
+              dropPreview.valid
+                ? 'border-[#4ade80] bg-[#22c55e]/30'
+                : 'border-[#fb7185] bg-[#ef4444]/30'
+            }`}
+          />
+        )}
+
+        {items.length === 0 && !dropPreview && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs font-bold text-[#9aa5bd]">
             {emptyText}
           </div>
@@ -132,6 +179,7 @@ function TetrisReadoutGrid({
             const dims = getDims(item, item.rotated)
             const rStyle = RARITY_STYLE[item.rarity] || RARITY_STYLE.common
             const isSelected = selectedUid === item.uid
+            const isDragging = draggingUid === item.uid
             const dimmed = !matchesFilter(item, filter)
             const large = dims.w >= 2 && dims.h >= 2
 
@@ -139,21 +187,25 @@ function TetrisReadoutGrid({
               <button
                 key={item.uid}
                 type="button"
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return
+                  onStartDrag(item, e)
+                }}
                 onClick={() => onSelect(item.uid)}
                 onDoubleClick={() => onDoubleClickItem(item.uid)}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   onDoubleClickItem(item.uid)
                 }}
-                title={`${item.name}${item.plus > 0 ? ` +${item.plus}` : ''} — ดับเบิลคลิก หรือ คลิกขวา เพื่อย้ายทันที`}
+                title={`${item.name}${item.plus > 0 ? ` +${item.plus}` : ''} — ลากวางเพื่อย้ายช่อง/ข้ามคลัง (กด R หมุน) หรือดับเบิลคลิกเพื่อย้ายทันที`}
                 style={{
                   left: `${(item.gx / cols) * 100}%`,
                   top: `${(item.gy / rows) * 100}%`,
                   width: `${(dims.w / cols) * 100}%`,
                   height: `${(dims.h / rows) * 100}%`,
                 }}
-                className={`absolute p-[2px] select-none cursor-pointer transition-[filter,opacity] ${
-                  dimmed ? 'opacity-25' : 'opacity-100'
+                className={`absolute p-[2px] select-none cursor-grab active:cursor-grabbing transition-[filter,opacity] ${
+                  isDragging ? 'opacity-25' : dimmed ? 'opacity-25' : 'opacity-100'
                 }`}
               >
                 <div
@@ -203,6 +255,8 @@ export function StorageModal({
   onClose,
   onDepositItem,
   onWithdrawItem,
+  onMovePackItem,
+  onMoveStorageItem,
   onDepositAll,
   onWithdrawAll,
   onAutoPackPack,
@@ -219,6 +273,9 @@ export function StorageModal({
     uid: string
   } | null>(null)
   const [filter, setFilter] = useState<StorageFilter>('all')
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const packBoardRef = useRef<HTMLDivElement | null>(null)
+  const storageBoardRef = useRef<HTMLDivElement | null>(null)
 
   const gridItems = snapshot.gridItems ?? []
   const storageItems = snapshot.storageItems ?? []
@@ -228,6 +285,168 @@ export function StorageModal({
   const nextTier = STORAGE_TIERS[tier.level] ?? null
   const packUsed = useMemo(() => countUsedCells(gridItems), [gridItems])
   const storageUsed = useMemo(() => countUsedCells(storageItems), [storageItems])
+  const hasDrag = drag !== null
+
+  const startDrag = (source: 'pack' | 'storage', item: ItemInstance, e: React.PointerEvent) => {
+    const boardEl = source === 'pack' ? packBoardRef.current : storageBoardRef.current
+    const rect = boardEl?.getBoundingClientRect()
+    const cols = source === 'pack' ? GRID_COLS : tier.cols
+    const rows = source === 'pack' ? GRID_ROWS : tier.rows
+    const cellW = rect ? rect.width / cols : 48
+    const cellH = rect ? rect.height / rows : 48
+    setSelected({ source, uid: item.uid })
+    setDrag({
+      source,
+      item,
+      rotated: item.rotated,
+      startX: e.clientX,
+      startY: e.clientY,
+      curX: e.clientX,
+      curY: e.clientY,
+      active: false,
+      cellW,
+      cellH,
+      targetBoard: null,
+      targetGx: item.gx,
+      targetGy: item.gy,
+      targetValid: false,
+    })
+  }
+
+  useEffect(() => {
+    if (!hasDrag) return
+
+    const computeDropTarget = (
+      clientX: number,
+      clientY: number,
+      item: ItemInstance,
+      source: 'pack' | 'storage',
+      rotated: boolean,
+    ) => {
+      const dims = getDims(item, rotated)
+      const checkBoard = (
+        board: 'pack' | 'storage',
+        el: HTMLDivElement | null,
+        itemsList: ItemInstance[],
+        cols: number,
+        rows: number,
+      ) => {
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) {
+          return null
+        }
+        const cw = r.width / cols
+        const ch = r.height / rows
+        const rawGx = Math.round((clientX - r.left) / cw - dims.w / 2)
+        const rawGy = Math.round((clientY - r.top) / ch - dims.h / 2)
+        const gx = Math.max(0, Math.min(cols - dims.w, rawGx))
+        const gy = Math.max(0, Math.min(rows - dims.h, rawGy))
+        const ignoreUid = source === board ? item.uid : undefined
+        const valid = canPlace(itemsList, item, gx, gy, rotated, ignoreUid, cols, rows)
+        return { board, gx, gy, valid }
+      }
+
+      return (
+        checkBoard('pack', packBoardRef.current, gridItems, GRID_COLS, GRID_ROWS) ??
+        checkBoard('storage', storageBoardRef.current, storageItems, tier.cols, tier.rows)
+      )
+    }
+
+    const onMove = (e: PointerEvent) => {
+      setDrag((prev) => {
+        if (!prev) return null
+        const active =
+          prev.active || Math.hypot(e.clientX - prev.startX, e.clientY - prev.startY) > 5
+        if (!active) return { ...prev, curX: e.clientX, curY: e.clientY }
+        const hit = computeDropTarget(e.clientX, e.clientY, prev.item, prev.source, prev.rotated)
+        return {
+          ...prev,
+          active: true,
+          curX: e.clientX,
+          curY: e.clientY,
+          targetBoard: hit?.board ?? null,
+          targetGx: hit?.gx ?? prev.targetGx,
+          targetGy: hit?.gy ?? prev.targetGy,
+          targetValid: hit?.valid ?? false,
+        }
+      })
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'r' || e.key === 'R') {
+        setDrag((prev) => {
+          if (!prev || !prev.active) return prev
+          const nextRot = !prev.rotated
+          const hit = computeDropTarget(prev.curX, prev.curY, prev.item, prev.source, nextRot)
+          return {
+            ...prev,
+            rotated: nextRot,
+            targetBoard: hit?.board ?? null,
+            targetGx: hit?.gx ?? prev.targetGx,
+            targetGy: hit?.gy ?? prev.targetGy,
+            targetValid: hit?.valid ?? false,
+          }
+        })
+      }
+    }
+
+    const onUp = (e: PointerEvent) => {
+      setDrag((prev) => {
+        if (!prev) return null
+        if (prev.active) {
+          const hit = computeDropTarget(e.clientX, e.clientY, prev.item, prev.source, prev.rotated)
+          if (hit) {
+            if (hit.board === prev.source) {
+              if (hit.valid) {
+                if (prev.source === 'pack') {
+                  onMovePackItem?.(prev.item.uid, hit.gx, hit.gy, prev.rotated)
+                } else {
+                  onMoveStorageItem?.(prev.item.uid, hit.gx, hit.gy, prev.rotated)
+                }
+              }
+            } else if (prev.source === 'pack' && hit.board === 'storage') {
+              onDepositItem(
+                prev.item.uid,
+                hit.valid ? hit.gx : undefined,
+                hit.valid ? hit.gy : undefined,
+                prev.rotated,
+              )
+              setSelected({ source: 'storage', uid: prev.item.uid })
+            } else if (prev.source === 'storage' && hit.board === 'pack') {
+              onWithdrawItem(
+                prev.item.uid,
+                hit.valid ? hit.gx : undefined,
+                hit.valid ? hit.gy : undefined,
+                prev.rotated,
+              )
+              setSelected({ source: 'pack', uid: prev.item.uid })
+            }
+          }
+        }
+        return null
+      })
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [
+    hasDrag,
+    gridItems,
+    storageItems,
+    tier.cols,
+    tier.rows,
+    onDepositItem,
+    onWithdrawItem,
+    onMovePackItem,
+    onMoveStorageItem,
+  ])
 
   const resolvedSelected = useMemo(() => {
     if (selected?.source === 'pack') {
@@ -255,7 +474,7 @@ export function StorageModal({
       open={open}
       onClose={onClose}
       title="บ้านพัก & คลังเก็บของ Sunhaven"
-      subtitle={`คลังส่วนตัว Lv.${tier.level} ${tier.label} · ดับเบิลคลิก / คลิกขวา ที่ไอเทมเพื่อฝากหรือเบิกทันที`}
+      subtitle={`คลังส่วนตัว Lv.${tier.level} ${tier.label} · ลากวางเพื่อย้ายช่อง/ข้ามคลัง (กด R หมุน) · ดับเบิลคลิกเพื่อฝาก/เบิกทันที`}
       icon={<Home className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #f59e0b 0%, #b45309 100%)"
       maxWidthClass="max-w-[1020px]"
@@ -407,6 +626,7 @@ export function StorageModal({
 
             <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
               <TetrisReadoutGrid
+                boardRef={packBoardRef}
                 items={gridItems}
                 cols={GRID_COLS}
                 rows={GRID_ROWS}
@@ -417,9 +637,21 @@ export function StorageModal({
                       ? resolvedSelected.item.uid
                       : null
                 }
+                draggingUid={drag?.active && drag.source === 'pack' ? drag.item.uid : null}
+                dropPreview={
+                  drag?.active && drag.targetBoard === 'pack'
+                    ? {
+                        gx: drag.targetGx,
+                        gy: drag.targetGy,
+                        ...getDims(drag.item, drag.rotated),
+                        valid: drag.targetValid,
+                      }
+                    : null
+                }
                 emptyText="กระเป๋าว่างเปล่า"
                 onSelect={(uid) => setSelected({ source: 'pack', uid })}
                 onDoubleClickItem={(uid) => onDepositItem(uid)}
+                onStartDrag={(item, e) => startDrag('pack', item, e)}
               />
             </div>
           </div>
@@ -474,6 +706,7 @@ export function StorageModal({
 
             <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
               <TetrisReadoutGrid
+                boardRef={storageBoardRef}
                 items={storageItems}
                 cols={tier.cols}
                 rows={tier.rows}
@@ -484,10 +717,22 @@ export function StorageModal({
                       ? resolvedSelected.item.uid
                       : null
                 }
+                draggingUid={drag?.active && drag.source === 'storage' ? drag.item.uid : null}
+                dropPreview={
+                  drag?.active && drag.targetBoard === 'storage'
+                    ? {
+                        gx: drag.targetGx,
+                        gy: drag.targetGy,
+                        ...getDims(drag.item, drag.rotated),
+                        valid: drag.targetValid,
+                      }
+                    : null
+                }
                 filter={filter}
-                emptyText="ยังไม่มีของในคลัง — กดฝากจากกระเป๋าได้เลย"
+                emptyText="ยังไม่มีของในคลัง — กดฝากหรือลากจากกระเป๋ามาวางได้เลย"
                 onSelect={(uid) => setSelected({ source: 'storage', uid })}
                 onDoubleClickItem={(uid) => onWithdrawItem(uid)}
+                onStartDrag={(item, e) => startDrag('storage', item, e)}
               />
             </div>
           </div>
@@ -598,6 +843,44 @@ export function StorageModal({
           )}
         </div>
       </div>
+
+      {/* Floating Drag Ghost */}
+      {drag?.active &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          (() => {
+            const dims = getDims(drag.item, drag.rotated)
+            const rStyle = RARITY_STYLE[drag.item.rarity] || RARITY_STYLE.common
+            const w = Math.max(36, dims.w * drag.cellW)
+            const h = Math.max(36, dims.h * drag.cellH)
+            return (
+              <div
+                style={{
+                  position: 'fixed',
+                  left: drag.curX - w / 2,
+                  top: drag.curY - h / 2,
+                  width: w,
+                  height: h,
+                  zIndex: 9999,
+                  pointerEvents: 'none',
+                }}
+              >
+                <div
+                  className="stud-card relative w-full h-full flex items-center justify-center overflow-hidden shadow-[0_8px_20px_rgba(0,0,0,0.6)] ring-2 ring-[#ffe600]"
+                  style={{ background: rStyle.studBg }}
+                >
+                  <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                  <ItemIcon
+                    item={drag.item}
+                    showBurst
+                    imgClassName="w-10 h-10 object-contain pointer-events-none"
+                  />
+                </div>
+              </div>
+            )
+          })(),
+          document.body,
+        )}
     </ModalFrame>
   )
 }

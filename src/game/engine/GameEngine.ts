@@ -1693,7 +1693,12 @@ export class GameEngine {
     this.emit()
   }
 
-  public depositItemToStorage(itemUid: string): void {
+  public depositItemToStorage(
+    itemUid: string,
+    gx?: number,
+    gy?: number,
+    rotated?: boolean,
+  ): void {
     if (!this.isNearHome()) {
       this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อฝากของเข้าคลัง!', 'text-[#e5989b]')
       return
@@ -1703,11 +1708,23 @@ export class GameEngine {
     const tier = getStorageTier(this.state.storageLevel)
     const item = this.state.gridItems[idx]
     const clone: ItemInstance = { ...item }
-    const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
-    if (!res.ok) {
-      this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเพิ่มพื้นที่', 'text-[#e5989b]')
-      this.audio.play('hit')
-      return
+    const rot = rotated ?? item.rotated
+    if (
+      gx !== undefined &&
+      gy !== undefined &&
+      canPlace(this.state.storageItems, clone, gx, gy, rot, undefined, tier.cols, tier.rows)
+    ) {
+      clone.gx = gx
+      clone.gy = gy
+      clone.rotated = rot
+      this.state.storageItems.push(clone)
+    } else {
+      const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
+      if (!res.ok) {
+        this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเพิ่มพื้นที่', 'text-[#e5989b]')
+        this.audio.play('hit')
+        return
+      }
     }
     this.state.gridItems.splice(idx, 1)
     this.audio.play('loot')
@@ -1715,7 +1732,12 @@ export class GameEngine {
     this.emit()
   }
 
-  public withdrawItemFromStorage(itemUid: string): void {
+  public withdrawItemFromStorage(
+    itemUid: string,
+    gx?: number,
+    gy?: number,
+    rotated?: boolean,
+  ): void {
     if (!this.isNearHome()) {
       this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อเบิกของจากคลัง!', 'text-[#e5989b]')
       return
@@ -1724,11 +1746,23 @@ export class GameEngine {
     if (idx < 0) return
     const item = this.state.storageItems[idx]
     const clone: ItemInstance = { ...item }
-    const res = addItemToGrid(this.state.gridItems, clone)
-    if (!res.ok) {
-      this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
-      this.audio.play('hit')
-      return
+    const rot = rotated ?? item.rotated
+    if (
+      gx !== undefined &&
+      gy !== undefined &&
+      canPlace(this.state.gridItems, clone, gx, gy, rot)
+    ) {
+      clone.gx = gx
+      clone.gy = gy
+      clone.rotated = rot
+      this.state.gridItems.push(clone)
+    } else {
+      const res = addItemToGrid(this.state.gridItems, clone)
+      if (!res.ok) {
+        this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
+        this.audio.play('hit')
+        return
+      }
     }
     this.state.storageItems.splice(idx, 1)
     this.audio.play('loot')

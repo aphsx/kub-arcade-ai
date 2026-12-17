@@ -411,8 +411,18 @@ export function GameShell() {
             open={snapshot.activeModal === 'storage'}
             snapshot={snapshot}
             onClose={() => engineRef.current?.closeModal()}
-            onDepositItem={(uid) => engineRef.current?.depositItemToStorage(uid)}
-            onWithdrawItem={(uid) => engineRef.current?.withdrawItemFromStorage(uid)}
+            onDepositItem={(uid, gx, gy, rot) =>
+              engineRef.current?.depositItemToStorage(uid, gx, gy, rot)
+            }
+            onWithdrawItem={(uid, gx, gy, rot) =>
+              engineRef.current?.withdrawItemFromStorage(uid, gx, gy, rot)
+            }
+            onMovePackItem={(uid, gx, gy, rot) =>
+              engineRef.current?.moveGridItem(uid, gx, gy, rot)
+            }
+            onMoveStorageItem={(uid, gx, gy, rot) =>
+              engineRef.current?.moveStorageItem(uid, gx, gy, rot)
+            }
             onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
             onWithdrawAll={() => engineRef.current?.withdrawAllFromStorage()}
             onAutoPackPack={() => engineRef.current?.autoPackPack()}
