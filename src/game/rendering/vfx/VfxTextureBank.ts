@@ -1,0 +1,137 @@
+import * as THREE from 'three'
+
+export type VfxTextureKey =
+  | 'flame'
+  | 'fire'
+  | 'spark'
+  | 'star'
+  | 'smoke'
+  | 'magic'
+  | 'ring'
+  | 'flare'
+  | 'slash'
+  | 'slashHeavy'
+  | 'twirl'
+  | 'scorch'
+  | 'trace'
+  | 'softGlow'
+
+const TEXTURE_URLS: Record<VfxTextureKey, string> = {
+  flame: '/vfx/cc0/particles/flame_01.png',
+  fire: '/vfx/cc0/particles/fire_01.png',
+  spark: '/vfx/cc0/particles/spark_04.png',
+  star: '/vfx/cc0/particles/star_07.png',
+  smoke: '/vfx/cc0/particles/smoke_04.png',
+  magic: '/vfx/cc0/particles/magic_04.png',
+  ring: '/vfx/cc0/particles/circle_02.png',
+  flare: '/vfx/cc0/particles/flare_01.png',
+  slash: '/vfx/cc0/particles/slash_01.png',
+  slashHeavy: '/vfx/cc0/particles/slash_03.png',
+  twirl: '/vfx/cc0/particles/twirl_01.png',
+  scorch: '/vfx/cc0/particles/scorch_01.png',
+  trace: '/vfx/cc0/particles/trace_01.png',
+  softGlow: '/vfx/cc0/particles/light_02.png',
+}
+
+function createProceduralFallbackCanvas(key: VfxTextureKey): HTMLCanvasElement {
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return canvas
+
+  const cx = size * 0.5
+  const cy = size * 0.5
+  ctx.clearRect(0, 0, size, size)
+
+  if (key === 'ring') {
+    const grad = ctx.createRadialGradient(cx, cy, size * 0.28, cx, cy, size * 0.48)
+    grad.addColorStop(0, 'rgba(255,255,255,0)')
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.95)')
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+  } else if (key === 'slash' || key === 'slashHeavy') {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(-0.35)
+    const grad = ctx.createLinearGradient(-cx, 0, cx, 0)
+    grad.addColorStop(0, 'rgba(255,255,255,0)')
+    grad.addColorStop(0.45, 'rgba(255,255,255,0.95)')
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = grad
+    ctx.beginPath()
+    ctx.ellipse(0, 0, size * 0.46, key === 'slashHeavy' ? size * 0.14 : size * 0.09, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  } else if (key === 'spark' || key === 'star' || key === 'flare') {
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 0.48)
+    grad.addColorStop(0, 'rgba(255,255,255,1)')
+    grad.addColorStop(0.25, 'rgba(255,255,255,0.7)')
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'
+    ctx.fillRect(cx - 2, size * 0.12, 4, size * 0.76)
+    ctx.fillRect(size * 0.12, cy - 2, size * 0.76, 4)
+  } else {
+    // Soft feathered radial glow (smoke, flame, fire, magic, twirl, scorch, trace, softGlow)
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, size * 0.48)
+    grad.addColorStop(0, 'rgba(255,255,255,1)')
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.65)')
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.2)')
+    grad.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, size, size)
+  }
+
+  return canvas
+}
+
+/**
+ * Lazy-loaded, cached CC0 VFX texture bank.
+ * Immediately returns a feathered procedural CanvasTexture (never a solid white square)
+ * and upgrades in-place once the corresponding Kenney CC0 PNG finishes loading.
+ */
+class VfxTextureBankImpl {
+  private readonly cache = new Map<VfxTextureKey, THREE.Texture>()
+
+  public get(key: VfxTextureKey): THREE.Texture {
+    const existing = this.cache.get(key)
+    if (existing) return existing
+
+    const fallbackCanvas =
+      typeof document !== 'undefined' ? createProceduralFallbackCanvas(key) : null
+    const tex = fallbackCanvas ? new THREE.CanvasTexture(fallbackCanvas) : new THREE.Texture()
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.wrapS = THREE.ClampToEdgeWrapping
+    tex.wrapT = THREE.ClampToEdgeWrapping
+    tex.needsUpdate = true
+    this.cache.set(key, tex)
+
+    if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      img.onload = () => {
+        tex.image = img
+        tex.needsUpdate = true
+      }
+      img.onerror = () => {
+        // Keep feathered procedural CanvasTexture fallback silently
+      }
+      img.src = TEXTURE_URLS[key]
+    }
+
+    return tex
+  }
+
+  public dispose(): void {
+    for (const tex of this.cache.values()) {
+      tex.dispose()
+    }
+    this.cache.clear()
+  }
+}
+
+export const VfxTextureBank = new VfxTextureBankImpl()

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 interface TransientVfx {
@@ -22,6 +23,7 @@ interface TransientVfx {
  */
 export class CombatVfxManager {
   private readonly scene: THREE.Scene
+  private readonly vfxManager?: VfxManager
   private readonly active: TransientVfx[] = []
   private readonly shieldDome: THREE.Mesh
 
@@ -30,8 +32,9 @@ export class CombatVfxManager {
   private readonly pillarGeo = new THREE.CylinderGeometry(1.1, 1.35, 6.5, 16, 1, true)
   private readonly arrowStreakGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 5)
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, vfxManager?: VfxManager) {
     this.scene = scene
+    this.vfxManager = vfxManager
     this.ringGeo.rotateX(-Math.PI / 2)
 
     // Persistent translucent 3D Aegis Shield Dome
@@ -58,6 +61,11 @@ export class CombatVfxManager {
     maxRadius: number,
     duration = 0.42,
   ): void {
+    const y = getWalkableHeight(x, z)
+    if (this.vfxManager) {
+      this.vfxManager.spawnShockwave(new THREE.Vector3(x, y, z), maxRadius, colorHex, duration)
+      return
+    }
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -89,6 +97,18 @@ export class CombatVfxManager {
     duration = 0.36,
     yOffset = 1.0,
   ): void {
+    const y = getWalkableHeight(x, z)
+    if (this.vfxManager) {
+      const pos = new THREE.Vector3(x, y, z)
+      if (colorHex === 0x38bdf8 || colorHex === 0x7dd3fc) {
+        this.vfxManager.spawnFrostNova(pos, maxRadius)
+      } else if (colorHex === 0x64748b || colorHex === 0x475569) {
+        this.vfxManager.spawnSmokeVeil(pos, maxRadius)
+      } else {
+        this.vfxManager.spawnFireballExplosion(pos, maxRadius)
+      }
+      return
+    }
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -120,6 +140,15 @@ export class CombatVfxManager {
     radius = 1.6,
     duration = 0.85,
   ): void {
+    const y = getWalkableHeight(x, z)
+    if (this.vfxManager) {
+      if (colorHex === 0xfbbf24 || colorHex === 0xfde047) {
+        this.vfxManager.spawnLevelUp(new THREE.Vector3(x, y, z))
+      } else {
+        this.vfxManager.spawnHolyZone(new THREE.Vector3(x, y, z), Math.max(2.2, radius), duration)
+      }
+      return
+    }
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
@@ -144,6 +173,25 @@ export class CombatVfxManager {
 
   /** Rogue Shadow X-Slash cross effect. */
   public spawnXSlash(x: number, z: number, colorHex: number, radius = 2.4): void {
+    if (this.vfxManager) {
+      const pos = new THREE.Vector3(x, getWalkableHeight(x, z) + 1.15, z)
+      this.vfxManager.spawnSlashArc(pos, {
+        style: 'dagger',
+        radius,
+        arcAngle: Math.PI * 0.7,
+        roll: 0.55,
+        color: colorHex,
+      })
+      this.vfxManager.spawnSlashArc(pos, {
+        style: 'dagger',
+        radius,
+        arcAngle: Math.PI * 0.7,
+        roll: -0.55,
+        flip: true,
+        color: colorHex,
+      })
+      return
+    }
     const g = new THREE.Group()
     const mat = new THREE.MeshBasicMaterial({
       color: colorHex,
@@ -180,6 +228,15 @@ export class CombatVfxManager {
     count = 14,
   ): void {
     const groundY = getWalkableHeight(cx, cz)
+    if (this.vfxManager) {
+      const pos = new THREE.Vector3(cx, groundY, cz)
+      if (colorHex === 0xf97316 || colorHex === 0xef4444) {
+        this.vfxManager.spawnMeteorImpact(pos, radius)
+      } else {
+        this.vfxManager.spawnArrowRainZone(pos, radius, 0.9)
+      }
+      return
+    }
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2
       const r = Math.sqrt(Math.random()) * radius

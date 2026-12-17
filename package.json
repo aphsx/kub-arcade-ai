@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint"
+    "lint": "oxlint",
+    "fetch:vfx": "node scripts/fetch-vfx-cc0.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",
@@ -18,6 +19,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "three": "^0.187.0",
+    "three.quarks": "^0.18.0",
     "viem": "^2.58.13",
     "wagmi": "^3.7.12"
   },

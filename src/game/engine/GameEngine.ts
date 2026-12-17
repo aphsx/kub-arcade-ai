@@ -9,7 +9,7 @@ import {
   applyIconUrlToItem,
   bakeTemplateIconsDeferred,
 } from '@/game/assets/itemIconBaker'
-import { createProceduralTextures, createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
+import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
@@ -62,6 +62,8 @@ import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftMan
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
+import { VfxManager } from '@/game/rendering/vfx/VfxManager'
+import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import { RecallChannelVfx } from '@/game/rendering/recallVfx'
 import {
@@ -208,6 +210,7 @@ export class GameEngine {
   private lastMinimapDraw = 0
   private readonly visibleEnemiesScratch: EnemyEntity[] = []
   private readonly recallVfx = new RecallChannelVfx()
+  private readonly vfxManager: VfxManager
   private readonly combatVfx: CombatVfxManager
   private readonly targetFogColor = new THREE.Color(0x8bc6e8)
   private readonly targetSunColor = new THREE.Color(0xfff1cf)
@@ -353,7 +356,8 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 1.04
 
     this.scene = new THREE.Scene()
-    this.combatVfx = new CombatVfxManager(this.scene)
+    this.vfxManager = new VfxManager(this.scene)
+    this.combatVfx = new CombatVfxManager(this.scene, this.vfxManager)
     this.scene.background = new THREE.Color(0x8bc6e8)
     this.scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068)
 
@@ -398,9 +402,9 @@ export class GameEngine {
     const ambGeo = new THREE.BufferGeometry()
     ambGeo.setAttribute('position', new THREE.BufferAttribute(this.ambientPositions, 3))
     const ambMat = new THREE.PointsMaterial({
-      map: createSoftGlowTexture(64),
+      map: VfxTextureBank.get('softGlow'),
       color: 0xfef08a,
-      size: 0.24,
+      size: 0.26,
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
@@ -1669,7 +1673,12 @@ export class GameEngine {
       model.scale.setScalar(1.05)
       this.playerModelRoot = model
       this.playerGroup.add(model)
-      applyEquipmentToCharacter(model, this.state.equipment, this.assets.cloneWeaponModel)
+      applyEquipmentToCharacter(
+        model,
+        this.state.equipment,
+        this.assets.cloneWeaponModel,
+        this.vfxManager,
+      )
       this.playerMixer = new THREE.AnimationMixer(model)
       const actions = this.assets.bindSharedAnims(this.playerMixer, model)
       this.playerAnim = makeAnimController(this.playerMixer, actions)
@@ -1706,6 +1715,7 @@ export class GameEngine {
         this.playerModelRoot,
         this.state.equipment,
         this.assets.cloneWeaponModel,
+        this.vfxManager,
       )
     }
     if (this.playerAnim && !this.playerAnim.locked() && !this.state.dying) {
@@ -2443,7 +2453,11 @@ export class GameEngine {
     this.state.invuln = 0.36
     this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
     this.audio.play('dash')
-    this.spawnParticles(this.playerGroup.position.x, 0.8, this.playerGroup.position.z, 0xfef08a, 8)
+    this.vfxManager.spawnDashBurst(
+      new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 0.8, this.playerGroup.position.z),
+      new THREE.Vector3(this.dashDirX, 0, this.dashDirZ),
+      false,
+    )
   }
 
   public allocateStat(key: StatKey): void {
@@ -2545,6 +2559,16 @@ export class GameEngine {
     const { roll } = await this.adapters.rng.rollEnhancement(item.uid, item.plus || 0)
     const outcome = resolveEnhancement(item, roll, canProtect)
     this.audio.play(outcome.success ? 'forge' : 'hurt')
+    this.vfxManager.spawnEnhanceResult(
+      this.playerGroup.position.clone(),
+      outcome.destroyed
+        ? 'destroy'
+        : outcome.success
+          ? (item.plus || 0) >= 12
+            ? 'mythic'
+            : 'success'
+          : 'fail',
+    )
     this.advanceQuest('enhances', 1)
 
     if (outcome.destroyed) {
@@ -3867,6 +3891,12 @@ export class GameEngine {
         )
         beam.position.y = beamH * 0.5 - 0.3
         group.add(beam)
+        if (opts.item.rarity === 'rare' || opts.item.rarity === 'epic' || opts.item.rarity === 'mythic') {
+          this.vfxManager.spawnLootBeamParticles(
+            new THREE.Vector3(opts.x, getWalkableHeight(opts.x, opts.z), opts.z),
+            opts.item.rarity,
+          )
+        }
       }
     }
 
@@ -3958,7 +3988,10 @@ export class GameEngine {
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.032)
       this.combatVfx.spawnShockwave(e.x, e.z, 0xfbbf24, Math.max(1.8, e.r * 1.4), 0.26)
     }
-    this.spawnParticles(e.x, 1.3, e.z, isCrit ? 0xfbbf24 : 0xef4444, isCrit ? 9 : 4)
+    this.vfxManager.spawnHitImpact(
+      new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 1.25, e.z),
+      { crit: isCrit, heavy: mul >= 1.35, color: isCrit ? 0xfbbf24 : 0xef4444 },
+    )
     this.spawnFloatingText(
       e.x,
       e.type === 'wyvern' ? 4.2 : 2.3,
@@ -4022,7 +4055,27 @@ export class GameEngine {
           : w?.emissiveColor || w?.visualColor || 0xe2e8f0
     this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
     this.audio.play('swing')
-    this.spawnMeleeSlashArc(combat.range, combat.arcAngle, slashColor)
+    const wModel = this.getEquippedWeaponModel()
+    const slashStyle =
+      wModel === 'axe'
+        ? 'axe'
+        : combat.attack === 'melee_stab'
+          ? 'dagger'
+          : 'sword'
+    this.vfxManager.spawnSlashArc(
+      new THREE.Vector3(
+        this.playerGroup.position.x,
+        this.playerGroup.position.y + 1.15,
+        this.playerGroup.position.z,
+      ),
+      {
+        style: slashStyle,
+        radius: combat.range,
+        arcAngle: combat.arcAngle,
+        yaw: this.playerGroup.rotation.y,
+        color: slashColor,
+      },
+    )
 
     const targets = this.enemiesInMeleeArc(combat.range, combat.minDot, combat.maxTargets)
     for (const e of targets) {
@@ -4080,8 +4133,16 @@ export class GameEngine {
       }
       const sx = this.playerGroup.position.x + Math.sin(ang) * 0.9
       const sz = this.playerGroup.position.z + Math.cos(ang) * 0.9
-      proj.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
+      const sy = getWalkableHeight(sx, sz) + 1.28
+      proj.position.set(sx, sy, sz)
       this.scene.add(proj)
+      if (i === 0) {
+        this.vfxManager.spawnMuzzleFlash(
+          new THREE.Vector3(sx, sy, sz),
+          new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)),
+          color,
+        )
+      }
       const spd = pStyle.speed || 34
       this.projectiles.push({
         mesh: proj,
@@ -5987,6 +6048,8 @@ export class GameEngine {
       }
     }
 
+    this.vfxManager.update(dt)
+
     // Smooth Zoom-Aware Follow Camera
     const zoomT = Math.max(
       0,
@@ -6163,6 +6226,8 @@ export class GameEngine {
     for (const l of this.worldLabels) l.el?.remove()
     this.worldLabels.length = 0
 
+    this.combatVfx.dispose()
+    this.vfxManager.dispose()
     this.groundDecalTex?.dispose()
     this.waterMat.dispose()
     this.riverWaterMat.dispose()

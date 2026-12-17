@@ -1,0 +1,13 @@
+Verdant Realms: Frontier — Open-Source VFX Licenses
+====================================================
+
+1. Particle Sprites (public/vfx/cc0/particles/*.png)
+   Source: Kenney Particle Pack (mirror: https://github.com/Calinou/kenney-particle-pack)
+   Author: Kenney (https://kenney.nl)
+   License: Creative Commons Zero (CC0 1.0 Universal — Public Domain Dedication)
+   URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+2. Particle Engine (three.quarks)
+   Package: three.quarks
+   License: MIT License
+   URL: https://github.com/Alchemist0823/three.quarks

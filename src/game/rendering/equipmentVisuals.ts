@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
+import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { EquipmentState, ItemInstance, ItemTemplate, Rarity } from '@/game/types'
 
 export type CloneModelFn = (key: string) => THREE.Object3D | null
@@ -677,6 +679,7 @@ export function applyEquipmentToCharacter(
   modelRoot: THREE.Object3D | null,
   equipment: Partial<EquipmentState> | null | undefined,
   cloneModelFn?: CloneModelFn,
+  vfxManager?: VfxManager,
 ): void {
   if (!modelRoot) return
   const eq = equipment || {}
@@ -685,6 +688,7 @@ export function applyEquipmentToCharacter(
   const toRemove: THREE.Object3D[] = []
   modelRoot.traverse((node) => {
     if (node !== modelRoot && node.userData?.isEquipAttachment) {
+      vfxManager?.detachEnhanceAura(node)
       toRemove.push(node)
     }
   })
@@ -808,11 +812,13 @@ export function applyEquipmentToCharacter(
       if (!wObj) {
         wObj = buildFallbackWeapon(wModel, eq.weapon)
       } else {
-        const plusGlow = eq.weapon.plus ? Math.min(0.3, eq.weapon.plus * 0.05) : 0
+        const plusLvl = eq.weapon.plus || 0
+        const auraHex = getEnhanceAuraColor(plusLvl)
+        const plusGlow = plusLvl ? Math.min(0.45, plusLvl * 0.045) : 0
         tintAttachmentHierarchy(
           wObj,
           eq.weapon.visualColor,
-          eq.weapon.emissiveColor,
+          auraHex ?? eq.weapon.emissiveColor,
           eq.weapon.rarity,
           0.55,
           plusGlow,
@@ -833,6 +839,9 @@ export function applyEquipmentToCharacter(
       }
 
       weaponBone.add(wObj)
+      if (vfxManager && (eq.weapon.plus || 0) >= 7) {
+        vfxManager.attachEnhanceAura(wObj, eq.weapon.plus || 0)
+      }
     }
   }
 
