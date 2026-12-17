@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import type { PropAssetKey } from '@/game/assets/assetManifest'
+import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import type { ProceduralTextures } from '@/game/assets/textures'
-import { BRIDGES, HOME_INTERACT_RADIUS, HOME_POS, TOWN_CENTER, TOWN_OFFSET_Z } from '@/game/data/zones'
+import { BRIDGES } from '@/game/data/zones'
 import type {
   AnimatedProp,
   ModalId,
@@ -15,7 +15,6 @@ import {
   CALDERA_LAVA_Y,
   getTerrainHeight,
 } from '@/game/world/Heightmap'
-import { SUNHAVEN_SIDES, SUNHAVEN_TILT } from '@/game/world/BiomeField'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SeededNoise } from './noise'
 import type { PropInstancer } from './PropInstancer'
@@ -25,6 +24,7 @@ import {
   buildWaterGeometry,
   dressRiverbanks,
 } from './river'
+import { buildSunhavenCitadelV2, buildSunhavenFloorMesh } from './sunhavenCitadel'
 import { buildChunkedTerrainSplatMeshes, createLavaMaterial } from './TerrainShader'
 import { computeForestDensity } from './wilds'
 
@@ -66,6 +66,8 @@ export interface WorldBuilderContext {
   worldObstacles: WorldObstacle[]
   animatedProps: AnimatedProp[]
   cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null
+  /** Optional resilient CC0 Town v2 loader backed by AssetLibrary.loadModelWithFallback. */
+  loadTownModel?: (key: TownV2AssetKey, tintHex?: number) => THREE.Object3D | null
   addObstacle: (x: number, z: number, r: number) => void
   registerWorldLabel: (opts: {
     kind: 'landmark' | 'interact'
@@ -73,12 +75,17 @@ export interface WorldBuilderContext {
     action?: string
     hotkey?: string
     pos: THREE.Vector3
+    /** XZ anchor for proximity/activate checks (defaults to `pos`). */
+    interactPos?: THREE.Vector3 | null
     radius?: number
     softRadius?: number
     onInteract?: (() => void) | null
     hitRoot?: THREE.Object3D | null
     clickRadius?: number
   }) => void
+  /** Engine hooks for landmark interactables that are not simple modals. */
+  onRiftInteract?: () => void
+  onDummyInteract?: () => void
   spawnResourceNode: (kind: ResourceKind, x: number, z: number, isEvent?: boolean) => void
   spawnTreasureChest: (x: number, z: number, goldAmount: number, isEvent?: boolean) => void
   openModal: (modal: ModalId) => void
@@ -203,6 +210,23 @@ function placeTownPiece(
   return m
 }
 
+/** Clones materials under `root` and tints them toward `hex` (keeps texture detail). */
+function tintObjectHex(root: THREE.Object3D, hex: number): void {
+  const tint = new THREE.Color(hex)
+  root.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh || !m.material) return
+    const cloneOne = (mat: THREE.Material): THREE.Material => {
+      const c = mat.clone() as THREE.MeshStandardMaterial
+      if (c.color) c.color.multiply(tint)
+      return c
+    }
+    m.material = Array.isArray(m.material)
+      ? m.material.map(cloneOne)
+      : cloneOne(m.material)
+  })
+}
+
 function buildTudorHouse(
   ctx: WorldBuilderContext,
   x: number,
@@ -210,20 +234,35 @@ function buildTudorHouse(
   rotY = 0,
   wood = false,
   scale: number = DESIGN.houseScale,
+  opts?: { roofTone?: number | null; plinth?: boolean },
 ): THREE.Group {
   const g = new THREE.Group()
   const s = scale
   const wallK: PropAssetKey = wood ? 'wall_wood' : 'wall'
   const doorK: PropAssetKey = wood ? 'wall_wood_door' : 'wall_door'
   const winK: PropAssetKey = wood ? 'wall_wood_win' : 'wall_win'
+  const roofMesh = placeTownPiece(ctx, g, 'roof', 0, s, 0, -Math.PI / 2, s)
   const placed = [
     placeTownPiece(ctx, g, doorK, 0, 0, 0, -Math.PI / 2, s),
     placeTownPiece(ctx, g, winK, 0, 0, 0, Math.PI / 2, s),
     placeTownPiece(ctx, g, wallK, 0, 0, 0, Math.PI, s),
     placeTownPiece(ctx, g, wallK, 0, 0, 0, 0, s),
-    placeTownPiece(ctx, g, 'roof', 0, s, 0, -Math.PI / 2, s),
     placeTownPiece(ctx, g, 'chimney', s * 0.28, s * 1.05, s * 0.05, 0, s),
   ]
+  // Muted medieval roof tone (terracotta / slate / blue / cedar palette)
+  const tone = opts?.roofTone
+  if (roofMesh && tone != null) tintObjectHex(roofMesh, tone)
+  // Low stone foundation skirt so the house sits grounded on the paving
+  if (opts?.plinth !== false) {
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(s * 1.52, 0.62, s * 1.3),
+      new THREE.MeshStandardMaterial({ map: ctx.textures.stone, color: 0x9a917f, roughness: 0.96 }),
+    )
+    plinth.position.y = 0.31
+    plinth.receiveShadow = true
+    plinth.castShadow = false
+    g.add(plinth)
+  }
   if (!placed.some(Boolean)) {
     const walls = new THREE.Mesh(
       new THREE.BoxGeometry(4.2, 2.6, 3.6),
@@ -257,16 +296,8 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
     ctx.instancer.uniforms.uTime,
   )
 
-  // Organic 7-sided tilted cobble plaza for Sunhaven Citadel (zero boxy rectangle)
-  const townFloor = new THREE.Mesh(
-    new THREE.CircleGeometry(24.5, SUNHAVEN_SIDES),
-    new THREE.MeshStandardMaterial({ map: ctx.textures.cobble, roughness: 0.85 }),
-  )
-  townFloor.rotation.x = -Math.PI / 2
-  townFloor.rotation.z = -SUNHAVEN_TILT
-  townFloor.position.set(TOWN_CENTER.x, 0.03, TOWN_CENTER.z)
-  townFloor.receiveShadow = true
-  ctx.scene.add(townFloor)
+  // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
+  ctx.scene.add(buildSunhavenFloorMesh(ctx))
 
   // Southern & Southwestern Ocean water plane along the winding coastline
   const oceanGeo = new THREE.PlaneGeometry(640, 240, 1, 1)
@@ -318,376 +349,7 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
 }
 
 export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {
-  const townRoot = new THREE.Group()
-  townRoot.position.set(0, 0, TOWN_OFFSET_Z)
-  rawCtx.scene.add(townRoot)
-
-  // Shift all legacy Sunhaven (cz=40) placements cleanly to TOWN_CENTER (cz=86)
-  const ctx: WorldBuilderContext = {
-    ...rawCtx,
-    scene: townRoot as unknown as THREE.Scene,
-    addObstacle: (x, z, r) => rawCtx.addObstacle(x, z + TOWN_OFFSET_Z, r),
-    registerWorldLabel: (opts) =>
-      rawCtx.registerWorldLabel({
-        ...opts,
-        pos: new THREE.Vector3(opts.pos.x, opts.pos.y, opts.pos.z + TOWN_OFFSET_Z),
-      }),
-  }
-
-  // Sunhaven Outskirts cottages & windmill outside walls so town blends into the forest
-  const outWindmill = rawCtx.cloneAsset('windmill', 3.4)
-  if (outWindmill) {
-    outWindmill.position.set(27, getTerrainHeight(27, 108), 108)
-    outWindmill.rotation.y = -0.6
-    rawCtx.scene.add(outWindmill)
-    rawCtx.addObstacle(27, 108, 3.0)
-  }
-  const outHouseL = buildTudorHouse(rawCtx, -28, 104, 0.5, true, 2.9)
-  outHouseL.position.y = getTerrainHeight(-28, 104)
-  const outHouseR = buildTudorHouse(rawCtx, 28, 68, -0.4, false, 2.8)
-  outHouseR.position.y = getTerrainHeight(28, 68)
-
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: ctx.textures.stone,
-    color: 0x9aa3ad,
-    roughness: 0.88,
-  })
-  const { cx, cz } = DESIGN.town
-
-  // Organic 7-sided hilltop citadel perimeter tilted ~11° off cardinal axes
-  const S = 1.9
-  const wallHitR = 0.55
-  const polyRadius = 23.2
-
-  const placeCastle = (
-    key: PropAssetKey,
-    x: number,
-    z: number,
-    rotY: number,
-    y = 0,
-    scale = S,
-  ): THREE.Object3D | null => {
-    const m = ctx.cloneAsset(key, scale)
-    if (!m) return null
-    m.position.set(x, y, z)
-    m.rotation.y = rotY
-    ctx.scene.add(m)
-    return m
-  }
-
-  const stackTower = (x: number, z: number, ti: number, faceY: number) => {
-    const g = new THREE.Group()
-    const base = ctx.cloneAsset('ctower_base', S)
-    if (base) g.add(base)
-    else {
-      const fallback = new THREE.Mesh(new THREE.BoxGeometry(S, S * 1.3, S), wallMat)
-      fallback.position.y = S * 0.65
-      g.add(fallback)
-    }
-    const mid = ctx.cloneAsset(ti % 2 === 0 ? 'ctower_mid_win' : 'ctower_mid', S)
-    if (mid) {
-      mid.position.y = S
-      g.add(mid)
-    }
-    const roof = ctx.cloneAsset('ctower_roof', S)
-    if (roof) {
-      roof.position.y = S * 2
-      g.add(roof)
-    }
-    const flag = ctx.cloneAsset('cflag', S * 0.85) || ctx.cloneAsset('banner', 1.6)
-    if (flag) {
-      flag.position.set(0, S * 3.2, 0)
-      flag.rotation.y = faceY
-      g.add(flag)
-      ctx.animatedProps.push({ mesh: flag, kind: 'sway', phase: ti * 1.3 })
-    }
-    g.position.set(x, 0, z)
-    g.rotation.y = faceY
-    ctx.scene.add(g)
-    ctx.addObstacle(x, z, 2.0)
-  }
-
-  const vertices: Array<{ x: number; z: number; ang: number }> = []
-  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
-    const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
-    const vx = cx + Math.cos(ang) * polyRadius
-    const vz = cz + Math.sin(ang) * polyRadius
-    vertices.push({ x: vx, z: vz, ang })
-    stackTower(vx, vz, i, -ang + Math.PI / 2)
-    // Rocky hilltop base outcrop hugging each tower
-    plantRock(rawCtx, vx + Math.cos(ang) * 2.4, vz + TOWN_OFFSET_Z + Math.sin(ang) * 2.4, 2.1, i, ang)
-  }
-
-  // 4 outgoing gateway centers in local town coords (North, South, East, West)
-  const gateCenters: Array<[number, number, number]> = [
-    [cx, cz - polyRadius * 0.9, 5.6], // North gate
-    [cx, cz + polyRadius * 0.9, 5.6], // South gate
-    [cx + polyRadius * 0.9, cz, 5.0], // East gate
-    [cx - polyRadius * 0.9, cz, 5.0], // West gate
-  ]
-
-  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
-    const a = vertices[i]
-    const b = vertices[(i + 1) % SUNHAVEN_SIDES]
-    const edgeLen = Math.hypot(b.x - a.x, b.z - a.z)
-    const steps = Math.max(2, Math.floor(edgeLen / S))
-    const edgeRot = Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2
-
-    for (let k = 1; k < steps; k++) {
-      const t = k / steps
-      const wx = a.x + (b.x - a.x) * t
-      const wz = a.z + (b.z - a.z) * t
-      const inGate = gateCenters.some(([gx, gz, gr]) => Math.hypot(wx - gx, wz - gz) < gr)
-      if (inGate) continue
-      placeCastle('cwall', wx, wz, edgeRot)
-      ctx.addObstacle(wx, wz, wallHitR)
-    }
-  }
-  // Center plaza fountain
-  const fGroup = new THREE.Group()
-  const fount = ctx.cloneAsset('fountain', DESIGN.fountainScale)
-  if (fount) fGroup.add(fount)
-  else {
-    const basin = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.7, 16), wallMat)
-    basin.position.y = 0.35
-    fGroup.add(basin)
-  }
-  fGroup.position.set(cx, 0, cz)
-  ctx.scene.add(fGroup)
-  ctx.addObstacle(cx, cz, 2.2)
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: 'น้ำพุรักษา',
-    pos: new THREE.Vector3(cx, 3.2, cz),
-    softRadius: 10,
-  })
-
-  // Four lanterns around plaza (cardinal)
-  ;[
-    [0, 35.2],
-    [0, 44.8],
-    [-4.8, 40],
-    [4.8, 40],
-  ].forEach(([lx, lz]) => {
-    const lantern = ctx.cloneAsset('lantern', 1.55)
-    if (lantern) {
-      lantern.position.set(lx, 0, lz)
-      ctx.scene.add(lantern)
-    }
-  })
-
-  // Quest board — south of fountain, facing gate
-  const qbG = new THREE.Group()
-  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.2), ctx.trunkMat)
-  postL.position.set(-1.0, 1.15, 0)
-  qbG.add(postL)
-  const postR = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.3, 0.2), ctx.trunkMat)
-  postR.position.set(1.0, 1.15, 0)
-  qbG.add(postR)
-  const board = new THREE.Mesh(
-    new THREE.BoxGeometry(2.2, 1.3, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x92400e }),
-  )
-  board.position.set(0, 1.7, 0)
-  qbG.add(board)
-  qbG.position.set(0, 0, 33.2)
-  ctx.scene.add(qbG)
-  ctx.addObstacle(0, 33.2, 1.0)
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: 'กระดานเควส',
-    action: 'เปิดแผนที่ & เควส',
-    hotkey: 'E',
-    pos: new THREE.Vector3(0, 2.8, 33.2),
-    radius: 5.5,
-    softRadius: 9,
-    clickRadius: 12,
-    hitRoot: qbG,
-    onInteract: () => ctx.openModal('atlas'),
-  })
-
-  // Forge — west civic
-  const forgeG = new THREE.Group()
-  const fs = DESIGN.forgeScale
-  placeTownPiece(ctx, forgeG, 'wall_wood_door', 0, 0, 0, -Math.PI / 2, fs)
-  placeTownPiece(ctx, forgeG, 'wall_wood_win', 0, 0, 0, Math.PI / 2, fs)
-  placeTownPiece(ctx, forgeG, 'wall_wood', 0, 0, 0, Math.PI, fs)
-  placeTownPiece(ctx, forgeG, 'wall_wood', 0, 0, 0, 0, fs)
-  placeTownPiece(ctx, forgeG, 'roof', 0, fs, 0, -Math.PI / 2, fs)
-  const fireGlow = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.6, 0.12),
-    new THREE.MeshBasicMaterial({ color: 0xf97316 }),
-  )
-  fireGlow.position.set(0, 0.9, fs * 0.42)
-  forgeG.add(fireGlow)
-  ctx.animatedProps.push({ mesh: fireGlow, kind: 'flame', phase: 1.1 })
-  forgeG.position.set(-DESIGN.civicDist, 0, 40)
-  forgeG.rotation.y = Math.PI / 2
-  ctx.scene.add(forgeG)
-  ctx.addObstacle(-DESIGN.civicDist, 40, 2.4)
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: 'โรงตีเหล็ก',
-    action: 'ตีบวก & คราฟต์',
-    hotkey: 'E',
-    pos: new THREE.Vector3(-DESIGN.civicDist, 3.4, 40),
-    radius: 6.5,
-    softRadius: 10,
-    clickRadius: 13,
-    hitRoot: forgeG,
-    onInteract: () => ctx.openModal('forge'),
-  })
-
-  // Market stalls — east civic, facing plaza
-  const mktG = new THREE.Group()
-  const stallN = ctx.cloneAsset('stall_g', DESIGN.stallScale)
-  const stallS = ctx.cloneAsset('stall_r', DESIGN.stallScale)
-  const stallMid = ctx.cloneAsset('stall', DESIGN.stallScale * 0.95)
-  if (stallN) {
-    stallN.position.set(0, 0, -2.05)
-    stallN.rotation.y = -Math.PI / 2
-    mktG.add(stallN)
-  }
-  if (stallMid) {
-    stallMid.position.set(0, 0, 0)
-    stallMid.rotation.y = -Math.PI / 2
-    mktG.add(stallMid)
-  }
-  if (stallS) {
-    stallS.position.set(0, 0, 2.05)
-    stallS.rotation.y = -Math.PI / 2
-    mktG.add(stallS)
-  }
-  const mktLantern = ctx.cloneAsset('lantern', 1.6)
-  if (mktLantern) {
-    mktLantern.position.set(-1.5, 0, 0)
-    mktG.add(mktLantern)
-  }
-  mktG.position.set(DESIGN.civicDist, 0, 40)
-  ctx.scene.add(mktG)
-  ctx.addObstacle(DESIGN.civicDist, 40, 2.6)
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: 'ร้านค้า',
-    action: 'ตลาดแลกเปลี่ยน KUB',
-    hotkey: 'E',
-    pos: new THREE.Vector3(DESIGN.civicDist, 3.4, 40),
-    radius: 7.0,
-    softRadius: 10,
-    clickRadius: 13,
-    hitRoot: mktG,
-    onInteract: () => ctx.openModal('market'),
-  })
-
-  // Houses — NW / NE / SW (Player Home & Storage Vault) / SE yards
-  buildTudorHouse(ctx, -11.5, 50.5, Math.PI, false, DESIGN.houseScale)
-  buildTudorHouse(ctx, 11.5, 50.5, Math.PI, true, DESIGN.houseScale)
-  const homeG = buildTudorHouse(
-    ctx,
-    HOME_POS.x,
-    HOME_POS.z - TOWN_OFFSET_Z,
-    Math.PI * 0.5,
-    true,
-    DESIGN.houseScale * 0.96,
-  )
-  // Front-porch storage chest & warm home beacon so Player Home stands out clearly
-  const porchChest = new THREE.Group()
-  const chestBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 0.72, 0.78),
-    new THREE.MeshStandardMaterial({ color: 0x7c4a1d, roughness: 0.7 }),
-  )
-  chestBody.position.y = 0.36
-  chestBody.castShadow = true
-  porchChest.add(chestBody)
-  const chestTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(1.22, 0.14, 0.84),
-    new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0x92400e,
-      emissiveIntensity: 0.45,
-      metalness: 0.5,
-      roughness: 0.35,
-    }),
-  )
-  chestTrim.position.y = 0.62
-  porchChest.add(chestTrim)
-  const chestGem = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.18, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0xfde047,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.85,
-    }),
-  )
-  chestGem.position.set(0, 1.35, 0)
-  porchChest.add(chestGem)
-  ctx.animatedProps.push({ mesh: chestGem, kind: 'float', baseY: 1.35, phase: 0.4 })
-  // Place chest right in front of the home's east-facing door (local +Z since homeG.rotation.y = +PI/2)
-  porchChest.position.set(0, 0, 2.35)
-  homeG.add(porchChest)
-  const homeLantern = ctx.cloneAsset('lantern', 1.55)
-  if (homeLantern) {
-    homeLantern.position.set(1.45, 0, 2.1)
-    homeG.add(homeLantern)
-  }
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: '🏠 บ้าน & คลังเก็บของ',
-    action: 'เปิดคลัง / พักผ่อน',
-    hotkey: 'E',
-    pos: new THREE.Vector3(HOME_POS.x + 0.8, 3.6, HOME_POS.z - TOWN_OFFSET_Z),
-    radius: 7.5,
-    softRadius: 12,
-    clickRadius: HOME_INTERACT_RADIUS,
-    hitRoot: homeG,
-    onInteract: () => ctx.openModal('storage'),
-  })
-
-  buildTudorHouse(ctx, 12.0, 30.8, -Math.PI * 0.5, false, DESIGN.houseScale * 0.92)
-
-  // North-yard hedges only (keep all three gates clear)
-  ;[
-    [-4.8, 54.5],
-    [4.8, 54.5],
-  ].forEach(([x, z]) => {
-    const h = ctx.cloneAsset('hedge', 1.8)
-    if (h) {
-      h.position.set(x, 0, z)
-      ctx.scene.add(h)
-    }
-  })
-
-  // Corner yard props — cart near market, windmill outside NE
-  const cart = ctx.cloneAsset('cart', 1.75)
-  if (cart) {
-    cart.position.set(6.5, 0, 46.5)
-    cart.rotation.y = 0.85
-    ctx.scene.add(cart)
-    ctx.addObstacle(6.5, 46.5, 1.1)
-  }
-  const wm = ctx.cloneAsset('windmill', 2.9)
-  if (wm) {
-    wm.position.set(24, 0, 52)
-    wm.rotation.y = -0.55
-    ctx.scene.add(wm)
-    ctx.addObstacle(24, 52, 2.5)
-  }
-
-  // Gate-flank lanterns (outside clear openings)
-  ;[
-    [-6.6, 25.0],
-    [6.6, 25.0],
-    [-16.2, 36.2],
-    [-16.2, 43.8],
-    [16.2, 36.2],
-    [16.2, 43.8],
-  ].forEach(([x, z]) => {
-    const lantern = ctx.cloneAsset('lantern', 1.5)
-    if (lantern) {
-      lantern.position.set(x, 0, z)
-      ctx.scene.add(lantern)
-    }
-  })
+  buildSunhavenCitadelV2(rawCtx)
 }
 
 /** Small authored pond with shore dressing (same language as wilds pools). */

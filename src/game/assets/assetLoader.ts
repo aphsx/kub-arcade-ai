@@ -6,11 +6,58 @@ import {
   CHAR_URLS,
   EXPANSION_MONSTERS,
   EXPANSION_PROPS,
+  TOWN_V2_ASSETS,
   type CharAssetKey,
   type ExpansionAnimMap,
   type PropAssetKey,
+  type TownV2AssetEntry,
+  type TownV2AssetKey,
 } from './assetManifest'
 import type { AnimController } from '@/game/types'
+
+/**
+ * Normalizes any loaded 3D group (new CC0 pack or built-in fallback) to fit
+ * strictly inside `[targetW, targetH, targetD]` (Heroic Diorama scale where
+ * player height = 1.8u) with `box.min.y === 0` and X/Z centered on local origin.
+ *
+ * Wraps existing children in an inner normalized pivot so the caller can freely
+ * set `group.position` and `group.rotation.y` without disturbing `min.y === 0`.
+ */
+export function fitToBounds(
+  group: THREE.Object3D,
+  targetW: number,
+  targetH: number,
+  targetD: number,
+): THREE.Object3D {
+  group.updateMatrixWorld(true)
+  const rawBox = new THREE.Box3().setFromObject(group)
+  if (rawBox.isEmpty()) return group
+
+  const size = rawBox.getSize(new THREE.Vector3())
+  const sx = size.x > 1e-4 ? targetW / size.x : 1
+  const sy = size.y > 1e-4 ? targetH / size.y : 1
+  const sz = size.z > 1e-4 ? targetD / size.z : 1
+  // Uniform scale preserves silhouette proportions while fitting strictly within bounds
+  const s = Math.min(sx, sy, sz)
+
+  const pivot = new THREE.Group()
+  pivot.name = '__fitToBounds_pivot'
+  const existingChildren = [...group.children]
+  for (const child of existingChildren) {
+    pivot.add(child)
+  }
+  pivot.scale.setScalar(s)
+  pivot.updateMatrixWorld(true)
+
+  const scaledBox = new THREE.Box3().setFromObject(pivot)
+  if (!scaledBox.isEmpty()) {
+    const center = scaledBox.getCenter(new THREE.Vector3())
+    pivot.position.set(-center.x, -scaledBox.min.y, -center.z)
+  }
+  group.add(pivot)
+  group.updateMatrixWorld(true)
+  return group
+}
 
 export interface ClonedCharacter {
   root: THREE.Object3D
@@ -146,6 +193,9 @@ export function makeAnimController(
 export class AssetLibrary {
   private readonly loader = new GLTFLoader()
   private readonly propTemplates: Partial<Record<PropAssetKey, THREE.Group | null>> = {}
+  private readonly townV2Templates: Partial<Record<TownV2AssetKey, THREE.Group | null>> = {}
+  private readonly townV2InFlight = new Map<TownV2AssetKey, Promise<THREE.Group | null>>()
+  private townV2AvailableUrls: Set<string> | null = null
   private readonly charGLTFs: Partial<Record<CharAssetKey, StoredCharGLTF | null>> = {}
   private readonly expansionCache = new Map<string, StoredCharGLTF | null>()
   private readonly expansionInFlight = new Map<string, Promise<StoredCharGLTF | null>>()
@@ -204,10 +254,103 @@ export class AssetLibrary {
         ...(this.charGLTFs.animMelee?.animations || []),
         ...(this.charGLTFs.animRanged?.animations || []),
       ]
+
+      // Optional CC0 Town v2 packs (Kenney Castle, KayKit Dungeon, Kenney Survival).
+      // Reads optional index.json written by scripts/fetch-sunhaven-cc0.mjs so missing
+      // packs cause zero 404 console spam and zero crashes.
+      await this.preloadTownV2IfPresent(onProgress)
+
       this.ready = true
     })()
 
     return this.preloadPromise
+  }
+
+  private async preloadTownV2IfPresent(onProgress?: (text: string) => void): Promise<void> {
+    try {
+      const res = await fetch('/models/town_v2/index.json')
+      if (!res.ok) {
+        this.townV2AvailableUrls = new Set()
+        return
+      }
+      const data = (await res.json()) as { files?: string[] }
+      const available = new Set(Array.isArray(data.files) ? data.files : [])
+      this.townV2AvailableUrls = available
+      const entries = (
+        Object.entries(TOWN_V2_ASSETS) as Array<[TownV2AssetKey, (typeof TOWN_V2_ASSETS)[TownV2AssetKey]]>
+      ).filter(([, meta]) => available.has(meta.url))
+      if (entries.length === 0) return
+
+      let done = 0
+      await Promise.all(
+        entries.map(async ([key, meta]) => {
+          try {
+            const gltf = await this.loadGLTF(meta.url)
+            preparePropScene(gltf.scene)
+            this.townV2Templates[key] = gltf.scene
+          } catch {
+            this.townV2Templates[key] = null
+          }
+          done += 1
+          onProgress?.(`Loading Sunhaven CC0 packs ${done}/${entries.length}…`)
+        }),
+      )
+    } catch {
+      // Offline or index.json absent: fall back cleanly to built-in CC0 models
+      this.townV2AvailableUrls = new Set()
+    }
+  }
+
+  public preloadTownV2Key(key: TownV2AssetKey): Promise<boolean> {
+    if (key in this.townV2Templates) {
+      return Promise.resolve(this.townV2Templates[key] !== null)
+    }
+    const meta = TOWN_V2_ASSETS[key]
+    if (!meta) return Promise.resolve(false)
+    if (this.townV2AvailableUrls && !this.townV2AvailableUrls.has(meta.url)) {
+      this.townV2Templates[key] = null
+      return Promise.resolve(false)
+    }
+    const existing = this.townV2InFlight.get(key)
+    if (existing) return existing.then((v) => v !== null)
+
+    const p = this.loadGLTF(meta.url)
+      .then((gltf) => {
+        preparePropScene(gltf.scene)
+        this.townV2Templates[key] = gltf.scene
+        this.townV2InFlight.delete(key)
+        return gltf.scene
+      })
+      .catch(() => {
+        this.townV2Templates[key] = null
+        this.townV2InFlight.delete(key)
+        return null
+      })
+    this.townV2InFlight.set(key, p)
+    return p.then((v) => v !== null)
+  }
+
+  /**
+   * Clones either a built-in `PropAssetKey` or a `TownV2AssetKey` (falling back
+   * cleanly to its configured built-in `fallbackKey` when the v2 `.glb` is not present).
+   */
+  public clonePropOrTownV2 = (
+    key: PropAssetKey | TownV2AssetKey,
+    scale = 1,
+  ): THREE.Object3D | null => {
+    if (key in TOWN_V2_ASSETS) {
+      const v2Key = key as TownV2AssetKey
+      const src = this.townV2Templates[v2Key]
+      if (src) {
+        const clone = src.clone(true)
+        clone.scale.setScalar(scale)
+        return clone
+      }
+      const meta: TownV2AssetEntry = TOWN_V2_ASSETS[v2Key]
+      const fb = meta.fallbackKey
+      return fb ? this.cloneAsset(fb, scale) : null
+    }
+    return this.cloneAsset(key as PropAssetKey, scale)
   }
 
   public cloneAsset = (key: PropAssetKey, scale = 1): THREE.Object3D | null => {
@@ -410,10 +553,34 @@ export class AssetLibrary {
    */
   public loadModelWithFallback(
     primaryKey: string,
-    fallbackKey: CharAssetKey | PropAssetKey,
+    fallbackKey?: CharAssetKey | PropAssetKey,
     tintColor?: number,
     scaleOverride?: number,
   ): ClonedCharacter | null {
+    // 1. Check Sunhaven Town v2 CC0 packs first
+    if (primaryKey in TOWN_V2_ASSETS) {
+      const v2Key = primaryKey as TownV2AssetKey
+      const v2Cached = this.townV2Templates[v2Key]
+      if (v2Cached) {
+        const root = v2Cached.clone(true)
+        root.userData.__isTownV2Native = true
+        preparePropScene(root)
+        if (scaleOverride !== undefined) root.scale.setScalar(scaleOverride)
+        if (tintColor !== undefined) this.applyTint(root, tintColor)
+        return { root, animations: [], isFallback: false }
+      }
+      const meta: TownV2AssetEntry = TOWN_V2_ASSETS[v2Key]
+      const resolvedFallback = fallbackKey ?? meta.fallbackKey
+      if (resolvedFallback) {
+        const propObj = this.cloneAsset(resolvedFallback as PropAssetKey, scaleOverride ?? 1)
+        if (propObj) {
+          if (tintColor !== undefined) this.applyTint(propObj, tintColor)
+          return { root: propObj, animations: [], isFallback: true }
+        }
+      }
+      return null
+    }
+
     const monsterMeta = EXPANSION_MONSTERS[primaryKey]
     const propMeta = EXPANSION_PROPS[primaryKey]
     const cached = this.expansionCache.get(primaryKey)
@@ -436,6 +603,8 @@ export class AssetLibrary {
     if (monsterMeta || propMeta) {
       void this.preloadExpansionKey(primaryKey)
     }
+
+    if (!fallbackKey) return null
 
     // Seamless fallback to built-in character or prop model
     if (fallbackKey in CHAR_URLS) {

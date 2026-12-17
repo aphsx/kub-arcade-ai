@@ -651,6 +651,8 @@ export interface WorldLabelEntry {
   /** Key shown on the prompt; E activates nearest interact */
   hotkey: string
   pos: THREE.Vector3
+  /** XZ anchor used for proximity/activate distance (defaults to `pos`). */
+  interactPos?: THREE.Vector3 | null
   /** Full prompt / activate range (XZ) */
   radius: number
   /** Soft marker / landmark fade-in range (XZ) */

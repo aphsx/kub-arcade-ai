@@ -8,6 +8,11 @@ import {
   sunhavenPolyDistance,
   valueNoise2D,
 } from '@/game/world/BiomeField'
+import {
+  getLandmarkInteractWorldPos,
+  getSunhavenLandmark,
+  SUNHAVEN_CITADEL,
+} from '@/game/world/town/sunhavenLandmarks'
 
 /** Authored enemy posts — sit in biome clearings, not random scrub. */
 export interface FrontierEnemySpawn {
@@ -39,9 +44,12 @@ export const TOWN_OFFSET_Z = 42 // Shift relative to legacy cz=40
 /** Inside north-facing plaza — clear of fountain (0,82) and quest board. */
 export const HUB_SPAWN = { x: 0, z: 70 } as const
 
-/** Player Home & Storage Vault in SW Sunhaven Citadel. */
-export const HOME_POS = { x: -11.5, z: 73.5 } as const
-export const HOME_SPAWN = { x: -7.8, z: 73.5 } as const
+/** Player Home & Storage Vault in NW Sunhaven Citadel — bound to the
+ *  `storage_house` landmark so mesh, label, trigger and map icon move together. */
+const STORAGE_LM = getSunhavenLandmark('storage_house')
+const STORAGE_FRONT = getLandmarkInteractWorldPos(STORAGE_LM)
+export const HOME_POS = { x: STORAGE_LM.x, z: STORAGE_LM.z }
+export const HOME_SPAWN = { x: STORAGE_FRONT.x, z: STORAGE_FRONT.z } as const
 export const HOME_INTERACT_RADIUS = 14
 
 export const ZONES: ZoneDefinition[] = [
@@ -146,8 +154,17 @@ export const ZONES: ZoneDefinition[] = [
   },
 ]
 
+const SUNHAVEN_WAYSTONE_LM = getSunhavenLandmark('waystone')
 export const WAYSTONES: WaystoneSpec[] = [
-  { id: 'ws_sunhaven', zoneId: 0, name: 'Sunhaven Plaza Waystone', th: 'เสาวาร์ป Sunhaven', x: 0, z: 66, costGold: 0 },
+  {
+    id: 'ws_sunhaven',
+    zoneId: 0,
+    name: 'Sunhaven Plaza Waystone',
+    th: 'เสาวาร์ป Sunhaven',
+    x: SUNHAVEN_WAYSTONE_LM.x,
+    z: SUNHAVEN_WAYSTONE_LM.z,
+    costGold: 0,
+  },
   { id: 1, name: 'Deepwood Outpost Waystone', th: 'เสาวาร์ปป่ามรกต', x: 74, z: 74, costGold: 25 } as never,
   { id: 'ws_coast', zoneId: 2, name: "Smuggler's Cove Waystone", th: 'เสาวาร์ปชายฝั่งตะวัน', x: -8, z: 168, costGold: 35 },
   { id: 'ws_ruins', zoneId: 3, name: 'Sunken Temple Waystone', th: 'เสาวาร์ปโบราณสถาน', x: -102, z: 58, costGold: 45 },
@@ -194,14 +211,27 @@ export const BRIDGES: BridgeSpec[] = [
   { x: 102, z: -18, rot: -0.07, style: 'wood' },  // East Timber/Ice Bridge -> Zones 5-6
 ]
 
+const GATE_N_WORLD = [
+  TOWN_CENTER.x + SUNHAVEN_CITADEL.gates[0].x,
+  TOWN_CENTER.z + SUNHAVEN_CITADEL.gates[0].z,
+] as [number, number]
+const GATE_E_WORLD = [
+  TOWN_CENTER.x + SUNHAVEN_CITADEL.gates[1].x,
+  TOWN_CENTER.z + SUNHAVEN_CITADEL.gates[1].z,
+] as [number, number]
+const GATE_S_WORLD = [
+  TOWN_CENTER.x + SUNHAVEN_CITADEL.gates[2].x,
+  TOWN_CENTER.z + SUNHAVEN_CITADEL.gates[2].z,
+] as [number, number]
+
 /**
- * Curved CatmullRom spline trails linking Sunhaven, all 3 Bridges, and all 9 Waystones.
+ * Curved CatmullRom spline trails linking Sunhaven's 3 Gates, all 3 Bridges, and all 9 Waystones.
  * Zero straight grid roads.
  */
 const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
-  // North Spine: Sunhaven -> Crossroads -> Central Bridge -> Dragon Gate -> Wyvern Caldera
+  // North Spine: Sunhaven North Gate -> Crossroads -> Central Bridge -> Dragon Gate -> Wyvern Caldera
   [
-    [0, 62],
+    [GATE_N_WORLD[0], GATE_N_WORLD[1] - 3],
     [4, 34],
     [-4, 8],
     [-8, -14],
@@ -209,17 +239,17 @@ const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
     [-8, -74],
     [-8, -104],
   ],
-  // South Trail: Sunhaven -> Timberlands -> Sunlit Coast & Smuggler's Cove
+  // South Trail: Sunhaven South Gate -> Timberlands -> Sunlit Coast & Smuggler's Cove
   [
-    [2, 104],
+    [GATE_S_WORLD[0], GATE_S_WORLD[1] + 3],
     [-6, 128],
     [4, 152],
     [-8, 168],
     [-16, 186],
   ],
-  // East Trail: Sunhaven -> Deepwood Waystone -> Warlord Fort -> Sunscarred Badlands
+  // East Trail: Sunhaven East Gate -> Deepwood Waystone -> Warlord Fort -> Sunscarred Badlands
   [
-    [22, 80],
+    [GATE_E_WORLD[0] + 3, GATE_E_WORLD[1]],
     [46, 84],
     [74, 74],
     [108, 90],
@@ -227,10 +257,12 @@ const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
     [158, 108],
     [186, 124],
   ],
-  // West Trail: Sunhaven -> Aqueduct -> Whispering Ruins Waystone -> Marsh -> West Cursed Bridge
+  // West Trail: Curves from South Gate around SW wall -> Aqueduct -> Whispering Ruins -> West Cursed Bridge
   [
-    [-22, 78],
-    [-54, 72],
+    [GATE_S_WORLD[0] - 4, GATE_S_WORLD[1] + 6],
+    [-28, 106],
+    [-42, 86],
+    [-58, 72],
     [-82, 64],
     [-102, 58],
     [-116, 26],
@@ -327,13 +359,12 @@ export function getRoadDistance(x: number, z: number): number {
   return Math.max(0, Math.sqrt(bestD2) - halfWidth)
 }
 
-/** Organic warped clearings: [cx, cz, baseRadius, rot, stretch] */
+/** Organic warped clearings: [cx, cz, baseRadius] */
 export const CLEARINGS: Array<[number, number, number]> = [
-  // Sunhaven gates
-  [0, 56, 6.0],
-  [2, 108, 6.0],
-  [26, 82, 5.5],
-  [-26, 82, 5.5],
+  // Sunhaven 3 gates (North, East, South)
+  [GATE_N_WORLD[0], GATE_N_WORLD[1] - 4.5, 7.5],
+  [GATE_E_WORLD[0] + 4.5, GATE_E_WORLD[1], 7.0],
+  [GATE_S_WORLD[0], GATE_S_WORLD[1] + 4.5, 7.5],
   // Zone 1: Emerald Deepwood camps & watermill
   [74, 74, 12],
   [108, 46, 12],

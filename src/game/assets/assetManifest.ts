@@ -71,6 +71,232 @@ export const ASSET_URLS = {
 
 export type PropAssetKey = keyof typeof ASSET_URLS
 
+export type TownV2Pack = 'kenney_castle' | 'kaykit_dungeon' | 'kenney_survival'
+
+export interface TownV2AssetEntry {
+  url: string
+  pack: TownV2Pack
+  fallbackKey?: PropAssetKey
+}
+
+/**
+ * 3 CC0 Asset Packs for Sunhaven Citadel v2 (`public/models/town_v2/`).
+ * Every key falls back cleanly via `loadModelWithFallback` if the user has not
+ * yet dropped or fetched the `.glb` files.
+ */
+export const TOWN_V2_ASSETS = {
+  // 1. Kenney Castle Kit (https://kenney.nl/assets/castle-kit)
+  kc_wall: {
+    url: '/models/town_v2/kenney_castle/wall.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'cwall',
+  },
+  kc_wall_half: {
+    url: '/models/town_v2/kenney_castle/wall-half.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'cwall_half',
+  },
+  kc_tower_build_a: {
+    url: '/models/town_v2/kenney_castle/tower-square-build-a.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'ctower_base',
+  },
+  kc_tower_mid: {
+    url: '/models/town_v2/kenney_castle/tower-square-mid.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'ctower_mid',
+  },
+  kc_gate: {
+    url: '/models/town_v2/kenney_castle/gate.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'cgate',
+  },
+  kc_stairs_stone: {
+    url: '/models/town_v2/kenney_castle/stairs-stone.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'cstairs',
+  },
+  kc_flag_banner_long: {
+    url: '/models/town_v2/kenney_castle/flag-banner-long.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'cflag_banner',
+  },
+  kc_rocks_small: {
+    url: '/models/town_v2/kenney_castle/rocks-small.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'rock_c',
+  },
+  kc_rocks_large: {
+    url: '/models/town_v2/kenney_castle/rocks-large.glb',
+    pack: 'kenney_castle',
+    fallbackKey: 'rock_a',
+  },
+
+  // 2. KayKit Dungeon Pack (https://kaylousberg.itch.io/kaykit-dungeon-pack)
+  kk_floor_tile_large: {
+    url: '/models/town_v2/kaykit_dungeon/floor_tile_large.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'wall_block',
+  },
+  kk_floor_foundation_allsides: {
+    url: '/models/town_v2/kaykit_dungeon/floor_foundation_allsides.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'wall_block',
+  },
+  kk_wall_arched: {
+    url: '/models/town_v2/kaykit_dungeon/wall_arched.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'cgate',
+  },
+  kk_pillar_decorated: {
+    url: '/models/town_v2/kaykit_dungeon/pillar_decorated.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'pillar',
+  },
+  kk_pillar: {
+    url: '/models/town_v2/kaykit_dungeon/pillar.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'pillar',
+  },
+  kk_rubble_half: {
+    url: '/models/town_v2/kaykit_dungeon/rubble_half.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'rock_c',
+  },
+  kk_torch_lit: {
+    url: '/models/town_v2/kaykit_dungeon/torch_lit.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'lantern',
+  },
+  kk_torch_mounted: {
+    url: '/models/town_v2/kaykit_dungeon/torch_mounted.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'lantern',
+  },
+  kk_chest_gold: {
+    url: '/models/town_v2/kaykit_dungeon/chest_gold.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_chest: {
+    url: '/models/town_v2/kaykit_dungeon/chest.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_keg: {
+    url: '/models/town_v2/kaykit_dungeon/keg.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_coin_stack: {
+    url: '/models/town_v2/kaykit_dungeon/coin_stack.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_rack_weapons: {
+    url: '/models/town_v2/kaykit_dungeon/rack_weapons.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_crates_stacked: {
+    url: '/models/town_v2/kaykit_dungeon/crates_stacked.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_table_medium: {
+    url: '/models/town_v2/kaykit_dungeon/table_medium.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_bench: {
+    url: '/models/town_v2/kaykit_dungeon/bench.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_banner_red: {
+    url: '/models/town_v2/kaykit_dungeon/banner_red.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'banner',
+  },
+  kk_banner_blue: {
+    url: '/models/town_v2/kaykit_dungeon/banner_blue.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'banner',
+  },
+  kk_banner_yellow: {
+    url: '/models/town_v2/kaykit_dungeon/banner_yellow.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'banner',
+  },
+  kk_bottle_a_brown: {
+    url: '/models/town_v2/kaykit_dungeon/bottle_A_brown.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_candle_triple: {
+    url: '/models/town_v2/kaykit_dungeon/candle_triple.glb',
+    pack: 'kaykit_dungeon',
+  },
+
+  // 3. Kenney Survival Kit (https://kenney.nl/assets/survival-kit)
+  ks_structure_wood: {
+    url: '/models/town_v2/kenney_survival/structure-wood.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'wall_wood',
+  },
+  ks_structure_roof: {
+    url: '/models/town_v2/kenney_survival/structure-roof.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'roof',
+  },
+  ks_workbench_anvil: {
+    url: '/models/town_v2/kenney_survival/workbench-anvil.glb',
+    pack: 'kenney_survival',
+  },
+  ks_workbench_grind: {
+    url: '/models/town_v2/kenney_survival/workbench-grind.glb',
+    pack: 'kenney_survival',
+  },
+  ks_tent_canvas: {
+    url: '/models/town_v2/kenney_survival/tent-canvas.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'stall_g',
+  },
+  ks_campfire_pit: {
+    url: '/models/town_v2/kenney_survival/campfire-pit.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'campfire',
+  },
+  ks_resource_iron: {
+    url: '/models/town_v2/kenney_survival/resource-iron.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'rock_c',
+  },
+  ks_resource_wood: {
+    url: '/models/town_v2/kenney_survival/resource-wood.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'log_stack',
+  },
+  ks_barrel: {
+    url: '/models/town_v2/kenney_survival/barrel.glb',
+    pack: 'kenney_survival',
+  },
+  ks_box: {
+    url: '/models/town_v2/kenney_survival/box.glb',
+    pack: 'kenney_survival',
+  },
+  ks_box_large: {
+    url: '/models/town_v2/kenney_survival/box-large.glb',
+    pack: 'kenney_survival',
+  },
+  ks_fence: {
+    url: '/models/town_v2/kenney_survival/fence.glb',
+    pack: 'kenney_survival',
+    fallbackKey: 'hedge',
+  },
+  ks_signpost: {
+    url: '/models/town_v2/kenney_survival/signpost.glb',
+    pack: 'kenney_survival',
+  },
+  ks_patch_dirt: {
+    url: '/models/town_v2/kenney_survival/patch-dirt.glb',
+    pack: 'kenney_survival',
+  },
+} as const satisfies Record<string, TownV2AssetEntry>
+
+export type TownV2AssetKey = keyof typeof TOWN_V2_ASSETS
+
 export const CHAR_URLS = {
   knight: '/models/kaykit/Knight.glb',
   barbarian: '/models/kaykit/Barbarian.glb',

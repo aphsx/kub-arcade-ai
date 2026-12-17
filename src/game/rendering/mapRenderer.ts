@@ -1,4 +1,5 @@
 import { QUEST_CHAIN } from '@/game/data/quests'
+import { SUNHAVEN_CITADEL, SUNHAVEN_LANDMARKS } from '@/game/world/town/sunhavenLandmarks'
 import {
   BRIDGE_L,
   BRIDGES,
@@ -22,9 +23,6 @@ import {
   BIOME_SEEDS,
   getOrganicBiomeWeights,
   NUM_BIOMES,
-  SUNHAVEN_RADIUS,
-  SUNHAVEN_SIDES,
-  SUNHAVEN_TILT,
 } from '@/game/world/BiomeField'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
 
@@ -260,36 +258,42 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
     ctx.restore()
   })
 
-  // Organic 7-Sided Sunhaven Hilltop Citadel (tilted ~11°)
+  // Exact 7-Sided Sunhaven Citadel Polygon (from SUNHAVEN_CITADEL)
   ctx.save()
   ctx.translate(toX(TOWN_CENTER.x), toY(TOWN_CENTER.z))
-  const polyR = SUNHAVEN_RADIUS * scale
-  const traceHeptagon = (rad: number) => {
+  const traceSunhavenPoly = (expandPx: number) => {
     ctx.beginPath()
-    for (let i = 0; i < SUNHAVEN_SIDES; i++) {
-      const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
-      const vx = Math.cos(ang) * rad
-      const vy = Math.sin(ang) * rad
+    SUNHAVEN_CITADEL.polygonVerts.forEach((v, i) => {
+      const len = Math.hypot(v.x, v.z) || 1
+      const vx = v.x * scale + (v.x / len) * expandPx
+      const vy = v.z * scale + (v.z / len) * expandPx
       if (i === 0) ctx.moveTo(vx, vy)
       else ctx.lineTo(vx, vy)
-    }
+    })
     ctx.closePath()
   }
-  traceHeptagon(polyR + 3.5)
+  traceSunhavenPoly(3.5)
   ctx.fillStyle = '#161820'
   ctx.fill()
-  traceHeptagon(polyR)
-  ctx.fillStyle = '#e0be7b'
+  traceSunhavenPoly(0)
+  ctx.fillStyle = '#c9beaa'
   ctx.fill()
   ctx.strokeStyle = '#fff3c4'
   ctx.lineWidth = 2.2
   ctx.stroke()
   // 7 corner towers
   ctx.fillStyle = '#161820'
-  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
-    const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
+  SUNHAVEN_CITADEL.polygonVerts.forEach((v, idx) => {
+    const isSouthPier = idx === 4 || idx === 5
     ctx.beginPath()
-    ctx.arc(Math.cos(ang) * polyR, Math.sin(ang) * polyR, 5, 0, Math.PI * 2)
+    ctx.arc(v.x * scale, v.z * scale, isSouthPier ? 3.5 : 5, 0, Math.PI * 2)
+    ctx.fill()
+  })
+  // 3 Gate openings (North, East, South)
+  ctx.fillStyle = '#d9b982'
+  for (const g of SUNHAVEN_CITADEL.gates) {
+    ctx.beginPath()
+    ctx.arc(g.x * scale, g.z * scale, 4.2, 0, Math.PI * 2)
     ctx.fill()
   }
   ctx.restore()
@@ -337,6 +341,18 @@ export function drawMinimap(
     mctx.fillStyle = discovered ? '#38bdf8' : '#64748b'
     mctx.fillRect(-2.1, -2.1, 4.2, 4.2)
     mctx.restore()
+  }
+
+  // Sunhaven Citadel landmarks (single source of truth — icons move with buildings)
+  for (const lm of SUNHAVEN_LANDMARKS) {
+    // storage_house & waystone already have dedicated Home/Waystone markers
+    if (lm.decorative || lm.id === 'storage_house' || lm.id === 'waystone') continue
+    const mx = toM(lm.x)
+    const my = toM(lm.z)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(mx - 2.6, my - 2.6, 5.2, 5.2)
+    mctx.fillStyle = lm.mapColor
+    mctx.fillRect(mx - 1.6, my - 1.6, 3.2, 3.2)
   }
 
   // Shrines of Power & Extraction Shrines

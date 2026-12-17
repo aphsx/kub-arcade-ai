@@ -61,6 +61,7 @@ import {
 } from '@/game/economy/EnhancementSystem'
 import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftManager'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
+import { getSunhavenLandmark } from '@/game/world/town/sunhavenLandmarks'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
@@ -598,6 +599,10 @@ export class GameEngine {
       worldObstacles: this.worldObstacles,
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
+      loadTownModel: (key, tintHex) => {
+        const res = this.assets.loadModelWithFallback(key, undefined, tintHex)
+        return res ? res.root : null
+      },
       addObstacle: (x, z, r) => {
         const ob = { x, z, r }
         this.worldObstacles.push(ob)
@@ -612,6 +617,8 @@ export class GameEngine {
       },
       openModal: (m) => this.openModal(m),
       trySummonBoss: () => this.trySummonBoss(),
+      onRiftInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
+      onDummyInteract: () => this.strikeTrainingDummy(),
     }
 
     buildTerrain(builderCtx)
@@ -628,7 +635,7 @@ export class GameEngine {
       this.resourceNodes,
       this.treasureChests,
     )
-    this.propInstancer.flush(this.scene, this.assets.cloneAsset, this.chunkManager)
+    this.propInstancer.flush(this.scene, this.assets.clonePropOrTownV2, this.chunkManager)
   }
 
   private spawnUpgradedWorldPois(): void {
@@ -652,6 +659,9 @@ export class GameEngine {
       roughness: 0.2,
     })
     for (const ws of WAYSTONES) {
+      // Zone 0 Sunhaven waystone is built inside buildSunhavenCitadel from
+      // SUNHAVEN_LANDMARKS (single source of truth).
+      if (ws.zoneId === 0) continue
       const wy = getTerrainHeight(ws.x, ws.z)
       const g = new THREE.Group()
       const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 0.45, 6), wsBaseMat)
@@ -872,62 +882,8 @@ export class GameEngine {
       })
     }
 
-    // 4. Sunhaven Abyssal Rift Portal (11.5, 75.5)
-    const riftGroup = new THREE.Group()
-    const riftRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.6, 0.22, 10, 24),
-      new THREE.MeshStandardMaterial({
-        color: 0xa855f7,
-        emissive: 0x7e22ce,
-        emissiveIntensity: 1.1,
-      }),
-    )
-    riftRing.position.y = 2.1
-    riftGroup.add(riftRing)
-    riftGroup.position.set(11.5, 0, 75.5)
-    this.scene.add(riftGroup)
-    this.animatedProps.push({ mesh: riftRing, kind: 'float', baseY: 2.1, phase: 1.1 })
-    this.registerWorldLabel({
-      kind: 'interact',
-      title: 'Abyssal Rift Portal',
-      action: 'เข้า Rift (1 Key)',
-      hotkey: 'E',
-      pos: new THREE.Vector3(11.5, 4.1, 75.5),
-      radius: 5.5,
-      softRadius: 13,
-      hitRoot: riftGroup,
-      clickRadius: 9,
-      onInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
-    })
-
-    // 5. Sunhaven Training Dummy (9.5, 88)
-    const dummy = new THREE.Group()
-    const post = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.24, 2.2, 8),
-      this.trunkMat,
-    )
-    post.position.y = 1.1
-    dummy.add(post)
-    const torso = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.45, 1.1, 8),
-      new THREE.MeshStandardMaterial({ color: 0xd6b48a, roughness: 0.9 }),
-    )
-    torso.position.y = 1.6
-    dummy.add(torso)
-    dummy.position.set(9.5, 0, 88)
-    this.scene.add(dummy)
-    this.registerWorldLabel({
-      kind: 'interact',
-      title: 'Training Dummy (ทดสอบ DPS)',
-      action: 'ทดสอบสกิล / DPS',
-      hotkey: 'E',
-      pos: new THREE.Vector3(9.5, 2.9, 88),
-      radius: 5.0,
-      softRadius: 10,
-      hitRoot: dummy,
-      clickRadius: 8,
-      onInteract: () => this.strikeTrainingDummy(),
-    })
+    // Sunhaven Abyssal Rift Portal & Training Dummy are built inside
+    // buildSunhavenCitadel from SUNHAVEN_LANDMARKS (single source of truth).
   }
 
   private activateShrine(shrineId: string, kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
@@ -1015,7 +971,8 @@ export class GameEngine {
     this.dummyHits = this.dummyHits.filter((h) => now - h.t <= 5000)
     const total = this.dummyHits.reduce((acc, h) => acc + h.dmg, 0)
     this.state.dummyDps = Math.round(total / 5)
-    this.spawnFloatingText(9.5, 2.6, 42, isCrit ? `💥 ${dmg}!` : `${dmg}`, 'text-amber-300 font-bold')
+    const dummyLm = getSunhavenLandmark('training_dummy')
+    this.spawnFloatingText(dummyLm.x, 2.6, dummyLm.z, isCrit ? `💥 ${dmg}!` : `${dmg}`, 'text-amber-300 font-bold')
     this.audio.play(isCrit ? 'crit' : 'hit')
     this.pushFeed(`🎯 Training Dummy: ${dmg} DMG · Rolling 5s DPS: ${this.state.dummyDps}`, 'text-amber-200')
     this.emit()
@@ -1310,6 +1267,7 @@ export class GameEngine {
     action?: string
     hotkey?: string
     pos: THREE.Vector3
+    interactPos?: THREE.Vector3 | null
     radius?: number
     softRadius?: number
     onInteract?: (() => void) | null
@@ -1347,6 +1305,7 @@ export class GameEngine {
       action,
       hotkey,
       pos: opts.pos.clone(),
+      interactPos: opts.interactPos ? opts.interactPos.clone() : null,
       radius,
       softRadius,
       onInteract,
@@ -1365,8 +1324,9 @@ export class GameEngine {
     let bestD = Infinity
     for (const l of this.worldLabels) {
       if (!l.onInteract || l.radius <= 0) continue
-      const dx = l.pos.x - px
-      const dz = l.pos.z - pz
+      const ip = l.interactPos ?? l.pos
+      const dx = ip.x - px
+      const dz = ip.z - pz
       const d = Math.hypot(dx, dz)
       if (d <= l.radius && d < bestD) {
         best = l
@@ -4700,12 +4660,14 @@ export class GameEngine {
     } else if (k === 'e') {
       if (!this.activeModal) {
         const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-        const nearestPoi = this.worldLabels.find(
-          (l) =>
-            l.onInteract &&
-            Math.hypot(this.playerGroup.position.x - l.pos.x, this.playerGroup.position.z - l.pos.z) <=
-              l.radius,
-        )
+        const nearestPoi = this.worldLabels.find((l) => {
+          if (!l.onInteract) return false
+          const ip = l.interactPos ?? l.pos
+          return (
+            Math.hypot(this.playerGroup.position.x - ip.x, this.playerGroup.position.z - ip.z) <=
+            l.radius
+          )
+        })
         if (nearestPoi || curZone.id === 0) this.tryInteractNearestPoi()
         else this.castSkill(1)
       }
@@ -4785,7 +4747,8 @@ export class GameEngine {
     this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
     const px = this.playerGroup.position.x
     const pz = this.playerGroup.position.z
-    const dist = Math.hypot(pending.pos.x - px, pending.pos.z - pz)
+    const clickAnchor = pending.interactPos ?? pending.pos
+    const dist = Math.hypot(clickAnchor.x - px, clickAnchor.z - pz)
     const maxDist = pending.clickRadius ?? 14
     if (dist <= maxDist) {
       // Defer to next macrotask so the current click never light-dismisses <dialog closedby="any">
@@ -5921,7 +5884,8 @@ export class GameEngine {
     let nearestInteractD = Infinity
     for (const l of this.worldLabels) {
       if (l.kind !== 'interact') continue
-      const d = Math.hypot(l.pos.x - px, l.pos.z - pz)
+      const ip = l.interactPos ?? l.pos
+      const d = Math.hypot(ip.x - px, ip.z - pz)
       if (d <= l.radius && d < nearestInteractD) {
         nearestInteract = l
         nearestInteractD = d
@@ -5930,7 +5894,8 @@ export class GameEngine {
 
     for (const l of this.worldLabels) {
       if (!l.el) continue
-      const d = Math.hypot(l.pos.x - px, l.pos.z - pz)
+      const ip = l.interactPos ?? l.pos
+      const d = Math.hypot(ip.x - px, ip.z - pz)
       const leavePad = 1.4
       let want: 0 | 1 | 2 = 0
       if (l.kind === 'landmark') {

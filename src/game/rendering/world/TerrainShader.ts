@@ -101,7 +101,8 @@ export function buildChunkedTerrainSplatMeshes(
       let obsidian = bw[8] * 0.95
 
       // Keep 7-sided Sunhaven interior clean cobble/dirt
-      if (sunhavenPolyDistance(wx, wz) < -1.0) {
+      const sunD = sunhavenPolyDistance(wx, wz)
+      if (sunD < -1.0) {
         dirt = 0.28
         forest = 0
         sand = 0
@@ -109,6 +110,21 @@ export function buildChunkedTerrainSplatMeshes(
         snow = 0
         ash = 0
         obsidian = 0
+      } else if (sunD < 9.5) {
+        // Feathered transition skirt outside the walls: packed dirt -> scattered
+        // flagstones -> dirt trail -> grass (no abrupt stone-to-grass cutoff).
+        const nf = noise.vnoise(wx * 0.33 + 11, wz * 0.33 + 7)
+        const feather = 1 - smoothstep(-1.0, 9.0, sunD)
+        const scatter = smoothstep(0.34, 0.72, nf)
+        const midBand = smoothstep(1.5, 4.5, sunD) * (1 - smoothstep(6.0, 9.2, sunD))
+        dirt = Math.max(dirt, Math.min(1, feather * (0.5 + 0.4 * nf)))
+        stone = Math.max(stone, scatter * midBand * 0.55)
+        const damp = 1 - feather * 0.9
+        forest *= damp
+        sand *= damp
+        snow *= damp
+        ash *= damp
+        obsidian *= damp
       }
 
       dataA[idx] = Math.min(255, Math.round(dirt * 255))

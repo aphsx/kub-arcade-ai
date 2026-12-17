@@ -1,9 +1,11 @@
 import * as THREE from 'three'
-import type { PropAssetKey } from '@/game/assets/assetManifest'
+import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { chunkKey, worldToChunk, type ChunkManager } from '@/game/world/ChunkManager'
 
+export type InstancedPropKey = PropAssetKey | TownV2AssetKey
+
 export interface PropInstanceSpec {
-  key: PropAssetKey
+  key: InstancedPropKey
   x: number
   y: number
   z: number
@@ -177,7 +179,7 @@ export class PropInstancer {
 
   public flush(
     scene: THREE.Scene,
-    cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null,
+    cloneAsset: (key: InstancedPropKey, scale?: number) => THREE.Object3D | null,
     chunkManager?: ChunkManager,
   ): number {
     const dummy = new THREE.Object3D()
@@ -192,7 +194,7 @@ export class PropInstancer {
       Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }>
     >()
 
-    const getTemplateSubs = (key: PropAssetKey, sway: boolean, canopyFade: boolean) => {
+    const getTemplateSubs = (key: InstancedPropKey, sway: boolean, canopyFade: boolean) => {
       const cacheKey = `${key}|${sway ? 1 : 0}|${canopyFade ? 1 : 0}`
       const cached = templateCache.get(cacheKey)
       if (cached) return cached
@@ -238,7 +240,7 @@ export class PropInstancer {
       for (const [bucketKey, items] of perChunk.entries()) {
         if (items.length === 0) continue
         const [rawKey, swayFlag, fadeFlag] = bucketKey.split('|')
-        const key = rawKey as PropAssetKey
+        const key = rawKey as InstancedPropKey
         const sway = swayFlag === '1'
         const canopyFade = fadeFlag === '1'
         const subMeshes = getTemplateSubs(key, sway, canopyFade)

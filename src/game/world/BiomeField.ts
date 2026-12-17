@@ -31,9 +31,62 @@ export const BIOME_SEEDS: BiomeSeed[] = [
 
 /** Sunhaven 7-sided organic hilltop citadel parameters */
 export const SUNHAVEN_CENTER = { x: 0, z: 82 } as const
-export const SUNHAVEN_TILT = 0.192 // ~11 degrees off cardinal axes
-export const SUNHAVEN_RADIUS = 25.5
+export const SUNHAVEN_TILT = 0.192 // legacy alias preserved for compatibility
+export const SUNHAVEN_RADIUS = 26.5
 export const SUNHAVEN_SIDES = 7
+
+/**
+ * Exact 7-sided Sunhaven Fortress polygon vertices relative to SUNHAVEN_CENTER (0, 82).
+ * Clockwise in XZ (+X East, +Z South):
+ *   V0(-14,-24), V1(+11,-26), V2(+27,-8), V3(+24,+15),
+ *   V4(+6,+27),  V5(-15,+23), V6(-27,+2)
+ */
+export const SUNHAVEN_POLYGON_VERTS: ReadonlyArray<{ readonly x: number; readonly z: number }> = [
+  { x: -14, z: -24 }, // V0 (NW)
+  { x: 11, z: -26 },  // V1 (NE)
+  { x: 27, z: -8 },   // V2 (E-N)
+  { x: 24, z: 15 },   // V3 (SE)
+  { x: 6, z: 27 },    // V4 (S-E)
+  { x: -15, z: 23 },  // V5 (S-W)
+  { x: -27, z: 2 },   // V6 (W)
+] as const
+
+/**
+ * 3 Citadel Gates relative to SUNHAVEN_CENTER (0, 82).
+ * South edges (edgeIdx 3, 4, 5: V3->V4->V5->V6) use camera-safe low parapets.
+ */
+export const SUNHAVEN_GATES = [
+  {
+    id: 'north' as const,
+    x: -1.5,
+    z: -25.0,
+    gap: 5.6,
+    edgeIdx: 0,
+    outX: -0.0797,
+    outZ: -0.9968,
+    isSouthLow: false,
+  },
+  {
+    id: 'east' as const,
+    x: 25.5,
+    z: 3.5,
+    gap: 5.2,
+    edgeIdx: 2,
+    outX: 0.9916,
+    outZ: 0.1293,
+    isSouthLow: false,
+  },
+  {
+    id: 'south' as const,
+    x: -4.5,
+    z: 25.0,
+    gap: 6.0,
+    edgeIdx: 4,
+    outX: -0.1871,
+    outZ: 0.9823,
+    isSouthLow: true,
+  },
+] as const
 
 function hash2(ix: number, iz: number): number {
   const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123
@@ -84,20 +137,42 @@ export function ridgedFbm2D(x: number, z: number, octaves = 4): number {
 }
 
 /**
- * Signed radial distance from the 7-sided tilted Sunhaven Hilltop polygon.
+ * Exact signed distance from the 7-sided convex Sunhaven Fortress polygon.
  * Negative = inside Sunhaven safe zone; positive = outside.
  */
 export function sunhavenPolyDistance(x: number, z: number): number {
-  const dx = x - SUNHAVEN_CENTER.x
-  const dz = z - SUNHAVEN_CENTER.z
-  const r = Math.hypot(dx, dz)
-  if (r < 0.0001) return -SUNHAVEN_RADIUS
-  const ang = Math.atan2(dz, dx) - SUNHAVEN_TILT
-  const sector = (Math.PI * 2) / SUNHAVEN_SIDES
-  const local = (((ang % sector) + sector) % sector) - sector * 0.5
-  const apothem = SUNHAVEN_RADIUS * Math.cos(sector * 0.5)
-  const polyR = apothem / Math.max(0.5, Math.cos(local))
-  return r - polyR
+  const lx = x - SUNHAVEN_CENTER.x
+  const lz = z - SUNHAVEN_CENTER.z
+  const n = SUNHAVEN_POLYGON_VERTS.length
+  let minDist2 = Infinity
+  let inside = true
+
+  for (let i = 0; i < n; i++) {
+    const a = SUNHAVEN_POLYGON_VERTS[i]
+    const b = SUNHAVEN_POLYGON_VERTS[(i + 1) % n]
+    const ex = b.x - a.x
+    const ez = b.z - a.z
+    const px = lx - a.x
+    const pz = lz - a.z
+
+    // Outward normal for CW XZ polygon is (ez, -ex).
+    // Positive dot product means point is outside this half-plane.
+    if (px * ez - pz * ex > 0) {
+      inside = false
+    }
+
+    const len2 = ex * ex + ez * ez
+    let t = len2 > 0 ? (px * ex + pz * ez) / len2 : 0
+    if (t < 0) t = 0
+    else if (t > 1) t = 1
+    const dx = px - ex * t
+    const dz = pz - ez * t
+    const d2 = dx * dx + dz * dz
+    if (d2 < minDist2) minDist2 = d2
+  }
+
+  const dist = Math.sqrt(minDist2)
+  return inside ? -dist : dist
 }
 
 export function isInsideSunhaven(x: number, z: number, pad = 0): boolean {
