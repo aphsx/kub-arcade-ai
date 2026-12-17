@@ -3,7 +3,7 @@
 import { Check, Compass, MapPin, Navigation, ScrollText } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { QUEST_CHAIN } from '@/game/data/quests'
-import { WORLD_HALF, ZONES } from '@/game/data/zones'
+import { WAYSTONES, WORLD_HALF, ZONES } from '@/game/data/zones'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
 
@@ -57,13 +57,13 @@ export function AtlasModal({
     const cy = ((ev.clientY - rect.top) / rect.height) * mapCanvas.height
     let hit = -1
     let bestD = 32
-    ZONES.forEach((z) => {
-      const px = ((z.spawn.x + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.width
-      const py = ((z.spawn.z + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.height
+    WAYSTONES.forEach((ws) => {
+      const px = ((ws.x + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.width
+      const py = ((ws.z + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.height
       const d = Math.hypot(cx - px, cy - py)
       if (d < bestD) {
         bestD = d
-        hit = z.id
+        hit = ws.zoneId
       }
     })
     return hit

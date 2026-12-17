@@ -10,30 +10,31 @@ export const RIVER_COLS = [-1, -0.86, -0.66, -0.36, 0, 0.36, 0.66, 0.86, 1]
 export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
   const curve = new THREE.CatmullRomCurve3(
     [
-      [-185, -18],
-      [-160, -24],
-      [-132, -16],
-      [-108, -11],
-      [-88, -14], // West Cursed Bridge
-      [-64, -20],
-      [-42, -13],
-      [-22, -9],
-      [-6, -12], // Central Stone Arch Bridge
-      [14, -18],
-      [34, -12],
-      [54, -9],
-      [72, -16], // East Wooden Bridge
-      [96, -22],
-      [118, -15],
-      [142, -8],
-      [164, -12],
-      [185, -16],
+      [-295, -22],
+      [-255, -14],
+      [-215, -26],
+      [-175, -18],
+      [-145, -12],
+      [-118, -16], // West Cursed Bridge -> Zone 8 Obsidian
+      [-86, -24],
+      [-54, -15],
+      [-28, -10],
+      [-8, -14], // Central Stone Arch Bridge -> Zone 7 Caldera
+      [22, -22],
+      [52, -14],
+      [78, -10],
+      [102, -18], // East Timber/Ice Bridge -> Zones 5-6
+      [136, -26],
+      [172, -16],
+      [212, -10],
+      [252, -18],
+      [295, -24],
     ].map(([x, z]) => new THREE.Vector3(x, 0, z)),
     false,
     'centripetal',
   )
 
-  const pts = curve.getSpacedPoints(420)
+  const pts = curve.getSpacedPoints(560)
   let len = 0
   return pts.map((p, i) => {
     if (i) len += p.distanceTo(pts[i - 1])
@@ -61,7 +62,7 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
 }
 
 export function riverEdgeDistance(river: RiverPoint[], x: number, z: number): number {
-  if (z < -42 || z > 20) return 99
+  if (z < -54 || z > 24) return 99
   let best = 99
   for (let i = 0; i < river.length; i += 2) {
     const p = river[i]

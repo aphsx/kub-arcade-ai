@@ -4,9 +4,10 @@ import {
   BRIDGES,
   EXTRACTION_SHRINES,
   HOME_POS,
-  ROADS,
+  ROAD_SPLINES,
   SHRINES_OF_POWER,
   TOWN_CENTER,
+  WAYSTONES,
   WORLD_HALF,
   ZONES,
 } from '@/game/data/zones'
@@ -17,6 +18,15 @@ import type {
   RiverPoint,
   WorldEventInfo,
 } from '@/game/types'
+import {
+  BIOME_SEEDS,
+  getOrganicBiomeWeights,
+  NUM_BIOMES,
+  SUNHAVEN_RADIUS,
+  SUNHAVEN_SIDES,
+  SUNHAVEN_TILT,
+} from '@/game/world/BiomeField'
+import { getTerrainHeight } from '@/game/world/Heightmap'
 
 export interface MinimapRenderData {
   river: RiverPoint[]
@@ -27,12 +37,237 @@ export interface MinimapRenderData {
   playerX: number
   playerZ: number
   playerYaw: number
+  discoveredWaystones?: Set<string>
 }
 
 export interface WorldMapRenderData extends MinimapRenderData {
   selectedZoneId: number
   hoveredZoneId: number
   layers: MapLayerFlags
+}
+
+let cachedTopoCanvas: HTMLCanvasElement | null = null
+
+/**
+ * Bakes a 1024x1024 Organic Topographic Map Canvas once on first call:
+ * - Domain-warped 9-biome colors (zero rectangular zone boxes)
+ * - NW hill-shading + elevation contour lines every 3.5u
+ * - Winding Southern Ocean Coastline & Northern Mountain Ridges
+ * - Curved CatmullRom spline roads, Great River + 3 Bridges, 7-sided Sunhaven Citadel
+ */
+function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | null {
+  if (cachedTopoCanvas) return cachedTopoCanvas
+  if (typeof document === 'undefined') return null
+
+  const SIZE = 1024
+  const SAMPLE = 256 // Sample height/biomes at 256x256, upscale smoothly + crisp vector overlays at 1024x1024
+  const sampleCanvas = document.createElement('canvas')
+  sampleCanvas.width = SAMPLE
+  sampleCanvas.height = SAMPLE
+  const sctx = sampleCanvas.getContext('2d')
+  if (!sctx) return null
+
+  const img = sctx.createImageData(SAMPLE, SAMPLE)
+  const px = img.data
+  const heights = new Float32Array(SAMPLE * SAMPLE)
+  const worldSpan = WORLD_HALF * 2
+
+  for (let y = 0; y < SAMPLE; y++) {
+    const wz = (y / (SAMPLE - 1)) * worldSpan - WORLD_HALF
+    for (let x = 0; x < SAMPLE; x++) {
+      const wx = (x / (SAMPLE - 1)) * worldSpan - WORLD_HALF
+      heights[y * SAMPLE + x] = getTerrainHeight(wx, wz)
+    }
+  }
+
+  for (let y = 0; y < SAMPLE; y++) {
+    const wz = (y / (SAMPLE - 1)) * worldSpan - WORLD_HALF
+    for (let x = 0; x < SAMPLE; x++) {
+      const wx = (x / (SAMPLE - 1)) * worldSpan - WORLD_HALF
+      const idx = (y * SAMPLE + x) * 4
+      const h = heights[y * SAMPLE + x]
+
+      // Ocean coastline & deep water
+      if (h < -0.35) {
+        const depthT = Math.min(1, (-0.35 - h) / 1.4)
+        px[idx] = Math.round(52 - depthT * 32)
+        px[idx + 1] = Math.round(168 - depthT * 78)
+        px[idx + 2] = Math.round(218 - depthT * 52)
+        px[idx + 3] = 255
+        continue
+      }
+
+      // Blended 9-biome base color
+      const bw = getOrganicBiomeWeights(wx, wz)
+      let r = 0
+      let g = 0
+      let b = 0
+      for (let bi = 0; bi < NUM_BIOMES; bi++) {
+        const w = bw[bi]
+        if (w <= 0.001) continue
+        const rgb = BIOME_SEEDS[bi].mapRgb
+        r += rgb[0] * w
+        g += rgb[1] * w
+        b += rgb[2] * w
+      }
+
+      // NW hill-shading from height finite differences
+      const hL = heights[y * SAMPLE + Math.max(0, x - 1)]
+      const hR = heights[y * SAMPLE + Math.min(SAMPLE - 1, x + 1)]
+      const hU = heights[Math.max(0, y - 1) * SAMPLE + x]
+      const hD = heights[Math.min(SAMPLE - 1, y + 1) * SAMPLE + x]
+      const slopeX = hR - hL
+      const slopeZ = hD - hU
+      const shade = Math.max(0.7, Math.min(1.25, 1.0 - (slopeX + slopeZ) * 0.14))
+
+      // High-altitude snow/stone tint on outer ridges
+      if (h > 11) {
+        const ridgeT = Math.min(1, (h - 11) / 10)
+        r = r * (1 - ridgeT * 0.55) + 128 * ridgeT * 0.55
+        g = g * (1 - ridgeT * 0.55) + 138 * ridgeT * 0.55
+        b = b * (1 - ridgeT * 0.55) + 148 * ridgeT * 0.55
+      }
+
+      // Elevation contour lines every 3.5u
+      const band = Math.floor(h / 3.5)
+      const isContour =
+        band !== Math.floor(hR / 3.5) || band !== Math.floor(hD / 3.5)
+      const contourMul = isContour ? 0.78 : 1.0
+
+      px[idx] = Math.max(0, Math.min(255, Math.round(r * shade * contourMul)))
+      px[idx + 1] = Math.max(0, Math.min(255, Math.round(g * shade * contourMul)))
+      px[idx + 2] = Math.max(0, Math.min(255, Math.round(b * shade * contourMul)))
+      px[idx + 3] = 255
+    }
+  }
+  sctx.putImageData(img, 0, 0)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = SIZE
+  canvas.height = SIZE
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+
+  ctx.imageSmoothingEnabled = true
+  ctx.drawImage(sampleCanvas, 0, 0, SIZE, SIZE)
+
+  const toX = (wx: number) => ((wx + WORLD_HALF) / worldSpan) * SIZE
+  const toY = (wz: number) => ((wz + WORLD_HALF) / worldSpan) * SIZE
+  const scale = SIZE / worldSpan
+
+  // Curved Spline Roads
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  for (const sp of ROAD_SPLINES) {
+    if (sp.points.length < 2) continue
+    ctx.beginPath()
+    sp.points.forEach((pt, i) =>
+      i ? ctx.lineTo(toX(pt.x), toY(pt.z)) : ctx.moveTo(toX(pt.x), toY(pt.z)),
+    )
+    ctx.strokeStyle = 'rgba(22, 24, 32, 0.55)'
+    ctx.lineWidth = Math.max(6, 7.6 * scale)
+    ctx.stroke()
+    ctx.strokeStyle = '#d9b982'
+    ctx.lineWidth = Math.max(3.6, 5.2 * scale)
+    ctx.stroke()
+  }
+
+  // Lava Pools in Zone 7 Ashen Caldera
+  for (const [lx, lz] of [
+    [-36, -110],
+    [20, -114],
+  ]) {
+    ctx.fillStyle = '#161820'
+    ctx.beginPath()
+    ctx.arc(toX(lx), toY(lz), 9 * scale, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ff6a1a'
+    ctx.beginPath()
+    ctx.arc(toX(lx), toY(lz), 7 * scale, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffd624'
+    ctx.beginPath()
+    ctx.arc(toX(lx), toY(lz), 3.4 * scale, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Sunken Temple Moat Ring (Zone 3)
+  ctx.strokeStyle = '#38bdf8'
+  ctx.lineWidth = 3.5
+  ctx.beginPath()
+  ctx.arc(toX(-102), toY(58), 14 * scale, 0, Math.PI * 2)
+  ctx.stroke()
+
+  // Great River
+  if (river.length > 1) {
+    const traceRiver = () => {
+      ctx.beginPath()
+      river.forEach((p, i) =>
+        i ? ctx.lineTo(toX(p.x), toY(p.z)) : ctx.moveTo(toX(p.x), toY(p.z)),
+      )
+      ctx.stroke()
+    }
+    ctx.strokeStyle = '#161820'
+    ctx.lineWidth = Math.max(10, 11.5 * scale)
+    traceRiver()
+    ctx.strokeStyle = '#2ca4ff'
+    ctx.lineWidth = Math.max(7, 8.2 * scale)
+    traceRiver()
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)'
+    ctx.lineWidth = Math.max(2.2, 2.8 * scale)
+    traceRiver()
+  }
+
+  // 3 Authored Bridges
+  BRIDGES.forEach((b, idx) => {
+    ctx.save()
+    ctx.translate(toX(b.x), toY(b.z))
+    ctx.rotate(-b.rot)
+    const bw = Math.max(10, 8 * scale)
+    const bh = Math.max(16, BRIDGE_L * scale)
+    ctx.fillStyle = '#161820'
+    ctx.fillRect(-bw / 2 - 2, -bh / 2 - 2, bw + 4, bh + 4)
+    ctx.fillStyle = idx === 0 ? '#a855f7' : b.style === 'stone' ? '#cbd5e1' : '#f59e0b'
+    ctx.fillRect(-bw / 2, -bh / 2, bw, bh)
+    ctx.restore()
+  })
+
+  // Organic 7-Sided Sunhaven Hilltop Citadel (tilted ~11°)
+  ctx.save()
+  ctx.translate(toX(TOWN_CENTER.x), toY(TOWN_CENTER.z))
+  const polyR = SUNHAVEN_RADIUS * scale
+  const traceHeptagon = (rad: number) => {
+    ctx.beginPath()
+    for (let i = 0; i < SUNHAVEN_SIDES; i++) {
+      const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
+      const vx = Math.cos(ang) * rad
+      const vy = Math.sin(ang) * rad
+      if (i === 0) ctx.moveTo(vx, vy)
+      else ctx.lineTo(vx, vy)
+    }
+    ctx.closePath()
+  }
+  traceHeptagon(polyR + 3.5)
+  ctx.fillStyle = '#161820'
+  ctx.fill()
+  traceHeptagon(polyR)
+  ctx.fillStyle = '#e0be7b'
+  ctx.fill()
+  ctx.strokeStyle = '#fff3c4'
+  ctx.lineWidth = 2.2
+  ctx.stroke()
+  // 7 corner towers
+  ctx.fillStyle = '#161820'
+  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
+    const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
+    ctx.beginPath()
+    ctx.arc(Math.cos(ang) * polyR, Math.sin(ang) * polyR, 5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+
+  cachedTopoCanvas = canvas
+  return canvas
 }
 
 export function drawMinimap(
@@ -47,145 +282,36 @@ export function drawMinimap(
   const toM = (val: number) => (val + WORLD_HALF) * scale
   const now = performance.now()
 
-  // 1) Vibrant Stud-UI Biome Base Fills
-  mctx.fillStyle = '#3ca33d' // Zone 1: Emerald Meadow & Timberlands
-  mctx.fillRect(0, 0, w, h)
-
-  mctx.fillStyle = '#24857e' // Zone 2: Whispering Ruins
-  mctx.fillRect(0, toM(-14), toM(-24), h - toM(-14))
-
-  mctx.fillStyle = '#5a6f87' // Zone 3: Ironcrag Highlands
-  mctx.fillRect(toM(36), 0, w - toM(36), toM(-16))
-
-  mctx.fillStyle = '#6b2c25' // Zone 4: Ashen Caldera
-  mctx.fillRect(toM(-46), 0, toM(36) - toM(-46), toM(-12))
-
-  mctx.fillStyle = '#3c1e66' // Zone 5: The Obsidian Frontier
-  mctx.fillRect(0, 0, toM(-46), toM(-14))
-
-  // Soft forest canopy texture blobs (Stud UI chunky organic feel)
-  const forestDots: Array<[number, number, number, string]> = [
-    [82, 118, 18, 'rgba(26, 94, 34, 0.55)'],
-    [125, 65, 22, 'rgba(26, 94, 34, 0.55)'],
-    [60, 42, 16, 'rgba(26, 94, 34, 0.5)'],
-    [-40, 128, 22, 'rgba(26, 94, 34, 0.55)'],
-    [45, 132, 20, 'rgba(26, 94, 34, 0.5)'],
-    [-112, 92, 20, 'rgba(18, 84, 78, 0.55)'],
-    [-68, 22, 18, 'rgba(18, 84, 78, 0.5)'],
-    [-122, -58, 18, 'rgba(34, 14, 62, 0.65)'],
-    [118, -42, 16, 'rgba(54, 70, 88, 0.55)'],
-  ]
-  for (const [fx, fz, fr, col] of forestDots) {
-    mctx.fillStyle = col
-    mctx.beginPath()
-    mctx.arc(toM(fx), toM(fz), fr * scale, 0, Math.PI * 2)
-    mctx.fill()
+  const topo = getBakedTopographicCanvas(data.river)
+  if (topo) {
+    mctx.drawImage(topo, 0, 0, w, h)
+  } else {
+    mctx.fillStyle = '#2d4a3a'
+    mctx.fillRect(0, 0, w, h)
   }
 
-  // 2) Roads with chunky #161820 outline + warm dirt fill
-  for (const r of ROADS) {
-    mctx.save()
-    mctx.translate(toM(r.x), toM(r.z))
-    mctx.rotate(-r.rot)
-    const rw = Math.max(2.6, r.w * scale)
-    const rh = Math.max(2.6, r.h * scale)
-    mctx.fillStyle = 'rgba(22, 24, 32, 0.55)'
-    mctx.fillRect(-rw / 2 - 1, -rh / 2 - 1, rw + 2, rh + 2)
-    mctx.fillStyle = '#d9b982'
-    mctx.fillRect(-rw / 2, -rh / 2, rw, rh)
-    mctx.restore()
-  }
-
-  // 3) Lava Pools in Zone 4 (glowing orange + yellow core)
-  for (const [lx, lz] of [
-    [-34, -92],
-    [22, -96],
-  ]) {
-    mctx.fillStyle = '#161820'
-    mctx.beginPath()
-    mctx.arc(toM(lx), toM(lz), 5.2, 0, Math.PI * 2)
-    mctx.fill()
-    mctx.fillStyle = '#ff6a1a'
-    mctx.beginPath()
-    mctx.arc(toM(lx), toM(lz), 4, 0, Math.PI * 2)
-    mctx.fill()
-    mctx.fillStyle = '#ffd624'
-    mctx.beginPath()
-    mctx.arc(toM(lx), toM(lz), 1.8, 0, Math.PI * 2)
-    mctx.fill()
-  }
-
-  // 4) Whispering Ruins Temple Moat Ring
-  mctx.strokeStyle = '#38bdf8'
-  mctx.lineWidth = 2
-  mctx.beginPath()
-  mctx.arc(toM(-98), toM(56), 14 * scale, 0, Math.PI * 2)
-  mctx.stroke()
-
-  // 5) Winding River (chunky #161820 bank + vibrant #2ca4ff water + #7dd3fc center shine)
-  mctx.lineJoin = 'round'
-  mctx.lineCap = 'round'
-  const drawRiverPath = () => {
-    mctx.beginPath()
-    data.river.forEach((p, i) =>
-      i ? mctx.lineTo(toM(p.x), toM(p.z)) : mctx.moveTo(toM(p.x), toM(p.z)),
-    )
-    mctx.stroke()
-  }
-  mctx.strokeStyle = '#161820'
-  mctx.lineWidth = Math.max(5.5, 10 * scale)
-  drawRiverPath()
-  mctx.strokeStyle = '#2ca4ff'
-  mctx.lineWidth = Math.max(3.6, 7.5 * scale)
-  drawRiverPath()
-  mctx.strokeStyle = 'rgba(186, 230, 253, 0.55)'
-  mctx.lineWidth = Math.max(1.2, 2.2 * scale)
-  drawRiverPath()
-
-  // 6) 3 Authored Bridges (chunky #161820 border + plank/stone fill)
-  BRIDGES.forEach((b, idx) => {
-    mctx.save()
-    mctx.translate(toM(b.x), toM(b.z))
-    mctx.rotate(-b.rot)
-    mctx.fillStyle = '#161820'
-    mctx.fillRect(-4.5, -6, 9, 12)
-    mctx.fillStyle = idx === 0 ? '#a855f7' : b.style === 'stone' ? '#cbd5e1' : '#f59e0b'
-    mctx.fillRect(-3.2, -4.6, 6.4, 9.2)
-    mctx.restore()
-  })
-
-  // 7) Sunhaven Citadel Keep (Stud UI golden-stone fortress)
-  const cx = toM(TOWN_CENTER.x - 24)
-  const cy = toM(TOWN_CENTER.z - 24)
-  const cw = toM(TOWN_CENTER.x + 24) - cx
-  const ch = toM(TOWN_CENTER.z + 24) - cy
-  mctx.fillStyle = '#161820'
-  mctx.fillRect(cx - 2, cy - 2, cw + 4, ch + 4)
-  mctx.fillStyle = '#e0be7b'
-  mctx.fillRect(cx, cy, cw, ch)
-  mctx.strokeStyle = '#fff3c4'
-  mctx.lineWidth = 1.2
-  mctx.strokeRect(cx + 1, cy + 1, cw - 2, ch - 2)
-  // Corner towers
-  mctx.fillStyle = '#161820'
-  for (const [tx, ty] of [
-    [cx, cy],
-    [cx + cw, cy],
-    [cx, cy + ch],
-    [cx + cw, cy + ch],
-  ]) {
-    mctx.beginPath()
-    mctx.arc(tx, ty, 2.6, 0, Math.PI * 2)
-    mctx.fill()
-  }
-
-  // Player Home marker (gold square with dark outline)
+  // Player Home marker
   mctx.fillStyle = '#161820'
   mctx.fillRect(toM(HOME_POS.x) - 3.5, toM(HOME_POS.z) - 3.5, 7, 7)
   mctx.fillStyle = '#ffd624'
   mctx.fillRect(toM(HOME_POS.x) - 2.3, toM(HOME_POS.z) - 2.3, 4.6, 4.6)
 
-  // 8) Shrines of Power (Gold diamonds) & Extraction Shrines (Pulsing Teal Beacons)
+  // 9 Waystones
+  for (const ws of WAYSTONES) {
+    const discovered = ws.zoneId === 0 || Boolean(data.discoveredWaystones?.has(ws.id))
+    const wx = toM(ws.x)
+    const wy = toM(ws.z)
+    mctx.save()
+    mctx.translate(wx, wy)
+    mctx.rotate(Math.PI / 4)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(-3.2, -3.2, 6.4, 6.4)
+    mctx.fillStyle = discovered ? '#38bdf8' : '#64748b'
+    mctx.fillRect(-2.1, -2.1, 4.2, 4.2)
+    mctx.restore()
+  }
+
+  // Shrines of Power & Extraction Shrines
   for (const sh of SHRINES_OF_POWER) {
     const sx = toM(sh.x)
     const sy = toM(sh.z)
@@ -193,11 +319,12 @@ export function drawMinimap(
     mctx.translate(sx, sy)
     mctx.rotate(Math.PI / 4)
     mctx.fillStyle = '#161820'
-    mctx.fillRect(-3.2, -3.2, 6.4, 6.4)
+    mctx.fillRect(-2.8, -2.8, 5.6, 5.6)
     mctx.fillStyle = '#ffd624'
-    mctx.fillRect(-2.1, -2.1, 4.2, 4.2)
+    mctx.fillRect(-1.8, -1.8, 3.6, 3.6)
     mctx.restore()
   }
+
   const exPulse = 0.5 + 0.5 * Math.sin(now * 0.006)
   for (const ex of EXTRACTION_SHRINES) {
     const exX = toM(ex.x)
@@ -209,29 +336,29 @@ export function drawMinimap(
     mctx.stroke()
     mctx.fillStyle = '#161820'
     mctx.beginPath()
-    mctx.arc(exX, exY, 3.2, 0, Math.PI * 2)
+    mctx.arc(exX, exY, 3.0, 0, Math.PI * 2)
     mctx.fill()
     mctx.fillStyle = '#2dd4bf'
     mctx.beginPath()
-    mctx.arc(exX, exY, 2.2, 0, Math.PI * 2)
+    mctx.arc(exX, exY, 2.0, 0, Math.PI * 2)
     mctx.fill()
   }
 
-  // 9) Resource Nodes (Mythril / Rune / Astral Ore)
+  // Rare Resource Nodes
   data.resourceNodes.forEach((n) => {
     if (!n.alive) return
     if (n.kind === 'mythril' || n.kind === 'rune' || n.kind === 'astralOre') {
       const nx = toM(n.x)
       const ny = toM(n.z)
       mctx.fillStyle = '#161820'
-      mctx.fillRect(nx - 2.3, ny - 2.3, 4.6, 4.6)
+      mctx.fillRect(nx - 2.2, ny - 2.2, 4.4, 4.4)
       mctx.fillStyle =
         n.kind === 'astralOre' ? '#e879f9' : n.kind === 'mythril' ? '#60a5fa' : '#38bdf8'
-      mctx.fillRect(nx - 1.5, ny - 1.5, 3, 3)
+      mctx.fillRect(nx - 1.4, ny - 1.4, 2.8, 2.8)
     }
   })
 
-  // 10) Active Quest & World Event Pulsing Beacons
+  // Active Quest & World Event Beacons
   const activeQ = QUEST_CHAIN[data.questIndex]
   if (activeQ && ZONES[activeQ.zoneId]) {
     const qz = ZONES[activeQ.zoneId]
@@ -248,77 +375,62 @@ export function drawMinimap(
     mctx.arc(
       toM(data.activeEvent.x),
       toM(data.activeEvent.z),
-      6 + Math.sin(now * 0.01) * 3,
+      5 + Math.sin(now * 0.01) * 2.5,
       0,
       Math.PI * 2,
     )
     mctx.stroke()
   }
 
-  // 11) Enemies (Chunky #161820 outlines; Bosses get gold halo)
+  // Enemies (bosses pulsing orange, normal red)
   data.enemies.forEach((e) => {
     if (e.dead) return
     const ex = toM(e.x)
     const ey = toM(e.z)
-    const isBoss = e.role === 'boss'
-    const r = e.type === 'wyvern' ? 5.5 : isBoss ? 4.2 : 2.3
-    if (isBoss) {
-      mctx.strokeStyle = '#ffd624'
-      mctx.lineWidth = 1.6
+    if (e.role === 'boss') {
+      mctx.fillStyle = '#161820'
       mctx.beginPath()
-      mctx.arc(ex, ey, r + 2, 0, Math.PI * 2)
-      mctx.stroke()
+      mctx.arc(ex, ey, 4.8, 0, Math.PI * 2)
+      mctx.fill()
+      mctx.fillStyle = '#ff6a1a'
+      mctx.beginPath()
+      mctx.arc(ex, ey, 3.4, 0, Math.PI * 2)
+      mctx.fill()
+    } else {
+      mctx.fillStyle = '#161820'
+      mctx.beginPath()
+      mctx.arc(ex, ey, 2.6, 0, Math.PI * 2)
+      mctx.fill()
+      mctx.fillStyle = '#ff4b5c'
+      mctx.beginPath()
+      mctx.arc(ex, ey, 1.7, 0, Math.PI * 2)
+      mctx.fill()
     }
-    mctx.fillStyle = '#161820'
-    mctx.beginPath()
-    mctx.arc(ex, ey, r + 1.1, 0, Math.PI * 2)
-    mctx.fill()
-    mctx.fillStyle =
-      e.type === 'wyvern'
-        ? '#ff3b5c'
-        : isBoss
-          ? '#ffa629'
-          : e.type === 'void_wraith'
-            ? '#c084fc'
-            : '#ff4769'
-    mctx.beginPath()
-    mctx.arc(ex, ey, r, 0, Math.PI * 2)
-    mctx.fill()
   })
 
-  // 12) Player Chevron + Translucent View Cone
+  // Player Directional Arrow
   const px = toM(data.playerX)
-  const py = toM(data.playerZ)
+  const pz = toM(data.playerZ)
   mctx.save()
-  mctx.translate(px, py)
-  mctx.rotate(Math.atan2(Math.sin(data.playerYaw), -Math.cos(data.playerYaw)))
-  // Soft sight cone
-  mctx.fillStyle = 'rgba(255, 255, 255, 0.18)'
+  mctx.translate(px, pz)
+  mctx.rotate(-data.playerYaw + Math.PI)
+  mctx.fillStyle = '#161820'
   mctx.beginPath()
-  mctx.moveTo(0, 0)
-  mctx.arc(0, 0, 16, -Math.PI / 2 - 0.52, -Math.PI / 2 + 0.52)
+  mctx.moveTo(0, -7.8)
+  mctx.lineTo(5.6, 5.8)
+  mctx.lineTo(0, 2.8)
+  mctx.lineTo(-5.6, 5.8)
   mctx.closePath()
   mctx.fill()
-  // Crisp white + gold Stud player arrow
   mctx.fillStyle = '#ffffff'
-  mctx.strokeStyle = '#161820'
-  mctx.lineWidth = 2.2
   mctx.beginPath()
-  mctx.moveTo(0, -7.5)
-  mctx.lineTo(5.2, 5.5)
-  mctx.lineTo(0, 2.5)
-  mctx.lineTo(-5.2, 5.5)
+  mctx.moveTo(0, -5.6)
+  mctx.lineTo(3.8, 4.0)
+  mctx.lineTo(0, 1.8)
+  mctx.lineTo(-3.8, 4.0)
   mctx.closePath()
   mctx.fill()
-  mctx.stroke()
   mctx.restore()
-
-  // Subtle top glossy arc inside circular radar
-  const sheen = mctx.createLinearGradient(0, 0, 0, h * 0.45)
-  sheen.addColorStop(0, 'rgba(255,255,255,0.16)')
-  sheen.addColorStop(1, 'rgba(255,255,255,0)')
-  mctx.fillStyle = sheen
-  mctx.fillRect(0, 0, w, h * 0.45)
 }
 
 export function drawWorldMapCanvas(
@@ -331,292 +443,165 @@ export function drawWorldMapCanvas(
   const H = canvas.height
   const toX = (wx: number) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * W
   const toY = (wz: number) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * H
+  const now = performance.now()
 
-  // 1. Aged Parchment Base
-  const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.1, W * 0.5, H * 0.5, W * 0.72)
-  bgGrad.addColorStop(0, '#d7c5a0')
-  bgGrad.addColorStop(0.68, '#bfa97e')
-  bgGrad.addColorStop(1, '#8c744e')
-  ctx.fillStyle = bgGrad
+  // 1) Baked 1024x1024 Organic Topographic Map
+  const topo = getBakedTopographicCanvas(data.river)
+  if (topo) {
+    ctx.drawImage(topo, 0, 0, W, H)
+  } else {
+    ctx.fillStyle = '#263445'
+    ctx.fillRect(0, 0, W, H)
+  }
+
+  // Subtle parchment vignette edge
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.32, W * 0.5, H * 0.5, W * 0.72)
+  vig.addColorStop(0, 'rgba(0,0,0,0)')
+  vig.addColorStop(1, 'rgba(14, 18, 28, 0.42)')
+  ctx.fillStyle = vig
   ctx.fillRect(0, 0, W, H)
 
-  // 2. Watercolor Biome Washes
-  ctx.save()
-  ctx.fillStyle = 'rgba(72, 114, 62, 0.28)'
-  ctx.beginPath()
-  ctx.ellipse(toX(30), toY(28), 165, 130, -0.2, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(54, 108, 104, 0.30)'
-  ctx.beginPath()
-  ctx.ellipse(toX(-42), toY(18), 115, 135, 0.15, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(78, 92, 106, 0.34)'
-  ctx.beginPath()
-  ctx.ellipse(toX(40), toY(-32), 125, 110, 0.1, 0, Math.PI * 2)
-  ctx.fill()
-
-  ctx.fillStyle = 'rgba(116, 48, 46, 0.36)'
-  ctx.beginPath()
-  ctx.ellipse(toX(-24), toY(-44), 135, 95, -0.1, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.restore()
-
-  // 3. Cartographic Grid
-  ctx.strokeStyle = 'rgba(58, 42, 24, 0.12)'
-  ctx.lineWidth = 1
-  for (let i = 1; i < 6; i++) {
-    const p = (W / 6) * i
-    ctx.beginPath()
-    ctx.moveTo(p, 0)
-    ctx.lineTo(p, H)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(0, p)
-    ctx.lineTo(W, p)
-    ctx.stroke()
-  }
-
-  // 4. River & Bridges
-  const riverPath = () => {
-    ctx.beginPath()
-    data.river.forEach((p, i) =>
-      i ? ctx.lineTo(toX(p.x), toY(p.z)) : ctx.moveTo(toX(p.x), toY(p.z)),
-    )
-  }
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-  riverPath()
-  ctx.strokeStyle = 'rgba(38, 68, 82, 0.75)'
-  ctx.lineWidth = (8.5 / (WORLD_HALF * 2)) * W
-  ctx.stroke()
-  riverPath()
-  ctx.strokeStyle = 'rgba(58, 112, 132, 0.9)'
-  ctx.lineWidth = (7 / (WORLD_HALF * 2)) * W
-  ctx.stroke()
-
-  ctx.fillStyle = '#c8b28b'
-  ctx.strokeStyle = '#3d2c19'
-  ctx.lineWidth = 1.5
-  BRIDGES.forEach((b) => {
-    const bh = (BRIDGE_L / (WORLD_HALF * 2)) * H
-    ctx.fillRect(toX(b.x) - 10, toY(b.z) - bh / 2, 20, bh)
-    ctx.strokeRect(toX(b.x) - 10, toY(b.z) - bh / 2, 20, bh)
-  })
-
-  // 5. Dotted Frontier Roads
-  ctx.save()
-  ctx.setLineDash([4, 5])
-  ctx.strokeStyle = 'rgba(72, 50, 26, 0.55)'
-  ctx.lineWidth = 2
-  const hubX = toX(0)
-  const hubY = toY(40)
-  ZONES.slice(1).forEach((z) => {
-    ctx.beginPath()
-    ctx.moveTo(hubX, hubY)
-    ctx.lineTo(toX(z.spawn.x), toY(z.spawn.z))
-    ctx.stroke()
-  })
-  ctx.restore()
-
-  // 6. Sunhaven Citadel Stone Walls
-  const cLeft = toX(-18)
-  const cRight = toX(18)
-  const cTop = toY(23)
-  const cBot = toY(57)
-  ctx.fillStyle = 'rgba(182, 154, 108, 0.65)'
-  ctx.fillRect(cLeft, cTop, cRight - cLeft, cBot - cTop)
-  ctx.strokeStyle = '#3f2e1c'
-  ctx.lineWidth = 2.5
-  ctx.strokeRect(cLeft, cTop, cRight - cLeft, cBot - cTop)
-
-  // 7. Decorative Peaks & Crater
-  ctx.strokeStyle = 'rgba(54, 38, 22, 0.55)'
-  ctx.lineWidth = 1.4
-  ;[
-    [34, -46],
-    [48, -38],
-    [52, -16],
-    [28, -28],
-  ].forEach(([mx, mz]) => {
-    const px = toX(mx)
-    const py = toY(mz)
-    ctx.beginPath()
-    ctx.moveTo(px - 8, py + 5)
-    ctx.lineTo(px, py - 7)
-    ctx.lineTo(px + 8, py + 5)
-    ctx.stroke()
-  })
-  const vx = toX(-14)
-  const vy = toY(-45)
-  ctx.strokeStyle = 'rgba(130, 32, 28, 0.6)'
-  ctx.beginPath()
-  ctx.arc(vx, vy, 22, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.arc(vx, vy, 12, 0, Math.PI * 2)
-  ctx.stroke()
-
-  // 8. Resource Nodes Layer
+  // 2) Resource Nodes layer
   if (data.layers.resources) {
     data.resourceNodes.forEach((n) => {
       if (!n.alive) return
-      if (n.kind === 'mythril' || n.kind === 'rune') {
-        const px = toX(n.x)
-        const py = toY(n.z)
-        ctx.fillStyle = n.kind === 'mythril' ? '#1d4ed8' : '#0e7490'
-        ctx.beginPath()
-        ctx.moveTo(px, py - 4)
-        ctx.lineTo(px + 3.5, py)
-        ctx.lineTo(px, py + 4)
-        ctx.lineTo(px - 3.5, py)
-        ctx.closePath()
-        ctx.fill()
-        ctx.strokeStyle = '#e0f2fe'
-        ctx.lineWidth = 1
-        ctx.stroke()
-      }
+      const nx = toX(n.x)
+      const ny = toY(n.z)
+      ctx.fillStyle = '#161820'
+      ctx.beginPath()
+      ctx.arc(nx, ny, 3.6, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle =
+        n.kind === 'astralOre'
+          ? '#e879f9'
+          : n.kind === 'mythril'
+            ? '#60a5fa'
+            : n.kind === 'rune'
+              ? '#22d3ee'
+              : '#cbd5e1'
+      ctx.beginPath()
+      ctx.arc(nx, ny, 2.3, 0, Math.PI * 2)
+      ctx.fill()
     })
   }
 
-  // 9. Enemies Layer
+  // 3) Hostiles layer
   if (data.layers.enemies) {
     data.enemies.forEach((e) => {
       if (e.dead) return
-      const px = toX(e.x)
-      const py = toY(e.z)
-      ctx.fillStyle = e.type === 'wyvern' ? '#991b1b' : '#b91c1c'
+      const ex = toX(e.x)
+      const ey = toY(e.z)
+      ctx.fillStyle = '#161820'
       ctx.beginPath()
-      ctx.arc(px, py, e.type === 'wyvern' ? 9 : 2.8, 0, Math.PI * 2)
+      ctx.arc(ex, ey, e.role === 'boss' ? 6 : 3.2, 0, Math.PI * 2)
       ctx.fill()
-      if (e.type === 'wyvern') {
-        ctx.strokeStyle = '#fde68a'
-        ctx.lineWidth = 1.5
-        ctx.stroke()
-      }
+      ctx.fillStyle = e.role === 'boss' ? '#ff6a1a' : '#ef4444'
+      ctx.beginPath()
+      ctx.arc(ex, ey, e.role === 'boss' ? 4.2 : 2.1, 0, Math.PI * 2)
+      ctx.fill()
     })
   }
 
-  // 10. World Event Beacon
-  if (data.activeEvent) {
-    const ex = toX(data.activeEvent.x)
-    const ey = toY(data.activeEvent.z)
-    ctx.strokeStyle = '#0369a1'
-    ctx.lineWidth = 2.5
+  // 4) Extraction Shrines (Zone 8)
+  const pulse = 0.5 + 0.5 * Math.sin(now * 0.005)
+  for (const ex of EXTRACTION_SHRINES) {
+    const x = toX(ex.x)
+    const y = toY(ex.z)
+    ctx.strokeStyle = `rgba(45, 212, 191, ${0.45 + pulse * 0.45})`
+    ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.arc(ex, ey, 14, 0, Math.PI * 2)
+    ctx.arc(x, y, 7 + pulse * 3, 0, Math.PI * 2)
     ctx.stroke()
-    ctx.fillStyle = '#38bdf8'
+    ctx.fillStyle = '#161820'
     ctx.beginPath()
-    ctx.arc(ex, ey, 4.5, 0, Math.PI * 2)
+    ctx.arc(x, y, 4.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#2dd4bf'
+    ctx.beginPath()
+    ctx.arc(x, y, 3, 0, Math.PI * 2)
     ctx.fill()
   }
 
-  // 11. Active Quest Target Ring
-  const activeQ = QUEST_CHAIN[data.questIndex]
-  if (activeQ && ZONES[activeQ.zoneId]) {
-    const qz = ZONES[activeQ.zoneId]
-    ctx.save()
-    ctx.setLineDash([4, 3])
-    ctx.strokeStyle = '#92400e'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.arc(toX(qz.spawn.x), toY(qz.spawn.z), 20, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.restore()
-  }
-
-  // 12. Interactive Waypoint Pins
+  // 5) 9 Clickable Waystones & Biome Labels
   if (data.layers.waypoints) {
-    ZONES.forEach((z) => {
-      const px = toX(z.spawn.x)
-      const py = toY(z.spawn.z)
-      const isSel = z.id === data.selectedZoneId
-      const isHov = z.id === data.hoveredZoneId
+    WAYSTONES.forEach((ws) => {
+      const z = ZONES[ws.zoneId]
+      if (!z) return
+      const wx = toX(ws.x)
+      const wy = toY(ws.z)
+      const selected = data.selectedZoneId === ws.zoneId
+      const hovered = data.hoveredZoneId === ws.zoneId
+      const discovered = ws.zoneId === 0 || Boolean(data.discoveredWaystones?.has(ws.id))
 
-      if (isSel || isHov) {
-        ctx.strokeStyle = isSel ? '#78350f' : 'rgba(120, 53, 15, 0.5)'
-        ctx.lineWidth = isSel ? 2.5 : 1.5
+      if (selected || hovered) {
+        ctx.strokeStyle = selected ? '#ffd624' : '#ffffff'
+        ctx.lineWidth = 2.5
         ctx.beginPath()
-        ctx.arc(px, py, 14, 0, Math.PI * 2)
+        ctx.arc(wx, wy, selected ? 13 + pulse * 2.5 : 12, 0, Math.PI * 2)
         ctx.stroke()
       }
 
-      ctx.fillStyle = isSel ? '#f59e0b' : '#261d14'
-      ctx.strokeStyle = isSel ? '#fef3c7' : '#d4b47c'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(px, py - 8)
-      ctx.lineTo(px + 8, py)
-      ctx.lineTo(px, py + 8)
-      ctx.lineTo(px - 8, py)
-      ctx.closePath()
-      ctx.fill()
-      ctx.stroke()
+      // Diamond Waystone pin
+      ctx.save()
+      ctx.translate(wx, wy)
+      ctx.rotate(Math.PI / 4)
+      ctx.fillStyle = '#161820'
+      ctx.fillRect(-6.5, -6.5, 13, 13)
+      ctx.fillStyle = discovered ? z.color : '#64748b'
+      ctx.fillRect(-4.5, -4.5, 9, 9)
+      ctx.restore()
 
-      ctx.fillStyle = z.color
-      ctx.beginPath()
-      ctx.arc(px, py, 2.8, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.font = '700 11px Cinzel, serif'
+      // Biome label pill
+      ctx.font = 'bold 10px sans-serif'
       ctx.textAlign = 'center'
-      const label = z.name.toUpperCase()
+      const label = z.name.split('&')[0].trim()
       const tw = ctx.measureText(label).width
-      ctx.fillStyle = 'rgba(26, 20, 14, 0.82)'
-      ctx.fillRect(px - tw / 2 - 6, py + 12, tw + 12, 16)
-      ctx.strokeStyle = isSel ? '#e7c986' : 'rgba(184, 152, 98, 0.45)'
-      ctx.lineWidth = 1
-      ctx.strokeRect(px - tw / 2 - 6, py + 12, tw + 12, 16)
-      ctx.fillStyle = isSel ? '#fde68a' : '#efe3cc'
-      ctx.fillText(label, px, py + 23.5)
+      ctx.fillStyle = 'rgba(22, 24, 32, 0.82)'
+      ctx.fillRect(wx - tw / 2 - 5, wy + 10, tw + 10, 15)
+      ctx.fillStyle = discovered ? '#f8fafc' : '#94a3b8'
+      ctx.fillText(label, wx, wy + 21)
     })
   }
 
-  // 13. Player Marker
-  const plX = toX(data.playerX)
-  const plY = toY(data.playerZ)
+  // 6) Active Quest & World Event rings
+  const activeQ = QUEST_CHAIN[data.questIndex]
+  if (activeQ && ZONES[activeQ.zoneId]) {
+    const qz = ZONES[activeQ.zoneId]
+    ctx.strokeStyle = '#ffd624'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(toX(qz.spawn.x), toY(qz.spawn.z), 14 + pulse * 4, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (data.activeEvent) {
+    ctx.strokeStyle = '#38bdf8'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(toX(data.activeEvent.x), toY(data.activeEvent.z), 12 + pulse * 4, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+
+  // 7) Player Marker
+  const px = toX(data.playerX)
+  const py = toY(data.playerZ)
   ctx.save()
-  ctx.translate(plX, plY)
-  ctx.rotate(Math.atan2(Math.sin(data.playerYaw), -Math.cos(data.playerYaw)))
-  ctx.fillStyle = '#ffffff'
-  ctx.strokeStyle = '#14110e'
-  ctx.lineWidth = 2
+  ctx.translate(px, py)
+  ctx.rotate(-data.playerYaw + Math.PI)
+  ctx.fillStyle = '#161820'
   ctx.beginPath()
-  ctx.moveTo(0, -8)
-  ctx.lineTo(6, 6)
-  ctx.lineTo(0, 3)
-  ctx.lineTo(-6, 6)
+  ctx.moveTo(0, -10)
+  ctx.lineTo(7, 7)
+  ctx.lineTo(0, 3.5)
+  ctx.lineTo(-7, 7)
   ctx.closePath()
   ctx.fill()
-  ctx.stroke()
-  ctx.restore()
-
-  // 14. Compass Rose
-  const rx = 44
-  const ry = H - 44
-  ctx.save()
-  ctx.translate(rx, ry)
-  ctx.strokeStyle = 'rgba(48, 34, 20, 0.55)'
-  ctx.lineWidth = 1.2
+  ctx.fillStyle = '#ffffff'
   ctx.beginPath()
-  ctx.arc(0, 0, 18, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(0, -24)
-  ctx.lineTo(0, 24)
-  ctx.moveTo(-24, 0)
-  ctx.lineTo(24, 0)
-  ctx.stroke()
-  ctx.fillStyle = '#3a2714'
-  ctx.font = '800 10px Cinzel, serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('N', 0, -27)
+  ctx.moveTo(0, -7.2)
+  ctx.lineTo(4.6, 4.8)
+  ctx.lineTo(0, 2.2)
+  ctx.lineTo(-4.6, 4.8)
+  ctx.closePath()
+  ctx.fill()
   ctx.restore()
-
-  // 15. Inner Ink Border
-  ctx.strokeStyle = 'rgba(48, 34, 20, 0.65)'
-  ctx.lineWidth = 2
-  ctx.strokeRect(6, 6, W - 12, H - 12)
 }

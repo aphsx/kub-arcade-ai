@@ -36,11 +36,13 @@ import { ChunkManager } from '@/game/world/ChunkManager'
 import {
   EXTRACTION_SHRINES,
   FRONTIER_ENEMY_SPAWNS,
+  getRoadDistance,
   HOME_INTERACT_RADIUS,
   HOME_POS,
   HOME_SPAWN,
   HUB_SPAWN,
   SHRINES_OF_POWER,
+  WAYSTONES,
   getZoneAt,
   ZONES,
 } from '@/game/data/zones'
@@ -193,6 +195,8 @@ export class GameEngine {
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
   private readonly chunkManager = new ChunkManager()
   private readonly propInstancer = new PropInstancer()
+  private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
+  private pendingWaystoneTarget: { zoneId: number; x: number; z: number; costGold: number; name: string } | null = null
   private bountyRolloverAcc = 0
   private readonly recallVfx = new RecallChannelVfx()
   private readonly combatVfx: CombatVfxManager
@@ -540,6 +544,7 @@ export class GameEngine {
       river: this.river,
       noise,
       instancer: this.propInstancer,
+      chunkManager: this.chunkManager,
       worldObstacles: this.worldObstacles,
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
@@ -573,19 +578,58 @@ export class GameEngine {
       this.resourceNodes,
       this.treasureChests,
     )
-    this.propInstancer.flush(this.scene, this.assets.cloneAsset)
+    this.propInstancer.flush(this.scene, this.assets.cloneAsset, this.chunkManager)
   }
 
   private spawnUpgradedWorldPois(): void {
-    // 1. Zone 5: Astral Ore resource nodes (Extraction Zone)
+    // 1. Zone 8: Astral Ore resource nodes (Extraction Zone)
     const astralSpots: Array<[number, number]> = [
-      [-114, -94],
-      [-138, -128],
-      [-126, -110],
-      [-98, -74],
+      [-150, -108],
+      [-166, -126],
+      [-146, -166],
+      [-126, -78],
     ]
     for (const [ax, az] of astralSpots) {
       this.spawnResourceNode('astralOre', ax, az, false)
+    }
+
+    // 1b. 9 Biome Waystones (1 per biome, discover within 6u for Atlas Fast Travel)
+    const wsBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 })
+    const wsGemMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.9,
+      roughness: 0.2,
+    })
+    for (const ws of WAYSTONES) {
+      const wy = getTerrainHeight(ws.x, ws.z)
+      const g = new THREE.Group()
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 0.45, 6), wsBaseMat)
+      plinth.position.y = 0.22
+      plinth.receiveShadow = true
+      g.add(plinth)
+      const pillar = this.assets.cloneAsset('pillar', 1.45)
+      if (pillar) {
+        pillar.position.y = 0.4
+        g.add(pillar)
+      }
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), wsGemMat)
+      crystal.position.y = 2.8
+      g.add(crystal)
+      this.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 2.8, phase: ws.zoneId * 0.9 })
+      g.position.set(ws.x, wy, ws.z)
+      this.scene.add(g)
+      this.worldObstacles.push({ x: ws.x, z: ws.z, r: 1.25 })
+      this.obstacleGrid.insert({ x: ws.x, z: ws.z, r: 1.25 })
+      this.registerWorldLabel({
+        kind: 'interact',
+        title: ws.th,
+        action: 'เปิดแผนที่ Waystone [Q]',
+        pos: new THREE.Vector3(ws.x, wy + 3.4, ws.z),
+        radius: 6,
+        softRadius: 14,
+        onInteract: () => this.openModal('atlas'),
+      })
     }
 
     // 2. Shrines of Power (Frenzy, Fortune, Aegis) — Kenney open-source stone pillar + glowing arcane shrine
@@ -1814,6 +1858,7 @@ export class GameEngine {
   private cancelRecallChannel(reason?: string): void {
     if (this.state.recallChannelTime <= 0) return
     this.state.recallChannelTime = 0
+    this.pendingWaystoneTarget = null
     this.recallVfx.hide()
     this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
     if (reason) this.pushFeed(reason, 'text-amber-300')
@@ -1823,6 +1868,32 @@ export class GameEngine {
   private completeRecallChannel(): void {
     this.state.recallChannelTime = 0
     this.recallVfx.hide()
+
+    if (this.pendingWaystoneTarget) {
+      const target = this.pendingWaystoneTarget
+      this.pendingWaystoneTarget = null
+      if (target.costGold > 0) {
+        this.state.gold = Math.max(0, this.state.gold - target.costGold)
+      }
+      const ty = getWalkableHeight(target.x, target.z) + 0.05
+      this.playerGroup.position.set(target.x, ty, target.z)
+      resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+        obstacleGrid: this.obstacleGrid,
+      })
+      this.playerGroup.position.y =
+        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+      this.playerKbX = 0
+      this.playerKbZ = 0
+      this.snapCamFollow()
+      this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
+      this.spawnParticles(this.playerGroup.position.x, 1.3, this.playerGroup.position.z, 0x38bdf8, 22)
+      this.audio.play('recall_complete')
+      this.pushFeed(`⚡ วาร์ปสู่ ${target.name} สำเร็จ!`, 'text-sky-300 font-semibold')
+      this.persistWalletProfile()
+      this.emit()
+      return
+    }
+
     const homeY = getWalkableHeight(HOME_SPAWN.x, HOME_SPAWN.z) + 0.05
     this.playerGroup.position.set(HOME_SPAWN.x, homeY, HOME_SPAWN.z)
     this.playerGroup.rotation.y = -Math.PI / 2
@@ -2175,20 +2246,47 @@ export class GameEngine {
   public teleportToZone(zoneId: number): void {
     if (this.state.dying) return
     const z = ZONES[zoneId]
-    if (!z) return
-    const y = getWalkableHeight(z.spawn.x, z.spawn.z) + 0.05
-    this.playerGroup.position.set(z.spawn.x, y, z.spawn.z)
-    resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
-      obstacleGrid: this.obstacleGrid,
-    })
-    this.playerGroup.position.y =
-      getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
-    this.playerKbX = 0
-    this.playerKbZ = 0
-    this.snapCamFollow()
-    this.spawnParticles(this.playerGroup.position.x, 1.2, this.playerGroup.position.z, 0x38bdf8, 12)
+    const ws = WAYSTONES.find((w) => w.zoneId === zoneId)
+    if (!z || !ws) return
+
+    // Blocked while holding unextracted Zone 8 loot
+    const hasUnextracted = this.state.gridItems.some((it) => it.unextractedZone5)
+    if (hasUnextracted) {
+      this.pushFeed(
+        '⚠️ ไม่สามารถใช้ Waystone ได้ขณะถือไอเทม Zone 8 ที่ยังไม่ Extract! เดินไปที่ Extraction Shrine ก่อน',
+        'text-rose-300 font-bold',
+      )
+      return
+    }
+
+    if (zoneId !== 0 && !this.discoveredWaystones.has(ws.id)) {
+      this.pushFeed(
+        `🔒 ยังไม่ค้นพบ ${ws.th} — เดินเข้าใกล้เสา Waystone ในโซน ${z.th} เพื่อปลดล็อก!`,
+        'text-amber-300',
+      )
+      return
+    }
+
+    if (ws.costGold > 0 && this.state.gold < ws.costGold) {
+      this.pushFeed(`💰 ทองไม่พอสำหรับวาร์ปไป ${z.th} (ต้องการ ${ws.costGold} G)`, 'text-rose-300')
+      return
+    }
+
+    // 1.5s channel via RecallVfx
+    this.pendingWaystoneTarget = {
+      zoneId,
+      x: ws.x,
+      z: ws.z + 2.4,
+      costGold: ws.costGold,
+      name: z.th,
+    }
+    this.state.recallChannelMax = 1.5
+    this.state.recallChannelTime = 1.5
     this.audio.play('dash')
-    this.pushFeed(`⚡ วาร์ปสู่ ${z.th}`, 'text-amber-200')
+    this.pushFeed(
+      `🌀 กำลังเปิดประตูมิติสู่ ${z.th} (1.5 วินาที)${ws.costGold > 0 ? ` — ค่าใช้จ่าย ${ws.costGold} G` : ' — ฟรี'}...`,
+      'text-sky-300 font-bold',
+    )
     this.emit()
   }
 
@@ -3084,6 +3182,7 @@ export class GameEngine {
       playerX: this.playerGroup.position.x,
       playerZ: this.playerGroup.position.z,
       playerYaw: this.playerGroup.rotation.y,
+      discoveredWaystones: this.discoveredWaystones,
       selectedZoneId,
       hoveredZoneId,
       layers,
@@ -4476,9 +4575,9 @@ export class GameEngine {
         }
       }
 
-      // Zone 5 Extraction risk: drop ONLY unextracted Zone 5 bag items (equipped gear & NFTs 100% safe!)
+      // Zone 8 Extraction risk: drop ONLY unextracted bag items (equipped gear & NFTs 100% safe!)
       let droppedZ5 = 0
-      if (curZone.id === 5) {
+      if (curZone.id === 8) {
         const before = this.state.gridItems.length
         this.state.gridItems = this.state.gridItems.filter((it) => !it.unextractedZone5)
         droppedZ5 = before - this.state.gridItems.length
@@ -4486,8 +4585,8 @@ export class GameEngine {
 
       this.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
       this.pushFeed(
-        curZone.id === 5
-          ? `💀 พ่ายแพ้ใน Zone 5! เสียไอเทมที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
+        curZone.id === 8
+          ? `💀 พ่ายแพ้ใน Obsidian Frontier! เสียไอเทมที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
           : `💀 พ่ายแพ้! เสีย ${xpLost} XP (-5%), Durability -10% และบัฟอาหาร (อุปกรณ์สวมใส่ไม่หาย)`,
         'text-rose-300 font-bold',
       )
@@ -4877,7 +4976,13 @@ export class GameEngine {
         const sprinting = !!this.keys['shift'] || this.virtualSprint
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
         const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
-        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost
+        const onRoadSprint =
+          !dashing &&
+          this.combatIdleTimer >= 3.0 &&
+          getRoadDistance(this.playerGroup.position.x, this.playerGroup.position.z) < 3.5
+            ? 1.25
+            : 1.0
+        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
         if (!dashing) {
@@ -4964,13 +5069,32 @@ export class GameEngine {
           this.emit()
         }
       }
+      // Auto-discover Waystones within 6u
+      for (const ws of WAYSTONES) {
+        if (this.discoveredWaystones.has(ws.id)) continue
+        const wd = Math.hypot(
+          this.playerGroup.position.x - ws.x,
+          this.playerGroup.position.z - ws.z,
+        )
+        if (wd <= 6.0) {
+          this.discoveredWaystones.add(ws.id)
+          this.audio.play('levelup')
+          this.spawnParticles(ws.x, getTerrainHeight(ws.x, ws.z) + 2.2, ws.z, 0x38bdf8, 18)
+          this.pushFeed(`🧭 ค้นพบ Waystone: ${ws.th}! ปลดล็อก Fast Travel ในแผนที่ [Q]`, 'text-sky-300 font-bold')
+          this.emit()
+        }
+      }
+
       const zoneAtmo: Record<number, { color: number; density: number }> = {
-        0: { color: 0x8bc6e8, density: 0.0042 },
-        1: { color: 0x7fbda8, density: 0.0052 },
-        2: { color: 0x688fa1, density: 0.0076 },
-        3: { color: 0x93a4b8, density: 0.0056 },
-        4: { color: 0x4a2924, density: 0.0085 },
-        5: { color: 0x1c1629, density: 0.0112 },
+        0: { color: 0x8bc6e8, density: 0.0040 }, // Sunhaven sunlit sky
+        1: { color: 0x7fbda8, density: 0.0050 }, // Emerald Deepwood
+        2: { color: 0x8ad4ee, density: 0.0044 }, // Sunlit Coast sea breeze
+        3: { color: 0x5c8f96, density: 0.0074 }, // Whispering Jungle Ruins
+        4: { color: 0xd9a878, density: 0.0056 }, // Sunscarred Badlands ochre haze
+        5: { color: 0x8ea2b8, density: 0.0058 }, // Ironcrag Highlands
+        6: { color: 0xcce2f2, density: 0.0066 }, // Frostpeak Tundra
+        7: { color: 0x4a2924, density: 0.0082 }, // Ashen Caldera
+        8: { color: 0x1c1629, density: 0.0108 }, // Obsidian Frontier
       }
       const atmo = zoneAtmo[curZone.id] || zoneAtmo[0]
       this.targetFogColor.setHex(atmo.color)
@@ -5675,6 +5799,7 @@ export class GameEngine {
         playerX: this.playerGroup.position.x,
         playerZ: this.playerGroup.position.z,
         playerYaw: this.playerGroup.rotation.y,
+        discoveredWaystones: this.discoveredWaystones,
       })
     }
 

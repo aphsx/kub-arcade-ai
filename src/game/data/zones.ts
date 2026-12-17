@@ -1,4 +1,10 @@
+import * as THREE from 'three'
 import type { BridgeSpec, EnemyType, RoadRect, ZoneDefinition } from '@/game/types'
+import {
+  getDominantBiome,
+  SUNHAVEN_CENTER,
+  valueNoise2D,
+} from '@/game/world/BiomeField'
 
 /** Authored enemy posts — sit in biome clearings, not random scrub. */
 export interface FrontierEnemySpawn {
@@ -9,20 +15,30 @@ export interface FrontierEnemySpawn {
   homeZ: number
 }
 
-export const WORLD_HALF = 160
-export const BRIDGE_L = 14
-export const BRIDGE_W = 5.0
+export interface WaystoneSpec {
+  id: string
+  zoneId: number
+  name: string
+  th: string
+  x: number
+  z: number
+  costGold: number
+}
 
-/** Sunhaven Citadel centered at (0, 86) so lush Timberlands & Farmland Glades exist to the south. */
-export const TOWN_CENTER = { x: 0, z: 86 } as const
-export const TOWN_OFFSET_Z = 46 // Shift relative to legacy cz=40
+export const WORLD_HALF = 280
+export const BRIDGE_L = 16
+export const BRIDGE_W = 5.2
 
-/** Inside north-facing plaza — clear of fountain (0,86) and quest board (0,79.2). */
-export const HUB_SPAWN = { x: 0, z: 74 } as const
+/** Organic 7-sided hilltop Sunhaven Citadel centered at (0, 82). */
+export const TOWN_CENTER = SUNHAVEN_CENTER
+export const TOWN_OFFSET_Z = 42 // Shift relative to legacy cz=40
+
+/** Inside north-facing plaza — clear of fountain (0,82) and quest board. */
+export const HUB_SPAWN = { x: 0, z: 70 } as const
 
 /** Player Home & Storage Vault in SW Sunhaven Citadel. */
-export const HOME_POS = { x: -12.0, z: 76.8 } as const
-export const HOME_SPAWN = { x: -8.4, z: 76.8 } as const
+export const HOME_POS = { x: -11.5, z: 73.5 } as const
+export const HOME_SPAWN = { x: -7.8, z: 73.5 } as const
 export const HOME_INTERACT_RADIUS = 14
 
 export const ZONES: ZoneDefinition[] = [
@@ -32,67 +48,124 @@ export const ZONES: ZoneDefinition[] = [
     th: 'ป้อมเมือง Sunhaven',
     hint: 'Safe Zone • ฮีลเลือดอัตโนมัติ • โรงตีเหล็ก, ตลาด KUB & Rift Portal',
     color: '#fbbf24',
-    mapColor: '#c29b58',
+    mapColor: '#d4b678',
     spawn: { x: HUB_SPAWN.x, z: HUB_SPAWN.z },
     tier: 'Tier 0 (Hub)',
-    desc: 'เมืองหลวงป้อมหินใจกลางพงไพร มีโรงตีเหล็ก [C], ตลาด KUB [B], คลังบ้าน [V], Training Dummy และ Abyssal Rift Portal',
+    desc: 'เมืองหลวงป้อมหิน 7 เหลี่ยมบนเนินเขา มีโรงตีเหล็ก [C], ตลาด KUB [B], คลังบ้าน [V], Training Dummy และ Abyssal Rift Portal',
   },
   {
     id: 1,
-    name: 'Emerald Meadow & Deepwood',
-    th: 'ป่ามรกต & พงไพรตะวันออก',
-    hint: 'LV 1–10 • ป่าทึบ 3 ค่ายก็อบลิน + ป้อม Warlord + โรงสีริมน้ำ',
+    name: 'Emerald Deepwood',
+    th: 'ป่ามรกตลึก',
+    hint: 'LV 1–10 • ป่าทึบ 3 ค่ายก็อบลิน + ป้อม Goblin Warlord + โรงสีริมน้ำ',
     color: '#34d399',
-    mapColor: '#3f7d38',
-    spawn: { x: 66, z: 92 },
+    mapColor: '#409444',
+    spawn: { x: 68, z: 76 },
     tier: 'Tier 1 (LV 1-10)',
-    desc: 'ป่าใหญ่ตะวันออกและป่าตอนใต้ เต็มไปด้วยค่ายก็อบลิน ป้อม Goblin Warlord บ่อน้ำกลางป่า และการ์ดวิญญาณหายาก',
+    desc: 'ป่าใหญ่ตะวันออกเต็มไปด้วยค่ายก็อบลิน ป้อม Goblin Warlord บ่อน้ำกลางป่า และการ์ดวิญญาณหายาก',
   },
   {
     id: 2,
-    name: 'Whispering Ruins',
-    th: 'โบราณสถานกลางป่าดึกดำบรรพ์',
-    hint: 'LV 10–20 • วิหารจมน้ำ + ป่าทึบปกคลุม + บึงหมอกทางเหนือ',
-    color: '#22d3ee',
-    mapColor: '#2d6866',
-    spawn: { x: -72, z: 62 },
-    tier: 'Tier 2 (LV 10-20)',
-    desc: 'ซากวิหารเอลฟ์ที่ถูกป่าดึกดำบรรพ์กลืนกิน มีคูน้ำสะท้อนแสง เสาศิลาโบราณ แร่รูน และบึงหมอกนำไปสู่สะพานต้องสาป',
+    name: "Sunlit Coast & Smuggler's Cove",
+    th: 'ชายฝั่งตะวัน & อ่าวโจรสลัด',
+    hint: 'LV 6–15 • ชายหาดทรายขาว + อ่าวโจรสลัด + บอส Captain Dreadtide',
+    color: '#38bdf8',
+    mapColor: '#ccb87a',
+    spawn: { x: -6, z: 176 },
+    tier: 'Tier 2 (LV 6-15)',
+    desc: 'ชายฝั่งทะเลตอนใต้ที่มีอ่าวโจรสลัด น้ำทะเลสีฟ้าใส โขดหินทะเล และสมบัติซ่อนอยู่ตามชายหาด',
   },
   {
     id: 3,
-    name: 'Ironcrag Highlands',
-    th: 'ที่ราบสูงเหมืองมิธริล',
-    hint: 'LV 20–32 • หน้าผาหินสูงชัน + เหมืองมิธริล (⛓️ TRADABLE) + Obsidian Colossus',
-    color: '#38bdf8',
-    mapColor: '#546475',
-    spawn: { x: 76, z: -56 },
-    tier: 'Tier 3 (LV 20-32)',
-    desc: 'หุบเขาเหมืองแร่สูงชันทางตะวันออกเฉียงเหนือ ขุด Iron & Mythril Ore และท้าทายบอสย่อย Obsidian Colossus',
+    name: 'Whispering Jungle Ruins',
+    th: 'โบราณสถานกลางป่าดึกดำบรรพ์',
+    hint: 'LV 12–22 • วิหารจมน้ำ + ป่าทึบปกคลุม + บึงหมอกทางเหนือ',
+    color: '#2dd4bf',
+    mapColor: '#2a8072',
+    spawn: { x: -102, z: 58 },
+    tier: 'Tier 3 (LV 12-22)',
+    desc: 'ซากวิหารเอลฟ์ที่ถูกป่าดึกดำบรรพ์กลืนกิน มีคูน้ำสะท้อนแสง เสาศิลาโบราณ แร่รูน และบึงหมอกนำไปสู่สะพานต้องสาป',
   },
   {
     id: 4,
-    name: 'Ashen Caldera',
-    th: 'ปล่องภูเขาไฟบอสมังกร',
-    hint: 'LV 32–42 • ผาหินบะซอลต์ + บ่อลาวา + แท่นอัญเชิญ 3-Phase Elder Wyvern',
-    color: '#fb7185',
-    mapColor: '#4f2c29',
-    spawn: { x: -6, z: -64 },
-    tier: 'Tier 4 (World Boss)',
-    desc: 'ข้ามสะพานหินผ่านประตูมังกรที่พังทลาย สู่ปล่องภูเขาไฟลาวา อัญเชิญ Elder Wyvern (3 เฟส) ชิง Dragonheart Core',
+    name: 'Sunscarred Badlands',
+    th: 'ทะเลทรายผาแดง',
+    hint: 'LV 18–28 • เนินทรายร้อนระอุ + ซากพีระมิด + บอส Pharaoh Colossus',
+    color: '#fb923c',
+    mapColor: '#c27e4a',
+    spawn: { x: 162, z: 110 },
+    tier: 'Tier 4 (LV 18-28)',
+    desc: 'ดินแดนหุบผาหินทรายและทะเลทรายฝั่งตะวันออกเฉียงใต้ เต็มไปด้วยแมงป่องยักษ์และโกเลมโบราณ',
   },
   {
     id: 5,
+    name: 'Ironcrag Highlands',
+    th: 'ที่ราบสูงเหมืองมิธริล',
+    hint: 'LV 24–34 • หน้าผาหินสูงชัน + เหมืองมิธริล (⛓️ TRADABLE) + Obsidian Colossus',
+    color: '#60a5fa',
+    mapColor: '#607486',
+    spawn: { x: 102, z: -78 },
+    tier: 'Tier 5 (LV 24-34)',
+    desc: 'หุบเขาเหมืองแร่สูงชันทางตะวันออกเฉียงเหนือ ขุด Iron & Mythril Ore และท้าทายบอสย่อย Obsidian Colossus',
+  },
+  {
+    id: 6,
+    name: 'Frostpeak Tundra',
+    th: 'ยอดเขาหิมะเหมันต์',
+    hint: 'LV 30–40 • ธารน้ำแข็ง + พายุหิมะ + บอส Frostpeak Sovereign',
+    color: '#bae6fd',
+    mapColor: '#d0e2ee',
+    spawn: { x: 174, z: -158 },
+    tier: 'Tier 6 (LV 30-40)',
+    desc: 'เทือกเขาหิมะอันหนาวเหน็บทางตะวันออกเฉียงเหนือสุด ถิ่นของหมาป่าหิมะ เยติ และราชาลิชน้ำแข็ง',
+  },
+  {
+    id: 7,
+    name: 'Ashen Caldera',
+    th: 'ปล่องภูเขาไฟบอสมังกร',
+    hint: 'LV 36–45 • ผาหินบะซอลต์ + บ่อลาวา + แท่นอัญเชิญ 3-Phase Elder Wyvern',
+    color: '#fb7185',
+    mapColor: '#6c342e',
+    spawn: { x: -8, z: -86 },
+    tier: 'Tier 7 (World Boss)',
+    desc: 'ข้ามสะพานหินผ่านประตูมังกรที่พังทลาย สู่ปล่องภูเขาไฟลาวา อัญเชิญ Elder Wyvern (3 เฟส) ชิง Dragonheart Core',
+  },
+  {
+    id: 8,
     name: 'The Obsidian Frontier',
     th: 'ชายแดนออบซิเดียน (Extraction)',
     hint: 'LV 42+ • Extraction Zone! ป้อมปราการพัง + ป่าสนดำ + Astral Ore & 3 แท่น Extract',
     color: '#c084fc',
-    mapColor: '#28183e',
-    spawn: { x: -88, z: -48 },
-    tier: 'Tier 5 (Extraction)',
+    mapColor: '#402666',
+    spawn: { x: -124, z: -64 },
+    tier: 'Tier 8 (Extraction)',
     desc: 'เขตอันตรายสูงสุดฝั่งตะวันตกเฉียงเหนือ ขุด Astral Ore ในป้อมออบซิเดียน แล้ว Extract ที่แท่นแสงเพื่อเก็บเข้าคลังอย่างปลอดภัย',
   },
 ]
+
+export const WAYSTONES: WaystoneSpec[] = [
+  { id: 'ws_sunhaven', zoneId: 0, name: 'Sunhaven Plaza Waystone', th: 'เสาวาร์ป Sunhaven', x: 0, z: 66, costGold: 0 },
+  { id: 1, name: 'Deepwood Outpost Waystone', th: 'เสาวาร์ปป่ามรกต', x: 74, z: 74, costGold: 25 } as never,
+  { id: 'ws_coast', zoneId: 2, name: "Smuggler's Cove Waystone", th: 'เสาวาร์ปชายฝั่งตะวัน', x: -8, z: 168, costGold: 35 },
+  { id: 'ws_ruins', zoneId: 3, name: 'Sunken Temple Waystone', th: 'เสาวาร์ปโบราณสถาน', x: -102, z: 58, costGold: 45 },
+  { id: 'ws_badlands', zoneId: 4, name: 'Sunscarred Mesa Waystone', th: 'เสาวาร์ปทะเลทรายผาแดง', x: 158, z: 108, costGold: 55 },
+  { id: 'ws_ironcrag', zoneId: 5, name: 'Ironcrag Quarry Waystone', th: 'เสาวาร์ปเหมืองมิธริล', x: 102, z: -76, costGold: 65 },
+  { id: 'ws_frostpeak', zoneId: 6, name: 'Frostpeak Watch Waystone', th: 'เสาวาร์ปยอดเขาหิมะ', x: 168, z: -152, costGold: 85 },
+  { id: 'ws_caldera', zoneId: 7, name: 'Dragon Gate Waystone', th: 'เสาวาร์ปปล่องภูเขาไฟ', x: -8, z: -74, costGold: 95 },
+  { id: 'ws_obsidian', zoneId: 8, name: 'Obsidian Bastion Waystone', th: 'เสาวาร์ปชายแดนออบซิเดียน', x: -120, z: -56, costGold: 110 },
+].map((w, idx) =>
+  idx === 1
+    ? {
+        id: 'ws_deepwood',
+        zoneId: 1,
+        name: 'Deepwood Outpost Waystone',
+        th: 'เสาวาร์ปป่ามรกต',
+        x: 74,
+        z: 74,
+        costGold: 25,
+      }
+    : (w as WaystoneSpec),
+)
 
 export const SHRINES_OF_POWER: Array<{
   id: string
@@ -101,116 +174,256 @@ export const SHRINES_OF_POWER: Array<{
   kind: 'frenzy' | 'fortune' | 'aegis'
   label: string
 }> = [
-  { id: 'shrine_frenzy', x: 96, z: 76, kind: 'frenzy', label: 'Shrine of Frenzy (+22% ATK, +20% ASPD)' },
-  { id: 'shrine_fortune', x: -66, z: 32, kind: 'fortune', label: 'Shrine of Fortune (+35% Magic Find)' },
-  { id: 'shrine_aegis', x: 94, z: -86, kind: 'aegis', label: 'Shrine of Aegis (+30% DEF)' },
+  { id: 'shrine_frenzy', x: 112, z: 84, kind: 'frenzy', label: 'Shrine of Frenzy (+22% ATK, +20% ASPD)' },
+  { id: 'shrine_fortune', x: -82, z: 32, kind: 'fortune', label: 'Shrine of Fortune (+35% Magic Find)' },
+  { id: 'shrine_aegis', x: 126, z: -108, kind: 'aegis', label: 'Shrine of Aegis (+30% DEF)' },
 ]
 
 export const EXTRACTION_SHRINES: Array<{ id: string; x: number; z: number; label: string }> = [
-  { id: 'extract_bastion', x: -92, z: -64, label: 'Bastion Extraction Shrine' },
-  { id: 'extract_keep', x: -132, z: -96, label: 'Hollow Keep Extraction Shrine' },
-  { id: 'extract_ridge', x: -110, z: -134, label: 'Abyssal Ridge Extraction Shrine' },
-]
-
-export const ROADS: RoadRect[] = [
-  // Sunhaven East Gate -> Timberland Outpost -> Pondside Camp -> Warlord Fort
-  { x: 46, z: 88, w: 48, h: 5.0, rot: -0.06 },
-  { x: 86, z: 70, w: 5.0, h: 48, rot: 0.55 },
-  { x: 112, z: 72, w: 5.0, h: 54, rot: -0.35 },
-  // Sunhaven South Gate -> Southern Timberlands
-  { x: 0, z: 128, w: 5.2, h: 38, rot: 0 },
-  // Sunhaven West Gate -> Aqueduct Gate -> Sunken Temple -> Northern Marsh -> West Cursed Bridge
-  { x: -42, z: 79, w: 42, h: 5.0, rot: 0.25 },
-  { x: -78, z: 64, w: 44, h: 5.0, rot: 0.3 },
-  { x: -92, z: 22, w: 5.0, h: 70, rot: -0.1 },
-  // Sunhaven North Gate -> Central Crossroads -> Central Stone Arch Bridge -> Dragon Gate -> Wyvern Altar
-  { x: -2, z: 26, w: 5.6, h: 74, rot: 0.06 },
-  { x: -6, z: -58, w: 5.6, h: 90, rot: 0 },
-  // Central Crossroads -> Riverside Watermill -> East Wooden Bridge -> Quarry Camp -> Mine Shaft
-  { x: 36, z: 8, w: 72, h: 5.0, rot: 0.22 },
-  { x: 74, z: -42, w: 5.2, h: 54, rot: -0.06 },
-  { x: 96, z: -90, w: 5.0, h: 58, rot: -0.58 },
-  // West Cursed Bridge -> Outer Bastion -> Hollow Keep -> Abyssal Ridge
-  { x: -88, z: -36, w: 5.0, h: 44, rot: 0 },
-  { x: -104, z: -74, w: 5.0, h: 56, rot: 0.52 },
-  { x: -128, z: -116, w: 5.0, h: 44, rot: 0.45 },
+  { id: 'extract_bastion', x: -128, z: -78, label: 'Bastion Extraction Shrine' },
+  { id: 'extract_keep', x: -168, z: -124, label: 'Hollow Keep Extraction Shrine' },
+  { id: 'extract_ridge', x: -146, z: -178, label: 'Abyssal Ridge Extraction Shrine' },
 ]
 
 export const BRIDGES: BridgeSpec[] = [
-  { x: -88, z: -14, rot: 0.12, style: 'stone' }, // West Cursed Iron-Stone Bridge -> Zone 5
-  { x: -6, z: -12, rot: 0.08, style: 'stone' },  // Central Stone Arch Bridge -> Zone 4
-  { x: 72, z: -16, rot: -0.05, style: 'wood' },  // East Wooden Bridge -> Zone 3
+  { x: -118, z: -16, rot: 0.14, style: 'stone' }, // West Cursed Bridge -> Zone 8 Obsidian
+  { x: -8, z: -14, rot: 0.08, style: 'stone' },   // Central Stone Arch Bridge -> Zone 7 Caldera
+  { x: 102, z: -18, rot: -0.07, style: 'wood' },  // East Timber/Ice Bridge -> Zones 5-6
 ]
 
-/** Tight inner clearings (r = 8..16) so lush forests press organically close to landmarks. */
+/**
+ * Curved CatmullRom spline trails linking Sunhaven, all 3 Bridges, and all 9 Waystones.
+ * Zero straight grid roads.
+ */
+const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
+  // North Spine: Sunhaven -> Crossroads -> Central Bridge -> Dragon Gate -> Wyvern Caldera
+  [
+    [0, 62],
+    [4, 34],
+    [-4, 8],
+    [-8, -14],
+    [-12, -44],
+    [-8, -74],
+    [-8, -104],
+  ],
+  // South Trail: Sunhaven -> Timberlands -> Sunlit Coast & Smuggler's Cove
+  [
+    [2, 104],
+    [-6, 128],
+    [4, 152],
+    [-8, 168],
+    [-16, 186],
+  ],
+  // East Trail: Sunhaven -> Deepwood Waystone -> Warlord Fort -> Sunscarred Badlands
+  [
+    [22, 80],
+    [46, 84],
+    [74, 74],
+    [108, 90],
+    [136, 98],
+    [158, 108],
+    [186, 124],
+  ],
+  // West Trail: Sunhaven -> Aqueduct -> Whispering Ruins Waystone -> Marsh -> West Cursed Bridge
+  [
+    [-22, 78],
+    [-54, 72],
+    [-82, 64],
+    [-102, 58],
+    [-116, 26],
+    [-120, 4],
+    [-118, -16],
+  ],
+  // Riverbank Trail: Crossroads -> Watermill -> East Bridge -> Ironcrag Waystone -> Frostpeak Waystone
+  [
+    [-4, 8],
+    [32, 14],
+    [68, 4],
+    [102, -18],
+    [106, -48],
+    [102, -76],
+    [132, -106],
+    [154, -128],
+    [168, -152],
+  ],
+  // Obsidian Frontier Trail: West Bridge -> Obsidian Waystone -> Hollow Keep -> Abyssal Ridge
+  [
+    [-118, -16],
+    [-122, -38],
+    [-120, -56],
+    [-136, -86],
+    [-156, -112],
+    [-168, -134],
+    [-148, -172],
+  ],
+]
+
+export interface SampledRoadSpline {
+  points: Array<{ x: number; z: number }>
+  minX: number
+  maxX: number
+  minZ: number
+  maxZ: number
+}
+
+export const ROAD_SPLINES: SampledRoadSpline[] = RAW_ROAD_PATHS.map((ctrl) => {
+  const curve = new THREE.CatmullRomCurve3(
+    ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    false,
+    'centripetal',
+  )
+  const samples = curve.getSpacedPoints(Math.max(24, ctrl.length * 10))
+  let minX = Infinity
+  let maxX = -Infinity
+  let minZ = Infinity
+  let maxZ = -Infinity
+  const points = samples.map((p) => {
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    if (p.z < minZ) minZ = p.z
+    if (p.z > maxZ) maxZ = p.z
+    return { x: p.x, z: p.z }
+  })
+  return { points, minX, maxX, minZ, maxZ }
+})
+
+/** Legacy compatibility array (empty; all consumers use ROAD_SPLINES / getRoadDistance). */
+export const ROADS: RoadRect[] = []
+
+/**
+ * Signed edge distance to nearest curved spline road with organic edge wobble (baseWidth 3.2 ± 0.8).
+ * Returns <= 0 inside the road tread, > 0 outside.
+ */
+export function getRoadDistance(x: number, z: number): number {
+  let bestD2 = Infinity
+  for (let s = 0; s < ROAD_SPLINES.length; s++) {
+    const sp = ROAD_SPLINES[s]
+    if (x < sp.minX - 10 || x > sp.maxX + 10 || z < sp.minZ - 10 || z > sp.maxZ + 10) {
+      continue
+    }
+    const pts = sp.points
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      const abx = b.x - a.x
+      const abz = b.z - a.z
+      const len2 = abx * abx + abz * abz || 1
+      let t = ((x - a.x) * abx + (z - a.z) * abz) / len2
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+      const px = a.x + abx * t
+      const pz = a.z + abz * t
+      const dx = x - px
+      const dz = z - pz
+      const d2 = dx * dx + dz * dz
+      if (d2 < bestD2) bestD2 = d2
+    }
+  }
+  const wobble = (valueNoise2D(x * 0.14 + 5.1, z * 0.14 + 9.3) - 0.5) * 1.6
+  const halfWidth = 3.2 + wobble * 0.5
+  return Math.max(0, Math.sqrt(bestD2) - halfWidth)
+}
+
+/** Organic warped clearings: [cx, cz, baseRadius, rot, stretch] */
 export const CLEARINGS: Array<[number, number, number]> = [
   // Sunhaven gates
-  [0, 62, 5.5],
-  [0, 110, 5.5],
-  [24, 86, 5.0],
-  [-24, 86, 5.0],
-  // Emerald Meadow camps & watermill
-  [66, 92, 11],
-  [104, 46, 12],
-  [124, 98, 14],
-  [44, -2, 9],
-  // Whispering Ruins (tight inner temple, forest encroaches outside r=12)
-  [-98, 56, 13],
-  [-56, 72, 7],
-  // Ironcrag Highlands & Mines
-  [76, -68, 10],
-  [116, -112, 13],
-  [132, -62, 10],
-  // Ashen Caldera arena & Dragon Gate
-  [-6, -108, 24],
-  [-6, -48, 9],
-  // Obsidian Frontier landmarks
-  [-88, -42, 10],
-  [-118, -98, 14],
-  [-140, -132, 10],
+  [0, 56, 6.0],
+  [2, 108, 6.0],
+  [26, 82, 5.5],
+  [-26, 82, 5.5],
+  // Zone 1: Emerald Deepwood camps & watermill
+  [74, 74, 12],
+  [108, 46, 12],
+  [124, 96, 14],
+  [46, 2, 9],
+  // Zone 2: Sunlit Coast cove
+  [-8, 168, 14],
+  [-36, 184, 12],
+  // Zone 3: Whispering Jungle Ruins
+  [-102, 58, 14],
+  [-62, 70, 8],
+  // Zone 4: Sunscarred Badlands
+  [158, 108, 15],
+  [192, 134, 14],
+  // Zone 5: Ironcrag Highlands & Mines
+  [102, -76, 12],
+  [136, -112, 14],
+  [148, -64, 11],
+  // Zone 6: Frostpeak Tundra
+  [168, -152, 14],
+  [198, -186, 14],
+  // Zone 7: Ashen Caldera arena & Dragon Gate
+  [-8, -126, 26],
+  [-8, -74, 10],
+  // Zone 8: Obsidian Frontier landmarks
+  [-120, -56, 11],
+  [-156, -112, 15],
+  [-148, -172, 12],
 ]
 
+/**
+ * Polar-warped kidney/peanut clearing distance.
+ * Returns normalized ratio (< 1.0 = inside clearing).
+ */
+export function warpedClearingDist(
+  x: number,
+  z: number,
+  cx: number,
+  cz: number,
+  r: number,
+): number {
+  const dx = x - cx
+  const dz = z - cz
+  const d = Math.hypot(dx, dz)
+  if (d > r * 1.45) return d / r
+  const ang = Math.atan2(dz, dx)
+  const seed = (cx * 0.17 + cz * 0.31) % 6.28
+  const warp = 1 + 0.18 * Math.sin(ang * 2 + seed) + 0.1 * Math.cos(ang * 3 - seed * 1.3)
+  return d / (r * warp)
+}
+
 export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = [
-  // Zone 1: Timberland Outpost (66, 92)
-  { type: 'goblin', x: 63, z: 90, homeX: 66, homeZ: 92 },
-  { type: 'goblin', x: 69, z: 94, homeX: 66, homeZ: 92 },
-  { type: 'goblin', x: 66, z: 87, homeX: 66, homeZ: 92 },
-  // Zone 1: Pondside Ambush Camp (104, 46)
-  { type: 'chieftain', x: 104, z: 48, homeX: 104, homeZ: 46 },
-  { type: 'goblin', x: 100, z: 44, homeX: 104, homeZ: 46 },
-  { type: 'goblin', x: 108, z: 44, homeX: 104, homeZ: 46 },
-  // Zone 1: Deepwood Goblin Warlord Fort (124, 98)
-  { type: 'warlord', x: 124, z: 98, homeX: 124, homeZ: 98 },
-  { type: 'chieftain', x: 118, z: 96, homeX: 124, homeZ: 98 },
-  { type: 'goblin', x: 128, z: 94, homeX: 124, homeZ: 98 },
-  // Southern Timberlands (0, 136)
-  { type: 'goblin', x: -12, z: 134, homeX: -12, homeZ: 134 },
-  { type: 'goblin', x: 14, z: 136, homeX: 14, homeZ: 136 },
-  // Zone 2: Whispering Ruins & Sunken Temple (-98, 56)
-  { type: 'moss_golem', x: -84, z: 58, homeX: -86, homeZ: 56 },
-  { type: 'moss_golem', x: -98, z: 68, homeX: -98, homeZ: 56 },
-  { type: 'moss_golem', x: -108, z: 50, homeX: -98, homeZ: 56 },
-  { type: 'moss_golem', x: -88, z: 22, homeX: -88, homeZ: 22 },
-  // Zone 3: Ironcrag Highlands & Mines
-  { type: 'stone_golem', x: 76, z: -64, homeX: 76, homeZ: -68 },
-  { type: 'stone_golem', x: 110, z: -108, homeX: 116, homeZ: -112 },
-  { type: 'stone_golem', x: 122, z: -104, homeX: 116, homeZ: -112 },
-  { type: 'colossus', x: 132, z: -62, homeX: 132, homeZ: -62 },
-  // Zone 4: Ashen Caldera Approach
-  { type: 'stone_golem', x: -14, z: -68, homeX: -14, homeZ: -68 },
-  { type: 'stone_golem', x: 4, z: -72, homeX: 4, homeZ: -72 },
-  // Zone 5: The Obsidian Frontier (Extraction Zone)
-  { type: 'void_wraith', x: -88, z: -46, homeX: -88, homeZ: -42 },
-  { type: 'void_wraith', x: -116, z: -96, homeX: -118, homeZ: -98 },
-  { type: 'void_wraith', x: -124, z: -104, homeX: -118, homeZ: -98 },
-  { type: 'void_wraith', x: -138, z: -130, homeX: -140, homeZ: -132 },
+  // Zone 1: Emerald Deepwood
+  { type: 'goblin', x: 66, z: 72, homeX: 74, homeZ: 74 },
+  { type: 'goblin', x: 78, z: 80, homeX: 74, homeZ: 74 },
+  { type: 'goblin', x: 72, z: 66, homeX: 74, homeZ: 74 },
+  { type: 'chieftain', x: 108, z: 48, homeX: 108, homeZ: 46 },
+  { type: 'goblin', x: 102, z: 44, homeX: 108, homeZ: 46 },
+  { type: 'goblin', x: 112, z: 42, homeX: 108, homeZ: 46 },
+  { type: 'warlord', x: 124, z: 96, homeX: 124, homeZ: 96 },
+  { type: 'chieftain', x: 118, z: 94, homeX: 124, homeZ: 96 },
+  { type: 'goblin', x: 128, z: 92, homeX: 124, homeZ: 96 },
+  // Zone 2: Sunlit Coast & Smuggler's Cove
+  { type: 'goblin', x: -16, z: 162, homeX: -8, homeZ: 168 },
+  { type: 'goblin', x: 8, z: 166, homeX: -8, homeZ: 168 },
+  { type: 'chieftain', x: -36, z: 182, homeX: -36, homeZ: 184 },
+  // Zone 3: Whispering Jungle Ruins
+  { type: 'moss_golem', x: -90, z: 60, homeX: -102, homeZ: 58 },
+  { type: 'moss_golem', x: -104, z: 70, homeX: -102, homeZ: 58 },
+  { type: 'moss_golem', x: -114, z: 52, homeX: -102, homeZ: 58 },
+  { type: 'moss_golem', x: -116, z: 22, homeX: -116, homeZ: 22 },
+  // Zone 4: Sunscarred Badlands
+  { type: 'chieftain', x: 156, z: 104, homeX: 158, homeZ: 108 },
+  { type: 'stone_golem', x: 190, z: 132, homeX: 192, homeZ: 134 },
+  // Zone 5: Ironcrag Highlands
+  { type: 'stone_golem', x: 102, z: -72, homeX: 102, homeZ: -76 },
+  { type: 'stone_golem', x: 130, z: -108, homeX: 136, homeZ: -112 },
+  { type: 'stone_golem', x: 142, z: -106, homeX: 136, homeZ: -112 },
+  { type: 'colossus', x: 148, z: -64, homeX: 148, homeZ: -64 },
+  // Zone 6: Frostpeak Tundra
+  { type: 'stone_golem', x: 166, z: -148, homeX: 168, homeZ: -152 },
+  { type: 'colossus', x: 196, z: -184, homeX: 198, homeZ: -186 },
+  // Zone 7: Ashen Caldera Approach
+  { type: 'stone_golem', x: -16, z: -84, homeX: -16, homeZ: -84 },
+  { type: 'stone_golem', x: 4, z: -88, homeX: 4, homeZ: -88 },
+  // Zone 8: The Obsidian Frontier (Extraction Zone)
+  { type: 'void_wraith', x: -120, z: -62, homeX: -120, homeZ: -56 },
+  { type: 'void_wraith', x: -152, z: -108, homeX: -156, homeZ: -112 },
+  { type: 'void_wraith', x: -162, z: -118, homeX: -156, homeZ: -112 },
+  { type: 'void_wraith', x: -146, z: -168, homeX: -148, homeZ: -172 },
 ]
 
 export function getZoneAt(x: number, z: number): ZoneDefinition {
-  if (x >= -24 && x <= 24 && z >= 62 && z <= 110) return ZONES[0]
-  if (z <= -14 && x < -46) return ZONES[5]
-  if (z <= -12 && x >= -46 && x <= 36) return ZONES[4]
-  if (z <= -16 && x > 36) return ZONES[3]
-  if (x < -24 && z > -14) return ZONES[2]
-  return ZONES[1]
+  const id = getDominantBiome(x, z)
+  return ZONES[id] ?? ZONES[1]
 }

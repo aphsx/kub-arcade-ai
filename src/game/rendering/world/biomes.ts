@@ -10,10 +10,12 @@ import type {
   WorldObstacle,
 } from '@/game/types'
 import { getTerrainHeight } from '@/game/world/Heightmap'
+import { SUNHAVEN_SIDES, SUNHAVEN_TILT } from '@/game/world/BiomeField'
+import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SeededNoise } from './noise'
 import type { PropInstancer } from './PropInstancer'
 import { buildBridgeMesh, buildWaterGeometry, RIVER_COLS } from './river'
-import { buildTerrainSplatMesh, createLavaMaterial } from './TerrainShader'
+import { buildChunkedTerrainSplatMeshes, createLavaMaterial } from './TerrainShader'
 import { computeForestDensity } from './wilds'
 
 export const TREE_KEYS: PropAssetKey[] = [
@@ -49,6 +51,7 @@ export interface WorldBuilderContext {
   river: RiverPoint[]
   noise: SeededNoise
   instancer: PropInstancer
+  chunkManager?: ChunkManager
   worldObstacles: WorldObstacle[]
   animatedProps: AnimatedProp[]
   cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null
@@ -233,19 +236,43 @@ function buildTudorHouse(
 }
 
 export function buildTerrain(ctx: WorldBuilderContext): void {
-  const terrainMesh = buildTerrainSplatMesh(ctx.textures, ctx.noise, ctx.river, (x, z) =>
-    computeForestDensity(ctx.noise, ctx.river, x, z),
+  buildChunkedTerrainSplatMeshes(
+    ctx.scene,
+    ctx.textures,
+    ctx.noise,
+    ctx.river,
+    (x, z) => computeForestDensity(ctx.noise, ctx.river, x, z),
+    ctx.chunkManager,
   )
-  ctx.scene.add(terrainMesh)
 
+  // Organic 7-sided tilted cobble plaza for Sunhaven Citadel (zero boxy rectangle)
   const townFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(36, 34),
+    new THREE.CircleGeometry(24.5, SUNHAVEN_SIDES),
     new THREE.MeshStandardMaterial({ map: ctx.textures.cobble, roughness: 0.85 }),
   )
   townFloor.rotation.x = -Math.PI / 2
+  townFloor.rotation.z = -SUNHAVEN_TILT
   townFloor.position.set(TOWN_CENTER.x, 0.03, TOWN_CENTER.z)
   townFloor.receiveShadow = true
   ctx.scene.add(townFloor)
+
+  // Southern & Southwestern Ocean water plane along the winding coastline
+  const oceanGeo = new THREE.PlaneGeometry(640, 240, 1, 1)
+  oceanGeo.rotateX(-Math.PI / 2)
+  const oceanMat = new THREE.MeshPhongMaterial({
+    map: ctx.textures.ripple,
+    color: 0x2699d6,
+    emissive: 0x0b3d63,
+    shininess: 90,
+    specular: 0xbbeeff,
+    transparent: true,
+    opacity: 0.88,
+  })
+  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat)
+  oceanMesh.position.set(0, -0.35, 225)
+  oceanMesh.receiveShadow = true
+  ctx.scene.add(oceanMesh)
+  ctx.animatedProps.push({ mesh: oceanMesh, kind: 'water' })
 
   const riverMesh = new THREE.Mesh(
     buildWaterGeometry(ctx.river.length, RIVER_COLS.length, (i, j) => {
@@ -321,14 +348,10 @@ export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {
   })
   const { cx, cz } = DESIGN.town
 
-  // Castle Kit curtain — footprint matches old box walls (±17 / z24–56),
-  // south gate open ≈ ±5 (old segments left a ~10u gap), height ≈ 2.5.
+  // Organic 7-sided hilltop citadel perimeter tilted ~11° off cardinal axes
   const S = 1.9
-  const xmin = -17
-  const xmax = 17
-  const zmin = 24
-  const zmax = 56
-  const gateHalf = 5
+  const wallHitR = 0.55
+  const polyRadius = 23.2
 
   const placeCastle = (
     key: PropAssetKey,
@@ -378,53 +401,42 @@ export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {
     ctx.addObstacle(x, z, 2.0)
   }
 
-  ;[
-    { x: xmin, z: zmin, face: 0 },
-    { x: xmax, z: zmin, face: -Math.PI / 2 },
-    { x: xmin, z: zmax, face: Math.PI / 2 },
-    { x: xmax, z: zmax, face: Math.PI },
-  ].forEach((c, ti) => stackTower(c.x, c.z, ti, c.face))
-
-  const along = (from: number, to: number, step: number): number[] => {
-    const out: number[] = []
-    for (let v = from + step; v < to - 0.01; v += step) out.push(Math.round(v * 100) / 100)
-    return out
+  const vertices: Array<{ x: number; z: number; ang: number }> = []
+  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
+    const ang = SUNHAVEN_TILT + (i * Math.PI * 2) / SUNHAVEN_SIDES
+    const vx = cx + Math.cos(ang) * polyRadius
+    const vz = cz + Math.sin(ang) * polyRadius
+    vertices.push({ x: vx, z: vz, ang })
+    stackTower(vx, vz, i, -ang + Math.PI / 2)
+    // Rocky hilltop base outcrop hugging each tower
+    plantRock(rawCtx, vx + Math.cos(ang) * 2.4, vz + TOWN_OFFSET_Z + Math.sin(ang) * 2.4, 2.1, i, ang)
   }
 
-  const wallHitR = 0.55
-  // Clear openings match old box walls: south ~10u (±5), sides ~6u at z=40. No flank pillars.
-  const sideGateHalf = 3
-  const sideGateZ = 40
-  const halfCell = S * 0.5
-  // Skip any cell whose mesh would intrude into the clear opening
-  const inSouthGate = (x: number) => Math.abs(x) < gateHalf + halfCell
-  const inSideGate = (z: number) => Math.abs(z - sideGateZ) < sideGateHalf + halfCell
+  // 4 outgoing gateway centers in local town coords (North, South, East, West)
+  const gateCenters: Array<[number, number, number]> = [
+    [cx, cz - polyRadius * 0.9, 5.6], // North gate
+    [cx, cz + polyRadius * 0.9, 5.6], // South gate
+    [cx + polyRadius * 0.9, cz, 5.0], // East gate
+    [cx - polyRadius * 0.9, cz, 5.0], // West gate
+  ]
 
-  // South curtain — main gate
-  along(xmin, xmax, S).forEach((x) => {
-    if (inSouthGate(x)) return
-    placeCastle('cwall', x, zmin, 0)
-    ctx.addObstacle(x, zmin, wallHitR)
-  })
+  for (let i = 0; i < SUNHAVEN_SIDES; i++) {
+    const a = vertices[i]
+    const b = vertices[(i + 1) % SUNHAVEN_SIDES]
+    const edgeLen = Math.hypot(b.x - a.x, b.z - a.z)
+    const steps = Math.max(2, Math.floor(edgeLen / S))
+    const edgeRot = Math.atan2(b.x - a.x, b.z - a.z) + Math.PI / 2
 
-  // South curtain (facing +Z Timberlands) — open 4th gate!
-  along(xmin, xmax, S).forEach((x) => {
-    if (inSouthGate(x)) return
-    placeCastle('cwall', x, zmax, Math.PI)
-    ctx.addObstacle(x, zmax, wallHitR)
-  })
-
-  // West / East — plaza side exits
-  along(zmin, zmax, S).forEach((z) => {
-    if (inSideGate(z)) return
-    placeCastle('cwall', xmin, z, Math.PI / 2)
-    ctx.addObstacle(xmin, z, wallHitR)
-  })
-  along(zmin, zmax, S).forEach((z) => {
-    if (inSideGate(z)) return
-    placeCastle('cwall', xmax, z, -Math.PI / 2)
-    ctx.addObstacle(xmax, z, wallHitR)
-  })
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps
+      const wx = a.x + (b.x - a.x) * t
+      const wz = a.z + (b.z - a.z) * t
+      const inGate = gateCenters.some(([gx, gz, gr]) => Math.hypot(wx - gx, wz - gz) < gr)
+      if (inGate) continue
+      placeCastle('cwall', wx, wz, edgeRot)
+      ctx.addObstacle(wx, wz, wallHitR)
+    }
+  }
   // Center plaza fountain
   const fGroup = new THREE.Group()
   const fount = ctx.cloneAsset('fountain', DESIGN.fountainScale)

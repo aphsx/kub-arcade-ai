@@ -38,7 +38,7 @@ export const QUEST_CHAIN: QuestDefinition[] = [
     rewardXp: 120,
     rewardKub: 0,
     rewardSeal: 0,
-    zoneId: 2,
+    zoneId: 3,
     hint: 'เดินออกประตูตะวันตก (หรือกด "โบราณ") ยิงผลึกรูนสีฟ้า',
   },
   {
@@ -50,7 +50,7 @@ export const QUEST_CHAIN: QuestDefinition[] = [
     rewardXp: 160,
     rewardKub: 0,
     rewardSeal: 0,
-    zoneId: 3,
+    zoneId: 5,
     hint: 'วาร์ปไป "เหมือง" ขุดแร่ Mythril เพื่อคราฟต์หรือลงขายในตลาด KUB [B]',
   },
   {
@@ -74,7 +74,7 @@ export const QUEST_CHAIN: QuestDefinition[] = [
     rewardXp: 350,
     rewardKub: 0,
     rewardSeal: 0,
-    zoneId: 4,
+    zoneId: 7,
     hint: 'ไปที่โซน "บอส" ทางเหนือ คลิกแท่นอัญเชิญแล้วหลบวงไฟด้วย SPACE ชิงของ Mythic!',
   },
 ]

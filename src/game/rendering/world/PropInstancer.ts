@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
+import { chunkKey, worldToChunk, type ChunkManager } from '@/game/world/ChunkManager'
 
 export interface PropInstanceSpec {
   key: PropAssetKey
@@ -7,7 +8,12 @@ export interface PropInstanceSpec {
   y: number
   z: number
   rotY: number
+  rotX?: number
+  rotZ?: number
   scale: number
+  scaleX?: number
+  scaleY?: number
+  scaleZ?: number
   colorHex?: number
   sway?: boolean
   canopyFade?: boolean
@@ -56,10 +62,10 @@ const CANOPY_FADE_GLSL = /* glsl */ `
 function patchMaterialForInstancing(
   baseMat: THREE.Material,
   uniforms: InstancerUniforms,
-  opts: { sway: boolean; canopyFade: boolean },
+  opts: { sway: boolean; canopyFade: boolean; grassDistanceFade?: boolean },
 ): THREE.Material {
   const mat = baseMat.clone()
-  if (!opts.sway && !opts.canopyFade) return mat
+  if (!opts.sway && !opts.canopyFade && !opts.grassDistanceFade) return mat
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime
@@ -70,22 +76,34 @@ function patchMaterialForInstancing(
       '#include <common>',
       `#include <common>
       uniform float uTime;
+      uniform vec3 uPlayerPos;
       varying vec3 vWorldPos;`,
     )
 
-    if (opts.sway) {
+    if (opts.sway || opts.grassDistanceFade) {
+      const grassFadeCode = opts.grassDistanceFade
+        ? `
+        float gDist = distance(instOrigin.xz, uPlayerPos.xz);
+        float gScale = 1.0 - smoothstep(60.0, 85.0, gDist);
+        transformed *= gScale;`
+        : ''
+      const swayCode = opts.sway
+        ? `
+        float swayMask = clamp(position.y * 0.25, 0.0, 1.5);
+        float phase = uTime * 1.45 + instOrigin.x * 0.23 + instOrigin.z * 0.19;
+        transformed.x += sin(phase) * 0.13 * swayMask;
+        transformed.z += cos(phase * 0.85) * 0.08 * swayMask;`
+        : ''
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
-        float swayMask = clamp(position.y * 0.25, 0.0, 1.5);
         #ifdef USE_INSTANCING
           vec4 instOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         #else
           vec4 instOrigin = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         #endif
-        float phase = uTime * 1.45 + instOrigin.x * 0.23 + instOrigin.z * 0.19;
-        transformed.x += sin(phase) * 0.13 * swayMask;
-        transformed.z += cos(phase * 0.85) * 0.08 * swayMask;`,
+        ${grassFadeCode}
+        ${swayCode}`,
       )
     }
 
@@ -115,13 +133,14 @@ function patchMaterialForInstancing(
     }
   }
   mat.customProgramCacheKey = () =>
-    `vr_inst_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}`
+    `vr_inst_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
   return mat
 }
 
 /**
- * Batches repeating .glb props (trees, bushes, rocks, grass tufts) into THREE.InstancedMesh
- * with GLSL vertex wind sway and 4x4 Bayer Canopy Occlusion Fade for 60 FPS dense forests.
+ * Per-Chunk Batched PropInstancer: groups repeating .glb props (trees, bushes, rocks, flowers)
+ * and crossed-quad grass tufts into per-chunk InstancedMeshes attached to ChunkManager groups
+ * so distant chunks cost 0 GPU draw calls while active chunks run GLSL wind + canopy fade.
  */
 export class PropInstancer {
   public readonly uniforms: InstancerUniforms = {
@@ -130,15 +149,22 @@ export class PropInstancer {
     uCamPos: { value: new THREE.Vector3() },
   }
 
-  private readonly buckets = new Map<string, PropInstanceSpec[]>()
+  private readonly chunkBuckets = new Map<string, Map<string, PropInstanceSpec[]>>()
   private readonly createdMeshes: THREE.InstancedMesh[] = []
 
   public add(spec: PropInstanceSpec): void {
+    const { cx, cz } = worldToChunk(spec.x, spec.z)
+    const cKey = chunkKey(cx, cz)
+    let perChunk = this.chunkBuckets.get(cKey)
+    if (!perChunk) {
+      perChunk = new Map()
+      this.chunkBuckets.set(cKey, perChunk)
+    }
     const bucketKey = `${spec.key}|${spec.sway ? 1 : 0}|${spec.canopyFade ? 1 : 0}`
-    let list = this.buckets.get(bucketKey)
+    let list = perChunk.get(bucketKey)
     if (!list) {
       list = []
-      this.buckets.set(bucketKey, list)
+      perChunk.set(bucketKey, list)
     }
     list.push(spec)
   }
@@ -152,6 +178,7 @@ export class PropInstancer {
   public flush(
     scene: THREE.Scene,
     cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null,
+    chunkManager?: ChunkManager,
   ): number {
     const dummy = new THREE.Object3D()
     const color = new THREE.Color()
@@ -159,81 +186,119 @@ export class PropInstancer {
     const finalMat = new THREE.Matrix4()
     let totalDrawCalls = 0
 
-    for (const [bucketKey, items] of this.buckets.entries()) {
-      if (items.length === 0) continue
-      const [rawKey, swayFlag, fadeFlag] = bucketKey.split('|')
-      const key = rawKey as PropAssetKey
-      const sway = swayFlag === '1'
-      const canopyFade = fadeFlag === '1'
+    // Cache extracted template submeshes + patched materials across all chunks
+    const templateCache = new Map<
+      string,
+      Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }>
+    >()
 
+    const getTemplateSubs = (key: PropAssetKey, sway: boolean, canopyFade: boolean) => {
+      const cacheKey = `${key}|${sway ? 1 : 0}|${canopyFade ? 1 : 0}`
+      const cached = templateCache.get(cacheKey)
+      if (cached) return cached
       const template = cloneAsset(key, 1)
-      if (!template) continue
+      if (!template) {
+        templateCache.set(cacheKey, [])
+        return []
+      }
       template.updateMatrixWorld(true)
-
-      const subMeshes: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }> = []
+      const subs: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }> = []
       template.traverse((obj) => {
         const mesh = obj as THREE.Mesh
         if (!mesh.isMesh || !mesh.geometry || !mesh.material) return
         const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
-        subMeshes.push({
+        subs.push({
           geo: mesh.geometry,
           mat: patchMaterialForInstancing(mat, this.uniforms, { sway, canopyFade }),
           matrix: mesh.matrixWorld.clone(),
         })
       })
+      templateCache.set(cacheKey, subs)
+      return subs
+    }
 
-      for (const sub of subMeshes) {
-        const inst = new THREE.InstancedMesh(sub.geo, sub.mat, items.length)
-        inst.castShadow = items[0].castShadow ?? true
-        inst.receiveShadow = true
-        inst.frustumCulled = false
-
-        let hasTint = false
-        for (let i = 0; i < items.length; i++) {
-          const it = items[i]
-          dummy.position.set(it.x, it.y, it.z)
-          dummy.rotation.set(0, it.rotY, 0)
-          dummy.scale.setScalar(it.scale)
-          dummy.updateMatrix()
-          localMat.copy(sub.matrix)
-          finalMat.multiplyMatrices(dummy.matrix, localMat)
-          inst.setMatrixAt(i, finalMat)
-          if (it.colorHex !== undefined) {
-            color.setHex(it.colorHex)
-            inst.setColorAt(i, color)
-            hasTint = true
-          } else {
-            color.setHex(0xffffff)
-            inst.setColorAt(i, color)
+    for (const [cKey, perChunk] of this.chunkBuckets.entries()) {
+      const [cxStr, czStr] = cKey.split(',')
+      const cx = Number(cxStr)
+      const cz = Number(czStr)
+      let targetParent: THREE.Object3D = scene
+      if (chunkManager) {
+        const rec = chunkManager.getChunk(cx, cz)
+        if (rec) {
+          if (!rec.group) {
+            const g = new THREE.Group()
+            g.name = `chunk_${cKey}`
+            scene.add(g)
+            chunkManager.attachChunkGroup(cx, cz, g)
           }
+          if (rec.group) targetParent = rec.group
         }
-        inst.instanceMatrix.needsUpdate = true
-        if (hasTint && inst.instanceColor) inst.instanceColor.needsUpdate = true
-        scene.add(inst)
-        this.createdMeshes.push(inst)
-        totalDrawCalls += 1
+      }
+
+      for (const [bucketKey, items] of perChunk.entries()) {
+        if (items.length === 0) continue
+        const [rawKey, swayFlag, fadeFlag] = bucketKey.split('|')
+        const key = rawKey as PropAssetKey
+        const sway = swayFlag === '1'
+        const canopyFade = fadeFlag === '1'
+        const subMeshes = getTemplateSubs(key, sway, canopyFade)
+
+        for (const sub of subMeshes) {
+          const inst = new THREE.InstancedMesh(sub.geo, sub.mat, items.length)
+          inst.castShadow = items[0].castShadow ?? true
+          inst.receiveShadow = true
+          inst.frustumCulled = false
+
+          let hasTint = false
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i]
+            dummy.position.set(it.x, it.y, it.z)
+            dummy.rotation.set(it.rotX ?? 0, it.rotY, it.rotZ ?? 0)
+            dummy.scale.set(
+              it.scaleX ?? it.scale,
+              it.scaleY ?? it.scale,
+              it.scaleZ ?? it.scale,
+            )
+            dummy.updateMatrix()
+            localMat.copy(sub.matrix)
+            finalMat.multiplyMatrices(dummy.matrix, localMat)
+            inst.setMatrixAt(i, finalMat)
+            if (it.colorHex !== undefined) {
+              color.setHex(it.colorHex)
+              inst.setColorAt(i, color)
+              hasTint = true
+            } else {
+              color.setHex(0xffffff)
+              inst.setColorAt(i, color)
+            }
+          }
+          inst.instanceMatrix.needsUpdate = true
+          if (hasTint && inst.instanceColor) inst.instanceColor.needsUpdate = true
+          targetParent.add(inst)
+          this.createdMeshes.push(inst)
+          totalDrawCalls += 1
+        }
       }
     }
 
-    this.buckets.clear()
+    this.chunkBuckets.clear()
     return totalDrawCalls
   }
 
   /**
-   * Builds a single draw-call InstancedMesh of crossed-quad grass tufts with vertex wind ripple.
+   * Builds per-chunk InstancedMeshes of crossed-quad grass tufts with vertex wind ripple
+   * and smooth vertex-shader distance fade (85u -> 60u from player).
    */
   public addGrassTufts(
     scene: THREE.Scene,
     tufts: Array<{ x: number; y: number; z: number; scale: number; rotY: number; colorHex: number }>,
+    chunkManager?: ChunkManager,
   ): void {
     if (tufts.length === 0) return
 
-    // Crossed-quad soft grass tuft geometry (natural height & width, never spiky black triangles)
     const positions = new Float32Array([
-      // Quad A
       -0.24, 0, 0, 0.24, 0, 0, 0.12, 0.38, 0,
       -0.24, 0, 0, 0.12, 0.38, 0, -0.12, 0.38, 0,
-      // Quad B (90 deg rotated)
       0, 0, -0.24, 0, 0, 0.24, 0, 0.38, 0.12,
       0, 0, -0.24, 0, 0.38, 0.12, 0, 0.38, -0.12,
     ])
@@ -243,45 +308,91 @@ export class PropInstancer {
       normals[i + 1] = 1
       normals[i + 2] = 0
     }
-    const geo = new THREE.BufferGeometry()
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-    geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    const sharedGeo = new THREE.BufferGeometry()
+    sharedGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    sharedGeo.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
 
-    // Use MeshBasicMaterial so double-sided blades never turn pitch-black from back-face shading
     const baseMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       side: THREE.DoubleSide,
     })
-    const mat = patchMaterialForInstancing(baseMat, this.uniforms, { sway: true, canopyFade: false })
+    const sharedMat = patchMaterialForInstancing(baseMat, this.uniforms, {
+      sway: true,
+      canopyFade: false,
+      grassDistanceFade: true,
+    })
 
-    const inst = new THREE.InstancedMesh(geo, mat, tufts.length)
-    inst.castShadow = false
-    inst.receiveShadow = true
-    inst.frustumCulled = false
+    // Bucket tufts by chunk so only active chunks draw grass
+    const byChunk = new Map<string, typeof tufts>()
+    for (const t of tufts) {
+      const { cx, cz } = worldToChunk(t.x, t.z)
+      const cKey = chunkKey(cx, cz)
+      let arr = byChunk.get(cKey)
+      if (!arr) {
+        arr = []
+        byChunk.set(cKey, arr)
+      }
+      arr.push(t)
+    }
 
     const dummy = new THREE.Object3D()
     const col = new THREE.Color()
-    for (let i = 0; i < tufts.length; i++) {
-      const t = tufts[i]
-      dummy.position.set(t.x, t.y, t.z)
-      dummy.rotation.set(0, t.rotY, 0)
-      dummy.scale.setScalar(t.scale)
-      dummy.updateMatrix()
-      inst.setMatrixAt(i, dummy.matrix)
-      col.setHex(t.colorHex)
-      inst.setColorAt(i, col)
+
+    for (const [cKey, list] of byChunk.entries()) {
+      const [cxStr, czStr] = cKey.split(',')
+      const cx = Number(cxStr)
+      const cz = Number(czStr)
+      let targetParent: THREE.Object3D = scene
+      if (chunkManager) {
+        const rec = chunkManager.getChunk(cx, cz)
+        if (rec) {
+          if (!rec.group) {
+            const g = new THREE.Group()
+            g.name = `chunk_${cKey}`
+            scene.add(g)
+            chunkManager.attachChunkGroup(cx, cz, g)
+          }
+          if (rec.group) targetParent = rec.group
+        }
+      }
+
+      const inst = new THREE.InstancedMesh(sharedGeo, sharedMat, list.length)
+      inst.castShadow = false
+      inst.receiveShadow = true
+      inst.frustumCulled = false
+
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i]
+        dummy.position.set(t.x, t.y, t.z)
+        dummy.rotation.set(0, t.rotY, 0)
+        dummy.scale.setScalar(t.scale)
+        dummy.updateMatrix()
+        inst.setMatrixAt(i, dummy.matrix)
+        col.setHex(t.colorHex)
+        inst.setColorAt(i, col)
+      }
+      inst.instanceMatrix.needsUpdate = true
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+      targetParent.add(inst)
+      this.createdMeshes.push(inst)
     }
-    inst.instanceMatrix.needsUpdate = true
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true
-    scene.add(inst)
-    this.createdMeshes.push(inst)
   }
 
   public dispose(): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>()
+    const disposedMats = new Set<THREE.Material>()
     for (const m of this.createdMeshes) {
-      m.geometry.dispose()
-      if (Array.isArray(m.material)) m.material.forEach((mm) => mm.dispose())
-      else m.material.dispose()
+      if (!disposedGeos.has(m.geometry)) {
+        m.geometry.dispose()
+        disposedGeos.add(m.geometry)
+      }
+      const mats = Array.isArray(m.material) ? m.material : [m.material]
+      for (const mm of mats) {
+        if (!disposedMats.has(mm)) {
+          mm.dispose()
+          disposedMats.add(mm)
+        }
+      }
     }
     this.createdMeshes.length = 0
   }

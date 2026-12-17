@@ -1,55 +1,41 @@
 import * as THREE from 'three'
 import type { ProceduralTextures } from '@/game/assets/textures'
-import { CLEARINGS, ROADS, TOWN_CENTER, WORLD_HALF } from '@/game/data/zones'
+import { CLEARINGS, getRoadDistance, warpedClearingDist, WORLD_HALF } from '@/game/data/zones'
 import type { RiverPoint } from '@/game/types'
+import {
+  getOceanCoastFactor,
+  getOrganicBiomeWeights,
+  sunhavenPolyDistance,
+} from '@/game/world/BiomeField'
+import {
+  CHUNK_GRID_HALF,
+  CHUNK_SIZE,
+  chunkKey,
+  type ChunkManager,
+} from '@/game/world/ChunkManager'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import { smoothstep, type SeededNoise } from './noise'
 import { riverEdgeDistance } from './river'
 
-function roadDist(x: number, z: number): number {
-  let best = Infinity
-  for (const r of ROADS) {
-    const a = x - r.x
-    const b = r.z - z
-    const c = Math.cos(r.rot)
-    const s = Math.sin(r.rot)
-    const u = Math.abs(a * c + b * s) - r.w / 2
-    const v = Math.abs(b * c - a * s) - r.h / 2
-    best = Math.min(best, Math.hypot(Math.max(u, 0), Math.max(v, 0)))
-  }
-  return best
-}
-
 /**
- * Generates a 512x512 RGBA Splatmap DataTexture:
- * - R = Packed Dirt / Roads / Riverbanks
- * - G = Deep Mossy Forest Floor
- * - B = Highland Stone / Steep Slopes / Ruins
- * - A = Biome Corruption (Volcanic Ash in Zone 4, Dark Obsidian in Zone 5)
+ * Generates dual 512x512 RGBA Splatmap DataTextures covering all 6+ terrain weights:
+ * - SplatA: R = Dirt/Roads/Riverbanks, G = Forest Humus, B = Coastal/Badlands Sand, A = Alpine Stone/Cliffs
+ * - SplatB: R = Frostpeak Snow/Ice, G = Volcanic Ash (Zone 7), B = Obsidian Corruption (Zone 8), A = Reserved
+ * Builds 7x7 chunked terrain meshes (80x80 units, 48x48 segs each) attached to ChunkManager.
  */
-export function buildTerrainSplatMesh(
+export function buildChunkedTerrainSplatMeshes(
+  scene: THREE.Scene,
   textures: ProceduralTextures,
   noise: SeededNoise,
   river: RiverPoint[],
   forestDensityFn: (x: number, z: number) => number,
-): THREE.Mesh {
-  const W = WORLD_HALF * 2
-  const SEG = 192
-  const geo = new THREE.PlaneGeometry(W + 32, W + 32, SEG, SEG)
-  geo.rotateX(-Math.PI / 2)
-
-  const pos = geo.attributes.position as THREE.BufferAttribute
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i)
-    const z = pos.getZ(i)
-    pos.setY(i, getTerrainHeight(x, z))
-  }
-  geo.computeVertexNormals()
-
-  const S = 512
-  const data = new Uint8Array(S * S * 4)
-  const span = W + 32
+  chunkManager?: ChunkManager,
+): THREE.Mesh[] {
+  const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
+  const S = 512
+  const dataA = new Uint8Array(S * S * 4)
+  const dataB = new Uint8Array(S * S * 4)
 
   for (let py = 0; py < S; py++) {
     const wz = (py / (S - 1)) * span - halfSpan
@@ -57,16 +43,23 @@ export function buildTerrainSplatMesh(
       const wx = (px / (S - 1)) * span - halfSpan
       const idx = (py * S + px) * 4
 
-      // Dirt / roads / clearings / riverbanks
+      const bw = getOrganicBiomeWeights(wx, wz)
+      const hC = getTerrainHeight(wx, wz)
+      const hX = getTerrainHeight(wx + 2.5, wz)
+      const hZ = getTerrainHeight(wx, wz + 2.5)
+      const slope = Math.hypot(hX - hC, hZ - hC) / 2.5
+
+      // 1) Dirt / feathered spline roads / warped clearings / riverbanks
       let dirt = 0
-      const rd = roadDist(wx, wz)
-      if (rd < 4.5) {
-        dirt = Math.max(dirt, Math.exp(-rd / 1.8) * (0.82 + noise.vnoise(wx * 0.3, wz * 0.3) * 0.25))
+      const rd = getRoadDistance(wx, wz)
+      if (rd < 4.2) {
+        const edgeNoise = 0.78 + noise.vnoise(wx * 0.25, wz * 0.25) * 0.28
+        dirt = Math.max(dirt, Math.exp(-rd / 1.55) * edgeNoise)
       }
       for (const [cx, cz, r] of CLEARINGS) {
-        const d = Math.hypot(wx - cx, wz - cz)
-        if (d < r * 1.15) {
-          dirt = Math.max(dirt, 0.55 * smoothstep(r * 1.1, r * 0.35, d))
+        const normD = warpedClearingDist(wx, wz, cx, cz, r)
+        if (normD < 1.12) {
+          dirt = Math.max(dirt, 0.48 * smoothstep(1.1, 0.35, normD))
         }
       }
       const re = riverEdgeDistance(river, wx, wz)
@@ -74,48 +67,56 @@ export function buildTerrainSplatMesh(
         dirt = Math.max(dirt, 0.72 * smoothstep(4.5, 0.2, re))
       }
 
-      // Forest floor moss weight
+      // 2) Forest floor humus (Deepwood 1 + Jungle Ruins 3)
       const fd = forestDensityFn(wx, wz)
-      let forest = smoothstep(0.34, 0.65, fd) * (1 - dirt * 0.7)
+      let forest = smoothstep(0.32, 0.66, fd) * (0.65 + bw[1] * 0.35 + bw[3] * 0.45) * (1 - dirt * 0.75)
 
-      // Slope / highland stone weight (Zone 3 & steep slopes)
-      const hC = getTerrainHeight(wx, wz)
-      const hX = getTerrainHeight(wx + 2, wz)
-      const hZ = getTerrainHeight(wx, wz + 2)
-      const slope = Math.hypot(hX - hC, hZ - hC) / 2
-      let stone = smoothstep(0.28, 0.72, slope)
-      if (wx > 36 && wz < -16) {
-        stone = Math.max(stone, 0.52 * smoothstep(36, 75, wx) * smoothstep(-16, -45, wz))
-      }
+      // 3) Sand (Sunlit Coast 2 + Sunscarred Badlands 4 + Ocean coastline)
+      const oceanFactor = getOceanCoastFactor(wx, wz)
+      let sand = Math.min(1, bw[2] * 0.92 + bw[4] * 0.95 + oceanFactor * 0.9) * (1 - dirt * 0.5)
 
-      // Corruption: Zone 4 Ashen Caldera + Zone 5 Obsidian Frontier
-      let corrupt = 0
-      const cald = smoothstep(54, 24, Math.hypot(wx + 6, wz + 108))
-      corrupt = Math.max(corrupt, cald * 0.95)
-      if (wx < -42 && wz < -14) {
-        const z5 = smoothstep(-42, -74, wx) * smoothstep(-14, -36, wz)
-        corrupt = Math.max(corrupt, z5 * 0.95)
-      }
+      // 4) Alpine Stone & Steep Cliffs (Ironcrag 5 + steep slopes)
+      let stone = Math.max(smoothstep(0.32, 0.78, slope), bw[5] * 0.72)
 
-      // Keep Sunhaven interior clean
-      if (Math.abs(wx - TOWN_CENTER.x) < 22 && Math.abs(wz - TOWN_CENTER.z) < 22) {
-        dirt = 0.25
+      // 5) Snow & Ice (Frostpeak Tundra 6)
+      let snow = bw[6] * (0.95 - smoothstep(0.55, 0.95, slope) * 0.45)
+
+      // 6) Volcanic Ash (Ashen Caldera 7) & Obsidian Corruption (Zone 8)
+      let ash = bw[7] * 0.95
+      let obsidian = bw[8] * 0.95
+
+      // Keep 7-sided Sunhaven interior clean cobble/dirt
+      if (sunhavenPolyDistance(wx, wz) < -1.0) {
+        dirt = 0.28
         forest = 0
-        stone = 0.2
-        corrupt = 0
+        sand = 0
+        stone = 0.22
+        snow = 0
+        ash = 0
+        obsidian = 0
       }
 
-      data[idx] = Math.min(255, Math.round(dirt * 255))
-      data[idx + 1] = Math.min(255, Math.round(forest * 255))
-      data[idx + 2] = Math.min(255, Math.round(stone * 255))
-      data[idx + 3] = Math.min(255, Math.round(corrupt * 255))
+      dataA[idx] = Math.min(255, Math.round(dirt * 255))
+      dataA[idx + 1] = Math.min(255, Math.round(forest * 255))
+      dataA[idx + 2] = Math.min(255, Math.round(sand * 255))
+      dataA[idx + 3] = Math.min(255, Math.round(stone * 255))
+
+      dataB[idx] = Math.min(255, Math.round(snow * 255))
+      dataB[idx + 1] = Math.min(255, Math.round(ash * 255))
+      dataB[idx + 2] = Math.min(255, Math.round(obsidian * 255))
+      dataB[idx + 3] = Math.min(255, Math.round(oceanFactor * 255))
     }
   }
 
-  const splatTex = new THREE.DataTexture(data, S, S, THREE.RGBAFormat)
-  splatTex.magFilter = THREE.LinearFilter
-  splatTex.minFilter = THREE.LinearFilter
-  splatTex.needsUpdate = true
+  const splatTexA = new THREE.DataTexture(dataA, S, S, THREE.RGBAFormat)
+  splatTexA.magFilter = THREE.LinearFilter
+  splatTexA.minFilter = THREE.LinearFilter
+  splatTexA.needsUpdate = true
+
+  const splatTexB = new THREE.DataTexture(dataB, S, S, THREE.RGBAFormat)
+  splatTexB.magFilter = THREE.LinearFilter
+  splatTexB.minFilter = THREE.LinearFilter
+  splatTexB.needsUpdate = true
 
   const mat = new THREE.MeshStandardMaterial({
     map: textures.grass,
@@ -124,7 +125,8 @@ export function buildTerrainSplatMesh(
   })
 
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSplat = { value: splatTex }
+    shader.uniforms.uSplatA = { value: splatTexA }
+    shader.uniforms.uSplatB = { value: splatTexB }
     shader.uniforms.uDirt = { value: textures.dirt }
     shader.uniforms.uStone = { value: textures.stone }
     shader.uniforms.uSpan = { value: span }
@@ -143,7 +145,8 @@ export function buildTerrainSplatMesh(
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <common>',
       `#include <common>
-      uniform sampler2D uSplat;
+      uniform sampler2D uSplatA;
+      uniform sampler2D uSplatB;
       uniform sampler2D uDirt;
       uniform sampler2D uStone;
       uniform float uSpan;
@@ -154,35 +157,83 @@ export function buildTerrainSplatMesh(
       '#include <map_fragment>',
       `#ifdef USE_MAP
         vec2 tileUv = vTerrainWorld.xz * 0.16;
-        vec2 splatUv = (vTerrainWorld.xz + uSpan * 0.5) / uSpan;
-        vec4 sp = texture2D(uSplat, clamp(splatUv, 0.0, 1.0));
+        vec2 splatUv = clamp((vTerrainWorld.xz + uSpan * 0.5) / uSpan, 0.0, 1.0);
+        vec4 spA = texture2D(uSplatA, splatUv);
+        vec4 spB = texture2D(uSplatB, splatUv);
 
         vec3 cGrass = texture2D(map, tileUv).rgb;
         vec3 cDirt = texture2D(uDirt, tileUv * 1.15).rgb;
-        vec3 cStone = texture2D(uStone, tileUv * 0.85).rgb * vec3(0.72, 0.76, 0.82);
-        vec3 cMoss = cGrass * vec3(0.54, 0.68, 0.42);
-        // Zone 5 (west) gets violet-obsidian tint; Zone 4 (center) gets volcanic ash
-        float isZ5 = smoothstep(-38.0, -68.0, vTerrainWorld.x);
-        vec3 cAsh = mix(vec3(0.18, 0.12, 0.11), vec3(0.14, 0.11, 0.21), isZ5) * (0.75 + 0.5 * cStone.r);
+        vec3 cStoneTex = texture2D(uStone, tileUv * 0.85).rgb;
+        vec3 cStone = cStoneTex * vec3(0.72, 0.77, 0.84);
+        vec3 cMoss = cGrass * vec3(0.50, 0.67, 0.44);
+        // Warm golden coastal sand vs terracotta badlands sand
+        float badlandsGrad = smoothstep(55.0, 155.0, vTerrainWorld.x);
+        vec3 cSand = mix(vec3(0.86, 0.78, 0.56), vec3(0.78, 0.47, 0.28), badlandsGrad) * (0.78 + 0.42 * cDirt.r);
+        vec3 cSnow = vec3(0.88, 0.94, 0.99) * (0.88 + 0.22 * cStoneTex.r);
+        vec3 cAsh = vec3(0.20, 0.13, 0.12) * (0.75 + 0.5 * cStoneTex.r);
+        vec3 cObsidian = vec3(0.15, 0.11, 0.24) * (0.75 + 0.5 * cStoneTex.r);
 
-        vec3 blended = mix(cGrass, cMoss, sp.g * 0.88);
-        blended = mix(blended, cDirt, sp.r * 0.92);
-        blended = mix(blended, cStone, sp.b * 0.88);
-        blended = mix(blended, cAsh, sp.a * 0.94);
+        vec3 blended = mix(cGrass, cMoss, spA.g * 0.86);
+        blended = mix(blended, cSand, spA.b * 0.92);
+        blended = mix(blended, cDirt, spA.r * 0.90);
+        blended = mix(blended, cStone, spA.a * 0.88);
+        blended = mix(blended, cSnow, spB.r * 0.94);
+        blended = mix(blended, cAsh, spB.g * 0.94);
+        blended = mix(blended, cObsidian, spB.b * 0.94);
 
         diffuseColor *= vec4(blended, 1.0);
       #endif`,
     )
   }
-  mat.customProgramCacheKey = () => 'vr_splat_terrain_v1'
+  mat.customProgramCacheKey = () => 'vr_splat_terrain_6w_v2'
 
-  const mesh = new THREE.Mesh(geo, mat)
-  mesh.receiveShadow = true
-  return mesh
+  const meshes: THREE.Mesh[] = []
+  const SEG = 48
+
+  for (let cz = -CHUNK_GRID_HALF; cz <= CHUNK_GRID_HALF; cz++) {
+    for (let cx = -CHUNK_GRID_HALF; cx <= CHUNK_GRID_HALF; cx++) {
+      const centerX = cx * CHUNK_SIZE
+      const centerZ = cz * CHUNK_SIZE
+      const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, SEG, SEG)
+      geo.rotateX(-Math.PI / 2)
+
+      const pos = geo.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < pos.count; i++) {
+        const wx = pos.getX(i) + centerX
+        const wz = pos.getZ(i) + centerZ
+        pos.setY(i, getTerrainHeight(wx, wz))
+      }
+      geo.computeVertexNormals()
+
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.position.set(centerX, 0, centerZ)
+      mesh.receiveShadow = true
+      meshes.push(mesh)
+
+      if (chunkManager) {
+        const rec = chunkManager.getChunk(cx, cz)
+        if (rec) {
+          if (!rec.group) {
+            const g = new THREE.Group()
+            g.name = `chunk_${chunkKey(cx, cz)}`
+            scene.add(g)
+            chunkManager.attachChunkGroup(cx, cz, g)
+          }
+          rec.group?.add(mesh)
+        } else {
+          scene.add(mesh)
+        }
+      } else {
+        scene.add(mesh)
+      }
+    }
+  }
+
+  return meshes
 }
 
 /**
- * Animated GLSL molten lava shader for Zone 4 Ashen Caldera fissures & pools.
+ * Animated GLSL molten lava shader for Zone 7 Ashen Caldera fissures & pools.
  */
 export function createLavaMaterial(uTime: { value: number }): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({

@@ -1,6 +1,14 @@
 import * as THREE from 'three'
-import { BRIDGE_W, BRIDGES, TOWN_CENTER, WORLD_HALF } from '@/game/data/zones'
+import { BRIDGE_L, BRIDGE_W, BRIDGES } from '@/game/data/zones'
 import type { RiverPoint } from '@/game/types'
+import {
+  fbm2D,
+  getOceanCoastFactor,
+  getOrganicBiomeWeights,
+  maxPlayableRadius,
+  ridgedFbm2D,
+  sunhavenPolyDistance,
+} from '@/game/world/BiomeField'
 
 let activeRiver: RiverPoint[] = []
 
@@ -22,11 +30,11 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 }
 
 function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
-  if (activeRiver.length === 0 || z < -46 || z > 22) {
-    return { dist: 99, hw: 3.5 }
+  if (activeRiver.length === 0 || z < -54 || z > 24) {
+    return { dist: 99, hw: 3.8 }
   }
   let bestD2 = Infinity
-  let bestHw = 3.5
+  let bestHw = 3.8
   for (let i = 0; i < activeRiver.length; i += 2) {
     const p = activeRiver[i]
     const dx = x - p.x
@@ -41,83 +49,89 @@ function exactRiverDistance(x: number, z: number): { dist: number; hw: number } 
 }
 
 /**
- * Authored deterministic heightmap for the 320x320 Verdant Realms frontier.
- * - Sunhaven Citadel (x in [-28, 28], z in [58, 114]): flat y = 0.
- * - Riverbed: carved to y = -1.65 along the EXACT river spline (flows continuously under all bridges!).
- * - Bridge approaches: banks smoothly taper to y = 0.05 right at bridge ends.
+ * Sculpted deterministic heightmap for the organic 560x560 Verdant Realms frontier.
+ * - Sunhaven 7-sided hilltop plateau: flat y = 0.
+ * - 4-octave rolling FBM + Ridged Multifractal Noise in Ironcrag/Frostpeak/Caldera.
+ * - Polar-warped natural continent boundary: South/SW slopes into Ocean Coastline;
+ *   North/East/NW rises into impassable Mountain/Glacier/Basalt ridges (+14..+26).
+ * - Wide gentle valley (±18u) carved along the Great River spline.
  */
 export function getTerrainHeight(x: number, z: number): number {
-  // 1. Sunhaven Citadel flat plateau
-  const townDx = Math.max(0, Math.abs(x - TOWN_CENTER.x) - 26)
-  const townDz = Math.max(0, Math.abs(z - TOWN_CENTER.z) - 26)
-  const townDist = Math.hypot(townDx, townDz)
-  const townMask = smoothstep(0, 14, townDist)
+  // 1. Sunhaven 7-sided hilltop plateau (flat y = 0 inside citadel)
+  const sunDist = sunhavenPolyDistance(x, z)
+  const townMask = smoothstep(0, 14, sunDist)
   if (townMask <= 0.001) return 0
 
-  // Base gentle rolling hills
-  const hills =
-    (Math.sin(x * 0.032) * Math.cos(z * 0.032) * 1.2 +
-      Math.sin(x * 0.075 + z * 0.06) * 0.38 +
-      0.9) *
-    0.65
+  const bw = getOrganicBiomeWeights(x, z)
 
-  let h = hills
+  // 2. 4-octave rolling FBM base
+  const roll = (fbm2D(x * 0.011 + 4.1, z * 0.011 + 8.7, 4) - 0.42) * 5.2
+  // Ridged multifractal for mountainous zones (Ironcrag 5, Frostpeak 6, Caldera 7, Obsidian 8)
+  const ridged = ridgedFbm2D(x * 0.014 + 21.3, z * 0.014 + 13.9, 4)
 
-  // 2. Zone 3: Ironcrag Highlands terraced elevation
-  if (x > 26 && z < -6) {
-    const z3Mask = smoothstep(26, 56, x) * smoothstep(-6, -34, z)
-    const ridge = smoothstep(45, 145, Math.hypot(x - 36, z + 16))
-    h += z3Mask * (1.8 + ridge * 6.2)
-  }
+  let h =
+    roll * (0.65 + bw[1] * 0.3 + bw[4] * 0.45) +
+    bw[5] * (1.8 + ridged * 6.4) +
+    bw[6] * (3.2 + ridged * 9.0) +
+    bw[7] * (1.2 + ridged * 5.2) +
+    bw[8] * (1.1 + ridged * 4.6) +
+    bw[4] * (0.9 + ridged * 2.6)
 
-  // 3. Zone 4: Ashen Caldera crater rim + flat boss arena (-6, -108)
-  const caldDist = Math.hypot(x + 6, z + 108)
-  if (caldDist < 58) {
-    const arenaFlat = smoothstep(24, 34, caldDist)
-    const rim = Math.exp(-Math.pow((caldDist - 40) / 11, 2)) * 8.0
-    const baseArena = 0.4
+  // 3. Zone 7: Ashen Caldera flat Wyvern arena (-8, -126) + crater rim + lava pits
+  const caldDist = Math.hypot(x + 8, z + 126)
+  if (caldDist < 62) {
+    const arenaFlat = smoothstep(24, 36, caldDist)
+    const rim = Math.exp(-Math.pow((caldDist - 42) / 11, 2)) * 8.2
+    const baseArena = 0.45
     h = baseArena * (1 - arenaFlat) + (h + rim) * arenaFlat
-    const lavaL = smoothstep(14, 5, Math.hypot(x + 34, z + 92))
-    const lavaR = smoothstep(14, 5, Math.hypot(x - 22, z + 96))
-    h -= Math.max(lavaL, lavaR) * 1.35
+    const lavaL = smoothstep(14, 5, Math.hypot(x + 36, z + 110))
+    const lavaR = smoothstep(14, 5, Math.hypot(x - 20, z + 114))
+    h -= Math.max(lavaL, lavaR) * 1.4
   }
 
-  // 4. Zone 5: The Obsidian Frontier dark ridges
-  if (x < -38 && z < -8) {
-    const z5Mask = smoothstep(-38, -68, x) * smoothstep(-8, -32, z)
-    const ridgeNoise = Math.abs(Math.sin(x * 0.055 - z * 0.045)) * 4.0
-    const keepFlat = smoothstep(12, 24, Math.hypot(x + 118, z + 98))
-    h += z5Mask * (1.0 + ridgeNoise * keepFlat)
-  }
-
-  // 5. Zone 2: Whispering Ruins flat temple + sunken northern marsh
-  const ruinDist = Math.hypot(x + 98, z - 56)
+  // 4. Zone 3: Whispering Ruins flat sunken temple (-102, 58)
+  const ruinDist = Math.hypot(x + 102, z - 58)
   if (ruinDist < 26) {
     const rf = smoothstep(14, 24, ruinDist)
-    h = h * rf + 0.1 * (1 - rf)
-  }
-  if (x < -46 && x > -136 && z > -10 && z < 28) {
-    const marsh =
-      smoothstep(-46, -68, x) * smoothstep(-136, -112, x) * smoothstep(-10, 4, z) * smoothstep(28, 16, z)
-    h = h * (1 - marsh) + -0.15 * marsh
+    h = h * rf + 0.12 * (1 - rf)
   }
 
-  // 6. World edge rim rise
-  const edge = Math.max(Math.abs(x), Math.abs(z))
-  h += smoothstep(WORLD_HALF - 22, WORLD_HALF, edge) * 5.0
+  // 5. Zone 8: Hollow Keep flat dais (-156, -112)
+  const keepDist = Math.hypot(x + 156, z + 112)
+  if (keepDist < 24) {
+    const kf = smoothstep(12, 22, keepDist)
+    h = h * kf + 0.8 * (1 - kf)
+  }
 
-  // Apply Sunhaven flattening
+  // 6. Polar-warped natural continent edge
+  const r = Math.hypot(x, z)
+  const ang = Math.atan2(z, x)
+  const maxR = maxPlayableRadius(ang)
+  const oceanFactor = getOceanCoastFactor(x, z)
+
+  if (oceanFactor > 0.001) {
+    // South & Southwest: gently slope below water (-0.35) into turquoise coast (-1.8)
+    const coastTarget = -1.75
+    h = h * (1 - oceanFactor) + coastTarget * oceanFactor
+  } else {
+    // North, East & Northwest: natural impassable mountain / glacier / basalt ridges (+14..+26)
+    const ridgeMask = smoothstep(maxR - 26, maxR + 18, r)
+    if (ridgeMask > 0.001) {
+      const crag = 14 + ridged * 12
+      h += ridgeMask * crag
+    }
+  }
+
+  // Apply Sunhaven hilltop flattening
   h *= townMask
 
-  // 7. Exact river valley & continuous riverbed (NEVER dammed at bridges!)
+  // 7. Wide gentle river valley (±18u) & continuous riverbed (NEVER dammed at bridges!)
   const { dist, hw } = exactRiverDistance(x, z)
-  if (dist < hw + 11) {
-    // Flatten riverbanks gently to ~0.08 near water so bridges connect cleanly to banks
-    const bankFlatten = smoothstep(hw + 11, hw + 2.5, dist)
-    h = h * (1 - bankFlatten) + 0.08 * bankFlatten
+  if (dist < hw + 18) {
+    const valleyFlatten = smoothstep(hw + 18, hw + 2.8, dist)
+    h = h * (1 - valleyFlatten) + 0.1 * valleyFlatten
 
-    // Carve riverbed down to -1.65 right under the water surface (-0.32)
-    const channel = smoothstep(hw + 2.4, Math.max(0.5, hw - 1.2), dist)
+    const channel = smoothstep(hw + 2.5, Math.max(0.5, hw - 1.2), dist)
     h = h * (1 - channel) + -1.65 * channel
   }
 
@@ -129,6 +143,7 @@ export function getTerrainHeight(x: number, z: number): number {
  * when crossing over the carved riverbed!
  */
 export function getWalkableHeight(x: number, z: number): number {
+  const halfL = BRIDGE_L * 0.5
   for (const b of BRIDGES) {
     const dx = x - b.x
     const dz = z - b.z
@@ -136,9 +151,9 @@ export function getWalkableHeight(x: number, z: number): number {
     const cs = Math.cos(b.rot)
     const along = dx * sn + dz * cs
     const across = dx * cs - dz * sn
-    if (Math.abs(along) < 7.2 && Math.abs(across) < BRIDGE_W / 2 + 1.2) {
-      const t = Math.max(-0.5, Math.min(0.5, along / 14))
-      return 0.24 + 0.3 * (1 - 4 * t * t)
+    if (Math.abs(along) < halfL + 0.4 && Math.abs(across) < BRIDGE_W / 2 + 1.2) {
+      const t = Math.max(-0.5, Math.min(0.5, along / BRIDGE_L))
+      return 0.24 + 0.32 * (1 - 4 * t * t)
     }
   }
   return getTerrainHeight(x, z)
@@ -155,7 +170,7 @@ export function raymarchTerrain(ray: THREE.Ray, out: THREE.Vector3): boolean {
     return true
   }
 
-  const tMax = Math.min(260, (ray.origin.y + 8) / -ray.direction.y)
+  const tMax = Math.min(280, (ray.origin.y + 12) / -ray.direction.y)
   const steps = 14
   let prevT = 0
   let hitT = tMax

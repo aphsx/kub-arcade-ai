@@ -1,25 +1,24 @@
 import * as THREE from 'three'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
-import { CLEARINGS, getZoneAt, ROADS, TOWN_CENTER, WORLD_HALF, ZONES } from '@/game/data/zones'
+import {
+  CLEARINGS,
+  getRoadDistance,
+  getZoneAt,
+  warpedClearingDist,
+  WAYSTONES,
+  WORLD_HALF,
+  ZONES,
+} from '@/game/data/zones'
 import type { ResourceNode, RiverPoint, TreasureChest } from '@/game/types'
+import {
+  getOceanCoastFactor,
+  maxPlayableRadius,
+  sunhavenPolyDistance,
+} from '@/game/world/BiomeField'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type { WorldBuilderContext } from './biomes'
 import { smoothstep, type SeededNoise } from './noise'
 import { buildWaterGeometry, riverEdgeDistance } from './river'
-
-function roadDist(x: number, z: number): number {
-  let best = Infinity
-  for (const r of ROADS) {
-    const a = x - r.x
-    const b = r.z - z
-    const c = Math.cos(r.rot)
-    const s = Math.sin(r.rot)
-    const u = Math.abs(a * c + b * s) - r.w / 2
-    const v = Math.abs(b * c - a * s) - r.h / 2
-    best = Math.min(best, Math.hypot(Math.max(u, 0), Math.max(v, 0)))
-  }
-  return best
-}
 
 interface PoolInfo {
   x: number
@@ -28,7 +27,7 @@ interface PoolInfo {
 }
 
 /**
- * Shared macro-glade + dense-canopy forest density field (~65-75% lush coverage outside roads/arenas).
+ * Shared macro-glade + dense-canopy forest density field across all 9 organic biomes.
  */
 export function computeForestDensity(
   noise: SeededNoise,
@@ -37,54 +36,74 @@ export function computeForestDensity(
   z: number,
   pools: PoolInfo[] = [],
 ): number {
-  const macro = noise.fbm(x * 0.022, z * 0.022)
-  const detail = (noise.vnoise(x * 0.14 + 31, z * 0.14 + 31) - 0.5) * 0.22
-  const edgeBoost = smoothstep(WORLD_HALF - 42, WORLD_HALF - 5, Math.max(Math.abs(x), Math.abs(z))) * 0.35
+  const macro = noise.fbm(x * 0.018, z * 0.018)
+  const detail = (noise.vnoise(x * 0.13 + 31, z * 0.13 + 31) - 0.5) * 0.24
+  const r = Math.hypot(x, z)
+  const maxR = maxPlayableRadius(Math.atan2(z, x))
+  const edgeBoost = smoothstep(maxR - 46, maxR - 8, r) * 0.28
 
   let d = macro + detail + 0.14 + edgeBoost
-  d -= 0.42 * Math.exp(-roadDist(x, z) / 3.8)
+  d -= 0.45 * Math.exp(-getRoadDistance(x, z) / 3.6)
   d += 0.2 * Math.exp(-Math.max(0, riverEdgeDistance(river, x, z)) / 6.0)
   for (const p of pools) {
     d += 0.15 * Math.exp(-Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r) / 5.0)
   }
 
   const zone = getZoneAt(x, z)
-  if (zone.id === 1) d += 0.12 // Emerald Meadow & Deepwood
-  else if (zone.id === 2) d += 0.16 // Overgrown Whispering Ruins
-  else if (zone.id === 3) d -= 0.05 // Alpine pine pockets
-  else if (zone.id === 4) d -= 0.22 // Caldera scorched perimeter
-  else if (zone.id === 5) d += 0.06 // Dense dark pine woods
+  if (zone.id === 1) d += 0.16 // Emerald Deepwood
+  else if (zone.id === 2) d -= 0.22 // Sunlit Coast (open beaches & palms/scrub)
+  else if (zone.id === 3) d += 0.18 // Overgrown Whispering Jungle Ruins
+  else if (zone.id === 4) d -= 0.34 // Sunscarred Badlands (arid)
+  else if (zone.id === 5) d -= 0.06 // Ironcrag alpine pines
+  else if (zone.id === 6) d += 0.04 // Frostpeak snow pines
+  else if (zone.id === 7) d -= 0.26 // Ashen Caldera scorched rim
+  else if (zone.id === 8) d += 0.08 // Obsidian dark pine woods
 
   return d
 }
 
 const ZONE_TREE_PALETTES: Record<number, { primary: PropAssetKey[]; accent: PropAssetKey[]; tint: number[] }> = {
   0: {
-    primary: ['tree_oak', 'tree_detailed', 'tree_fat', 'tree_small'],
-    accent: ['tree_oak_fall', 'tree_detailed_fall'],
+    primary: ['tree_oak', 'tree_detailed', 'tree_fat'],
+    accent: ['tree_oak_fall', 'tree_detailed_fall', 'tree_small'],
     tint: [0xeaf7dc, 0xd8f0c8, 0xf5e8c4],
   },
   1: {
-    primary: ['tree_oak', 'tree_detailed', 'tree_fat', 'tree_small', 'tree_simple'],
-    accent: ['tree_oak_fall', 'tree_detailed_fall'],
+    primary: ['tree_oak', 'tree_detailed', 'tree_fat', 'tree_simple'],
+    accent: ['tree_oak_fall', 'tree_detailed_fall', 'tree_small'],
     tint: [0xe6f7d6, 0xd2edbf, 0xf7e3b5, 0xc7e6b2],
   },
   2: {
-    primary: ['tree_tall', 'tree_pine_round', 'tree_plateau', 'tree_oak'],
+    primary: ['tree_plateau', 'tree_tall', 'tree_simple'],
     accent: ['tree_small'],
-    tint: [0xa6dbc8, 0x8bc9b8, 0xb8e0ce],
+    tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
   },
   3: {
+    primary: ['tree_tall', 'tree_pine_round', 'tree_plateau', 'tree_oak'],
+    accent: ['tree_small', 'tree_simple'],
+    tint: [0x9ed9c4, 0x85c7b4, 0xb2e0ca],
+  },
+  4: {
+    primary: ['tree_plateau', 'tree_simple'],
+    accent: ['tree_small'],
+    tint: [0xd9b382, 0xc79d6b, 0xbfa078],
+  },
+  5: {
     primary: ['tree_pine', 'tree_tall', 'tree_pine_round'],
     accent: ['tree_small'],
     tint: [0xb4d6d9, 0x9fc4cc, 0xc9dfe0],
   },
-  4: {
+  6: {
+    primary: ['tree_pine', 'tree_tall', 'tree_pine_round'],
+    accent: ['tree_small'],
+    tint: [0xd8effa, 0xc5e4f5, 0xe8f6ff],
+  },
+  7: {
     primary: ['tree_tall', 'tree_simple', 'tree_oak'],
     accent: ['tree_small'],
     tint: [0xb89382, 0xa68374, 0xc7a08e],
   },
-  5: {
+  8: {
     primary: ['tree_pine', 'tree_tall', 'tree_plateau'],
     accent: ['tree_small'],
     tint: [0x9c8ec4, 0x8b7eb5, 0xae9fd6],
@@ -94,18 +113,33 @@ const ZONE_TREE_PALETTES: Record<number, { primary: PropAssetKey[]; accent: Prop
 const ZONE_GRASS_COLORS: Record<number, number[]> = {
   0: [0x5ea844, 0x6cb84e, 0x4e943a],
   1: [0x57a63e, 0x6bbd4b, 0x468e34, 0x7bc252],
-  2: [0x3d8a73, 0x4ca186, 0x327562],
-  3: [0x6b8268, 0x7c9178, 0x5d735c],
-  4: [0x73574c, 0x61483f],
-  5: [0x59447a, 0x6c5394, 0x4a3869],
+  2: [0x8eb854, 0xa4c462, 0x78a648],
+  3: [0x3d8a73, 0x4ca186, 0x327562],
+  4: [0xb39459, 0x9e7d47],
+  5: [0x6b8268, 0x7c9178, 0x5d735c],
+  6: [0xadc9d6, 0xc2dce8, 0x9ab8c7],
+  7: [0x73574c, 0x61483f],
+  8: [0x59447a, 0x6c5394, 0x4a3869],
+}
+
+const hslScratch = new THREE.Color()
+
+function jitterColorHex(baseHex: number, noise: SeededNoise): number {
+  hslScratch.setHex(baseHex)
+  hslScratch.offsetHSL(
+    noise.srange(-0.025, 0.025),
+    noise.srange(-0.06, 0.06),
+    noise.srange(-0.05, 0.05),
+  )
+  return hslScratch.getHex()
 }
 
 /**
- * 4-Layer Lush Forest & Undergrowth Generator powered by PropInstancer (60 FPS).
- * Layer 1: Clustered Overstory Canopy (GLSL wind + Bayer Canopy Occlusion Fade)
- * Layer 2: Mid-Story Shrubs & Road/River Verges
- * Layer 3: Forest Floor Clutter (Moss Rocks, Glowing Mushrooms — zero collision)
- * Layer 4: 14,000+ Instanced Crossed-Quad Grass Tufts
+ * Mother-Child Organic Forest & Undergrowth Generator across the 560x560 world.
+ * - Per-chunk InstancedMeshes via PropInstancer + ChunkManager (60 FPS).
+ * - Heavily jittered Mother Trees + 1-2 saplings + 2-4 root-hugging bushes + 1-2 rocks/logs.
+ * - Sea-stack rocks along Southern Ocean Coastline & crags along Northern Mountain Ridges.
+ * - Per-chunk crossed-quad grass tufts with smooth 85u -> 60u vertex-shader distance fade.
  */
 export function growWilds(
   ctx: WorldBuilderContext,
@@ -113,43 +147,45 @@ export function growWilds(
   resourceNodes: ResourceNode[],
   treasureChests: TreasureChest[],
 ): THREE.CanvasTexture | null {
-  const { noise, river, instancer } = ctx
+  const { noise, river, instancer, chunkManager } = ctx
   const pools: PoolInfo[] = []
 
-  const inHardLandmark = (x: number, z: number, pad: number): boolean =>
-    Math.abs(x) > WORLD_HALF - 4 ||
-    Math.abs(z) > WORLD_HALF - 4 ||
-    (x > TOWN_CENTER.x - 26 - pad &&
-      x < TOWN_CENTER.x + 26 + pad &&
-      z > TOWN_CENTER.z - 26 - pad &&
-      z < TOWN_CENTER.z + 26 + pad) ||
-    riverEdgeDistance(river, x, z) < 1.8 + pad ||
-    Math.hypot(x + 6, z + 108) < 25 + pad || // Wyvern Arena
-    Math.hypot(x + 98, z - 56) < 12 + pad || // Sunken Temple inner dais
-    Math.hypot(x - 116, z + 112) < 13 + pad // Mine Shaft apron
+  const inHardLandmark = (x: number, z: number, pad: number): boolean => {
+    const r = Math.hypot(x, z)
+    if (r > maxPlayableRadius(Math.atan2(z, x)) - 3) return true
+    if (sunhavenPolyDistance(x, z) < 3.5 + pad) return true
+    if (riverEdgeDistance(river, x, z) < 2.0 + pad) return true
+    if (Math.hypot(x + 8, z + 126) < 27 + pad) return true // Wyvern Arena
+    if (Math.hypot(x + 102, z - 58) < 13 + pad) return true // Sunken Temple
+    if (Math.hypot(x - 136, z + 112) < 14 + pad) return true // Ironcrag Mine Shaft
+    return false
+  }
 
   const isClear = (x: number, z: number, pad: number): boolean =>
     !(
       inHardLandmark(x, z, pad) ||
-      roadDist(x, z) < 1.8 + pad ||
-      CLEARINGS.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + pad) ||
+      getRoadDistance(x, z) < 1.8 + pad ||
+      CLEARINGS.some(([cx, cz, r]) => warpedClearingDist(x, z, cx, cz, r + pad) < 1.0) ||
+      WAYSTONES.some((ws) => Math.hypot(x - ws.x, z - ws.z) < 6.0 + pad) ||
       ZONES.some((zn) => Math.hypot(x - zn.spawn.x, z - zn.spawn.z) < 5.5 + pad) ||
       resourceNodes.some((n) => Math.hypot(x - n.x, z - n.z) < 2.6 + pad) ||
       treasureChests.some((c) => Math.hypot(x - c.x, z - c.z) < 2.6 + pad)
     )
 
-  // 1) Organic Forest Water Pools (Zones 1 & 2)
+  // 1) Organic Forest Water Pools (Deepwood & Jungle Ruins)
   const RINGS = [0, 0.25, 0.45, 0.6, 0.72, 0.82, 0.9, 0.96, 1]
-  for (let gx = -WORLD_HALF + 16; gx < WORLD_HALF - 16; gx += 18) {
-    for (let gz = 14; gz < WORLD_HALF - 16; gz += 18) {
-      const x = gx + noise.srand() * 14
-      const z = gz + noise.srand() * 14
-      const r = noise.srange(3.0, 5.2)
-      if (noise.fbm(x * 0.04 + 300, z * 0.04 + 300) < 0.56 || noise.srand() < 0.45) continue
-      if (pools.some((p) => Math.hypot(x - p.x, z - p.z) < 28) || !isClear(x, z, r + 3)) continue
+  for (let gx = -210; gx < 210; gx += 24) {
+    for (let gz = 14; gz < 165; gz += 24) {
+      const x = gx + noise.srand() * 18
+      const z = gz + noise.srand() * 18
+      const zId = getZoneAt(x, z).id
+      if (zId !== 1 && zId !== 3) continue
+      const r = noise.srange(3.2, 5.4)
+      if (noise.fbm(x * 0.04 + 300, z * 0.04 + 300) < 0.58 || noise.srand() < 0.5) continue
+      if (pools.some((p) => Math.hypot(x - p.x, z - p.z) < 34) || !isClear(x, z, r + 3)) continue
 
       const y = getTerrainHeight(x, z)
-      if (y > 2.4) continue
+      if (y < 0.1 || y > 2.5) continue
 
       const sx = noise.srange(0.78, 1.32)
       const ax = r * sx
@@ -175,112 +211,236 @@ export function growWilds(
     }
   }
 
-  // 2) Layer 1 & Layer 2: Clustered Multi-Tier Canopy + Shrubs (Instanced!)
-  const CELL = 4.2
+  // 2) Coastal Sea-Stack Rocks along Southern Ocean Coastline
+  for (let i = 0; i < 48; i++) {
+    const ang = noise.srange(0.38, 2.74)
+    const maxR = maxPlayableRadius(ang)
+    const r = maxR - noise.srange(-14, 24)
+    const sx = Math.cos(ang) * r
+    const sz = Math.sin(ang) * r
+    const sy = getTerrainHeight(sx, sz)
+    if (sy > -0.15) continue
+    const rockKeys: PropAssetKey[] = ['rock_tall', 'rock_tall2', 'rock_tall3']
+    instancer.add({
+      key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+      x: sx,
+      y: sy - 0.3,
+      z: sz,
+      rotY: noise.srand() * Math.PI * 2,
+      rotX: noise.srange(-0.12, 0.12),
+      rotZ: noise.srange(-0.12, 0.12),
+      scale: noise.srange(2.6, 5.2),
+      colorHex: 0x6f7f87,
+      sway: false,
+      canopyFade: false,
+      castShadow: true,
+    })
+  }
+
+  // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts
+  const CELL = 6.2
   const grassTufts: Array<{ x: number; y: number; z: number; scale: number; rotY: number; colorHex: number }> = []
   const rockKeys: PropAssetKey[] = ['rock_a', 'rock_b', 'rock_c']
+  const flowerKeys: PropAssetKey[] = ['flower_purple', 'flower_yellow']
 
-  const placeInstancedTree = (tx: number, tz: number, zoneId: number, scaleMult: number, isCompanion = false) => {
+  const placeInstancedTree = (
+    tx: number,
+    tz: number,
+    zoneId: number,
+    scaleMult: number,
+    isSapling = false,
+  ) => {
+    const ty = getTerrainHeight(tx, tz)
+    if (ty < 0.05 || ty > 15.5) return
     const pal = ZONE_TREE_PALETTES[zoneId] || ZONE_TREE_PALETTES[1]
     const useAccent =
-      isCompanion ||
-      (zoneId <= 1 && noise.fbm(tx * 0.03 + 500, tz * 0.03 + 500) > 0.61 && noise.srand() < 0.65)
+      isSapling ||
+      (zoneId <= 1 && noise.fbm(tx * 0.028 + 500, tz * 0.028 + 500) > 0.61 && noise.srand() < 0.65)
     const keys = useAccent ? pal.accent : pal.primary
     const key = keys[Math.floor(noise.srand() * keys.length)]
-    const tint = pal.tint[Math.floor(noise.srand() * pal.tint.length)]
-    const finalScale = (isCompanion ? 3.8 : 5.4) * scaleMult * noise.srange(0.82, 1.2)
-    const ty = getTerrainHeight(tx, tz) - 0.35
+    const baseTint = pal.tint[Math.floor(noise.srand() * pal.tint.length)]
+    const baseScale = (isSapling ? 3.2 : 5.5) * scaleMult * noise.srange(0.84, 1.2)
 
     instancer.add({
       key,
       x: tx,
-      y: ty,
+      y: ty - 0.35,
       z: tz,
       rotY: noise.srand() * Math.PI * 2,
-      scale: finalScale,
-      colorHex: tint,
+      rotX: noise.srange(-0.07, 0.07),
+      rotZ: noise.srange(-0.07, 0.07),
+      scale: baseScale,
+      scaleX: baseScale * noise.srange(0.9, 1.1),
+      scaleY: baseScale * noise.srange(0.9, 1.12),
+      scaleZ: baseScale * noise.srange(0.9, 1.1),
+      colorHex: jitterColorHex(baseTint, noise),
       sway: true,
       canopyFade: true,
-      castShadow: true,
+      castShadow: !isSapling,
     })
-    ctx.addObstacle(tx, tz, isCompanion ? 0.55 : 0.85)
+    ctx.addObstacle(tx, tz, isSapling ? 0.52 : 0.88)
   }
 
-  for (let gx = -WORLD_HALF + 4; gx < WORLD_HALF - 4; gx += CELL) {
-    for (let gz = -WORLD_HALF + 4; gz < WORLD_HALF - 4; gz += CELL) {
-      const x = gx + (noise.srand() - 0.5) * CELL * 0.85
-      const z = gz + (noise.srand() - 0.5) * CELL * 0.85
+  for (let gx = -WORLD_HALF + 8; gx < WORLD_HALF - 8; gx += CELL) {
+    for (let gz = -WORLD_HALF + 8; gz < WORLD_HALF - 8; gz += CELL) {
+      // Heavy jitter (±0.48 * CELL) eliminates any grid row pattern
+      const x = gx + noise.srange(-0.48, 0.48) * CELL
+      const z = gz + noise.srange(-0.48, 0.48) * CELL
+      const distR = Math.hypot(x, z)
+      const maxR = maxPlayableRadius(Math.atan2(z, x))
+      if (distR > maxR + 6) continue
+
+      const y = getTerrainHeight(x, z)
+      if (y < -0.15) continue
+
       const zone = getZoneAt(x, z)
       const d = computeForestDensity(noise, river, x, z, pools)
-      const treeProb = smoothstep(0.36, 0.62, d)
+      const treeProb = smoothstep(0.34, 0.64, d)
       const roll = noise.srand()
 
-      // Layer 1: Overstory Canopy + Companion Grove Tree
-      if (treeProb > 0.22 && roll < treeProb * 0.72 && isClear(x, z, 0.4)) {
-        placeInstancedTree(x, z, zone.id, 0.85 + 0.35 * treeProb, false)
-        // Clustered grove companion tree 2.4..3.8u away
-        if (noise.srand() < 0.52) {
-          const ang = noise.srand() * Math.PI * 2
-          const dist = noise.srange(2.4, 3.8)
-          const cx = x + Math.cos(ang) * dist
-          const cz = z + Math.sin(ang) * dist
-          if (isClear(cx, cz, 0.2)) {
-            placeInstancedTree(cx, cz, zone.id, 0.85, true)
-          }
-        }
-      } else if (
-        // Layer 2: Mid-Story Shrubs & Road/River Verges
-        ((treeProb > 0.08 && treeProb < 0.75 && noise.srand() < 0.48) ||
-          (roadDist(x, z) > 2.4 && roadDist(x, z) < 4.6 && noise.srand() < 0.38)) &&
-        isClear(x, z, -0.5)
-      ) {
-        const by = getTerrainHeight(x, z) - 0.15
-        const bushTint =
-          zone.id === 5 ? 0x9b8bc2 : zone.id === 4 ? 0xb08b7a : zone.id === 2 ? 0x8cc9b3 : 0xeaf7d8
-        instancer.add({
-          key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
-          x,
-          y: by,
-          z,
-          rotY: noise.srand() * Math.PI * 2,
-          scale: noise.srange(1.2, 2.2),
-          colorHex: bushTint,
-          sway: true,
-          canopyFade: false,
-          castShadow: false,
-        })
-      } else if (noise.srand() < 0.1 && isClear(x, z, 0.1)) {
-        // Layer 3: Half-buried forest floor rocks (non-blocking clutter)
-        const ry = getTerrainHeight(x, z) - 0.25
+      // Perimeter mountain/glacier crags along North/East/NW outer boundary
+      if (distR > maxR - 14 && getOceanCoastFactor(x, z) < 0.1 && noise.srand() < 0.48) {
         instancer.add({
           key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
           x,
-          y: ry,
+          y: y - 0.6,
           z,
           rotY: noise.srand() * Math.PI * 2,
-          scale: noise.srange(0.65, 1.35),
-          colorHex: zone.id === 5 ? 0x8a7ea6 : zone.id === 4 ? 0x8f7a73 : 0x9aa89e,
+          rotX: noise.srange(-0.18, 0.18),
+          rotZ: noise.srange(-0.18, 0.18),
+          scale: noise.srange(3.2, 5.8),
+          colorHex: zone.id === 6 ? 0xc2d8e8 : zone.id === 8 ? 0x5c4f75 : 0x737d87,
           sway: false,
           canopyFade: false,
           castShadow: false,
         })
+        continue
       }
 
-      // Layer 4: Instanced Grass Tufts (~14,000 tufts across 320x320, absent on roads & town)
+      // Layer 1: Mother Tree + Companion Saplings + Root-Hugging Bushes + Floor Rocks/Logs
+      if (treeProb > 0.2 && roll < treeProb * 0.62 && isClear(x, z, 0.5)) {
+        placeInstancedTree(x, z, zone.id, 0.88 + 0.34 * treeProb, false)
+
+        // 1-2 Companion Saplings around Mother Tree
+        const sapCount = noise.srand() < 0.42 ? 2 : 1
+        for (let s = 0; s < sapCount; s++) {
+          const ang = noise.srand() * Math.PI * 2
+          const dist = noise.srange(2.6, 4.4)
+          const cx = x + Math.cos(ang) * dist
+          const cz = z + Math.sin(ang) * dist
+          if (isClear(cx, cz, 0.25)) {
+            placeInstancedTree(cx, cz, zone.id, 0.82, true)
+          }
+        }
+
+        // 2-3 Root-Hugging Bushes
+        const bushCount = 2 + (noise.srand() < 0.45 ? 1 : 0)
+        const bushTint =
+          zone.id === 8
+            ? 0x9b8bc2
+            : zone.id === 7
+              ? 0xb08b7a
+              : zone.id === 6
+                ? 0xd2e8f5
+                : zone.id === 4
+                  ? 0xc4a26c
+                  : zone.id === 3
+                    ? 0x8cc9b3
+                    : 0xeaf7d8
+        for (let b = 0; b < bushCount; b++) {
+          const ang = noise.srand() * Math.PI * 2
+          const dist = noise.srange(1.2, 3.0)
+          const bx = x + Math.cos(ang) * dist
+          const bz = z + Math.sin(ang) * dist
+          const by = getTerrainHeight(bx, bz)
+          if (by < 0.05) continue
+          instancer.add({
+            key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
+            x: bx,
+            y: by - 0.14,
+            z: bz,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.1, 2.0),
+            colorHex: jitterColorHex(bushTint, noise),
+            sway: true,
+            canopyFade: false,
+            castShadow: false,
+          })
+        }
+
+        // 1 Half-buried Rock or Fallen Log Stack near base
+        if (noise.srand() < 0.58) {
+          const ang = noise.srand() * Math.PI * 2
+          const dist = noise.srange(1.5, 3.2)
+          const rx = x + Math.cos(ang) * dist
+          const rz = z + Math.sin(ang) * dist
+          const ry = getTerrainHeight(rx, rz)
+          if (ry >= 0.05) {
+            const isLog = zone.id <= 3 && noise.srand() < 0.35
+            instancer.add({
+              key: isLog ? 'log_stack' : rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+              x: rx,
+              y: ry - (isLog ? 0.05 : 0.25),
+              z: rz,
+              rotY: noise.srand() * Math.PI * 2,
+              scale: isLog ? noise.srange(0.9, 1.3) : noise.srange(0.7, 1.35),
+              colorHex: isLog ? undefined : zone.id === 8 ? 0x8a7ea6 : 0x9aa89e,
+              sway: false,
+              canopyFade: false,
+              castShadow: false,
+            })
+          }
+        }
+      } else if (
+        // Standalone clearing-edge / road-verge shrubs & wildflowers
+        ((treeProb > 0.08 && treeProb < 0.72 && noise.srand() < 0.34) ||
+          (getRoadDistance(x, z) > 0.6 && getRoadDistance(x, z) < 3.4 && noise.srand() < 0.36)) &&
+        isClear(x, z, -0.6)
+      ) {
+        if (zone.id <= 3 && noise.srand() < 0.32) {
+          instancer.add({
+            key: flowerKeys[Math.floor(noise.srand() * flowerKeys.length)],
+            x,
+            y: y - 0.05,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.1, 1.7),
+            sway: true,
+            canopyFade: false,
+            castShadow: false,
+          })
+        } else {
+          instancer.add({
+            key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
+            x,
+            y: y - 0.14,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.15, 2.05),
+            colorHex: zone.id === 8 ? 0x9b8bc2 : zone.id === 6 ? 0xd2e8f5 : 0xeaf7d8,
+            sway: true,
+            canopyFade: false,
+            castShadow: false,
+          })
+        }
+      }
+
+      // Layer 4: Per-Chunk Crossed-Quad Grass Tufts (fades smoothly 85u -> 60u in vertex shader)
       if (
         zone.id !== 0 &&
-        roadDist(x, z) > 2.6 &&
+        zone.id !== 4 &&
+        getRoadDistance(x, z) > 1.2 &&
         riverEdgeDistance(river, x, z) > 1.8 &&
-        grassTufts.length < 15000
+        y > 0.08 &&
+        grassTufts.length < 22000
       ) {
         const gColors = ZONE_GRASS_COLORS[zone.id] || ZONE_GRASS_COLORS[1]
-        const tuftsHere = zone.id === 4 ? 1 : 2 + (treeProb > 0.2 ? 1 : 0)
+        const tuftsHere = zone.id === 7 || zone.id === 2 ? 1 : 2 + (treeProb > 0.2 ? 1 : 0)
         for (let k = 0; k < tuftsHere; k++) {
-          const tx = x + (noise.srand() - 0.5) * CELL
-          const tz = z + (noise.srand() - 0.5) * CELL
-          if (Math.abs(tx) > WORLD_HALF - 4 || Math.abs(tz) > WORLD_HALF - 4) continue
+          const tx = x + noise.srange(-0.5, 0.5) * CELL
+          const tz = z + noise.srange(-0.5, 0.5) * CELL
           const ty = getTerrainHeight(tx, tz)
-          if (ty < -0.25) continue
+          if (ty < 0.05) continue
           grassTufts.push({
             x: tx,
             y: ty - 0.04,
@@ -294,6 +454,6 @@ export function growWilds(
     }
   }
 
-  instancer.addGrassTufts(ctx.scene, grassTufts)
+  instancer.addGrassTufts(ctx.scene, grassTufts, chunkManager)
   return null
 }
