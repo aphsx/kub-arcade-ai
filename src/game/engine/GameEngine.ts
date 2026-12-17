@@ -74,9 +74,12 @@ import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
 import { RecallChannelVfx } from '@/game/rendering/recallVfx'
 import {
   buildEmeraldMeadow,
+  buildFrostpeakTundra,
   buildIroncragMines,
   buildObsidianFrontier,
   buildSunhavenCitadel,
+  buildSunlitCoast,
+  buildSunscarredBadlands,
   buildTerrainBase,
   buildTerrainProps,
   buildWhisperingRuins,
@@ -711,8 +714,11 @@ export class GameEngine {
     buildTerrainProps(builderCtx)
     buildSunhavenCitadel(builderCtx)
     buildEmeraldMeadow(builderCtx)
+    buildSunlitCoast(builderCtx)
     buildWhisperingRuins(builderCtx)
+    buildSunscarredBadlands(builderCtx)
     buildIroncragMines(builderCtx)
+    buildFrostpeakTundra(builderCtx)
     buildWyvernSanctum(builderCtx)
     buildObsidianFrontier(builderCtx)
     this.spawnUpgradedWorldPois()

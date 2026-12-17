@@ -512,22 +512,22 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
     ctx.scene.add(flag)
   }
 
-  // 3) Riverside Watermill Vignette (76, 8): Tudor mill house + mounted waterwheel on river side
-  const millHouse = buildTudorHouse(ctx, 76, 8, -0.35, true, 2.8)
-  const millY = getTerrainHeight(76, 8)
+  // 3) Riverside Watermill Vignette (88, -14): Tudor mill house + mounted waterwheel right on the Great River bank
+  const millHouse = buildTudorHouse(ctx, 88, -14, -0.25, true, 2.8)
+  const millY = getTerrainHeight(88, -14)
   millHouse.position.y = millY
   const wm = ctx.cloneAsset('watermill', 2.4)
   if (wm) {
-    wm.position.set(76.2, millY + 1.35, 5.2)
-    wm.rotation.y = -0.35
+    wm.position.set(88.2, millY + 1.35, -17.2)
+    wm.rotation.y = -0.25
     ctx.scene.add(wm)
   }
   const millCart = ctx.cloneAsset('cart', 1.9)
   if (millCart) {
-    millCart.position.set(71.5, getTerrainHeight(71.5, 11.5), 11.5)
+    millCart.position.set(83.5, getTerrainHeight(83.5, -10.5), -10.5)
     millCart.rotation.y = 0.8
     ctx.scene.add(millCart)
-    ctx.addObstacle(71.5, 11.5, 1.3)
+    ctx.addObstacle(83.5, -10.5, 1.3)
   }
 
   // 4) Road verge dressing from East Gate into Deepwood
@@ -1418,25 +1418,25 @@ function buildMicroRuin(
 }
 
 export function buildIroncragMines(ctx: WorldBuilderContext): void {
-  // 1) Grand NE Mountain Cliff Rim (tall rock_tall silhouettes framing Zone 3)
+  // 1) Grand NE Mountain Cliff Rim framing scaled Ironcrag Highlands (BIOME_SEEDS[5] = 185, -148)
   const rim: Array<[number, number, number]> = [
-    [52, -148, 7.2],
-    [76, -150, 8.0],
-    [104, -148, 8.6],
-    [130, -142, 8.2],
-    [146, -124, 7.8],
-    [150, -96, 7.4],
-    [150, -68, 7.0],
-    [146, -42, 6.4],
-    [136, -24, 5.6],
+    [112, -218, 7.6],
+    [146, -224, 8.2],
+    [186, -222, 8.8],
+    [224, -214, 8.4],
+    [258, -196, 8.0],
+    [274, -162, 7.6],
+    [276, -124, 7.2],
+    [262, -92, 6.6],
+    [238, -74, 5.8],
   ]
   rim.forEach(([x, z, s], i) => {
     plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.45, 0x73808f)
   })
 
-  // 2) Upper Quarry Staging Camp (102, -76)
-  const qx = 102
-  const qz = -76
+  // 2) Upper Quarry Staging Camp (162, -108)
+  const qx = 162
+  const qz = -108
   const qy = getTerrainHeight(qx, qz)
   const tent = ctx.cloneAsset('tent_sm', 2.7)
   if (tent) {
@@ -1459,9 +1459,9 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     ctx.addObstacle(qx + 4.2, qz + 2, 1.4)
   }
 
-  // 3) Main Mine Shaft Complex (136, -112)
-  const sx = 136
-  const sz = -112
+  // 3) Main Mine Shaft Complex (218, -162)
+  const sx = 218
+  const sz = -162
   const sy = getTerrainHeight(sx, sz)
   const shaft = new THREE.Group()
   const darkOpening = new THREE.Mesh(
@@ -1696,14 +1696,13 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   const cy = getTerrainHeight(cx, cz)
 
   // ------------------------------------------------------------------
-  // 1) ONE shared animated GLSL Magma Plane at y=-0.55 beneath the whole
-  //    Caldera. Carved basins (terrain < -0.55) reveal it; surrounding rock
-  //    clips the shoreline into 100% organic volcanic shapes. Zero discs!
+  // 1) ONE shared animated GLSL Magma Plane at y=-0.55 centered directly
+  //    beneath CALDERA_CENTER so all 3 carved lava basins + fissure glow!
   // ------------------------------------------------------------------
   const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
-  const magma = new THREE.Mesh(new THREE.PlaneGeometry(132, 96, 1, 1), lavaMat)
+  const magma = new THREE.Mesh(new THREE.PlaneGeometry(148, 112, 1, 1), lavaMat)
   magma.rotation.x = -Math.PI / 2
-  magma.position.set(-4, CALDERA_LAVA_Y, -121)
+  magma.position.set(cx + 2, CALDERA_LAVA_Y, cz + 4)
   magma.renderOrder = 1
   ctx.scene.add(magma)
 
@@ -1818,7 +1817,8 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   })
   const vertebraGeo = new THREE.IcosahedronGeometry(0.34, 0)
   const vertebraSpots: Array<{ x: number; y: number; z: number; s: number }> = []
-  const ribZ = [-88, -99, -110, -119]
+  // Anchored relative to CALDERA_CENTER so ribcage arches frame the southern Caldera approach
+  const ribZ = [cz + 42, cz + 31, cz + 20, cz + 11]
   for (const rz of ribZ) {
     const span = 17 + ctx.noise.srange(-1.5, 1.5)
     const archH = 8.5 + ctx.noise.srange(-1, 1.6)
@@ -1861,10 +1861,10 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   }
 
   // ------------------------------------------------------------------
-  // 4) Shattered Dragon Gate framing the southern approach (-8, -74)
+  // 4) Shattered Dragon Gate framing the southern approach relative to CALDERA_CENTER
   // ------------------------------------------------------------------
-  const gx = -8
-  const gz = -74
+  const gx = cx
+  const gz = cz + 56
   const gy = getTerrainHeight(gx, gz)
   const gate = ctx.cloneAsset('cgate', 3.0)
   if (gate) {
@@ -1872,13 +1872,13 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     gate.position.set(gx, gy - 0.05, gz)
     ctx.scene.add(gate)
   }
-  // Broken wall halves + tattered banners flanking the gate
+  // Broken wall halves + tattered banners flanking the gate (relative to gx, gz)
   const gateRuins: Array<[PropAssetKey, number, number, number, number]> = [
-    ['cwall_half', -13.5, -71.5, 0.5, 2.5],
-    ['cwall_half', -2.5, -76.5, -0.4, 2.3],
-    ['cwall_half', 12.5, -72.5, -0.6, 2.4],
-    ['cflag_banner', -6.4, -70.6, 0.3, 2.6],
-    ['cflag_banner', 6.6, -77.4, -0.3, 2.2],
+    ['cwall_half', gx - 5.5, gz + 2.5, 0.5, 2.5],
+    ['cwall_half', gx + 5.5, gz - 2.5, -0.4, 2.3],
+    ['cwall_half', gx + 12.5, gz + 1.5, -0.6, 2.4],
+    ['cflag_banner', gx - 6.4, gz + 3.4, 0.3, 2.6],
+    ['cflag_banner', gx + 6.6, gz - 3.4, -0.3, 2.2],
   ]
   for (const [key, px, pz, rot, s] of gateRuins) {
     const m = ctx.cloneAsset(key, s)
@@ -2193,25 +2193,25 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
   placeRuinedPiece('cflag_banner', kx - 8, kz + 8, 0.3, 2.4, 0)
   placeRuinedPiece('cflag_banner', kx + 8, kz + 8, -0.3, 2.4, 0)
 
-  // 3) Outer NW Cliff Wall framing the Abyssal Ridge
+  // 3) Outer NW Cliff Wall framing the Abyssal Ridge (scaled for 960x960)
   const nwCliffs: Array<[number, number, number]> = [
-    [-256, -110, 6.8],
-    [-260, -164, 7.6],
-    [-260, -216, 8.2],
-    [-234, -254, 8.4],
-    [-186, -258, 7.8],
-    [-130, -254, 7.2],
+    [-342, -138, 7.4],
+    [-354, -208, 8.2],
+    [-336, -276, 8.6],
+    [-286, -328, 8.8],
+    [-216, -346, 8.0],
+    [-144, -334, 7.4],
   ]
   nwCliffs.forEach(([x, z, s], i) => {
     plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x7d7099)
   })
 
-  // 4) Glowing violet void-spore mushrooms across Zone 8
+  // 4) Glowing violet void-spore mushrooms across full Zone 8
   const sporeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc })
-  for (let i = 0; i < 32; i++) {
-    const sx = -106 - ((i * 31) % 168)
-    const sz = -48 - ((i * 47) % 210)
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), sporeMat)
+  for (let i = 0; i < 64; i++) {
+    const sx = -112 - ((i * 37) % 248)
+    const sz = -52 - ((i * 53) % 276)
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 6, 5), sporeMat)
     cap.position.set(sx, getTerrainHeight(sx, sz) + 0.25, sz)
     if (ctx.addChunkObject) ctx.addChunkObject(cap, sx, sz)
     else ctx.scene.add(cap)
@@ -2222,5 +2222,225 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     title: 'The Hollow Keep (Zone 8)',
     pos: new THREE.Vector3(kx, getTerrainHeight(kx, kz) + 5.2, kz),
     softRadius: 22,
+  })
+}
+
+/**
+ * Zone 2: Sunlit Coast & Smuggler's Cove (Southern beaches, pirate cove, wooden dock & Captain Dreadtide's stronghold)
+ */
+export function buildSunlitCoast(ctx: WorldBuilderContext): void {
+  const cx = -10
+  const cz = 336
+  const cy = getTerrainHeight(cx, cz)
+
+  // 1) Smuggler's Cove Pirate Camp (tents, campfire, supply carts, lanterns, wooden palisade)
+  buildGoblinCamp(ctx, cx - 22, cz - 26, { rot: 0.4, largeTent: true, phase: 0.8 })
+  buildGoblinCamp(ctx, cx + 28, cz - 14, { rot: -0.9, largeTent: false, phase: 2.1 })
+
+  // 2) Captain Dreadtide's Coastal Dock & Watchtower overlooking the southern ocean
+  const dockGroup = new THREE.Group()
+  const plankMat = new THREE.MeshStandardMaterial({ color: 0x8b6239, roughness: 0.85, flatShading: true })
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.45, 16), plankMat)
+  deck.position.set(0, 0.6, 4)
+  deck.castShadow = true
+  deck.receiveShadow = true
+  dockGroup.add(deck)
+  for (const px of [-3.2, 3.2]) {
+    for (const pz of [-3, 1.5, 6, 10.5]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 2.8, 6), ctx.trunkMat)
+      post.position.set(px, -0.3, pz)
+      dockGroup.add(post)
+    }
+  }
+  dockGroup.position.set(cx, Math.max(0.15, cy), cz + 12)
+  ctx.scene.add(dockGroup)
+
+  const flag = ctx.cloneAsset('cflag_banner', 2.6)
+  if (flag) {
+    flag.position.set(cx - 4.5, getTerrainHeight(cx - 4.5, cz + 6), cz + 6)
+    ctx.scene.add(flag)
+  }
+  for (const [bx, bz] of [
+    [cx - 4.2, cz + 8.5],
+    [cx + 4.2, cz + 8.5],
+  ]) {
+    ctx.scene.add(buildFlamingBrazier(ctx, bx, getTerrainHeight(bx, bz), bz, 0.9))
+  }
+
+  // 3) Coastal limestone arches & beach boulders framing the bay
+  const coastRocks: Array<[number, number, number]> = [
+    [-76, 326, 6.2],
+    [-44, 344, 5.4],
+    [42, 342, 5.8],
+    [82, 318, 6.4],
+    [-98, 290, 5.2],
+    [96, 286, 5.5],
+  ]
+  coastRocks.forEach(([x, z, s], i) => {
+    plantRock(ctx, x, z, s, 2 + (i % 3), i * 0.7, 0xb8ad96)
+  })
+
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: "Smuggler's Cove (Zone 2)",
+    pos: new THREE.Vector3(cx, Math.max(0.5, cy) + 4.8, cz + 8),
+    softRadius: 24,
+  })
+}
+
+/**
+ * Zone 4: Sunscarred Badlands (Stepped Sandstone Pyramid, Desert Obelisks & Pharaoh's Colossus Arena)
+ */
+export function buildSunscarredBadlands(ctx: WorldBuilderContext): void {
+  const cx = 302
+  const cz = 192
+  const cy = getTerrainHeight(cx, cz)
+
+  // 1) Stepped Sandstone Ziggurat / Pharaoh's Pyramid Dais
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0xc9965b, roughness: 0.84, flatShading: true })
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.35 })
+  const pyr = new THREE.Group()
+  const levels: Array<[number, number, number]> = [
+    [13.5, 1.4, 0.7],
+    [10.2, 1.4, 2.1],
+    [7.0, 1.4, 3.5],
+    [3.8, 1.2, 4.8],
+  ]
+  for (const [w, h, y] of levels) {
+    const tier = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), sandMat)
+    tier.position.y = y
+    tier.castShadow = true
+    tier.receiveShadow = true
+    pyr.add(tier)
+  }
+  const capstone = new THREE.Mesh(new THREE.ConeGeometry(2.6, 2.8, 4), trimMat)
+  capstone.rotation.y = Math.PI / 4
+  capstone.position.y = 6.8
+  pyr.add(capstone)
+  pyr.position.set(cx + 18, getTerrainHeight(cx + 18, cz - 14) - 0.3, cz - 14)
+  ctx.scene.add(pyr)
+  ctx.addObstacle(cx + 18, cz - 14, 7.2)
+
+  // 2) Ring of 6 Sandstone Obelisks & Twin Braziers framing Pharaoh's Arena
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.3
+    const ox = cx + Math.cos(ang) * 14
+    const oz = cz + Math.sin(ang) * 14
+    const oy = getTerrainHeight(ox, oz)
+    const pil = ctx.cloneAsset('pillar', 3.0)
+    if (pil) {
+      pil.position.set(ox, oy - 0.15, oz)
+      ctx.scene.add(pil)
+      ctx.addObstacle(ox, oz, 1.1)
+    }
+    if (i % 2 === 0) {
+      ctx.scene.add(buildFlamingBrazier(ctx, ox + Math.cos(ang) * -2.2, oy, oz + Math.sin(ang) * -2.2, 0.95))
+    }
+  }
+
+  // 3) Badlands Explorer Outpost & Red-Rock Mesas
+  buildGoblinCamp(ctx, cx - 44, cz + 26, { rot: 1.1, largeTent: false, phase: 1.4 })
+  const mesas: Array<[number, number, number]> = [
+    [252, 236, 7.2],
+    [288, 258, 7.8],
+    [348, 224, 8.4],
+    [356, 162, 8.0],
+    [324, 128, 7.0],
+    [254, 146, 6.4],
+  ]
+  mesas.forEach(([x, z, s], i) => {
+    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.55, 0xb87444)
+  })
+
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: "Pharaoh's Ruins (Zone 4)",
+    pos: new THREE.Vector3(cx, cy + 5.2, cz),
+    softRadius: 24,
+  })
+}
+
+/**
+ * Zone 6: Frostpeak Tundra (Frozen Bastion, Glowing Glacier Monoliths & Frostpeak Sovereign Arena)
+ */
+export function buildFrostpeakTundra(ctx: WorldBuilderContext): void {
+  const cx = 316
+  const cz = -302
+  const cy = getTerrainHeight(cx, cz)
+
+  const tintFrost = (obj: THREE.Object3D) => {
+    obj.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh || !mesh.material) return
+      const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as THREE.MeshStandardMaterial
+      if (mat.color) mat.color.setHex(0xbcd8eb)
+      mat.roughness = 0.55
+      if (mat.emissive) {
+        mat.emissive.setHex(0x0284c7)
+        mat.emissiveIntensity = 0.16
+      }
+      mesh.material = mat
+    })
+  }
+
+  // 1) Frozen Ruined Bastion framing Frostpeak Sovereign's Lair
+  const pieces: Array<[PropAssetKey, number, number, number, number, number]> = [
+    ['cgate', cx - 14, cz + 18, 0.55, 2.7, 0],
+    ['ctower_mid_win', cx - 12, cz - 12, 0.4, 2.6, 2.2],
+    ['ctower_mid_win', cx + 14, cz - 10, -0.4, 2.6, 2.2],
+    ['cwall_half', cx + 2, cz - 16, 0.1, 2.5, 1.5],
+    ['cflag_banner', cx - 8, cz + 12, 0.3, 2.4, 0],
+    ['cflag_banner', cx + 8, cz + 12, -0.3, 2.4, 0],
+  ]
+  for (const [key, x, z, rot, sc, obR] of pieces) {
+    const m = ctx.cloneAsset(key, sc)
+    if (!m) continue
+    tintFrost(m)
+    m.position.set(x, getTerrainHeight(x, z) - 0.15, z)
+    m.rotation.y = rot
+    ctx.scene.add(m)
+    if (obR > 0) ctx.addObstacle(x, z, obR)
+  }
+
+  // 2) Glowing Cyan Glacier Monoliths ringing the Frostpeak Throne
+  const iceMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 0.75,
+    roughness: 0.18,
+    metalness: 0.25,
+    flatShading: true,
+  })
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2
+    const mx = cx + Math.cos(ang) * 13.5
+    const mz = cz + Math.sin(ang) * 13.5
+    const my = getTerrainHeight(mx, mz)
+    const spire = new THREE.Mesh(new THREE.OctahedronGeometry(1.15, 0), iceMat)
+    spire.scale.set(0.75, 2.6, 0.75)
+    spire.position.set(mx, my + 2.1, mz)
+    ctx.scene.add(spire)
+    ctx.addObstacle(mx, mz, 1.0)
+  }
+
+  // 3) Frostpeak Expedition Camp & Glacier Crags
+  buildGoblinCamp(ctx, cx - 44, cz + 42, { rot: -0.5, largeTent: false, phase: 2.6 })
+  const crags: Array<[number, number, number]> = [
+    [262, -338, 7.6],
+    [308, -352, 8.4],
+    [358, -334, 8.2],
+    [372, -276, 7.8],
+    [354, -226, 7.0],
+    [266, -244, 6.8],
+  ]
+  crags.forEach(([x, z, s], i) => {
+    plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.65, 0xc8e0f0)
+  })
+
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'Frostpeak Citadel (Zone 6)',
+    pos: new THREE.Vector3(cx, cy + 5.4, cz),
+    softRadius: 24,
   })
 }

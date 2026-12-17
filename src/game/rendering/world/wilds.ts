@@ -162,9 +162,12 @@ export function growWilds(
     if (r > maxPlayableRadius(Math.atan2(z, x)) - 3) return true
     if (sunhavenPolyDistance(x, z) < 3.5 + pad) return true
     if (riverEdgeDistance(river, x, z) < 2.0 + pad) return true
-    if (Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z) < 33 + pad) return true // Wyvern Arena core
-    if (Math.hypot(x + 102, z - 58) < 13 + pad) return true // Sunken Temple
-    if (Math.hypot(x - 136, z + 112) < 14 + pad) return true // Ironcrag Mine Shaft
+    if (Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z) < 34 + pad) return true // Wyvern Arena core
+    if (Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z) < 16 + pad) return true // Sunken Temple
+    if (Math.hypot(x - 218, z + 162) < 14 + pad) return true // Ironcrag Mine Shaft
+    if (Math.hypot(x - 320, z - 178) < 12 + pad) return true // Badlands Pyramid
+    if (Math.hypot(x - 316, z + 302) < 15 + pad) return true // Frostpeak Citadel
+    if (Math.hypot(x + 10, z - 348) < 12 + pad) return true // Smuggler's Cove Dock
     return false
   }
 
@@ -179,10 +182,10 @@ export function growWilds(
       treasureChests.some((c) => Math.hypot(x - c.x, z - c.z) < 2.6 + pad)
     )
 
-  // 1) Organic Forest Water Pools (Deepwood & Jungle Ruins)
+  // 1) Organic Forest Water Pools (Deepwood & Jungle Ruins across full 960x960)
   const RINGS = [0, 0.25, 0.45, 0.6, 0.72, 0.82, 0.9, 0.96, 1]
-  for (let gx = -210; gx < 210; gx += 24) {
-    for (let gz = 14; gz < 165; gz += 24) {
+  for (let gx = -360; gx < 360; gx += 28) {
+    for (let gz = 10; gz < 260; gz += 28) {
       const x = gx + noise.srand() * 18
       const z = gz + noise.srand() * 18
       const zId = getZoneAt(x, z).id
@@ -589,6 +592,103 @@ export function growWilds(
               castShadow: false,
             })
           }
+        }
+      }
+
+      // Biome-specific ground formations for open/arid/highland/tundra/volcanic/obsidian zones
+      // so NO biome across the 960x960 continent feels empty or bare.
+      if (
+        (zoneId === 2 || zoneId === 4 || zoneId === 5 || zoneId === 6 || zoneId === 7 || zoneId === 8) &&
+        y > 0.05 &&
+        getSlope(x, z, y) < 0.52 &&
+        isClear(x, z, 0.2)
+      ) {
+        const biomeClutterRoll = noise.srand()
+        if (zoneId === 4 && biomeClutterRoll < 0.26) {
+          // Sunscarred Badlands: sandstone rock spires, boulders & desert scrub
+          instancer.add({
+            key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - 0.22,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.15, 2.5),
+            colorHex: jitterColorHex(0xc4824d, noise),
+            sway: false,
+            canopyFade: false,
+            castShadow: true,
+          })
+        } else if (zoneId === 2 && biomeClutterRoll < 0.22) {
+          // Sunlit Coast: driftwood logs & limestone beach boulders
+          const isDriftwood = noise.srand() < 0.42
+          instancer.add({
+            key: isDriftwood ? 'log_stack' : rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - (isDriftwood ? 0.06 : 0.22),
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: isDriftwood ? noise.srange(0.95, 1.45) : noise.srange(1.0, 2.0),
+            colorHex: isDriftwood ? 0xa38767 : 0xc4ba9f,
+            sway: false,
+            canopyFade: false,
+            castShadow: false,
+          })
+        } else if (zoneId === 5 && biomeClutterRoll < 0.24) {
+          // Ironcrag Highlands: craggy slate boulders & mining rocks
+          instancer.add({
+            key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - 0.25,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.2, 2.4),
+            colorHex: jitterColorHex(0x7c8b9c, noise),
+            sway: false,
+            canopyFade: false,
+            castShadow: true,
+          })
+        } else if (zoneId === 6 && biomeClutterRoll < 0.24) {
+          // Frostpeak Tundra: snow-dusted glacial boulders & ice crags
+          instancer.add({
+            key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - 0.22,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.15, 2.35),
+            colorHex: jitterColorHex(0xc5dfed, noise),
+            sway: false,
+            canopyFade: false,
+            castShadow: true,
+          })
+        } else if (zoneId === 7 && arenaD >= 34 && lavaD < 0.04 && biomeClutterRoll < 0.26) {
+          // Ashen Caldera outskirts: jagged dark volcanic basalt outcrops
+          instancer.add({
+            key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - 0.22,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.1, 2.4),
+            colorHex: jitterColorHex(0x4a3f4d, noise),
+            sway: false,
+            canopyFade: false,
+            castShadow: true,
+          })
+        } else if (zoneId === 8 && biomeClutterRoll < 0.22) {
+          // Obsidian Frontier: dark amethyst-tinted crags
+          instancer.add({
+            key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
+            x,
+            y: y - 0.22,
+            z,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.15, 2.3),
+            colorHex: jitterColorHex(0x635380, noise),
+            sway: false,
+            canopyFade: false,
+            castShadow: true,
+          })
         }
       }
 
