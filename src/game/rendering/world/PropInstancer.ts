@@ -59,7 +59,7 @@ const CANOPY_FADE_GLSL = /* glsl */ `
   }
 `
 
-function patchMaterialForInstancing(
+export function patchMaterialForInstancing(
   baseMat: THREE.Material,
   uniforms: InstancerUniforms,
   opts: { sway: boolean; canopyFade: boolean; grassDistanceFade?: boolean },

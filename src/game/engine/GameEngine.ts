@@ -77,7 +77,11 @@ import {
 } from '@/game/rendering/world/biomes'
 import { createSeededNoise, SCATTER_SEED } from '@/game/rendering/world/noise'
 import { PropInstancer } from '@/game/rendering/world/PropInstancer'
-import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
+import {
+  createRiverWaterMaterial,
+  createWaterMaterial,
+  generateRiverPoints,
+} from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
 import {
   CALDERA_CENTER,
@@ -226,6 +230,8 @@ export class GameEngine {
   private readonly camera: THREE.PerspectiveCamera
   private readonly textures: ProceduralTextures
   private readonly waterMat: THREE.MeshPhongMaterial
+  private readonly riverWaterMat: THREE.ShaderMaterial
+  private readonly riverWaterUniforms = { uTime: { value: 0 } }
   private readonly trunkMat: THREE.MeshStandardMaterial
   private readonly river: RiverPoint[]
 
@@ -326,6 +332,7 @@ export class GameEngine {
     this.assets = getSharedAssetLibrary()
     this.textures = createProceduralTextures()
     this.waterMat = createWaterMaterial(this.textures.ripple)
+    this.riverWaterMat = createRiverWaterMaterial(this.riverWaterUniforms.uTime)
     this.trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 })
 
     const noiseForRiver = createSeededNoise(SCATTER_SEED)
@@ -582,6 +589,7 @@ export class GameEngine {
       scene: this.scene,
       textures: this.textures,
       waterMat: this.waterMat,
+      riverWaterMat: this.riverWaterMat,
       trunkMat: this.trunkMat,
       river: this.river,
       noise,
@@ -4862,6 +4870,7 @@ export class GameEngine {
 
     // Update GLSL wind sway, lava shader, Canopy Occlusion Fade, Chunk culling & 3D Combat VFX
     this.propInstancer.update(tSec, this.playerGroup.position, this.camera.position)
+    this.riverWaterUniforms.uTime.value = tSec
     this.chunkManager.updateActiveChunks(
       this.playerGroup.position.x,
       this.playerGroup.position.z,
@@ -6048,6 +6057,7 @@ export class GameEngine {
 
     this.groundDecalTex?.dispose()
     this.waterMat.dispose()
+    this.riverWaterMat.dispose()
     this.trunkMat.dispose()
     this.textures.dispose()
     this.audio.dispose()

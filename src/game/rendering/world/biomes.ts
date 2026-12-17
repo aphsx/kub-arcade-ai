@@ -19,7 +19,12 @@ import { SUNHAVEN_SIDES, SUNHAVEN_TILT } from '@/game/world/BiomeField'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SeededNoise } from './noise'
 import type { PropInstancer } from './PropInstancer'
-import { buildBridgeMesh, buildWaterGeometry, RIVER_COLS } from './river'
+import {
+  buildBridgeMesh,
+  buildRiverRibbonGeometry,
+  buildWaterGeometry,
+  dressRiverbanks,
+} from './river'
 import { buildChunkedTerrainSplatMeshes, createLavaMaterial } from './TerrainShader'
 import { computeForestDensity } from './wilds'
 
@@ -52,6 +57,7 @@ export interface WorldBuilderContext {
   scene: THREE.Scene
   textures: ProceduralTextures
   waterMat: THREE.MeshPhongMaterial
+  riverWaterMat: THREE.ShaderMaterial
   trunkMat: THREE.MeshStandardMaterial
   river: RiverPoint[]
   noise: SeededNoise
@@ -280,22 +286,13 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
   ctx.scene.add(oceanMesh)
   ctx.animatedProps.push({ mesh: oceanMesh, kind: 'water' })
 
-  const riverMesh = new THREE.Mesh(
-    buildWaterGeometry(ctx.river.length, RIVER_COLS.length, (i, j) => {
-      const p = ctx.river[i]
-      const s = RIVER_COLS[j]
-      const hw = s < 0 ? p.hwL : p.hwR
-      return [p.x + p.nx * s * hw, p.z + p.nz * s * hw, 1 - Math.abs(s), p.len / 6, (s + 1) / 2]
-    }),
-    ctx.waterMat,
-  )
+  const riverMesh = new THREE.Mesh(buildRiverRibbonGeometry(ctx.river), ctx.riverWaterMat)
   riverMesh.position.y = -0.32
   riverMesh.receiveShadow = true
   ctx.scene.add(riverMesh)
-  ctx.animatedProps.push({ mesh: riverMesh, kind: 'water' })
 
   BRIDGES.forEach((b, idx) => {
-    const bm = buildBridgeMesh(b, ctx.textures, ctx.noise, ctx.cloneAsset)
+    const bm = buildBridgeMesh(b, idx, ctx)
     bm.position.y = 0.04
     ctx.scene.add(bm)
     // West Cursed Bridge archway into Zone 5 Obsidian Frontier
@@ -315,6 +312,9 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
       }
     }
   })
+
+  // Ecological riverbank dressing: reeds, half-submerged boulders, biome accents
+  dressRiverbanks(ctx)
 }
 
 export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {

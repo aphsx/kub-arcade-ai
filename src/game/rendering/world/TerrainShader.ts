@@ -64,8 +64,22 @@ export function buildChunkedTerrainSplatMeshes(
         }
       }
       const re = riverEdgeDistance(river, wx, wz)
-      if (re < 4.5) {
-        dirt = Math.max(dirt, 0.72 * smoothstep(4.5, 0.2, re))
+      if (re < 4.0) {
+        dirt = Math.max(dirt, 0.4 * smoothstep(4.0, 0.4, re))
+      }
+
+      // Organic wet-bank band: damp earth hugging the waterline (0..1.2u above
+      // water), noise-wobbled edge so no uniform beige ribbon forms. Baked into
+      // SplatB.A (previously unused oceanFactor channel).
+      let wetBank = 0
+      if (re < 4.4 && hC > -0.55 && hC < 1.3) {
+        const wob = noise.vnoise(wx * 0.85 + 7.3, wz * 0.85 + 3.1) - 0.5
+        wetBank = Math.max(
+          wetBank,
+          smoothstep(4.4, 0.5, re + wob * 2.2) *
+            smoothstep(-0.55, -0.12, hC) *
+            (1 - smoothstep(0.72, 1.25, hC)),
+        )
       }
 
       // 2) Forest floor humus (Deepwood 1 + Jungle Ruins 3)
@@ -105,7 +119,7 @@ export function buildChunkedTerrainSplatMeshes(
       dataB[idx] = Math.min(255, Math.round(snow * 255))
       dataB[idx + 1] = Math.min(255, Math.round(ash * 255))
       dataB[idx + 2] = Math.min(255, Math.round(obsidian * 255))
-      dataB[idx + 3] = Math.min(255, Math.round(oceanFactor * 255))
+      dataB[idx + 3] = Math.min(255, Math.round(wetBank * 255))
     }
   }
 
@@ -156,6 +170,7 @@ export function buildChunkedTerrainSplatMeshes(
       varying vec3 vTerrainWorld;
       float vrCrackGlow = 0.0;
       float vrShoreGlow = 0.0;
+      float vrWetBank = 0.0;
 
       float vrHash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -215,23 +230,45 @@ export function buildChunkedTerrainSplatMeshes(
         blended = mix(blended, cAsh, spB.g * 0.94);
         blended = mix(blended, cObsidian, spB.b * 0.94);
 
+        // --- Wet riverbank damp earth (organic mud edge, no beige ribbon) ---
+        float wet = spB.a;
+        if (wet > 0.01) {
+          float wn = fract(sin(dot(floor(vTerrainWorld.xz * 1.4), vec2(12.9898, 78.233))) * 43758.5453);
+          float wetW = smoothstep(0.10, 0.85, wet + (wn - 0.5) * 0.4);
+          vec3 cWet = vec3(0.22, 0.185, 0.15) * (0.82 + 0.36 * cDirt.r);
+          blended = mix(blended, cWet, wetW * 0.9);
+          vrWetBank = wetW;
+        }
+
         // --- Ashen Caldera volcanic detail (only inside ash splat weight) ---
         float ashW = spB.g * (1.0 - spB.b * 0.6);
+        // Crack pattern is gated STRICTLY by its biome masks so the Voronoi web
+        // can never leak onto grass/meadow/forest/riverbank/snow.
+        float calderaCrackW = smoothstep(0.35, 0.70, spB.g);
+        float badlandsSandW = spA.b * smoothstep(55.0, 155.0, vTerrainWorld.x);
+        float desertCrackW = badlandsSandW * smoothstep(0.4, 0.8, badlandsSandW) * 0.45;
+        float crackW = max(calderaCrackW, desertCrackW);
         vrCrackGlow = 0.0;
         vrShoreGlow = 0.0;
-        if (ashW > 0.02) {
-          // 1) Pulsing Voronoi ember veins across the scorched crater floor
-          float floorBand = 1.0 - smoothstep(0.4, 2.6, vTerrainWorld.y);
-          if (floorBand > 0.01) {
-            float ve = vrVoroEdge(vTerrainWorld.xz * 0.33);
-            float vein = 1.0 - smoothstep(0.0, 0.075, ve);
+        if (crackW > 0.01) {
+          // Pulsing Voronoi ember veins (caldera) / dry clay cracks (badlands)
+          float ve = vrVoroEdge(vTerrainWorld.xz * 0.3);
+          float vein = 1.0 - smoothstep(0.0, 0.08, ve);
+          if (calderaCrackW > 0.01) {
+            float floorBand = 1.0 - smoothstep(0.4, 2.6, vTerrainWorld.y);
             float pulse = 0.55 + 0.45 * sin(uTime * 1.6 + vTerrainWorld.x * 0.7 + vTerrainWorld.z * 0.9);
-            float crackMask = vein * floorBand * ashW * (0.45 + 0.55 * pulse);
+            float crackMask = vein * floorBand * calderaCrackW * (0.45 + 0.55 * pulse);
             blended = mix(blended, vec3(0.045, 0.035, 0.04), crackMask * 0.85);
             vrCrackGlow = crackMask * 1.5;
           }
+          if (desertCrackW > 0.01) {
+            float clayMask = vein * desertCrackW * 0.5;
+            blended = mix(blended, vec3(0.52, 0.36, 0.24), clayMask * 0.55);
+          }
+        }
 
-          // 2) Molten ember shoreline rim where carved basins meet the magma plane
+        if (ashW > 0.02 && calderaCrackW > 0.01) {
+          // Molten ember shoreline rim where carved basins meet the magma plane
           //    (terrain height band y in [-0.55, +0.30] around CALDERA_LAVA_Y)
           float shoreBand =
             smoothstep(-0.62, -0.44, vTerrainWorld.y) *
@@ -241,7 +278,7 @@ export function buildChunkedTerrainSplatMeshes(
             vec3 rimHot = vec3(1.0, 0.35, 0.08);
             vec3 rimCold = vec3(0.09, 0.05, 0.04);
             vec3 rim = mix(rimCold, rimHot, heat);
-            float shore = shoreBand * ashW * 0.9;
+            float shore = shoreBand * ashW * calderaCrackW * 0.9;
             blended = mix(blended, rim, shore);
             vrShoreGlow = shore * (0.3 + 0.9 * heat);
           }
@@ -249,6 +286,13 @@ export function buildChunkedTerrainSplatMeshes(
 
         diffuseColor *= vec4(blended, 1.0);
       #endif`,
+    )
+
+    // Wet banks read slightly glossier (damp earth, roughness ~0.45)
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, 0.45, vrWetBank * 0.85);`,
     )
 
     // Glowing magma cracks + molten shoreline feed emissive so they read at dusk

@@ -26,7 +26,7 @@ import {
   SUNHAVEN_SIDES,
   SUNHAVEN_TILT,
 } from '@/game/world/BiomeField'
-import { getTerrainHeight } from '@/game/world/Heightmap'
+import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
 
 export interface MinimapRenderData {
   river: RiverPoint[]
@@ -105,6 +105,46 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
       const idx = (y * SAMPLE + x) * 4
       const h = heights[y * SAMPLE + x]
 
+      // Blended 9-biome base color
+      const bw = getOrganicBiomeWeights(wx, wz)
+
+      // NW hill-shading from height finite differences
+      const hL = heights[y * SAMPLE + Math.max(0, x - 1)]
+      const hR = heights[y * SAMPLE + Math.min(SAMPLE - 1, x + 1)]
+      const hU = heights[Math.max(0, y - 1) * SAMPLE + x]
+      const hD = heights[Math.min(SAMPLE - 1, y + 1) * SAMPLE + x]
+      const slopeX = hR - hL
+      const slopeZ = hD - hU
+      const shade = Math.max(0.7, Math.min(1.25, 1.0 - (slopeX + slopeZ) * 0.14))
+
+      // Ashen Caldera check FIRST: the carved lava basins dip below the water
+      // level, but must NEVER bake as blue ocean/river pixels on the 2D map.
+      const calderaW = bw[7]
+      const calderaDist = Math.hypot(wx - CALDERA_CENTER.x, wz - CALDERA_CENTER.z)
+      const lava = calderaDist < 72 ? getCalderaLavaDepth(wx, wz) : 0
+      if (calderaW > 0.35 || lava > 0.12) {
+        // Scorched basalt charcoal floor with organic magma basin mask
+        const m = Math.min(1, Math.max(0, (lava - 0.12) / 0.72))
+        const rim = Math.min(1, Math.max(0, (lava - 0.04) / 0.3)) * (1 - m)
+        let r = 38 + (255 - 38) * m
+        let g = 33 + (110 - 33) * m
+        let b = 39 + (30 - 39) * m
+        // Hot yellow-white core of the deepest melt
+        const core = Math.min(1, Math.max(0, (lava - 0.55) / 0.4))
+        r += (255 - r) * core * 0.55
+        g += (222 - g) * core * 0.55
+        b += (80 - b) * core * 0.55
+        // Cooling basalt rim between dry floor and melt
+        r = r * (1 - rim * 0.4) + 96 * rim * 0.4
+        g = g * (1 - rim * 0.4) + 42 * rim * 0.4
+        b = b * (1 - rim * 0.4) + 34 * rim * 0.4
+        px[idx] = Math.max(0, Math.min(255, Math.round(r * shade)))
+        px[idx + 1] = Math.max(0, Math.min(255, Math.round(g * shade)))
+        px[idx + 2] = Math.max(0, Math.min(255, Math.round(b * shade)))
+        px[idx + 3] = 255
+        continue
+      }
+
       // Ocean coastline & deep water
       if (h < -0.35) {
         const depthT = Math.min(1, (-0.35 - h) / 1.4)
@@ -115,8 +155,6 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
         continue
       }
 
-      // Blended 9-biome base color
-      const bw = getOrganicBiomeWeights(wx, wz)
       let r = 0
       let g = 0
       let b = 0
@@ -128,15 +166,6 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
         g += rgb[1] * w
         b += rgb[2] * w
       }
-
-      // NW hill-shading from height finite differences
-      const hL = heights[y * SAMPLE + Math.max(0, x - 1)]
-      const hR = heights[y * SAMPLE + Math.min(SAMPLE - 1, x + 1)]
-      const hU = heights[Math.max(0, y - 1) * SAMPLE + x]
-      const hD = heights[Math.min(SAMPLE - 1, y + 1) * SAMPLE + x]
-      const slopeX = hR - hL
-      const slopeZ = hD - hU
-      const shade = Math.max(0.7, Math.min(1.25, 1.0 - (slopeX + slopeZ) * 0.14))
 
       // High-altitude snow/stone tint on outer ridges
       if (h > 11) {
@@ -188,25 +217,6 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
     ctx.strokeStyle = '#d9b982'
     ctx.lineWidth = Math.max(3.6, 5.2 * scale)
     ctx.stroke()
-  }
-
-  // Lava Pools in Zone 7 Ashen Caldera
-  for (const [lx, lz] of [
-    [-36, -110],
-    [20, -114],
-  ]) {
-    ctx.fillStyle = '#161820'
-    ctx.beginPath()
-    ctx.arc(toX(lx), toY(lz), 9 * scale, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#ff6a1a'
-    ctx.beginPath()
-    ctx.arc(toX(lx), toY(lz), 7 * scale, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#ffd624'
-    ctx.beginPath()
-    ctx.arc(toX(lx), toY(lz), 3.4 * scale, 0, Math.PI * 2)
-    ctx.fill()
   }
 
   // Sunken Temple Moat Ring (Zone 3)
