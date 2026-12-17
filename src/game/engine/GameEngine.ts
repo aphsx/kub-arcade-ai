@@ -80,6 +80,9 @@ import { PropInstancer } from '@/game/rendering/world/PropInstancer'
 import { createWaterMaterial, generateRiverPoints } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
 import {
+  CALDERA_CENTER,
+  CALDERA_LAVA_Y,
+  getCalderaLavaRepel,
   getTerrainHeight,
   getWalkableHeight,
   raymarchTerrain,
@@ -248,6 +251,7 @@ export class GameEngine {
 
   private readonly worldObstacles: WorldObstacle[] = []
   private readonly animatedProps: AnimatedProp[] = []
+  private lavaBurnAcc = 0
   private readonly worldLabels: WorldLabelEntry[] = []
   private readonly resourceNodes: ResourceNode[] = []
   private readonly treasureChests: TreasureChest[] = []
@@ -4877,6 +4881,38 @@ export class GameEngine {
       } else if (p.kind === 'float') {
         p.mesh.position.y = (p.baseY || 0) + Math.sin(tSec * 2.5 + (p.phase || 0)) * 0.28
         p.mesh.rotation.y = tSec * 1.4
+      } else if (p.kind === 'rune') {
+        // Counter-rotating altar rune rings: surge 2.5x when player is on the
+        // dais or the Elder Wyvern boss is active
+        const mat = (p.mesh as THREE.Mesh).material as THREE.ShaderMaterial
+        if (mat?.uniforms?.uBoost) {
+          const ddx = this.playerGroup.position.x - CALDERA_CENTER.x
+          const ddz = this.playerGroup.position.z - CALDERA_CENTER.z
+          const onDais = Math.hypot(ddx, ddz) < 14
+          const target = this.state.bossActive || onDais ? 1 : 0
+          const cur = mat.uniforms.uBoost.value as number
+          mat.uniforms.uBoost.value = cur + (target - cur) * Math.min(1, dt * 4)
+        }
+      } else if (p.kind === 'light') {
+        // Flickering volcanic PointLights
+        const l = p.mesh as THREE.PointLight
+        const base = (l.userData.baseI as number | undefined) ?? l.intensity
+        l.intensity =
+          base *
+          (0.72 +
+            0.22 * Math.sin(tSec * 11 + (p.phase || 0)) +
+            0.12 * Math.sin(tSec * 23.7 + (p.phase || 0) * 1.7))
+      } else if (p.kind === 'embers') {
+        // Rising ember particles above carved lava basins
+        const attr = (p.mesh as THREE.Points).geometry.attributes
+          .position as THREE.BufferAttribute
+        const arr = attr.array as Float32Array
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i + 1] += (0.9 + (((i * 13) % 17) / 17) * 0.9) * dt * 1.7
+          arr[i] += Math.sin(tSec * 0.8 + i * 0.7) * 0.12 * dt
+          if (arr[i + 1] > -0.26) arr[i + 1] = -1.55
+        }
+        attr.needsUpdate = true
       }
     }
 
@@ -5108,6 +5144,34 @@ export class GameEngine {
         this.emit()
       }
 
+      // Zone 7 Lava Hazard: periodic Burn damage while standing inside carved
+      // magma basins (terrain below the shared magma plane at y=-0.55)
+      if (
+        curZone.id === 7 &&
+        !this.state.dying &&
+        Math.hypot(
+          this.playerGroup.position.x - CALDERA_CENTER.x,
+          this.playerGroup.position.z - CALDERA_CENTER.z,
+        ) < 58 &&
+        getTerrainHeight(this.playerGroup.position.x, this.playerGroup.position.z) <
+          CALDERA_LAVA_Y + 0.05
+      ) {
+        this.lavaBurnAcc += dt
+        if (this.lavaBurnAcc >= 0.85) {
+          this.lavaBurnAcc = 0
+          this.damagePlayer(7)
+          this.spawnParticles(
+            this.playerGroup.position.x,
+            this.playerGroup.position.y + 0.5,
+            this.playerGroup.position.z,
+            0xff6a1a,
+            10,
+          )
+        }
+      } else {
+        this.lavaBurnAcc = 0
+      }
+
       // Boss HUD Bar Boundary Check: auto-clear top boss bar when leaving arena/leash or entering safe zone
       if (this.state.bossActive) {
         const b = this.state.bossActive
@@ -5142,21 +5206,22 @@ export class GameEngine {
           sun: number
           sky: number
           ground: number
+          hemi: number
           particle: number
           vx: number
           vy: number
           vz: number
         }
       > = {
-        0: { color: 0x8bc6e8, density: 0.0040, sun: 0xfff3d4, sky: 0xdff4ff, ground: 0x567844, particle: 0xfef08a, vx: 0.5, vy: 0.25, vz: 0.3 }, // Sunhaven sunlit pollen
-        1: { color: 0x7fbda8, density: 0.0050, sun: 0xfef2cc, sky: 0xd1fae5, ground: 0x3b6334, particle: 0x86efac, vx: 1.1, vy: -0.65, vz: 0.6 }, // Emerald Deepwood leaves
-        2: { color: 0x8ad4ee, density: 0.0044, sun: 0xfff7dc, sky: 0xe0f2fe, ground: 0x789860, particle: 0xbae6fd, vx: 2.2, vy: 0.15, vz: -1.4 }, // Sunlit Coast sea spray
-        3: { color: 0x5c8f96, density: 0.0074, sun: 0xbef5ee, sky: 0x99f6e4, ground: 0x244d47, particle: 0x22d3ee, vx: 0.3, vy: 0.55, vz: -0.3 }, // Whispering Ruins cyan wisps
-        4: { color: 0xd9a878, density: 0.0056, sun: 0xffd8a8, sky: 0xfef3c7, ground: 0x8c5a32, particle: 0xfdba74, vx: 3.6, vy: -0.25, vz: 1.4 }, // Badlands desert sand
-        5: { color: 0x8ea2b8, density: 0.0058, sun: 0xe2ecff, sky: 0xcbd5e1, ground: 0x475569, particle: 0xcbd5e1, vx: 1.6, vy: -0.4, vz: 0.8 }, // Ironcrag mountain dust
-        6: { color: 0xcce2f2, density: 0.0066, sun: 0xe8f4ff, sky: 0xf0f9ff, ground: 0x94a3b8, particle: 0xf8fafc, vx: 1.4, vy: -2.4, vz: 0.9 }, // Frostpeak falling snow
-        7: { color: 0x4a2924, density: 0.0082, sun: 0xff9b6a, sky: 0x7c2d12, ground: 0x3b1d17, particle: 0xf97316, vx: 0.8, vy: 2.2, vz: 0.6 }, // Caldera rising embers
-        8: { color: 0x1c1629, density: 0.0108, sun: 0xb794f4, sky: 0x3b1e66, ground: 0x1b122b, particle: 0xc084fc, vx: -0.6, vy: 0.85, vz: 0.5 }, // Obsidian void ash
+        0: { color: 0x8bc6e8, density: 0.0040, sun: 0xfff3d4, sky: 0xdff4ff, ground: 0x567844, hemi: 1.45, particle: 0xfef08a, vx: 0.5, vy: 0.25, vz: 0.3 }, // Sunhaven sunlit pollen
+        1: { color: 0x7fbda8, density: 0.0050, sun: 0xfef2cc, sky: 0xd1fae5, ground: 0x3b6334, hemi: 1.45, particle: 0x86efac, vx: 1.1, vy: -0.65, vz: 0.6 }, // Emerald Deepwood leaves
+        2: { color: 0x8ad4ee, density: 0.0044, sun: 0xfff7dc, sky: 0xe0f2fe, ground: 0x789860, hemi: 1.45, particle: 0xbae6fd, vx: 2.2, vy: 0.15, vz: -1.4 }, // Sunlit Coast sea spray
+        3: { color: 0x5c8f96, density: 0.0074, sun: 0xbef5ee, sky: 0x99f6e4, ground: 0x244d47, hemi: 1.45, particle: 0x22d3ee, vx: 0.3, vy: 0.55, vz: -0.3 }, // Whispering Ruins cyan wisps
+        4: { color: 0xd9a878, density: 0.0056, sun: 0xffd8a8, sky: 0xfef3c7, ground: 0x8c5a32, hemi: 1.45, particle: 0xfdba74, vx: 3.6, vy: -0.25, vz: 1.4 }, // Badlands desert sand
+        5: { color: 0x8ea2b8, density: 0.0058, sun: 0xe2ecff, sky: 0xcbd5e1, ground: 0x475569, hemi: 1.45, particle: 0xcbd5e1, vx: 1.6, vy: -0.4, vz: 0.8 }, // Ironcrag mountain dust
+        6: { color: 0xcce2f2, density: 0.0066, sun: 0xe8f4ff, sky: 0xf0f9ff, ground: 0x94a3b8, hemi: 1.45, particle: 0xf8fafc, vx: 1.4, vy: -2.4, vz: 0.9 }, // Frostpeak falling snow
+        7: { color: 0x55303a, density: 0.0064, sun: 0xffd2a1, sky: 0x9a7ba6, ground: 0xe06a24, hemi: 1.42, particle: 0xffa050, vx: 0.8, vy: 2.2, vz: 0.6 }, // Caldera smoky violet + warm volcanic under-bounce
+        8: { color: 0x1c1629, density: 0.0108, sun: 0xb794f4, sky: 0x3b1e66, ground: 0x1b122b, hemi: 1.1, particle: 0xc084fc, vx: -0.6, vy: 0.85, vz: 0.5 }, // Obsidian void ash
       }
       const atmo = zoneAtmo[curZone.id] || zoneAtmo[0]
       const lerpAmt = Math.min(1, dt * 1.8)
@@ -5175,6 +5240,7 @@ export class GameEngine {
       this.sunLight.color.lerp(this.targetSunColor, lerpAmt)
       this.hemiLight.color.lerp(this.targetHemiSky, lerpAmt)
       this.hemiLight.groundColor.lerp(this.targetHemiGround, lerpAmt)
+      this.hemiLight.intensity += (atmo.hemi - this.hemiLight.intensity) * lerpAmt
 
       // Update 250-particle ambient atmosphere around player
       const ambMat = this.ambientPoints.material as THREE.PointsMaterial
@@ -5456,6 +5522,28 @@ export class GameEngine {
           this.emit()
         },
       })
+
+      // Zone 7 Lava Hazard for ground enemies: melt damage + shove out of the
+      // basin (flying enemies like the Elder Wyvern hover safely overhead)
+      for (const e of visibleEnemies) {
+        if (e.dead || e.flying) continue
+        if (
+          Math.hypot(e.x - CALDERA_CENTER.x, e.z - CALDERA_CENTER.z) > 58 ||
+          getTerrainHeight(e.x, e.z) > CALDERA_LAVA_Y - 0.02
+        ) {
+          continue
+        }
+        e.hp -= 16 * dt
+        const repel = getCalderaLavaRepel(e.x, e.z)
+        if (repel) {
+          e.x += repel.x * 3.4 * dt
+          e.z += repel.z * 3.4 * dt
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+        }
+        const eBar = e.mesh.getObjectByName('hpFill')
+        if (eBar) eBar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+        if (e.hp <= 0) this.handleEnemyKill(e)
+      }
 
       // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard (visible enemies ONLY!)
       for (let i = 0; i < visibleEnemies.length; i++) {

@@ -300,7 +300,7 @@ export class CharacterPreview3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.08
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     if (this.options.bgAlpha) {
       this.renderer.setClearColor(0x000000, 0)
     } else {

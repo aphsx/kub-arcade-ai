@@ -9,7 +9,12 @@ import type {
   RiverPoint,
   WorldObstacle,
 } from '@/game/types'
-import { getTerrainHeight } from '@/game/world/Heightmap'
+import {
+  CALDERA_CENTER,
+  CALDERA_LAVA_BASINS,
+  CALDERA_LAVA_Y,
+  getTerrainHeight,
+} from '@/game/world/Heightmap'
 import { SUNHAVEN_SIDES, SUNHAVEN_TILT } from '@/game/world/BiomeField'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SeededNoise } from './noise'
@@ -243,6 +248,7 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
     ctx.river,
     (x, z) => computeForestDensity(ctx.noise, ctx.river, x, z),
     ctx.chunkManager,
+    ctx.instancer.uniforms.uTime,
   )
 
   // Organic 7-sided tilted cobble plaza for Sunhaven Citadel (zero boxy rectangle)
@@ -1109,33 +1115,381 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
 }
 
+/** Flickering GLSL flame cone for braziers (animated purely in-shader via uTime). */
+function createFlameMaterial(uTime: { value: number }): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      float fhash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float fnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(fhash(i), fhash(i + vec2(1.0, 0.0)), f.x),
+          mix(fhash(i + vec2(0.0, 1.0)), fhash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      void main() {
+        vec2 p = vec2(vUv.x * 3.0, vUv.y * 2.4 - uTime * 1.5);
+        float n = fnoise(p) * 0.62 + fnoise(p * 2.31 + 7.7) * 0.38;
+        float body = smoothstep(0.02, 0.3, vUv.y) * (1.0 - smoothstep(0.5, 1.0, vUv.y));
+        float flick = 0.62 + 0.38 * sin(uTime * 9.0 + vUv.y * 11.0);
+        vec3 col = mix(vec3(1.0, 0.82, 0.25), vec3(1.0, 0.32, 0.04), vUv.y);
+        col = mix(col, vec3(0.85, 0.12, 0.02), smoothstep(0.68, 1.0, vUv.y));
+        float a = body * smoothstep(0.18, 0.72, n + 0.3 * flick);
+        gl_FragColor = vec4(col * 1.7, a * 0.92);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  })
+}
+
+const obsidianBrazierMat = new THREE.MeshStandardMaterial({
+  color: 0x3d3748,
+  roughness: 0.55,
+  metalness: 0.3,
+  flatShading: true,
+})
+
+/** Stone brazier bowl + animated GLSL flame cone. Returns the group for placement. */
+function buildFlamingBrazier(
+  ctx: WorldBuilderContext,
+  x: number,
+  y: number,
+  z: number,
+  scale = 1,
+): THREE.Group {
+  const g = new THREE.Group()
+  const bowl = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.62 * scale, 0.34 * scale, 0.55 * scale, 8),
+    obsidianBrazierMat,
+  )
+  bowl.position.y = 0.85 * scale
+  bowl.castShadow = true
+  g.add(bowl)
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.6 * scale, 0.07 * scale, 6, 14),
+    obsidianBrazierMat,
+  )
+  rim.rotation.x = Math.PI / 2
+  rim.position.y = 1.12 * scale
+  g.add(rim)
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.12 * scale, 0.2 * scale, 0.85 * scale, 6),
+    obsidianBrazierMat,
+  )
+  stem.position.y = 0.42 * scale
+  g.add(stem)
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.5 * scale, 1.7 * scale, 8),
+    createFlameMaterial(ctx.instancer.uniforms.uTime),
+  )
+  flame.position.y = 1.85 * scale
+  g.add(flame)
+  // Glowing ember bed inside the bowl
+  const coals = new THREE.Mesh(
+    new THREE.SphereGeometry(0.4 * scale, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff5a14 }),
+  )
+  coals.scale.y = 0.35
+  coals.position.y = 1.08 * scale
+  g.add(coals)
+  ctx.animatedProps.push({ mesh: coals, kind: 'flame', phase: x * 0.7 + z * 0.3 })
+  g.position.set(x, y, z)
+  return g
+}
+
+/**
+ * Counter-rotating additive GLSL rune ring disc for the Wyvern altar.
+ * uDir spins the glyph pattern; uBoost (driven by GameEngine) surges brightness/speed.
+ */
+function createRuneRingMaterial(
+  uTime: { value: number },
+  dir: 1 | -1,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime,
+      uDir: { value: dir },
+      uBoost: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uDir;
+      uniform float uBoost;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = vUv * 2.0 - 1.0;
+        float r = length(p);
+        if (r > 1.0 || r < 0.05) discard;
+        float a = atan(p.y, p.x);
+        float spin = uTime * 0.4 * uDir * (1.0 + uBoost * 1.5);
+        float rings = 0.0;
+        // 5 concentric rune circles
+        for (int i = 1; i <= 5; i++) {
+          float rr = float(i) / 6.0;
+          rings += 1.0 - smoothstep(0.0, 0.035, abs(r - rr));
+        }
+        // Draconic radial ticks
+        float tickBand = smoothstep(0.16, 0.3, r) * smoothstep(0.94, 0.8, r);
+        float ticks = pow(abs(sin(a * 18.0 + spin * 4.0 + floor(r * 6.0) * 1.9)), 10.0);
+        // Arcane glyph dashes between rings
+        float glyph = pow(abs(sin(a * 9.0 - spin * 2.6 + r * 14.0)), 14.0)
+          * smoothstep(0.34, 0.42, r) * smoothstep(0.72, 0.62, r);
+        float inner = (1.0 - smoothstep(0.0, 0.03, abs(r - 0.1)))
+          + (1.0 - smoothstep(0.0, 0.025, abs(r - 0.52)));
+        float glow = rings * 0.55 + ticks * tickBand + glyph * 0.8 + inner * 0.7;
+        glow *= 0.55 + 0.75 * uBoost + 0.15 * sin(uTime * 2.2);
+        vec3 col = mix(vec3(1.0, 0.3, 0.04), vec3(1.0, 0.88, 0.5), smoothstep(0.35, 1.0, glow));
+        float alpha = clamp(glow, 0.0, 1.0) * 0.9;
+        gl_FragColor = vec4(col * 1.8, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  })
+}
+
+/** Dark obsidian tint pass for cloned .glb materials. */
+function tintObsidianDark(obj: THREE.Object3D, hex = 0x2b2833): void {
+  obj.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh || !mesh.material) return
+    const mat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material).clone() as THREE.MeshStandardMaterial
+    if (mat.color) mat.color.setHex(hex)
+    if (mat.roughness !== undefined) mat.roughness = Math.min(mat.roughness, 0.8)
+    mesh.material = mat
+  })
+}
+
 export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
   // Aligned with Heightmap flat Caldera arena center (-8, -126)
-  const cx = -8
-  const cz = -126
+  const cx = CALDERA_CENTER.x
+  const cz = CALDERA_CENTER.z
   const cy = getTerrainHeight(cx, cz)
 
-  // 1) Volcanic Basalt Cliff Rim (24+ scaled dark rock_tall formations)
-  for (let i = 0; i < 24; i++) {
-    const ang = (i / 24) * Math.PI * 2
-    // Keep southern approach road (ang ≈ +PI/2) open
-    if (Math.sin(ang) > 0.78 && Math.abs(Math.cos(ang)) < 0.45) continue
-    const r = 34 + (i % 3) * 3.5
-    const rx = cx + Math.cos(ang) * r
-    const rz = cz + Math.sin(ang) * r
-    const scale = 5.4 + (i % 4) * 1.15
-    plantRock(ctx, rx, rz, scale, 3 + (i % 3), ang, 0x2a2326)
+  // ------------------------------------------------------------------
+  // 1) ONE shared animated GLSL Magma Plane at y=-0.55 beneath the whole
+  //    Caldera. Carved basins (terrain < -0.55) reveal it; surrounding rock
+  //    clips the shoreline into 100% organic volcanic shapes. Zero discs!
+  // ------------------------------------------------------------------
+  const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
+  const magma = new THREE.Mesh(new THREE.PlaneGeometry(132, 96, 1, 1), lavaMat)
+  magma.rotation.x = -Math.PI / 2
+  magma.position.set(-4, CALDERA_LAVA_Y, -121)
+  magma.renderOrder = 1
+  ctx.scene.add(magma)
+
+  // ------------------------------------------------------------------
+  // 2) Hexagonal Basalt Column Clusters — Giant's Causeway crater rim
+  //    (instanced, flat-shaded obsidian-slate with base heat-glow gradient)
+  // ------------------------------------------------------------------
+  const basaltGeo = new THREE.CylinderGeometry(0.82, 1.0, 1, 6, 3)
+  basaltGeo.translate(0, 0.5, 0)
+  const basaltMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.05,
+    flatShading: true,
+  })
+  basaltMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = ctx.instancer.uniforms.uTime
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vColY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvColY = position.y;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vColY;\nuniform float uTime;',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float bHeat = pow(1.0 - clamp(vColY, 0.0, 1.0), 2.4);
+        totalEmissiveRadiance += vec3(1.0, 0.3, 0.04) * bHeat * (0.45 + 0.2 * sin(uTime * 1.8 + vColY * 8.0));`,
+      )
+  }
+  basaltMat.customProgramCacheKey = () => 'vr_basalt_heat_v1'
+
+  const dummy = new THREE.Object3D()
+  const basaltSpots: Array<{
+    x: number
+    z: number
+    y: number
+    h: number
+    r: number
+    rot: number
+    tint: number
+  }> = []
+
+  // Horseshoe crater cliff rim encircling the sanctum (south approach gap kept open)
+  for (let i = 0; i < 210; i++) {
+    const ang = (i / 210) * Math.PI * 2 + ctx.noise.srand() * 0.05
+    // Keep southern approach corridor (ang ≈ +PI/2) open for the Dragon Gate road
+    if (Math.sin(ang) > 0.72 && Math.abs(Math.cos(ang)) < 0.55) continue
+    const rr = 40 + ctx.noise.srange(0, 8)
+    const x = cx + Math.cos(ang) * rr
+    const z = cz + Math.sin(ang) * rr
+    // Taller toward the north/back rim for a dramatic crater silhouette
+    const northBias = Math.max(0, -Math.sin(ang)) * 4.5
+    basaltSpots.push({
+      x,
+      z,
+      y: getTerrainHeight(x, z) - ctx.noise.srange(0.4, 1.4),
+      h: ctx.noise.srange(2.5, 9.5) + northBias,
+      r: ctx.noise.srange(0.7, 1.8),
+      rot: ctx.noise.srand() * Math.PI,
+      tint: [0x464052, 0x3e3848, 0x504a5e, 0x353042, 0x5a5368][i % 5],
+    })
   }
 
-  // 2) Shattered Dragon Gate Bridgehead (-8, -74)
+  // Jagged shoreline outcrops framing each carved lava basin
+  for (const b of CALDERA_LAVA_BASINS) {
+    const n = 26
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2 + b.x * 0.01
+      const rr = b.r * ctx.noise.srange(0.92, 1.12)
+      const x = b.x + Math.cos(ang) * rr
+      const z = b.z + Math.sin(ang) * rr
+      basaltSpots.push({
+        x,
+        z,
+        y: getTerrainHeight(x, z) - ctx.noise.srange(0.6, 1.6),
+        h: ctx.noise.srange(1.4, 4.2),
+        r: ctx.noise.srange(0.6, 1.3),
+        rot: ctx.noise.srand() * Math.PI,
+        tint: [0x3c3646, 0x4a4258, 0x2f2a3a][i % 3],
+      })
+    }
+  }
+
+  const basaltMesh = new THREE.InstancedMesh(basaltGeo, basaltMat, basaltSpots.length)
+  basaltMesh.castShadow = true
+  basaltMesh.receiveShadow = true
+  const basaltCol = new THREE.Color()
+  basaltSpots.forEach((s, i) => {
+    dummy.position.set(s.x, s.y, s.z)
+    dummy.rotation.set(0, s.rot, 0)
+    dummy.scale.set(s.r, s.h, s.r)
+    dummy.updateMatrix()
+    basaltMesh.setMatrixAt(i, dummy.matrix)
+    basaltMesh.setColorAt(i, basaltCol.setHex(s.tint))
+    if (s.r > 1.05) ctx.addObstacle(s.x, s.z, s.r * 0.85)
+  })
+  basaltMesh.instanceMatrix.needsUpdate = true
+  if (basaltMesh.instanceColor) basaltMesh.instanceColor.needsUpdate = true
+  basaltMesh.computeBoundingSphere()
+  ctx.scene.add(basaltMesh)
+
+  // ------------------------------------------------------------------
+  // 3) Colossal Dragon Ribcage Arches over the southern approach road
+  // ------------------------------------------------------------------
+  const ribMat = new THREE.MeshStandardMaterial({
+    color: 0xbfb5a8,
+    roughness: 0.9,
+    flatShading: true,
+  })
+  const vertebraGeo = new THREE.IcosahedronGeometry(0.34, 0)
+  const vertebraSpots: Array<{ x: number; y: number; z: number; s: number }> = []
+  const ribZ = [-88, -99, -110, -119]
+  for (const rz of ribZ) {
+    const span = 17 + ctx.noise.srange(-1.5, 1.5)
+    const archH = 8.5 + ctx.noise.srange(-1, 1.6)
+    const pts: THREE.Vector3[] = []
+    const STEPS = 9
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS
+      const lx = -span / 2 + span * t
+      const wx = cx + lx
+      const groundY = getTerrainHeight(wx, rz)
+      // Rib curve: legs buried at both ends, crest at center
+      const archT = Math.sin(t * Math.PI)
+      const y = groundY - 1.6 + archT * archH + Math.sin(t * Math.PI * 2) * 0.8
+      pts.push(new THREE.Vector3(wx, y, rz))
+    }
+    const curve = new THREE.CatmullRomCurve3(pts)
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.3, 6, false), ribMat)
+    tube.castShadow = true
+    ctx.scene.add(tube)
+    // Vertebrae beads along the spine
+    for (let i = 2; i <= STEPS - 2; i++) {
+      const p = pts[i]
+      if (Math.sin((i / STEPS) * Math.PI) < 0.45) continue
+      vertebraSpots.push({ x: p.x, y: p.y + 0.32, z: p.z, s: 0.8 + ctx.noise.srand() * 0.5 })
+    }
+  }
+  if (vertebraSpots.length > 0) {
+    const vMesh = new THREE.InstancedMesh(vertebraGeo, ribMat, vertebraSpots.length)
+    vMesh.castShadow = true
+    vertebraSpots.forEach((s, i) => {
+      dummy.position.set(s.x, s.y, s.z)
+      dummy.rotation.set(0, ctx.noise.srand() * Math.PI, 0)
+      dummy.scale.setScalar(s.s)
+      dummy.updateMatrix()
+      vMesh.setMatrixAt(i, dummy.matrix)
+    })
+    vMesh.instanceMatrix.needsUpdate = true
+    vMesh.computeBoundingSphere()
+    ctx.scene.add(vMesh)
+  }
+
+  // ------------------------------------------------------------------
+  // 4) Shattered Dragon Gate framing the southern approach (-8, -74)
+  // ------------------------------------------------------------------
   const gx = -8
   const gz = -74
   const gy = getTerrainHeight(gx, gz)
-  const gate = ctx.cloneAsset('cgate', 2.8)
+  const gate = ctx.cloneAsset('cgate', 3.0)
   if (gate) {
+    tintObsidianDark(gate, 0x4d4458)
     gate.position.set(gx, gy - 0.05, gz)
     ctx.scene.add(gate)
   }
+  // Broken wall halves + tattered banners flanking the gate
+  const gateRuins: Array<[PropAssetKey, number, number, number, number]> = [
+    ['cwall_half', -13.5, -71.5, 0.5, 2.5],
+    ['cwall_half', -2.5, -76.5, -0.4, 2.3],
+    ['cwall_half', 12.5, -72.5, -0.6, 2.4],
+    ['cflag_banner', -6.4, -70.6, 0.3, 2.6],
+    ['cflag_banner', 6.6, -77.4, -0.3, 2.2],
+  ]
+  for (const [key, px, pz, rot, s] of gateRuins) {
+    const m = ctx.cloneAsset(key, s)
+    if (m) {
+      tintObsidianDark(m, 0x453d52)
+      m.position.set(px, getTerrainHeight(px, pz) - 0.18, pz)
+      m.rotation.y = rot
+      ctx.scene.add(m)
+    }
+  }
+  // Twin flaming braziers guarding the gate
+  ctx.scene.add(buildFlamingBrazier(ctx, gx - 7.4, getTerrainHeight(gx - 7.4, gz + 4.4), gz + 4.4, 1.15))
+  ctx.scene.add(buildFlamingBrazier(ctx, gx + 7.4, getTerrainHeight(gx + 7.4, gz + 4.4), gz + 4.4, 1.15))
   for (const sx of [-5.8, 5.8]) {
     const tw = ctx.cloneAsset('ctower_base', 2.5)
     if (tw) {
@@ -1143,102 +1497,240 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
       ctx.scene.add(tw)
       ctx.addObstacle(gx + sx, gz, 2.0)
     }
-    const brazier = ctx.cloneAsset('campfire', 2.2)
-    if (brazier) {
-      brazier.position.set(gx + sx * 0.72, getTerrainHeight(gx + sx * 0.72, gz + 3.2), gz + 3.2)
-      ctx.scene.add(brazier)
-      ctx.animatedProps.push({ mesh: brazier, kind: 'flame', phase: sx })
-    }
   }
 
-  // 3) Animated GLSL Molten Lava Pools flanking the Caldera (aligned with Heightmap lava pits)
-  const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
-  for (const [lx, lz, lr] of [
-    [-36, -110, 9.0],
-    [20, -114, 8.8],
-  ] as Array<[number, number, number]>) {
-    const ly = getTerrainHeight(lx, lz)
-    const lava = new THREE.Mesh(new THREE.CircleGeometry(lr, 28), lavaMat)
-    lava.rotation.x = -Math.PI / 2
-    lava.position.set(lx, ly + 0.12, lz)
-    ctx.scene.add(lava)
-    ctx.addObstacle(lx, lz, lr * 0.85)
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + lx * 0.1
-      plantRock(ctx, lx + Math.cos(a) * (lr - 0.4), lz + Math.sin(a) * (lr - 0.4), 1.8 + (i % 3) * 0.5, i, a, 0x5c4b47)
-    }
-  }
-
-  // 4) Epic Multi-Stepped Wyvern Altar (-8, -126) — seated cleanly on flat Caldera floor
-  const obsidianMat = new THREE.MeshStandardMaterial({
-    color: 0x3a3033,
-    roughness: 0.72,
+  // ------------------------------------------------------------------
+  // 5) Grand Stepped Obsidian Dais — 3 concentric beveled octagonal tiers
+  // ------------------------------------------------------------------
+  const dais = new THREE.Group()
+  const daisMat = new THREE.MeshStandardMaterial({
+    color: 0x3a3444,
+    roughness: 0.62,
+    metalness: 0.18,
     flatShading: true,
   })
-  const altar = new THREE.Group()
-  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.2, 0.75, 8), obsidianMat)
-  step1.position.y = 0.25
-  step1.receiveShadow = true
-  altar.add(step1)
-  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 0.55, 8), obsidianMat)
-  step2.position.y = 0.78
-  step2.receiveShadow = true
-  altar.add(step2)
-  const sigil = new THREE.Mesh(
-    new THREE.OctahedronGeometry(1.05, 0),
-    new THREE.MeshStandardMaterial({
-      color: 0xfb923c,
-      emissive: 0xea580c,
-      emissiveIntensity: 1.25,
-      roughness: 0.2,
-    }),
-  )
-  sigil.scale.set(0.85, 1.35, 0.85)
-  sigil.position.y = 3.2
-  altar.add(sigil)
-  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 3.2, phase: 0.5 })
-  altar.position.set(cx, cy + 0.05, cz)
-  ctx.scene.add(altar)
-  ctx.addObstacle(cx, cz, 2.6)
+  const daisDark = new THREE.MeshStandardMaterial({
+    color: 0x2a2532,
+    roughness: 0.7,
+    metalness: 0.22,
+    flatShading: true,
+  })
+  const tiers: Array<[number, number, number, number]> = [
+    [9.5, 10.4, 0.2, 0.4],
+    [7.8, 8.6, 0.6, 0.4],
+    [6.2, 7.0, 1.0, 0.4],
+  ]
+  for (const [rt, rb, y, h] of tiers) {
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 8), daisMat)
+    t.position.y = y + h / 2 - 0.2
+    t.receiveShadow = true
+    t.castShadow = true
+    dais.add(t)
+    // Glowing ember trim ring at each tier lip
+    const trim = new THREE.Mesh(
+      new THREE.TorusGeometry(rt + 0.05, 0.05, 6, 8),
+      new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+    )
+    trim.rotation.x = Math.PI / 2
+    trim.rotation.z = Math.PI / 8
+    trim.position.y = y + h - 0.18
+    dais.add(trim)
+  }
 
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2
-    const px = cx + Math.cos(a) * 12.5
-    const pz = cz + Math.sin(a) * 12.5
-    const py = getTerrainHeight(px, pz)
-    const pil = ctx.cloneAsset('cwall_pillar', 2.7)
-    if (pil) {
-      pil.traverse((o) => {
-        const m = o as THREE.Mesh
-        if (m.isMesh && m.material) {
-          const cm = (Array.isArray(m.material) ? m.material[0] : m.material).clone() as THREE.MeshStandardMaterial
-          if (cm.color) cm.color.setHex(0x4a3d3b)
-          m.material = cm
-        }
-      })
-      pil.position.set(px, py - 0.15, pz)
-      pil.rotation.y = -a
-      ctx.scene.add(pil)
-      ctx.addObstacle(px, pz, 1.2)
-    }
-    const brazier = ctx.cloneAsset('campfire', 1.7)
-    if (brazier) {
-      brazier.position.set(cx + Math.cos(a) * 9.8, getTerrainHeight(cx + Math.cos(a) * 9.8, cz + Math.sin(a) * 9.8), cz + Math.sin(a) * 9.8)
-      ctx.scene.add(brazier)
-      ctx.animatedProps.push({ mesh: brazier, kind: 'flame', phase: i * 1.1 })
+  // 4 Cardinal stone stairways (dark-tinted castle stairs)
+  for (const [dx, dz, rotY] of [
+    [1, 0, -Math.PI / 2],
+    [-1, 0, Math.PI / 2],
+    [0, 1, Math.PI],
+    [0, -1, 0],
+  ] as Array<[number, number, number]>) {
+    const stairs = ctx.cloneAsset('cstairs', 2.4)
+    if (stairs) {
+      tintObsidianDark(stairs, 0x3d3748)
+      stairs.position.set(dx * 10.1, 0.28, dz * 10.1)
+      stairs.rotation.y = rotY
+      dais.add(stairs)
+    } else {
+      for (let s = 0; s < 4; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 1.15), daisDark)
+        step.position.set(dx * (9.9 - s * 1.05), 0.32 + s * 0.24, dz * (9.9 - s * 1.05))
+        step.rotation.y = Math.atan2(dx, dz)
+        dais.add(step)
+      }
     }
   }
 
+  // Dual counter-rotating GLSL rune rings (additive, surge on dais/boss)
+  for (const [dir, rr, y] of [
+    [1, 6.1, 1.3],
+    [-1, 5.4, 1.34],
+  ] as Array<[1 | -1, number, number]>) {
+    const ringMat = createRuneRingMaterial(ctx.instancer.uniforms.uTime, dir)
+    const ring = new THREE.Mesh(new THREE.PlaneGeometry(rr * 2, rr * 2), ringMat)
+    ring.rotation.x = -Math.PI / 2
+    ring.position.y = y
+    ring.renderOrder = 3
+    dais.add(ring)
+    ctx.animatedProps.push({ mesh: ring, kind: 'rune', phase: dir })
+  }
+
+  // Central Dragonheart Pedestal & Beacon
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.9, 0.8, 8), daisDark)
+  plinth.position.y = 1.6
+  plinth.castShadow = true
+  dais.add(plinth)
+  const heart = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.85, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.5,
+      roughness: 0.15,
+      metalness: 0.4,
+    }),
+  )
+  heart.scale.set(0.85, 1.4, 0.85)
+  heart.position.y = 2.5
+  dais.add(heart)
+  ctx.animatedProps.push({ mesh: heart, kind: 'float', baseY: 2.5, phase: 0.5 })
+  // Vertical golden-amber energy column fading into the sky
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 1.05, 26, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.13,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  )
+  beam.position.y = 14.2
+  dais.add(beam)
+
+  dais.position.set(cx, cy - 0.02, cz)
+  ctx.scene.add(dais)
+
+  // ------------------------------------------------------------------
+  // 6) Six Towering Flaming Obsidian Obelisks (r = 8.8, two broken)
+  // ------------------------------------------------------------------
+  const obAngles = [45, 105, 165, 225, 285, 345].map((d) => (d * Math.PI) / 180)
+  obAngles.forEach((ang, i) => {
+    const ox = cx + Math.cos(ang) * 8.8
+    const oz = cz + Math.sin(ang) * 8.8
+    const oy = getTerrainHeight(ox, oz)
+    const broken = i === 1 || i === 4
+    const pil = ctx.cloneAsset('pillar', broken ? 3.0 : 3.4)
+    const og = new THREE.Group()
+    og.position.set(ox, oy - 0.15, oz)
+    if (pil) {
+      tintObsidianDark(pil, 0x3a3444)
+      const bb = new THREE.Box3().setFromObject(pil)
+      const h = bb.max.y - bb.min.y
+      pil.position.y = -bb.min.y
+      og.add(pil)
+      // Glowing vertical rune strips on intact obelisks
+      if (!broken) {
+        const stripMat = new THREE.MeshBasicMaterial({
+          color: 0xff6a1a,
+          transparent: true,
+          opacity: 0.85,
+        })
+        for (const face of [0, Math.PI / 2]) {
+          const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, h * 0.55, 0.08), stripMat)
+          strip.position.set(Math.sin(face) * 0.55, h * 0.42, Math.cos(face) * 0.55)
+          strip.rotation.y = face
+          og.add(strip)
+        }
+        // Flaming brazier crowning the obelisk (child of the obelisk group)
+        og.add(buildFlamingBrazier(ctx, 0, h + 0.15, 0, 0.85))
+      }
+      if (broken) {
+        og.rotation.z = i === 1 ? 0.42 : -0.38
+        og.position.y = oy - 0.7
+      }
+    } else {
+      const ob = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 6.2, 6), daisMat)
+      ob.position.y = 3.1
+      og.add(ob)
+      if (!broken) {
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 3.4, 0.1),
+          new THREE.MeshBasicMaterial({ color: 0xff6a1a }),
+        )
+        strip.position.set(0.6, 2.6, 0)
+        og.add(strip)
+      }
+    }
+    ctx.scene.add(og)
+    ctx.addObstacle(ox, oz, 1.15)
+  })
+
+  // ------------------------------------------------------------------
+  // 7) Rising ember particles strictly above the carved lava basins
+  // ------------------------------------------------------------------
+  const emberCount = 260
+  const emberPos = new Float32Array(emberCount * 3)
+  let ei = 0
+  let guard = 0
+  while (ei < emberCount && guard++ < emberCount * 30) {
+    const b = CALDERA_LAVA_BASINS[ei % CALDERA_LAVA_BASINS.length]
+    const a = ctx.noise.srand() * Math.PI * 2
+    const rr = Math.sqrt(ctx.noise.srand()) * b.r * 0.85
+    const x = b.x + Math.cos(a) * rr
+    const z = b.z + Math.sin(a) * rr
+    if (getTerrainHeight(x, z) > CALDERA_LAVA_Y - 0.05) continue
+    emberPos[ei * 3] = x
+    emberPos[ei * 3 + 1] = ctx.noise.srange(-1.55, -0.35)
+    emberPos[ei * 3 + 2] = z
+    ei++
+  }
+  const emberGeo = new THREE.BufferGeometry()
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3))
+  emberGeo.setDrawRange(0, ei)
+  const embers = new THREE.Points(
+    emberGeo,
+    new THREE.PointsMaterial({
+      color: 0xff8a3c,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+    }),
+  )
+  embers.frustumCulled = false
+  ctx.scene.add(embers)
+  ctx.animatedProps.push({ mesh: embers, kind: 'embers' })
+
+  // ------------------------------------------------------------------
+  // 8) Volcanic Point Lights — altar center + two hovering over lava basins
+  // ------------------------------------------------------------------
+  const mkVolcanoLight = (x: number, y: number, z: number, intensity: number, phase: number) => {
+    const l = new THREE.PointLight(0xff6a1a, intensity, 28, 1.6)
+    l.position.set(x, y, z)
+    l.userData.baseI = intensity
+    ctx.scene.add(l)
+    ctx.animatedProps.push({ mesh: l, kind: 'light', phase })
+  }
+  mkVolcanoLight(cx, cy + 7.5, cz, 90, 0.4)
+  mkVolcanoLight(CALDERA_LAVA_BASINS[0].x, CALDERA_LAVA_Y + 3.2, CALDERA_LAVA_BASINS[0].z, 70, 1.7)
+  mkVolcanoLight(CALDERA_LAVA_BASINS[1].x, CALDERA_LAVA_Y + 3.2, CALDERA_LAVA_BASINS[1].z, 70, 3.1)
+
+  // ------------------------------------------------------------------
+  // Landmark label + boss summon hook
+  // ------------------------------------------------------------------
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'แท่น Wyvern (Ashen Caldera)',
     action: 'อัญเชิญบอส (3 Phases)',
     hotkey: 'E',
-    pos: new THREE.Vector3(cx, cy + 4.2, cz),
-    radius: 7.5,
-    softRadius: 16,
-    clickRadius: 13,
-    hitRoot: altar,
+    pos: new THREE.Vector3(cx, cy + 5.2, cz),
+    radius: 8.5,
+    softRadius: 18,
+    clickRadius: 14,
+    hitRoot: dais,
     onInteract: () => ctx.trySummonBoss(),
   })
 }

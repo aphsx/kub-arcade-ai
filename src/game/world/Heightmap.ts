@@ -29,6 +29,134 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
+// =========================================================================
+// Zone 7 Ashen Caldera — organic carved lava basins & fissures
+// =========================================================================
+
+export const CALDERA_CENTER = { x: -8, z: -126 } as const
+/** Shared magma plane height — terrain above this clips the shoreline organically. */
+export const CALDERA_LAVA_Y = -0.55
+const CALDERA_LAVA_BED_Y = -1.65
+
+export interface CalderaBasin {
+  x: number
+  z: number
+  r: number
+}
+
+/** FBM-warped magma basins flanking the Wyvern arena + northern back pool. */
+export const CALDERA_LAVA_BASINS: CalderaBasin[] = [
+  { x: -37, z: -108, r: 12.5 },
+  { x: 22, z: -113, r: 11.5 },
+  { x: -2, z: -152, r: 9.0 },
+]
+
+/** Curved lava fissure polyline snaking behind the altar. */
+const LAVA_FISSURE: Array<[number, number]> = [
+  [-30, -131],
+  [-17, -142],
+  [1, -147],
+  [13, -141],
+]
+
+/**
+ * Organic basin mask (0..1): FBM domain-warped radial falloff so lava edges
+ * are never circular. 1 = deep molten center, 0 = dry crater floor.
+ */
+function basinInfluence(x: number, z: number, b: CalderaBasin): number {
+  const wx = x + (fbm2D(x * 0.13 + 7.7, z * 0.13 + 3.1, 3) - 0.5) * b.r * 1.15
+  const wz = z + (fbm2D(x * 0.13 + 21.9, z * 0.13 + 13.3, 3) - 0.5) * b.r * 1.15
+  const d = Math.hypot(wx - b.x, wz - b.z) / b.r
+  return 1 - smoothstep(0.3, 1.0, d)
+}
+
+function pointSegDist(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const abx = bx - ax
+  const abz = bz - az
+  const len2 = abx * abx + abz * abz || 1
+  let t = ((px - ax) * abx + (pz - az) * abz) / len2
+  t = clamp01(t)
+  return Math.hypot(px - (ax + abx * t), pz - (az + abz * t))
+}
+
+function fissureDistance(x: number, z: number): number {
+  let best = Infinity
+  for (let i = 0; i < LAVA_FISSURE.length - 1; i++) {
+    const [ax, az] = LAVA_FISSURE[i]
+    const [bx, bz] = LAVA_FISSURE[i + 1]
+    best = Math.min(best, pointSegDist(x, z, ax, az, bx, bz))
+  }
+  return best
+}
+
+/** Combined lava coverage mask (basins + fissure) used by carving & gameplay. */
+export function getCalderaLavaDepth(x: number, z: number): number {
+  let d = 0
+  for (const b of CALDERA_LAVA_BASINS) {
+    d = Math.max(d, basinInfluence(x, z, b))
+  }
+  const fd = fissureDistance(x, z)
+  const fiss =
+    (1 - smoothstep(1.7, 5.0, fd + (fbm2D(x * 0.2 + 4.4, z * 0.2 + 9.1, 2) - 0.5) * 3.2)) * 0.95
+  return Math.max(d, fiss)
+}
+
+/**
+ * Direction pushing an entity OUT of the nearest lava feature (basin center or
+ * fissure midpoint). Returns null when not meaningfully inside lava.
+ */
+export function getCalderaLavaRepel(x: number, z: number): { x: number; z: number } | null {
+  if (getCalderaLavaDepth(x, z) < 0.35) return null
+  let bx = 0
+  let bz = 0
+  let best = Infinity
+  for (const b of CALDERA_LAVA_BASINS) {
+    const d = Math.hypot(x - b.x, z - b.z)
+    if (d < best) {
+      best = d
+      bx = b.x
+      bz = b.z
+    }
+  }
+  // Fissure repel: nearest polyline vertex
+  for (const [fx, fz] of LAVA_FISSURE) {
+    const d = Math.hypot(x - fx, z - fz)
+    if (d < best) {
+      best = d
+      bx = fx
+      bz = fz
+    }
+  }
+  const dx = x - bx
+  const dz = z - bz
+  const len = Math.hypot(dx, dz)
+  if (len < 0.001) return { x: 0, z: 1 }
+  return { x: dx / len, z: dz / len }
+}
+
+/**
+ * 3-Tier Stepped Obsidian Wyvern Altar walkable height (world Y).
+ * Hard tier steps match the visual dais; outer band ramps down to terrain.
+ */
+export function getAltarDaisHeight(x: number, z: number): number | null {
+  const adx = x - CALDERA_CENTER.x
+  const adz = z - CALDERA_CENTER.z
+  const ad = Math.hypot(adx, adz)
+  if (ad > 10.5) return null
+  const base = 0.45
+  if (ad <= 6.2) return base + 1.2
+  if (ad <= 7.8) return base + 0.8
+  if (ad <= 9.5) return base + 0.4
+  return base + 0.4 * (1 - smoothstep(9.5, 10.5, ad))
+}
+
 function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
   if (activeRiver.length === 0 || z < -54 || z > 24) {
     return { dist: 99, hw: 3.8 }
@@ -77,16 +205,21 @@ export function getTerrainHeight(x: number, z: number): number {
     bw[8] * (1.1 + ridged * 4.6) +
     bw[4] * (0.9 + ridged * 2.6)
 
-  // 3. Zone 7: Ashen Caldera flat Wyvern arena (-8, -126) + crater rim + lava pits
-  const caldDist = Math.hypot(x + 8, z + 126)
+  // 3. Zone 7: Ashen Caldera flat Wyvern arena (-8, -126) + crater rim
+  const caldDist = Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z)
   if (caldDist < 62) {
     const arenaFlat = smoothstep(24, 36, caldDist)
     const rim = Math.exp(-Math.pow((caldDist - 42) / 11, 2)) * 8.2
     const baseArena = 0.45
     h = baseArena * (1 - arenaFlat) + (h + rim) * arenaFlat
-    const lavaL = smoothstep(14, 5, Math.hypot(x + 36, z + 110))
-    const lavaR = smoothstep(14, 5, Math.hypot(x - 20, z + 114))
-    h -= Math.max(lavaL, lavaR) * 1.4
+
+    // Carve organic FBM-warped magma basins & lava fissures down to y=-1.65.
+    // A single shared magma plane at y=-0.55 clips these into organic shorelines.
+    const lava = getCalderaLavaDepth(x, z)
+    if (lava > 0.001) {
+      const bed = CALDERA_LAVA_BED_Y + (fbm2D(x * 0.35 + 3.3, z * 0.35 + 8.8, 2) - 0.5) * 0.3
+      h = h * (1 - lava) + bed * lava
+    }
   }
 
   // 4. Zone 3: Whispering Ruins flat sunken temple (-102, 58)
@@ -156,6 +289,9 @@ export function getWalkableHeight(x: number, z: number): number {
       return 0.24 + 0.32 * (1 - 4 * t * t)
     }
   }
+  // Wyvern Sanctum: stepped obsidian boss dais is walkable (stairs on 4 cardinals)
+  const dais = getAltarDaisHeight(x, z)
+  if (dais !== null) return dais
   return getTerrainHeight(x, z)
 }
 

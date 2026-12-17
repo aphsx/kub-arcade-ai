@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
 import {
   CLEARINGS,
@@ -12,10 +13,11 @@ import {
 import type { ResourceNode, RiverPoint, TreasureChest } from '@/game/types'
 import {
   getOceanCoastFactor,
+  getOrganicBiomeWeights,
   maxPlayableRadius,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
-import { getTerrainHeight } from '@/game/world/Heightmap'
+import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
 import type { WorldBuilderContext } from './biomes'
 import { smoothstep, type SeededNoise } from './noise'
 import { buildWaterGeometry, riverEdgeDistance } from './river'
@@ -155,7 +157,7 @@ export function growWilds(
     if (r > maxPlayableRadius(Math.atan2(z, x)) - 3) return true
     if (sunhavenPolyDistance(x, z) < 3.5 + pad) return true
     if (riverEdgeDistance(river, x, z) < 2.0 + pad) return true
-    if (Math.hypot(x + 8, z + 126) < 27 + pad) return true // Wyvern Arena
+    if (Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z) < 33 + pad) return true // Wyvern Arena core
     if (Math.hypot(x + 102, z - 58) < 13 + pad) return true // Sunken Temple
     if (Math.hypot(x - 136, z + 112) < 14 + pad) return true // Ironcrag Mine Shaft
     return false
@@ -240,6 +242,15 @@ export function growWilds(
   // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts
   const CELL = 6.2
   const grassTufts: Array<{ x: number; y: number; z: number; scale: number; rotY: number; colorHex: number }> = []
+  const deadwood: Array<{
+    x: number
+    y: number
+    z: number
+    scale: number
+    rotY: number
+    lean: number
+    tint: number
+  }> = []
   const rockKeys: PropAssetKey[] = ['rock_a', 'rock_b', 'rock_c']
   const flowerKeys: PropAssetKey[] = ['flower_purple', 'flower_yellow']
 
@@ -301,7 +312,35 @@ export function growWilds(
       const y = getTerrainHeight(x, z)
       if (y < -0.15) continue
 
-      const zone = getZoneAt(x, z)
+      // Single biome-weight sample per cell (shared scratch buffer)
+      const bw = getOrganicBiomeWeights(x, z)
+      let zoneId = 1
+      if (sunhavenPolyDistance(x, z) <= 0.5) {
+        zoneId = 0
+      } else {
+        let bestW = -1
+        for (let bi = 1; bi < bw.length; bi++) {
+          if (bw[bi] > bestW) {
+            bestW = bw[bi]
+            zoneId = bi
+          }
+        }
+      }
+
+      // --- Ashen Caldera exclusion rules (Spec: zero green inside volcano) ---
+      const calW = bw[7]
+      const arenaD = Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z)
+      const lavaD = getCalderaLavaDepth(x, z)
+      // Hard exclusion: deep caldera weight, arena core, or touching lava
+      const calderaBlocked =
+        zoneId === 7 ||
+        calW > 0.35 ||
+        arenaD < 34 ||
+        lavaD > 0.04 ||
+        (y < 0.25 && calW > 0.18)
+      // Transition belt: charred deadwood replaces ALL green foliage
+      const calderaBelt = !calderaBlocked && calW > 0.2 && calW <= 0.55
+
       const d = computeForestDensity(noise, river, x, z, pools)
       const treeProb = smoothstep(0.34, 0.64, d)
       const roll = noise.srand()
@@ -317,7 +356,7 @@ export function growWilds(
           rotX: noise.srange(-0.18, 0.18),
           rotZ: noise.srange(-0.18, 0.18),
           scale: noise.srange(3.2, 5.8),
-          colorHex: zone.id === 6 ? 0xc2d8e8 : zone.id === 8 ? 0x5c4f75 : 0x737d87,
+          colorHex: zoneId === 6 ? 0xc2d8e8 : zoneId === 8 ? 0x5c4f75 : 0x737d87,
           sway: false,
           canopyFade: false,
           castShadow: false,
@@ -326,8 +365,15 @@ export function growWilds(
       }
 
       // Layer 1: Mother Tree + Companion Saplings + Root-Hugging Bushes + Floor Rocks/Logs
-      if (treeProb > 0.2 && roll < treeProb * 0.62 && isClear(x, z, 0.5)) {
-        placeInstancedTree(x, z, zone.id, 0.88 + 0.34 * treeProb, false)
+      // (hard-blocked inside Ashen Caldera core / lava / transition belt)
+      if (
+        treeProb > 0.2 &&
+        roll < treeProb * 0.62 &&
+        isClear(x, z, 0.5) &&
+        !calderaBlocked &&
+        !calderaBelt
+      ) {
+        placeInstancedTree(x, z, zoneId, 0.88 + 0.34 * treeProb, false)
 
         // 1-2 Companion Saplings around Mother Tree
         const sapCount = noise.srand() < 0.42 ? 2 : 1
@@ -336,23 +382,23 @@ export function growWilds(
           const dist = noise.srange(2.6, 4.4)
           const cx = x + Math.cos(ang) * dist
           const cz = z + Math.sin(ang) * dist
-          if (isClear(cx, cz, 0.25)) {
-            placeInstancedTree(cx, cz, zone.id, 0.82, true)
+          if (isClear(cx, cz, 0.25) && !calderaBlocked && !calderaBelt) {
+            placeInstancedTree(cx, cz, zoneId, 0.82, true)
           }
         }
 
         // 2-3 Root-Hugging Bushes
         const bushCount = 2 + (noise.srand() < 0.45 ? 1 : 0)
         const bushTint =
-          zone.id === 8
+          zoneId === 8
             ? 0x9b8bc2
-            : zone.id === 7
+            : zoneId === 7
               ? 0xb08b7a
-              : zone.id === 6
+              : zoneId === 6
                 ? 0xd2e8f5
-                : zone.id === 4
+                : zoneId === 4
                   ? 0xc4a26c
-                  : zone.id === 3
+                  : zoneId === 3
                     ? 0x8cc9b3
                     : 0xeaf7d8
         for (let b = 0; b < bushCount; b++) {
@@ -384,7 +430,7 @@ export function growWilds(
           const rz = z + Math.sin(ang) * dist
           const ry = getTerrainHeight(rx, rz)
           if (ry >= 0.05) {
-            const isLog = zone.id <= 3 && noise.srand() < 0.35
+            const isLog = zoneId <= 3 && noise.srand() < 0.35
             instancer.add({
               key: isLog ? 'log_stack' : rockKeys[Math.floor(noise.srand() * rockKeys.length)],
               x: rx,
@@ -392,7 +438,7 @@ export function growWilds(
               z: rz,
               rotY: noise.srand() * Math.PI * 2,
               scale: isLog ? noise.srange(0.9, 1.3) : noise.srange(0.7, 1.35),
-              colorHex: isLog ? undefined : zone.id === 8 ? 0x8a7ea6 : 0x9aa89e,
+              colorHex: isLog ? undefined : zoneId === 8 ? 0x8a7ea6 : 0x9aa89e,
               sway: false,
               canopyFade: false,
               castShadow: false,
@@ -403,9 +449,11 @@ export function growWilds(
         // Standalone clearing-edge / road-verge shrubs & wildflowers
         ((treeProb > 0.08 && treeProb < 0.72 && noise.srand() < 0.34) ||
           (getRoadDistance(x, z) > 0.6 && getRoadDistance(x, z) < 3.4 && noise.srand() < 0.36)) &&
-        isClear(x, z, -0.6)
+        isClear(x, z, -0.6) &&
+        !calderaBlocked &&
+        !calderaBelt
       ) {
-        if (zone.id <= 3 && noise.srand() < 0.32) {
+        if (zoneId <= 3 && noise.srand() < 0.32) {
           instancer.add({
             key: flowerKeys[Math.floor(noise.srand() * flowerKeys.length)],
             x,
@@ -425,7 +473,7 @@ export function growWilds(
             z,
             rotY: noise.srand() * Math.PI * 2,
             scale: noise.srange(1.15, 2.05),
-            colorHex: zone.id === 8 ? 0x9b8bc2 : zone.id === 6 ? 0xd2e8f5 : 0xeaf7d8,
+            colorHex: zoneId === 8 ? 0x9b8bc2 : zoneId === 6 ? 0xd2e8f5 : 0xeaf7d8,
             sway: true,
             canopyFade: false,
             castShadow: false,
@@ -433,17 +481,43 @@ export function growWilds(
         }
       }
 
+      // Charred Deadwood Snags — Caldera transition belt ONLY (replaces green flora)
+      if (
+        calderaBelt &&
+        !calderaBlocked &&
+        y > 0.05 &&
+        getSlope(x, z, y) < 0.55 &&
+        deadwood.length < 160 &&
+        noise.srand() < 0.5
+      ) {
+        deadwood.push({
+          x,
+          y: y - 0.15,
+          z,
+          scale: noise.srange(0.85, 1.75),
+          rotY: noise.srand() * Math.PI * 2,
+          lean: noise.srange(-0.14, 0.14),
+          tint: [0x241f1c, 0x2e2622, 0x1c1816, 0x33291f][Math.floor(noise.srand() * 4)],
+        })
+      }
+
       // Layer 4: Per-Chunk Crossed-Quad Grass Tufts (fades smoothly 85u -> 60u in vertex shader)
       if (
-        zone.id !== 0 &&
-        zone.id !== 4 &&
+        zoneId !== 0 &&
+        zoneId !== 4 &&
+        zoneId !== 7 &&
+        !calderaBlocked &&
+        !calderaBelt &&
+        calW <= 0.2 &&
+        arenaD > 36 &&
+        lavaD <= 0.02 &&
         getRoadDistance(x, z) > 1.2 &&
         riverEdgeDistance(river, x, z) > 1.8 &&
         y > 0.08 &&
         grassTufts.length < 22000
       ) {
-        const gColors = ZONE_GRASS_COLORS[zone.id] || ZONE_GRASS_COLORS[1]
-        const tuftsHere = zone.id === 7 || zone.id === 2 ? 1 : 2 + (treeProb > 0.2 ? 1 : 0)
+        const gColors = ZONE_GRASS_COLORS[zoneId] || ZONE_GRASS_COLORS[1]
+        const tuftsHere = zoneId === 2 ? 1 : 2 + (treeProb > 0.2 ? 1 : 0)
         for (let k = 0; k < tuftsHere; k++) {
           const tx = x + noise.srange(-0.5, 0.5) * CELL
           const tz = z + noise.srange(-0.5, 0.5) * CELL
@@ -459,6 +533,78 @@ export function growWilds(
           })
         }
       }
+    }
+  }
+
+  // Charred Deadwood Snags — one InstancedMesh of forked charcoal trunks with
+  // faint glowing ember tips (Ashen Caldera transition belt only)
+  if (deadwood.length > 0) {
+    const parts: THREE.BufferGeometry[] = []
+    const trunk = new THREE.CylinderGeometry(0.09, 0.27, 3.6, 5)
+    trunk.translate(0, 1.8, 0)
+    parts.push(trunk)
+    const branchSpecs: Array<[number, number, number, number, number, number]> = [
+      // [attachY, tilt, yaw, len, rBottom, rTop]
+      [2.0, 0.85, 0.5, 1.6, 0.1, 0.045],
+      [2.5, -0.75, 2.4, 1.4, 0.09, 0.04],
+      [2.9, 1.05, 4.2, 1.2, 0.08, 0.035],
+      [1.5, -0.9, 5.4, 1.1, 0.085, 0.04],
+    ]
+    for (const [hy, tilt, yaw, len, rb, rt] of branchSpecs) {
+      const bg = new THREE.CylinderGeometry(rt, rb, len, 5)
+      bg.translate(0, len / 2, 0)
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(0, hy, 0),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, yaw, 0)),
+        new THREE.Vector3(1, 1, 1),
+      )
+      bg.applyMatrix4(m)
+      parts.push(bg)
+    }
+    const deadGeo = mergeGeometries(parts)
+    if (deadGeo) {
+      const deadMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.96,
+        metalness: 0,
+        flatShading: true,
+      })
+      deadMat.onBeforeCompile = (shader) => {
+        shader.uniforms.uTime = instancer.uniforms.uTime
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vDeadY;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeadY = position.y;')
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            '#include <common>\nvarying float vDeadY;\nuniform float uTime;',
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            `#include <emissivemap_fragment>
+            float tip = smoothstep(2.6, 3.5, vDeadY);
+            totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * tip * (0.4 + 0.25 * sin(uTime * 2.4 + vDeadY * 6.0));`,
+          )
+      }
+      deadMat.customProgramCacheKey = () => 'vr_deadwood_ember_v1'
+
+      const inst = new THREE.InstancedMesh(deadGeo, deadMat, deadwood.length)
+      inst.castShadow = true
+      inst.receiveShadow = true
+      const dd = new THREE.Object3D()
+      const dc = new THREE.Color()
+      deadwood.forEach((t, i) => {
+        dd.position.set(t.x, t.y, t.z)
+        dd.rotation.set(t.lean, t.rotY, t.lean * 0.7)
+        dd.scale.setScalar(t.scale)
+        dd.updateMatrix()
+        inst.setMatrixAt(i, dd.matrix)
+        inst.setColorAt(i, dc.setHex(t.tint))
+      })
+      inst.instanceMatrix.needsUpdate = true
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+      inst.computeBoundingSphere()
+      ctx.scene.add(inst)
     }
   }
 

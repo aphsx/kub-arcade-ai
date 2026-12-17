@@ -30,6 +30,7 @@ export function buildChunkedTerrainSplatMeshes(
   river: RiverPoint[],
   forestDensityFn: (x: number, z: number) => number,
   chunkManager?: ChunkManager,
+  uTime?: { value: number },
 ): THREE.Mesh[] {
   const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
@@ -130,6 +131,7 @@ export function buildChunkedTerrainSplatMeshes(
     shader.uniforms.uDirt = { value: textures.dirt }
     shader.uniforms.uStone = { value: textures.stone }
     shader.uniforms.uSpan = { value: span }
+    shader.uniforms.uTime = uTime ?? { value: 0 }
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -150,7 +152,36 @@ export function buildChunkedTerrainSplatMeshes(
       uniform sampler2D uDirt;
       uniform sampler2D uStone;
       uniform float uSpan;
-      varying vec3 vTerrainWorld;`,
+      uniform float uTime;
+      varying vec3 vTerrainWorld;
+      float vrCrackGlow = 0.0;
+      float vrShoreGlow = 0.0;
+
+      float vrHash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      vec2 vrHash2(vec2 p) {
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(p) * 43758.5453);
+      }
+      // Voronoi F2-F1 edge distance for glowing magma crack veins
+      float vrVoroEdge(vec2 x) {
+        vec2 n = floor(x);
+        vec2 f = fract(x);
+        float f1 = 8.0;
+        float f2 = 8.0;
+        for (int j = -1; j <= 1; j++) {
+          for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = vrHash2(n + g);
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < f1) { f2 = f1; f1 = d; }
+            else if (d < f2) { f2 = d; }
+          }
+        }
+        return sqrt(f2) - sqrt(f1);
+      }`,
     )
 
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -170,7 +201,10 @@ export function buildChunkedTerrainSplatMeshes(
         float badlandsGrad = smoothstep(55.0, 155.0, vTerrainWorld.x);
         vec3 cSand = mix(vec3(0.86, 0.78, 0.56), vec3(0.78, 0.47, 0.28), badlandsGrad) * (0.78 + 0.42 * cDirt.r);
         vec3 cSnow = vec3(0.88, 0.94, 0.99) * (0.88 + 0.22 * cStoneTex.r);
-        vec3 cAsh = vec3(0.20, 0.13, 0.12) * (0.75 + 0.5 * cStoneTex.r);
+        // Cool dark basalt-charcoal volcanic floor — readable but still moody
+        // (#2a2430 -> #463d47 range) so red dragons & gold telegraphs pop.
+        vec3 cAsh = mix(vec3(0.16, 0.14, 0.185), vec3(0.29, 0.245, 0.27), cStoneTex.g)
+          * (0.82 + 0.45 * cStoneTex.r);
         vec3 cObsidian = vec3(0.15, 0.11, 0.24) * (0.75 + 0.5 * cStoneTex.r);
 
         vec3 blended = mix(cGrass, cMoss, spA.g * 0.86);
@@ -181,8 +215,47 @@ export function buildChunkedTerrainSplatMeshes(
         blended = mix(blended, cAsh, spB.g * 0.94);
         blended = mix(blended, cObsidian, spB.b * 0.94);
 
+        // --- Ashen Caldera volcanic detail (only inside ash splat weight) ---
+        float ashW = spB.g * (1.0 - spB.b * 0.6);
+        vrCrackGlow = 0.0;
+        vrShoreGlow = 0.0;
+        if (ashW > 0.02) {
+          // 1) Pulsing Voronoi ember veins across the scorched crater floor
+          float floorBand = 1.0 - smoothstep(0.4, 2.6, vTerrainWorld.y);
+          if (floorBand > 0.01) {
+            float ve = vrVoroEdge(vTerrainWorld.xz * 0.33);
+            float vein = 1.0 - smoothstep(0.0, 0.075, ve);
+            float pulse = 0.55 + 0.45 * sin(uTime * 1.6 + vTerrainWorld.x * 0.7 + vTerrainWorld.z * 0.9);
+            float crackMask = vein * floorBand * ashW * (0.45 + 0.55 * pulse);
+            blended = mix(blended, vec3(0.045, 0.035, 0.04), crackMask * 0.85);
+            vrCrackGlow = crackMask * 1.5;
+          }
+
+          // 2) Molten ember shoreline rim where carved basins meet the magma plane
+          //    (terrain height band y in [-0.55, +0.30] around CALDERA_LAVA_Y)
+          float shoreBand =
+            smoothstep(-0.62, -0.44, vTerrainWorld.y) *
+            (1.0 - smoothstep(0.16, 0.34, vTerrainWorld.y));
+          if (shoreBand > 0.01) {
+            float heat = 1.0 - smoothstep(-0.55, 0.30, vTerrainWorld.y);
+            vec3 rimHot = vec3(1.0, 0.35, 0.08);
+            vec3 rimCold = vec3(0.09, 0.05, 0.04);
+            vec3 rim = mix(rimCold, rimHot, heat);
+            float shore = shoreBand * ashW * 0.9;
+            blended = mix(blended, rim, shore);
+            vrShoreGlow = shore * (0.3 + 0.9 * heat);
+          }
+        }
+
         diffuseColor *= vec4(blended, 1.0);
       #endif`,
+    )
+
+    // Glowing magma cracks + molten shoreline feed emissive so they read at dusk
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * (vrCrackGlow + vrShoreGlow * 0.8);`,
     )
   }
   mat.customProgramCacheKey = () => 'vr_splat_terrain_6w_v2'
@@ -266,17 +339,39 @@ export function createLavaMaterial(uTime: { value: number }): THREE.ShaderMateri
           f.y
         );
       }
+      float fbm(vec2 p) {
+        float s = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          s += a * vnoise(p);
+          p = p * 2.03 + vec2(17.3, 9.1);
+          a *= 0.5;
+        }
+        return s;
+      }
       void main() {
-        vec2 p = vPos.xz * 0.28 + vec2(uTime * 0.18, -uTime * 0.12);
-        float n1 = vnoise(p);
-        float n2 = vnoise(p * 2.2 - vec2(uTime * 0.25, uTime * 0.14));
-        float heat = smoothstep(0.32, 0.82, n1 * 0.6 + n2 * 0.4);
-        vec3 crust = vec3(0.16, 0.05, 0.04);
-        vec3 molten = vec3(0.98, 0.34, 0.05);
-        vec3 core = vec3(1.0, 0.86, 0.28);
-        vec3 col = mix(crust, molten, heat);
-        col = mix(col, core, smoothstep(0.68, 0.96, heat));
-        gl_FragColor = vec4(col, 0.96);
+        // Dual-layer domain-warped FBM: slow-drifting cooled crust islands over
+        // fiery orange rivers with yellow-white hottest cores.
+        vec2 p = vPos.xz * 0.14;
+        vec2 q = vec2(
+          fbm(p + vec2(uTime * 0.021, -uTime * 0.013)),
+          fbm(p + vec2(5.2, 1.3) - vec2(uTime * 0.017, uTime * 0.011))
+        );
+        vec2 r = vec2(
+          fbm(p + 3.1 * q + vec2(uTime * 0.045, uTime * 0.02)),
+          fbm(p + 3.1 * q + vec2(8.1, 2.7) - vec2(uTime * 0.03, -uTime * 0.024))
+        );
+        float f = fbm(p + 2.6 * r);
+
+        float crust = smoothstep(0.46, 0.7, f);
+        float crustDetail = fbm(p * 3.1 + vec2(uTime * 0.05));
+        vec3 crustCol = vec3(0.13, 0.045, 0.038) * (0.65 + 0.7 * crustDetail);
+        vec3 riverCol = mix(vec3(1.0, 0.33, 0.02), vec3(1.0, 0.85, 0.38), smoothstep(0.52, 0.82, f));
+        vec3 col = mix(riverCol, crustCol, crust);
+        col = mix(col, vec3(1.0, 0.96, 0.78), smoothstep(0.84, 0.985, f) * (1.0 - crust * 0.4));
+        // Subtle darkening at the melt line for depth
+        col *= 0.85 + 0.3 * smoothstep(0.3, 0.6, f);
+        gl_FragColor = vec4(col, 0.97);
       }
     `,
     transparent: true,

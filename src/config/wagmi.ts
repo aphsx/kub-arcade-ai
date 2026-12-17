@@ -86,6 +86,16 @@ export function createWagmiConfig() {
 
 export type AppWagmiConfig = ReturnType<typeof createWagmiConfig>
 
+// Module-level singleton: React StrictMode double-invokes the useState
+// initializer in dev, which would otherwise construct two wagmi configs and
+// init WalletConnect Core twice ("already initialized" + "Restore will override"
+// console errors that surface as dev-overlay issues).
+let sharedWagmiConfig: AppWagmiConfig | null = null
+export function getWagmiConfig(): AppWagmiConfig {
+  if (!sharedWagmiConfig) sharedWagmiConfig = createWagmiConfig()
+  return sharedWagmiConfig
+}
+
 declare module 'wagmi' {
   interface Register {
     config: AppWagmiConfig

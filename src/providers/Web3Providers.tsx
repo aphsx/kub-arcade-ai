@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { WagmiProvider } from 'wagmi'
-import { createWagmiConfig } from '@/config/wagmi'
+import { getWagmiConfig } from '@/config/wagmi'
 
 function isRateLimitError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '')
@@ -11,7 +11,7 @@ function isRateLimitError(err: unknown): boolean {
 }
 
 export function Web3Providers({ children }: { children: ReactNode }) {
-  const [wagmiConfig] = useState(() => createWagmiConfig())
+  const [wagmiConfig] = useState(() => getWagmiConfig())
   const [queryClient] = useState(
     () =>
       new QueryClient({
