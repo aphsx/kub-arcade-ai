@@ -230,72 +230,80 @@ function buildProceduralCloak(cloakItem: ItemTemplate): THREE.Group {
   const emInt = getRarityEmissiveIntensity(cloakItem.rarity)
 
   if (cloakItem.templateId === 'cloak_wyvern_wings') {
-    // Sculpted 3D Dragon / Wyvern Flame Wings: skeletal bone spars + scalloped membrane + spine clasp
+    // Sculpted 3D Dragon / Wyvern Flame Wings: matched curved bone rim + scalloped membrane + spine clasp
     const membraneMat = makeStandardMat(col, em || 0xf97316, Math.max(emInt, 0.35), 0.15, 0.55)
     membraneMat.side = THREE.DoubleSide
     const boneMat = makeStandardMat(0x2a1a17, 0x451a03, 0.12, 0.45, 0.5)
     const goldMat = makeStandardMat(0xf59e0b, 0xd97706, 0.25, 0.85, 0.25)
 
-    // Central spine mount clasp
-    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat)
-    clasp.scale.set(0.8, 1.35, 0.55)
-    clasp.position.set(0, 0.22, -0.25)
+    // Central spine mount clasp on mid-back
+    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 0), goldMat)
+    clasp.scale.set(0.85, 1.3, 0.55)
+    clasp.position.set(0, 0.04, -0.28)
     group.add(clasp)
 
-    // Build one sculpted scalloped dragon wing shape (pointing +X, +Y)
+    // Wing membrane in local space starting at root (0, 0) extending to +X
     const wingShape = new THREE.Shape()
     wingShape.moveTo(0, 0)
-    wingShape.quadraticCurveTo(0.28, 0.46, 0.62, 0.72) // leading bone edge up to wrist
-    wingShape.quadraticCurveTo(0.92, 0.84, 1.18, 0.62) // outer wingtip sweep
-    // 3 scalloped trailing arches between wing fingers
-    wingShape.quadraticCurveTo(0.96, 0.34, 0.92, 0.12)
-    wingShape.quadraticCurveTo(0.72, 0.22, 0.58, -0.14)
-    wingShape.quadraticCurveTo(0.38, 0.04, 0.24, -0.26)
-    wingShape.quadraticCurveTo(0.12, -0.06, 0, -0.14)
+    wingShape.quadraticCurveTo(0.28, 0.36, 0.58, 0.58) // shoulder -> wrist
+    wingShape.quadraticCurveTo(0.86, 0.68, 1.12, 0.46) // wrist -> wingtip
+    // 3 scalloped trailing arches
+    wingShape.quadraticCurveTo(0.92, 0.2, 0.88, -0.02)
+    wingShape.quadraticCurveTo(0.68, 0.1, 0.54, -0.22)
+    wingShape.quadraticCurveTo(0.34, -0.06, 0.2, -0.32)
+    wingShape.quadraticCurveTo(0.1, -0.12, 0, -0.18)
     wingShape.closePath()
 
     const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-      depth: 0.025,
+      depth: 0.024,
       bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.012,
+      bevelThickness: 0.01,
+      bevelSize: 0.01,
       bevelSegments: 1,
     })
-    wingGeo.center()
-    // Shift pivot back near the wing root
-    wingGeo.translate(0.56, 0.24, 0)
+
+    // Curved leading-edge wing bone using exact same coordinates as wingShape
+    const leadingCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0.012),
+      new THREE.Vector3(0.3, 0.36, 0.012),
+      new THREE.Vector3(0.58, 0.58, 0.012),
+      new THREE.Vector3(0.88, 0.6, 0.012),
+      new THREE.Vector3(1.12, 0.46, 0.012),
+    ])
+    const leadingBoneGeo = new THREE.TubeGeometry(leadingCurve, 12, 0.032, 6, false)
+
+    // Two internal wing finger ribs from wrist (0.58, 0.58) to scallop tips
+    const rib1Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.58, 0.58, 0.012),
+      new THREE.Vector3(0.76, 0.28, 0.012),
+      new THREE.Vector3(0.88, -0.02, 0.012),
+    ])
+    const rib1Geo = new THREE.TubeGeometry(rib1Curve, 6, 0.018, 5, false)
+
+    const rib2Curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.58, 0.58, 0.012),
+      new THREE.Vector3(0.57, 0.18, 0.012),
+      new THREE.Vector3(0.54, -0.22, 0.012),
+    ])
+    const rib2Geo = new THREE.TubeGeometry(rib2Curve, 6, 0.016, 5, false)
 
     const buildWingSide = (side: -1 | 1) => {
       const pivot = new THREE.Group()
-      pivot.position.set(side * 0.12, 0.22, -0.26)
-      pivot.rotation.set(0.18, side * -0.58, side * 0.08)
+      pivot.position.set(side * 0.1, 0.02, -0.3)
+      // Sweep cleanly backward & slightly tilted, well clear of head
+      pivot.rotation.set(0.14, side * -0.55, side * -0.04)
+      pivot.scale.set(side * 0.85, 0.85, 0.85)
 
-      const mem = new THREE.Mesh(wingGeo, membraneMat)
-      mem.scale.set(side * 0.82, 0.82, 1)
-      pivot.add(mem)
+      pivot.add(new THREE.Mesh(wingGeo, membraneMat))
+      pivot.add(new THREE.Mesh(leadingBoneGeo, boneMat))
+      pivot.add(new THREE.Mesh(rib1Geo, boneMat))
+      pivot.add(new THREE.Mesh(rib2Geo, boneMat))
 
-      // Leading arm bone spar + claw horn at wrist
-      const upperBone = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.045, 0.68, 6), boneMat)
-      upperBone.position.set(side * 0.24, 0.26, 0.02)
-      upperBone.rotation.z = side * -0.78
-      pivot.add(upperBone)
-
-      const outerBone = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.034, 0.58, 6), boneMat)
-      outerBone.position.set(side * 0.72, 0.52, 0.02)
-      outerBone.rotation.z = side * -1.42
-      pivot.add(outerBone)
-
-      // Wrist horn spike
-      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.18, 5), goldMat)
-      claw.position.set(side * 0.5, 0.62, 0.02)
-      claw.rotation.z = side * -0.35
+      // Small gold claw spike right on the wrist joint (0.58, 0.58)
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.16, 5), goldMat)
+      claw.position.set(0.58, 0.65, 0.012)
+      claw.rotation.z = -0.35
       pivot.add(claw)
-
-      // Secondary finger rib
-      const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.024, 0.52, 5), boneMat)
-      rib.position.set(side * 0.56, 0.24, 0.018)
-      rib.rotation.z = side * -2.2
-      pivot.add(rib)
 
       return pivot
     }
