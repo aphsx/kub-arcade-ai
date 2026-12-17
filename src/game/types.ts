@@ -35,7 +35,20 @@ export type MaterialKey =
   | 'dragonwardScroll'
   | 'riftKey'
   | 'astralOre'
-export type ResourceKind = 'wood' | 'iron' | 'rune' | 'mythril' | 'astralOre'
+  | 'herb'
+  | 'coral'
+  | 'sunstone'
+  | 'frostcrystal'
+export type ResourceKind =
+  | 'wood'
+  | 'iron'
+  | 'rune'
+  | 'mythril'
+  | 'astralOre'
+  | 'herb'
+  | 'coral'
+  | 'sunstone'
+  | 'frostcrystal'
 export type EnemyType =
   | 'goblin'
   | 'goblin_archer'
@@ -384,6 +397,10 @@ export interface PlayerMaterials {
   dragonwardScroll: number
   riftKey: number
   astralOre: number
+  herb?: number
+  coral?: number
+  sunstone?: number
+  frostcrystal?: number
 }
 
 export interface PlayerStats {
@@ -709,10 +726,9 @@ export interface GameState {
   foodBuffType: 'atk' | 'hp' | null
   shrineBuffTime: number
   shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
-  bounties: BountyEntry[]
   activeRift: ActiveRiftState | null
   riftBestTier: number
-  dummyDps: number
+  defeatedBosses: string[]
   gold: number
   /** Connected wallet address = player identity on KUB Chain. */
   walletAddress: string | null
@@ -778,10 +794,11 @@ export interface GameUISnapshot {
   foodBuffType: 'atk' | 'hp' | null
   shrineBuffTime: number
   shrineBuffType: 'frenzy' | 'fortune' | 'aegis' | null
-  bounties: BountyEntry[]
   activeRift: ActiveRiftState | null
   riftBestTier: number
-  dummyDps: number
+  defeatedBosses: string[]
+  discoveredWaystones: string[]
+  roadSprintActive: boolean
   gold: number
   walletAddress: string | null
   autoFire: boolean

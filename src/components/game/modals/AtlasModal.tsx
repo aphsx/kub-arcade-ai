@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Compass, MapPin, Navigation, ScrollText } from 'lucide-react'
+import { Check, Compass, Lock, MapPin, Navigation, ScrollText } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { WAYSTONES, WORLD_HALF, ZONES } from '@/game/data/zones'
@@ -70,6 +70,10 @@ export function AtlasModal({
   }
 
   const selZ = ZONES[selectedZoneId] || ZONES[0]
+  const selWs = WAYSTONES.find((w) => w.zoneId === selZ.id) ?? WAYSTONES[0]
+  const discoveredSet = new Set(snapshot.discoveredWaystones)
+  const selUnlocked = selZ.id === 0 || (selWs ? discoveredSet.has(selWs.id) : false)
+  const discoveredCount = WAYSTONES.filter((w) => w.zoneId === 0 || discoveredSet.has(w.id)).length
 
   return (
     <ModalFrame
@@ -118,10 +122,10 @@ export function AtlasModal({
           <div className="rpg-slot p-2 flex-1 min-h-0 flex items-center justify-center bg-[#1b1f29]">
             <canvas
               ref={canvasRef}
-              width={560}
-              height={480}
+              width={640}
+              height={640}
               style={{ cursor: hoveredZoneId >= 0 ? 'pointer' : 'crosshair' }}
-              className="w-full h-auto max-h-full rounded-[6px] border-2 border-[#161820] block"
+              className="aspect-square max-h-full max-w-full w-auto h-full rounded-[6px] border-2 border-[#161820] block"
               onMouseMove={(ev) => setHoveredZoneId(findZoneNearPointer(ev))}
               onMouseLeave={() => setHoveredZoneId(-1)}
               onClick={(ev) => {
@@ -134,8 +138,11 @@ export function AtlasModal({
               onDoubleClick={(ev) => {
                 const hit = findZoneNearPointer(ev)
                 if (hit >= 0) {
-                  onTeleport(hit)
-                  handleClose()
+                  const hitWs = WAYSTONES.find((w) => w.zoneId === hit)
+                  if (hit === 0 || (hitWs && discoveredSet.has(hitWs.id))) {
+                    onTeleport(hit)
+                    handleClose()
+                  }
                 }
               }}
             />
@@ -196,25 +203,42 @@ export function AtlasModal({
                     <div className="text-[10.5px] font-semibold text-[#aeb8cc]">{selZ.hint}</div>
                     <button
                       type="button"
+                      disabled={!selUnlocked}
                       onClick={() => {
+                        if (!selUnlocked) return
                         onTeleport(selZ.id)
                         handleClose()
                       }}
-                      className="stud-btn stud-btn-gold w-full py-2 text-xs font-extrabold tracking-wide uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
+                      className={`stud-btn w-full py-2 text-xs font-extrabold tracking-wide uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
+                        selUnlocked ? 'stud-btn-gold' : 'stud-btn-slate opacity-60 cursor-not-allowed'
+                      }`}
                     >
-                      <Navigation className="h-3.5 w-3.5" />
-                      <span>Fast Travel สู่ {selZ.name}</span>
+                      {selUnlocked ? (
+                        <>
+                          <Navigation className="h-3.5 w-3.5" />
+                          <span>
+                            Fast Travel สู่ {selZ.name} ({selWs.costGold > 0 ? `${selWs.costGold} G` : 'ฟรี'})
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>ยังไม่ปลดล็อก — เดินไปแตะเสาวาร์ป (ระยะ 6u)</span>
+                        </>
+                      )}
                     </button>
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="text-[10.5px] font-display uppercase tracking-[0.14em] text-[#ffd624] font-extrabold stud-text-stroke-sm">
-                    Discovered Waypoints ({ZONES.length})
+                    Discovered Waypoints ({discoveredCount}/{ZONES.length})
                   </div>
                   <div className="space-y-1.5">
                     {ZONES.map((z) => {
                       const active = z.id === selZ.id
+                      const ws = WAYSTONES.find((w) => w.zoneId === z.id)
+                      const unlocked = z.id === 0 || (ws ? discoveredSet.has(ws.id) : false)
                       return (
                         <button
                           key={z.id}
@@ -223,21 +247,32 @@ export function AtlasModal({
                           className={`w-full text-left px-3 py-2 rounded-[8px] border-2 border-[#161820] transition flex items-center justify-between cursor-pointer ${
                             active
                               ? 'bg-[#2b3346] ring-2 ring-[#ffe600]'
-                              : 'bg-[#222733] hover:bg-[#292f3d]'
+                              : unlocked
+                                ? 'bg-[#222733] hover:bg-[#292f3d]'
+                                : 'bg-[#1b1f29] opacity-70 hover:opacity-90'
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full border border-[#161820] shrink-0"
-                              style={{ background: z.color }}
-                            />
+                            {unlocked ? (
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-[#161820] shrink-0"
+                                style={{ background: z.color }}
+                              />
+                            ) : (
+                              <Lock className="h-3 w-3 text-[#94a3b8] shrink-0" />
+                            )}
                             <span className="font-display text-xs font-extrabold text-white stud-text-stroke-sm truncate">
                               {z.th}
                             </span>
                           </div>
-                          <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#cfd7e8] shrink-0">
-                            {z.tier}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624]">
+                              {ws && ws.costGold > 0 ? `${ws.costGold}G` : 'FREE'}
+                            </span>
+                            <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#cfd7e8]">
+                              {z.tier}
+                            </span>
+                          </div>
                         </button>
                       )
                     })}

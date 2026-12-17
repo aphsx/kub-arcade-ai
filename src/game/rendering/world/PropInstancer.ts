@@ -196,8 +196,25 @@ export class PropInstancer {
     // Cache extracted template submeshes + patched materials across all chunks
     const templateCache = new Map<
       string,
-      Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }>
+      Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean }>
     >()
+
+    const isBarkOrTrunkSubmesh = (mesh: THREE.Mesh, mat: THREE.Material): boolean => {
+      const meshName = (mesh.name || '').toLowerCase()
+      const matName = (mat.name || '').toLowerCase()
+      if (/trunk|bark|wood|stem|log|stump/.test(meshName) || /trunk|bark|wood|stem|log|stump/.test(matName)) {
+        return true
+      }
+      const std = mat as THREE.MeshStandardMaterial
+      if (std.color) {
+        const { r, g, b } = std.color
+        // Warm brown bark materials have dominant red over green & blue
+        if (r > g * 1.12 && r > b * 1.25 && g < 0.55) {
+          return true
+        }
+      }
+      return false
+    }
 
     const getTemplateSubs = (key: InstancedPropKey, sway: boolean, canopyFade: boolean) => {
       const cacheKey = `${key}|${sway ? 1 : 0}|${canopyFade ? 1 : 0}`
@@ -209,7 +226,8 @@ export class PropInstancer {
         return []
       }
       template.updateMatrixWorld(true)
-      const subs: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }> = []
+      const subs: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean }> = []
+      const isTreeLike = sway && canopyFade
       template.traverse((obj) => {
         const mesh = obj as THREE.Mesh
         if (!mesh.isMesh || !mesh.geometry || !mesh.material) return
@@ -218,6 +236,7 @@ export class PropInstancer {
           geo: mesh.geometry,
           mat: patchMaterialForInstancing(mat, this.uniforms, { sway, canopyFade }),
           matrix: mesh.matrixWorld.clone(),
+          tintable: !(isTreeLike && isBarkOrTrunkSubmesh(mesh, mat)),
         })
       })
       templateCache.set(cacheKey, subs)
@@ -270,7 +289,7 @@ export class PropInstancer {
             localMat.copy(sub.matrix)
             finalMat.multiplyMatrices(dummy.matrix, localMat)
             inst.setMatrixAt(i, finalMat)
-            if (it.colorHex !== undefined) {
+            if (sub.tintable && it.colorHex !== undefined) {
               color.setHex(it.colorHex)
               inst.setColorAt(i, color)
               hasTint = true

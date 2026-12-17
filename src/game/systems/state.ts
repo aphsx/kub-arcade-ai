@@ -8,7 +8,6 @@ import {
   createItemInstance,
   ITEM_TEMPLATES,
 } from '@/game/data/catalog'
-import { generateUtcBounties } from '@/game/economy/BountySystem'
 import { computePlayerStats, getPlayerMaxHp } from '@/game/systems/stats'
 import { addItemToGrid } from '@/game/systems/tetris'
 import type {
@@ -75,6 +74,10 @@ export function createEmptyMaterials(): PlayerMaterials {
     dragonwardScroll: 0,
     riftKey: 1,
     astralOre: 0,
+    herb: 0,
+    coral: 0,
+    sunstone: 0,
+    frostcrystal: 0,
   }
 }
 
@@ -187,10 +190,9 @@ export function createInitialGameState(): GameState {
     foodBuffType: null,
     shrineBuffTime: 0,
     shrineBuffType: null,
-    bounties: generateUtcBounties(),
     activeRift: null,
     riftBestTier: 0,
-    dummyDps: 0,
+    defeatedBosses: [],
     gold: 160,
     walletAddress: null,
     autoFire: false,

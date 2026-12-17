@@ -8,9 +8,10 @@ import {
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
 import {
-  CHUNK_GRID_HALF,
+  CHUNK_MAX,
+  CHUNK_MIN,
   CHUNK_SIZE,
-  chunkKey,
+  chunkCenter,
   type ChunkManager,
 } from '@/game/world/ChunkManager'
 import { getTerrainHeight } from '@/game/world/Heightmap'
@@ -19,11 +20,11 @@ import { smoothstep, type SeededNoise } from './noise'
 import { riverEdgeDistance } from './river'
 
 /**
- * Generates dual 512x512 RGBA Splatmap DataTextures covering all 6+ terrain weights:
+ * Generates triple 384x384 RGBA Splatmap DataTextures covering all terrain weights across 960x960:
  * - SplatA: R = Dirt/Roads/Riverbanks, G = Forest Humus, B = Coastal/Badlands Sand, A = Alpine Stone/Cliffs
  * - SplatB: R = Frostpeak Snow/Ice, G = Volcanic Ash (Zone 7), B = Obsidian Corruption (Zone 8), A = Wet Bank
  * - SplatC (Zone 3 Whispering Jungle): R = mossy humus, G = sunken flagstones, B = bridge trails, A = wet moat shoreline rims
- * Builds 7x7 chunked terrain meshes (80x80 units, 48x48 segs each) attached to ChunkManager.
+ * Builds 12x12 chunked terrain meshes (80x80 units, 36x36 segs each) with seamless analytical world-space normals.
  */
 export function buildChunkedTerrainSplatMeshes(
   scene: THREE.Scene,
@@ -40,7 +41,7 @@ export function buildChunkedTerrainSplatMeshes(
 ): THREE.Mesh[] {
   const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
-  const S = 256
+  const S = 384
   const step = span / (S - 1)
   const dataA = new Uint8Array(S * S * 4)
   const dataB = new Uint8Array(S * S * 4)
@@ -250,12 +251,14 @@ export function buildChunkedTerrainSplatMeshes(
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
       `#include <common>
-      varying vec3 vTerrainWorld;`,
+      varying vec3 vTerrainWorld;
+      varying vec3 vTerrainNormal;`,
     )
     shader.vertexShader = shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       `#include <worldpos_vertex>
-      vTerrainWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      vTerrainWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vTerrainNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);`,
     )
 
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -269,12 +272,33 @@ export function buildChunkedTerrainSplatMeshes(
       uniform float uSpan;
       uniform float uTime;
       varying vec3 vTerrainWorld;
+      varying vec3 vTerrainNormal;
       float vrCrackGlow = 0.0;
       float vrShoreGlow = 0.0;
       float vrWetBank = 0.0;
 
       float vrHash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float vrVNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(vrHash(i), vrHash(i + vec2(1.0, 0.0)), f.x),
+          mix(vrHash(i + vec2(0.0, 1.0)), vrHash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      float vrFbm(vec2 p) {
+        float s = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 3; i++) {
+          s += a * vrVNoise(p);
+          p = p * 2.03 + vec2(11.7, 5.3);
+          a *= 0.5;
+        }
+        return s;
       }
       vec2 vrHash2(vec2 p) {
         p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -312,10 +336,18 @@ export function buildChunkedTerrainSplatMeshes(
         vec3 cGrass = texture2D(map, tileUv).rgb;
         vec3 cDirt = texture2D(uDirt, tileUv * 1.15).rgb;
         vec3 cStoneTex = texture2D(uStone, tileUv * 0.85).rgb;
+        // Slope-aware triplanar-style UV blend on steep cliffs to prevent rock stretching
+        float steepCliff = smoothstep(0.32, 0.72, 1.0 - clamp(vTerrainNormal.y, 0.0, 1.0));
+        if (steepCliff > 0.01) {
+          float blendX = abs(vTerrainNormal.x) / (abs(vTerrainNormal.x) + abs(vTerrainNormal.z) + 0.001);
+          vec3 cCliffXY = texture2D(uStone, vTerrainWorld.xy * 0.14).rgb;
+          vec3 cCliffZY = texture2D(uStone, vTerrainWorld.zy * 0.14).rgb;
+          cStoneTex = mix(cStoneTex, mix(cCliffXY, cCliffZY, blendX), steepCliff);
+        }
         vec3 cStone = cStoneTex * vec3(0.72, 0.77, 0.84);
         vec3 cMoss = cGrass * vec3(0.50, 0.67, 0.44);
         // Warm golden coastal sand vs terracotta badlands sand
-        float badlandsGrad = smoothstep(55.0, 155.0, vTerrainWorld.x);
+        float badlandsGrad = smoothstep(95.0, 265.0, vTerrainWorld.x);
         vec3 cSand = mix(vec3(0.86, 0.78, 0.56), vec3(0.78, 0.47, 0.28), badlandsGrad) * (0.78 + 0.42 * cDirt.r);
         vec3 cSnow = vec3(0.88, 0.94, 0.99) * (0.88 + 0.22 * cStoneTex.r);
         // Cool dark basalt-charcoal volcanic floor — readable but still moody
@@ -353,11 +385,12 @@ export function buildChunkedTerrainSplatMeshes(
           blended = mix(blended, cWetRim, spC.a * 0.85);
         }
 
-        // --- Wet riverbank damp earth (organic mud edge, no beige ribbon) ---
+        // --- Wet riverbank damp earth (smooth FBM edge, always reset per pixel) ---
+        vrWetBank = 0.0;
         float wet = spB.a;
         if (wet > 0.01) {
-          float wn = fract(sin(dot(floor(vTerrainWorld.xz * 1.4), vec2(12.9898, 78.233))) * 43758.5453);
-          float wetW = smoothstep(0.10, 0.85, wet + (wn - 0.5) * 0.4);
+          float wn = vrFbm(vTerrainWorld.xz * 0.45);
+          float wetW = smoothstep(0.10, 0.85, wet + (wn - 0.5) * 0.42);
           vec3 cWet = vec3(0.22, 0.185, 0.15) * (0.82 + 0.36 * cDirt.r);
           blended = mix(blended, cWet, wetW * 0.9);
           vrWetBank = wetW;
@@ -368,7 +401,7 @@ export function buildChunkedTerrainSplatMeshes(
         // Crack pattern is gated STRICTLY by its biome masks so the Voronoi web
         // can never leak onto grass/meadow/forest/riverbank/snow.
         float calderaCrackW = smoothstep(0.35, 0.70, spB.g);
-        float badlandsSandW = spA.b * smoothstep(55.0, 155.0, vTerrainWorld.x);
+        float badlandsSandW = spA.b * smoothstep(95.0, 265.0, vTerrainWorld.x);
         float desertCrackW = badlandsSandW * smoothstep(0.4, 0.8, badlandsSandW) * 0.45;
         float crackW = max(calderaCrackW, desertCrackW);
         vrCrackGlow = 0.0;
@@ -425,25 +458,37 @@ export function buildChunkedTerrainSplatMeshes(
       totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * (vrCrackGlow + vrShoreGlow * 0.8);`,
     )
   }
-  mat.customProgramCacheKey = () => 'vr_splat_terrain_7w_v3'
+  mat.customProgramCacheKey = () => 'vr_splat_terrain_960_v4'
 
   const meshes: THREE.Mesh[] = []
-  const SEG = 40
+  const SEG = 36
+  const NORM_EPS = 1.0
 
-  for (let cz = -CHUNK_GRID_HALF; cz <= CHUNK_GRID_HALF; cz++) {
-    for (let cx = -CHUNK_GRID_HALF; cx <= CHUNK_GRID_HALF; cx++) {
-      const centerX = cx * CHUNK_SIZE
-      const centerZ = cz * CHUNK_SIZE
+  for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
+    for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
+      const centerX = chunkCenter(cx)
+      const centerZ = chunkCenter(cz)
       const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, SEG, SEG)
       geo.rotateX(-Math.PI / 2)
 
       const pos = geo.attributes.position as THREE.BufferAttribute
+      const nrm = geo.attributes.normal as THREE.BufferAttribute
       for (let i = 0; i < pos.count; i++) {
         const wx = pos.getX(i) + centerX
         const wz = pos.getZ(i) + centerZ
         pos.setY(i, getTerrainHeight(wx, wz))
+        // Seamless world-space analytical normals across 80u chunk borders
+        const hL = getTerrainHeight(wx - NORM_EPS, wz)
+        const hR = getTerrainHeight(wx + NORM_EPS, wz)
+        const hD = getTerrainHeight(wx, wz - NORM_EPS)
+        const hU = getTerrainHeight(wx, wz + NORM_EPS)
+        const nx = hL - hR
+        const ny = 2 * NORM_EPS
+        const nz = hD - hU
+        const invLen = 1 / (Math.hypot(nx, ny, nz) || 1)
+        nrm.setXYZ(i, nx * invLen, ny * invLen, nz * invLen)
       }
-      geo.computeVertexNormals()
+      nrm.needsUpdate = true
 
       const mesh = new THREE.Mesh(geo, mat)
       mesh.position.set(centerX, 0, centerZ)
@@ -451,15 +496,9 @@ export function buildChunkedTerrainSplatMeshes(
       meshes.push(mesh)
 
       if (chunkManager) {
-        const rec = chunkManager.getChunk(cx, cz)
-        if (rec) {
-          if (!rec.group) {
-            const g = new THREE.Group()
-            g.name = `chunk_${chunkKey(cx, cz)}`
-            scene.add(g)
-            chunkManager.attachChunkGroup(cx, cz, g)
-          }
-          rec.group?.add(mesh)
+        const g = chunkManager.getOrCreateChunkGroup(scene, cx, cz)
+        if (g) {
+          g.add(mesh)
         } else {
           scene.add(mesh)
         }

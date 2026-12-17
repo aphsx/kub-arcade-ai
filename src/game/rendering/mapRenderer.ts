@@ -433,13 +433,33 @@ export function drawMinimap(
   // Rare Resource Nodes
   data.resourceNodes.forEach((n) => {
     if (!n.alive) return
-    if (n.kind === 'mythril' || n.kind === 'rune' || n.kind === 'astralOre') {
+    if (
+      n.kind === 'mythril' ||
+      n.kind === 'rune' ||
+      n.kind === 'astralOre' ||
+      n.kind === 'herb' ||
+      n.kind === 'coral' ||
+      n.kind === 'sunstone' ||
+      n.kind === 'frostcrystal'
+    ) {
       const nx = toM(n.x)
       const ny = toM(n.z)
       mctx.fillStyle = '#161820'
       mctx.fillRect(nx - 2.2, ny - 2.2, 4.4, 4.4)
       mctx.fillStyle =
-        n.kind === 'astralOre' ? '#e879f9' : n.kind === 'mythril' ? '#60a5fa' : '#38bdf8'
+        n.kind === 'astralOre'
+          ? '#e879f9'
+          : n.kind === 'mythril'
+            ? '#60a5fa'
+            : n.kind === 'rune'
+              ? '#22d3ee'
+              : n.kind === 'herb'
+                ? '#4ade80'
+                : n.kind === 'coral'
+                  ? '#fb7185'
+                  : n.kind === 'sunstone'
+                    ? '#fb923c'
+                    : '#bae6fd'
       mctx.fillRect(nx - 1.4, ny - 1.4, 2.8, 2.8)
     }
   })
@@ -564,7 +584,15 @@ export function drawWorldMapCanvas(
             ? '#60a5fa'
             : n.kind === 'rune'
               ? '#22d3ee'
-              : '#cbd5e1'
+              : n.kind === 'herb'
+                ? '#4ade80'
+                : n.kind === 'coral'
+                  ? '#fb7185'
+                  : n.kind === 'sunstone'
+                    ? '#fb923c'
+                    : n.kind === 'frostcrystal'
+                      ? '#bae6fd'
+                      : '#cbd5e1'
       ctx.beginPath()
       ctx.arc(nx, ny, 2.3, 0, Math.PI * 2)
       ctx.fill()

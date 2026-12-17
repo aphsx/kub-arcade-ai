@@ -52,7 +52,6 @@ import {
   rollAffixesForItem,
   rollMonsterCardDrop,
 } from '@/game/economy/AffixGenerator'
-import { generateUtcBounties } from '@/game/economy/BountySystem'
 import {
   calcRepairAllCost,
   getEnhanceRule,
@@ -61,7 +60,6 @@ import {
 } from '@/game/economy/EnhancementSystem'
 import { createAbyssalRift, getRiftEnemyMultipliers } from '@/game/world/RiftManager'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
-import { getSunhavenLandmark } from '@/game/world/town/sunhavenLandmarks'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
@@ -207,7 +205,6 @@ export class GameEngine {
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private pendingWaystoneTarget: { zoneId: number; x: number; z: number; costGold: number; name: string } | null = null
-  private bountyRolloverAcc = 0
   private lastMinimapDraw = 0
   private readonly visibleEnemiesScratch: EnemyEntity[] = []
   private readonly recallVfx = new RecallChannelVfx()
@@ -223,7 +220,7 @@ export class GameEngine {
   private readonly ambientPositions: Float32Array
   private readonly ambientSeeds: Float32Array
   private hitStopTimer = 0
-  private dummyHits: Array<{ t: number; dmg: number }> = []
+  private roadSprintActive = false
   private readonly assets: AssetLibrary
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
@@ -477,10 +474,11 @@ export class GameEngine {
       foodBuffType: this.state.foodBuffType,
       shrineBuffTime: this.state.shrineBuffTime,
       shrineBuffType: this.state.shrineBuffType,
-      bounties: this.state.bounties.map((b) => ({ ...b })),
       activeRift: this.state.activeRift ? { ...this.state.activeRift } : null,
       riftBestTier: this.state.riftBestTier,
-      dummyDps: this.state.dummyDps,
+      defeatedBosses: [...this.state.defeatedBosses],
+      discoveredWaystones: Array.from(this.discoveredWaystones),
+      roadSprintActive: this.roadSprintActive,
       gold: this.state.gold,
       walletAddress: this.state.walletAddress,
       autoFire: this.state.autoFire,
@@ -648,7 +646,7 @@ export class GameEngine {
       openModal: (m) => this.openModal(m),
       trySummonBoss: () => this.trySummonBoss(),
       onRiftInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
-      onDummyInteract: () => this.strikeTrainingDummy(),
+      addChunkObject: (obj, x, z) => this.attachToChunk(obj, x, z),
     }
   }
 
@@ -670,13 +668,109 @@ export class GameEngine {
     this.propInstancer.flush(this.scene, this.assets.clonePropOrTownV2, this.chunkManager)
   }
 
+  private attachToChunk(obj: THREE.Object3D, x: number, z: number): void {
+    this.chunkManager.attachObjectToChunk(this.scene, obj, x, z)
+  }
+
   private spawnUpgradedWorldPois(): void {
-    // 1. Zone 8: Astral Ore resource nodes (Extraction Zone)
+    // 1. Expanded Frontier Harvest Nodes across all 8 wild zones (76 total with biomes.ts nodes)
+    // Zone 1: Extra Wood (2) + Wild Herbs (8)
+    const z1Wood: Array<[number, number]> = [
+      [154, 152],
+      [96, 98],
+    ]
+    for (const [nx, nz] of z1Wood) this.spawnResourceNode('wood', nx, nz, false)
+
+    const z1Herbs: Array<[number, number]> = [
+      [88, 122],
+      [112, 156],
+      [148, 108],
+      [172, 134],
+      [198, 114],
+      [162, 62],
+      [134, 88],
+      [210, 146],
+    ]
+    for (const [nx, nz] of z1Herbs) this.spawnResourceNode('herb', nx, nz, false)
+
+    // Zone 2: Sunlit Coast — Coral/Pearls (8) + Driftwood (2)
+    const z2Coral: Array<[number, number]> = [
+      [-44, 310],
+      [-26, 344],
+      [12, 338],
+      [42, 318],
+      [-62, 294],
+      [-94, 342],
+      [28, 362],
+      [-4, 368],
+    ]
+    for (const [nx, nz] of z2Coral) this.spawnResourceNode('coral', nx, nz, false)
+    for (const [nx, nz] of [
+      [-28, 266],
+      [18, 282],
+    ] as Array<[number, number]>) {
+      this.spawnResourceNode('wood', nx, nz, false)
+    }
+
+    // Zone 3: Whispering Jungle Ruins — Wild Herbs (6)
+    const z3Herbs: Array<[number, number]> = [
+      [-146, 128],
+      [-164, 72],
+      [-208, 124],
+      [-224, 88],
+      [-186, 144],
+      [-138, 86],
+    ]
+    for (const [nx, nz] of z3Herbs) this.spawnResourceNode('herb', nx, nz, false)
+
+    // Zone 4: Sunscarred Badlands — Sunstone (8)
+    const z4Sunstone: Array<[number, number]> = [
+      [252, 162],
+      [284, 214],
+      [318, 178],
+      [334, 224],
+      [298, 248],
+      [266, 232],
+      [362, 206],
+      [312, 146],
+    ]
+    for (const [nx, nz] of z4Sunstone) this.spawnResourceNode('sunstone', nx, nz, false)
+
+    // Zone 5: Ironcrag Highlands — Extra Iron (2) + Extra Mythril (2)
+    for (const [nx, nz] of [
+      [196, -98],
+      [224, -158],
+    ] as Array<[number, number]>) {
+      this.spawnResourceNode('iron', nx, nz, false)
+    }
+    for (const [nx, nz] of [
+      [246, -138],
+      [208, -198],
+    ] as Array<[number, number]>) {
+      this.spawnResourceNode('mythril', nx, nz, false)
+    }
+
+    // Zone 6: Frostpeak Tundra — Frostcrystal (8)
+    const z6Frost: Array<[number, number]> = [
+      [268, -242],
+      [304, -282],
+      [338, -264],
+      [322, -318],
+      [286, -328],
+      [368, -296],
+      [344, -356],
+      [252, -278],
+    ]
+    for (const [nx, nz] of z6Frost) this.spawnResourceNode('frostcrystal', nx, nz, false)
+
+    // Zone 8: Astral Ore resource nodes (Extraction Zone, 6 nodes)
     const astralSpots: Array<[number, number]> = [
-      [-150, -108],
-      [-166, -126],
-      [-146, -166],
-      [-126, -78],
+      [-256, -184],
+      [-284, -216],
+      [-248, -284],
+      [-216, -134],
+      [-298, -172],
+      [-236, -238],
     ]
     for (const [ax, az] of astralSpots) {
       this.spawnResourceNode('astralOre', ax, az, false)
@@ -712,7 +806,7 @@ export class GameEngine {
       g.add(crystal)
       this.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 2.8, phase: ws.zoneId * 0.9 })
       g.position.set(ws.x, wy, ws.z)
-      this.scene.add(g)
+      this.attachToChunk(g, ws.x, ws.z)
       this.worldObstacles.push({ x: ws.x, z: ws.z, r: 1.25 })
       this.obstacleGrid.insert({ x: ws.x, z: ws.z, r: 1.25 })
       this.registerWorldLabel({
@@ -801,7 +895,7 @@ export class GameEngine {
       g.add(beam)
 
       g.position.set(sh.x, sy, sh.z)
-      this.scene.add(g)
+      this.attachToChunk(g, sh.x, sh.z)
       const shrineOb = { x: sh.x, z: sh.z, r: 1.45 }
       this.worldObstacles.push(shrineOb)
       this.obstacleGrid.insert(shrineOb)
@@ -901,7 +995,7 @@ export class GameEngine {
       g.add(beam)
 
       g.position.set(ex.x, ey, ex.z)
-      this.scene.add(g)
+      this.attachToChunk(g, ex.x, ex.z)
       this.registerWorldLabel({
         kind: 'interact',
         title: ex.label,
@@ -996,22 +1090,6 @@ export class GameEngine {
     this.emit()
   }
 
-  private strikeTrainingDummy(): void {
-    const computed = computePlayerStats(this.state)
-    const isCrit = Math.random() < computed.crit
-    const dmg = calcDamageToEnemy(computed.atk, 1.0, isCrit, computed.critDmg, 25, computed.armorPen)
-    const now = performance.now()
-    this.dummyHits.push({ t: now, dmg })
-    this.dummyHits = this.dummyHits.filter((h) => now - h.t <= 5000)
-    const total = this.dummyHits.reduce((acc, h) => acc + h.dmg, 0)
-    this.state.dummyDps = Math.round(total / 5)
-    const dummyLm = getSunhavenLandmark('training_dummy')
-    this.spawnFloatingText(dummyLm.x, 2.6, dummyLm.z, isCrit ? `💥 ${dmg}!` : `${dmg}`, 'text-amber-300 font-bold')
-    this.audio.play(isCrit ? 'crit' : 'hit')
-    this.pushFeed(`🎯 Training Dummy: ${dmg} DMG · Rolling 5s DPS: ${this.state.dummyDps}`, 'text-amber-200')
-    this.emit()
-  }
-
   public exportSaveJson(): string {
     const payload = this.buildWalletSavePayload()
     return this.adapters.persistence.exportBackupJson(payload)
@@ -1035,40 +1113,13 @@ export class GameEngine {
     }
   }
 
-  public advanceBounty(key: 'kills' | 'elites' | 'mines' | 'bosses' | 'rifts' | 'crafts', amount = 1): void {
-    let changed = false
-    for (const b of this.state.bounties) {
-      if (b.key === key && !b.claimed && b.progress < b.target) {
-        b.progress = Math.min(b.target, b.progress + amount)
-        changed = true
-      }
-    }
-    if (changed) this.emit()
-  }
-
-  public claimBounty(bountyId: string): void {
-    const b = this.state.bounties.find((x) => x.id === bountyId)
-    if (!b || b.claimed || b.progress < b.target) return
-    b.claimed = true
-    this.state.gold += b.rewardGold
-    this.state.mats.arcaneDust += b.rewardDust
-    this.state.mats.riftKey += b.rewardRiftKey
-    this.audio.play('levelup')
-    this.pushFeed(
-      `🏆 รับรางวัล Bounty: +${b.rewardGold} G, +${b.rewardDust} Arcane Dust${b.rewardRiftKey ? `, +${b.rewardRiftKey} Rift Key` : ''}`,
-      'text-amber-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
   public startAbyssalRift(tier = 1): void {
     if (this.state.activeRift && !this.state.activeRift.completed) {
       this.pushFeed('⚠️ คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
       return
     }
     if (this.state.mats.riftKey < 1) {
-      this.pushFeed('🔑 ต้องใช้ 1 Rift Key (คราฟต์ใน Forge หรือรับจาก Daily Bounty)', 'text-rose-300')
+      this.pushFeed('🔑 ต้องใช้ 1 Rift Key (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
       return
     }
     this.state.mats.riftKey -= 1
@@ -1076,8 +1127,10 @@ export class GameEngine {
     this.state.activeRift = rift
     const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators)
     // Teleport to Whispering Ruins / Rift Clearing (height-safe) and spawn scaled Rift pack
-    const riftY = getWalkableHeight(-98, 56) + 0.05
-    this.playerGroup.position.set(-98, riftY, 56)
+    const riftX = ZONES[3].spawn.x
+    const riftZ = ZONES[3].spawn.z
+    const riftY = getWalkableHeight(riftX, riftZ) + 0.05
+    this.playerGroup.position.set(riftX, riftY, riftZ)
     resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
       obstacleGrid: this.obstacleGrid,
     })
@@ -1085,8 +1138,8 @@ export class GameEngine {
     const types: EnemyType[] = ['goblin', 'moss_golem', 'stone_golem', 'void_wraith']
     for (let i = 0; i < 6; i++) {
       const ang = (i / 6) * Math.PI * 2
-      const rx = -98 + Math.cos(ang) * 11
-      const rz = 56 + Math.sin(ang) * 11
+      const rx = riftX + Math.cos(ang) * 11
+      const rz = riftZ + Math.sin(ang) * 11
       const t = types[Math.min(types.length - 1, Math.floor((rift.tier - 1) / 3) + (i % 2))]
       const mob = this.spawnEnemy(t, rx, rz, -98, 56, true)
       mob.isRift = true
@@ -1403,7 +1456,11 @@ export class GameEngine {
     z: number,
     isEvent = false,
   ): ResourceNode {
-    const node = createResourceNodeEntity(this.scene, this.trunkMat, kind, x, z, isEvent)
+    const { cx, cz } = worldToChunk(x, z)
+    const parent = !isEvent
+      ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
+      : this.scene
+    const node = createResourceNodeEntity(parent, this.trunkMat, kind, x, z, isEvent)
     this.resourceNodes.push(node)
     return node
   }
@@ -1414,7 +1471,11 @@ export class GameEngine {
     goldAmount: number,
     isEvent = false,
   ): TreasureChest {
-    const chest = createTreasureChestEntity(this.scene, x, z, goldAmount, isEvent)
+    const { cx, cz } = worldToChunk(x, z)
+    const parent = !isEvent
+      ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
+      : this.scene
+    const chest = createTreasureChestEntity(parent, x, z, goldAmount, isEvent)
     this.treasureChests.push(chest)
     return chest
   }
@@ -1761,7 +1822,6 @@ export class GameEngine {
     if (Array.isArray(saved.marketHistory)) {
       this.state.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
     }
-    this.state.bounties = generateUtcBounties(this.state.bounties)
     this.syncAllItemIconUrls()
     this.state.maxHp = getPlayerMaxHp(this.state)
     this.state.hp = Math.min(this.state.hp, this.state.maxHp) || this.state.maxHp
@@ -2375,7 +2435,10 @@ export class GameEngine {
       this.dashDirZ = Math.cos(yaw)
     }
 
-    this.state.dashCd = this.state.dashMaxCd
+    const onRoadOutOfCombat =
+      this.combatIdleTimer >= 2.5 &&
+      getRoadDistance(this.playerGroup.position.x, this.playerGroup.position.z) < 4.0
+    this.state.dashCd = onRoadOutOfCombat ? this.state.dashMaxCd * 0.6 : this.state.dashMaxCd
     this.state.dashTime = 0.18
     this.state.invuln = 0.36
     this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
@@ -2483,7 +2546,6 @@ export class GameEngine {
     const outcome = resolveEnhancement(item, roll, canProtect)
     this.audio.play(outcome.success ? 'forge' : 'hurt')
     this.advanceQuest('enhances', 1)
-    this.advanceBounty('crafts', 1)
 
     if (outcome.destroyed) {
       this.state.equipment[slotId] = null
@@ -2600,7 +2662,6 @@ export class GameEngine {
     this.state.mats.core -= r.cost.core
     this.state.mats.arcaneDust -= dustNeed
     this.audio.play('forge')
-    this.advanceBounty('crafts', 1)
 
     if (r.type === 'seal') {
       this.state.mats.seal += 1
@@ -4272,14 +4333,12 @@ export class GameEngine {
       }
     }
 
-    // Bounty & Rift kill progress
-    this.advanceBounty('kills', 1)
+    // Elite, Boss milestone & Rift kill progress
     if (e.isElite) {
       this.state.mats.arcaneDust += 4
-      this.advanceBounty('elites', 1)
     }
-    if (e.role === 'boss') {
-      this.advanceBounty('bosses', 1)
+    if (e.role === 'boss' && !this.state.defeatedBosses.includes(e.type)) {
+      this.state.defeatedBosses.push(e.type)
     }
     if (e.isRift && this.state.activeRift && !this.state.activeRift.completed) {
       this.state.activeRift.kills += 1
@@ -4299,7 +4358,6 @@ export class GameEngine {
         this.state.riftBestTier = Math.max(this.state.riftBestTier, rift.tier)
         this.state.mats.arcaneDust += 10 + rift.tier * 3
         this.state.mats.reforgeShards += 2 + Math.floor(rift.tier / 2)
-        this.advanceBounty('rifts', 1)
         if (this.state.walletAddress) {
           void this.adapters.leaderboard.submitRiftClear({
             walletAddress: this.state.walletAddress,
@@ -4408,7 +4466,7 @@ export class GameEngine {
           const c = worldToChunk(x.homeX, x.homeZ)
           return c.cx === targetChunk.cx && c.cz === targetChunk.cz
         }).length
-        if (sameChunkAlive < 9) {
+        if (sameChunkAlive < 10) {
           this.spawnEnemy(
             e.type,
             e.homeX + (Math.random() - 0.5) * 4,
@@ -4474,8 +4532,23 @@ export class GameEngine {
         '🌠 ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย',
         'text-purple-300 font-semibold',
       )
+    } else if (n.kind === 'herb') {
+      this.state.mats.herb = (this.state.mats.herb ?? 0) + 2
+      this.gainXp(18)
+      this.spawnFloatingText(n.x, 1.8, n.z, '+2 Wild Herb', 'text-emerald-300')
+    } else if (n.kind === 'coral') {
+      this.state.mats.coral = (this.state.mats.coral ?? 0) + 2
+      this.gainXp(26)
+      this.spawnFloatingText(n.x, 1.8, n.z, '+2 Sea Coral', 'text-rose-300')
+    } else if (n.kind === 'sunstone') {
+      this.state.mats.sunstone = (this.state.mats.sunstone ?? 0) + 1
+      this.gainXp(38)
+      this.spawnFloatingText(n.x, 1.9, n.z, '+1 Sunstone', 'text-amber-300')
+    } else if (n.kind === 'frostcrystal') {
+      this.state.mats.frostcrystal = (this.state.mats.frostcrystal ?? 0) + 1
+      this.gainXp(55)
+      this.spawnFloatingText(n.x, 2.0, n.z, '+1 Frostcrystal', 'text-sky-200')
     }
-    this.advanceBounty('mines', 1)
     this.persistWalletProfile()
     this.emit()
   }
@@ -4493,7 +4566,7 @@ export class GameEngine {
       return
     }
     this.state.mats.seal -= 1
-    this.spawnEnemy('wyvern', -8, -130, -8, -126)
+    this.spawnEnemy('wyvern', CALDERA_CENTER.x, CALDERA_CENTER.z - 4, CALDERA_CENTER.x, CALDERA_CENTER.z)
     this.audio.play('boss')
     this.pushFeed(
       '🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!',
@@ -4504,11 +4577,11 @@ export class GameEngine {
 
   private triggerMythrilMeteorEvent(): void {
     if (this.state.activeEvent) return
-    // Open clearings on the 320x320 map (zero tree/river overlap)
+    // Open clearings on the 960x960 map (zero tree/river overlap)
     const spots = [
-      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 74, z: 74 },
-      { zoneId: 3, name: 'โบราณสถานตะวันตก', x: -126, z: 40 },
-      { zoneId: 5, name: 'เหมือง Ironcrag', x: 102, z: -76 },
+      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 126, z: 126 },
+      { zoneId: 3, name: 'โบราณสถานตะวันตก', x: -192, z: 119 },
+      { zoneId: 5, name: 'เหมือง Ironcrag', x: 175, z: -130 },
     ]
     const spot = spots[Math.floor(Math.random() * spots.length)]
     const sy = getTerrainHeight(spot.x, spot.z)
@@ -5100,12 +5173,15 @@ export class GameEngine {
         const sprinting = !!this.keys['shift'] || this.virtualSprint
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
         const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
-        const onRoadSprint =
+        const isRoadSprint =
           !dashing &&
-          this.combatIdleTimer >= 3.0 &&
-          getRoadDistance(this.playerGroup.position.x, this.playerGroup.position.z) < 3.5
-            ? 1.25
-            : 1.0
+          this.combatIdleTimer >= 2.5 &&
+          getRoadDistance(this.playerGroup.position.x, this.playerGroup.position.z) < 4.0
+        if (isRoadSprint !== this.roadSprintActive) {
+          this.roadSprintActive = isRoadSprint
+          this.emit()
+        }
+        const onRoadSprint = isRoadSprint ? 1.4 : 1.0
         const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
@@ -5501,20 +5577,6 @@ export class GameEngine {
         }
       }
 
-      // Check UTC daily/weekly bounty rollover every 60s
-      this.bountyRolloverAcc += dt
-      if (this.bountyRolloverAcc >= 60) {
-        this.bountyRolloverAcc = 0
-        const refreshed = generateUtcBounties(this.state.bounties)
-        const changed =
-          refreshed.length !== this.state.bounties.length ||
-          refreshed.some((b, idx) => b.id !== this.state.bounties[idx]?.id)
-        if (changed) {
-          this.state.bounties = refreshed
-          this.emit()
-        }
-      }
-
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position
       const visibleEnemies = this.visibleEnemiesScratch
@@ -5536,8 +5598,22 @@ export class GameEngine {
       this.sunLight.target.position.set(snapX, 0, snapZ)
       this.sunLight.position.set(snapX + 42, 68, snapZ + 36)
 
-      // Enemy AI — delegated to AiController + BossController + ChunkManager (only nearby/visible enemies)
-      updateEnemiesAi(visibleEnemies, dt, {
+      // Cap simultaneous active AI ticks at <= 30 (prioritizing bosses, combat mobs, then closest)
+      const aiEnemies =
+        visibleEnemies.length <= 30
+          ? visibleEnemies
+          : [...visibleEnemies]
+              .sort((a, b) => {
+                const pa = a.role === 'boss' || a.isRift ? -100000 : a.aiState !== 'patrol' ? -50000 : 0
+                const pb = b.role === 'boss' || b.isRift ? -100000 : b.aiState !== 'patrol' ? -50000 : 0
+                const da = (pPos.x - a.x) ** 2 + (pPos.z - a.z) ** 2 + pa
+                const db = (pPos.x - b.x) ** 2 + (pPos.z - b.z) ** 2 + pb
+                return da - db
+              })
+              .slice(0, 30)
+
+      // Enemy AI — delegated to AiController + BossController + ChunkManager (capped <= 30 active ticks)
+      updateEnemiesAi(aiEnemies, dt, {
         ...this.createBossControllerContext(),
         inSafe: curZone.id === 0,
         playerDying: this.state.dying,

@@ -2,7 +2,9 @@ import * as THREE from 'three'
 import type { EnemyEntity } from '@/game/types'
 
 export const CHUNK_SIZE = 80
-export const CHUNK_GRID_HALF = 3 // 7x7 grid (-3..+3) = 560x560 world coverage
+export const CHUNK_COUNT = 12
+export const CHUNK_MIN = -6 // 12x12 grid (-6..+5) = 960x960 world coverage (-480..+480)
+export const CHUNK_MAX = 5
 
 export interface ChunkRecord {
   key: string
@@ -18,16 +20,20 @@ export function chunkKey(cx: number, cz: number): string {
   return `${cx},${cz}`
 }
 
+export function chunkCenter(c: number): number {
+  return (c + 0.5) * CHUNK_SIZE
+}
+
 export function worldToChunk(x: number, z: number): { cx: number; cz: number } {
   return {
-    cx: Math.max(-CHUNK_GRID_HALF, Math.min(CHUNK_GRID_HALF, Math.floor((x + CHUNK_SIZE * 0.5) / CHUNK_SIZE))),
-    cz: Math.max(-CHUNK_GRID_HALF, Math.min(CHUNK_GRID_HALF, Math.floor((z + CHUNK_SIZE * 0.5) / CHUNK_SIZE))),
+    cx: Math.max(CHUNK_MIN, Math.min(CHUNK_MAX, Math.floor(x / CHUNK_SIZE))),
+    cz: Math.max(CHUNK_MIN, Math.min(CHUNK_MAX, Math.floor(z / CHUNK_SIZE))),
   }
 }
 
 /**
- * 7x7 spatial chunk manager (80x80 units per chunk).
- * Controls chunk visibility culling (3x3 normal, 5x5 when zoomed out > 22)
+ * 12x12 spatial chunk manager (80x80 units per chunk = 960x960 world).
+ * Enforces strict 3x3 active rendered chunks at default zoom (widens to 5x5 only if cameraZoom > 34)
  * and chunk-based enemy sleep/wake gating.
  */
 export class ChunkManager {
@@ -37,19 +43,42 @@ export class ChunkManager {
   private lastRadius = -1
 
   constructor() {
-    for (let cz = -CHUNK_GRID_HALF; cz <= CHUNK_GRID_HALF; cz++) {
-      for (let cx = -CHUNK_GRID_HALF; cx <= CHUNK_GRID_HALF; cx++) {
+    for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
+      for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
         const key = chunkKey(cx, cz)
         this.chunks.set(key, {
           key,
           cx,
           cz,
-          centerX: cx * CHUNK_SIZE,
-          centerZ: cz * CHUNK_SIZE,
+          centerX: chunkCenter(cx),
+          centerZ: chunkCenter(cz),
           active: true,
           group: null,
         })
       }
+    }
+  }
+
+  public getOrCreateChunkGroup(scene: THREE.Scene, cx: number, cz: number): THREE.Group | null {
+    const rec = this.chunks.get(chunkKey(cx, cz))
+    if (!rec) return null
+    if (!rec.group) {
+      const g = new THREE.Group()
+      g.name = `chunk_${rec.key}`
+      g.visible = rec.active
+      scene.add(g)
+      rec.group = g
+    }
+    return rec.group
+  }
+
+  public attachObjectToChunk(scene: THREE.Scene, obj: THREE.Object3D, x: number, z: number): void {
+    const { cx, cz } = worldToChunk(x, z)
+    const group = this.getOrCreateChunkGroup(scene, cx, cz)
+    if (group) {
+      group.add(obj)
+    } else {
+      scene.add(obj)
     }
   }
 
@@ -72,9 +101,9 @@ export class ChunkManager {
    * Updates active flags and group visibility around the player.
    * Returns true if the active chunk set changed this frame.
    */
-  public updateActiveChunks(playerX: number, playerZ: number, cameraZoom = 20): boolean {
+  public updateActiveChunks(playerX: number, playerZ: number, cameraZoom = 26): boolean {
     const { cx, cz } = worldToChunk(playerX, playerZ)
-    const radius = cameraZoom > 22 ? 2 : 1 // 5x5 when zoomed out, 3x3 normally
+    const radius = cameraZoom > 34 ? 2 : 1 // Strict 3x3 at default zoom; 5x5 only when zoomed out > 34
     if (cx === this.lastPlayerCx && cz === this.lastPlayerCz && radius === this.lastRadius) {
       return false
     }

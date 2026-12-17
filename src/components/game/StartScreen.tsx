@@ -83,7 +83,7 @@ export function StartScreen({
   visible,
   selectedClassId,
   previewHelpers,
-  assetsReady,
+  assetsReady: _assetsReady,
   walletConnected,
   walletOnChain,
   shortAddress,

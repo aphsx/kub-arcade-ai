@@ -10,7 +10,7 @@
  * Pure data + math only: NO three.js imports (safe to import anywhere).
  */
 
-export const WHISPERING_TEMPLE = { x: -102, z: 58 } as const
+export const WHISPERING_TEMPLE = { x: -175, z: 100 } as const
 
 export const TEMPLE = {
   /** Raised inner sanctum island radius (walkable stone platform). */
@@ -96,17 +96,17 @@ export function templeBridgeFrame(x: number, z: number): TempleBridgeFrame | nul
   return best
 }
 
-/** Authored Zone 3 environmental storytelling vignettes (world XZ). */
+/** Authored Zone 3 environmental storytelling vignettes (world XZ, relative to scaled temple). */
 export const TEMPLE_LANDMARKS = {
   /** Broken Aqueduct Gate ~22u along the NE trail approach. */
-  aqueductGate: { x: -81, z: 64.5 },
+  aqueductGate: { x: -154, z: 106.5 },
   /** Abandoned explorer camp ~26u SW of the temple. */
-  explorerCamp: { x: -119, z: 77 },
+  explorerCamp: { x: -192, z: 119 },
   /** Off-center micro-ruins scattered through the jungle (spawn anchors). */
   microRuins: [
-    { x: -88, z: 46 },
-    { x: -116, z: 72 },
-    { x: -97, z: 78 },
-    { x: -110, z: 42 },
+    { x: -161, z: 88 },
+    { x: -189, z: 114 },
+    { x: -170, z: 120 },
+    { x: -183, z: 84 },
   ],
 } as const

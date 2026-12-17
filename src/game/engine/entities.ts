@@ -48,7 +48,7 @@ function getSharedHpMat(color: number, opacity: number): THREE.MeshBasicMaterial
 }
 
 export function createResourceNodeEntity(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   trunkMat: THREE.MeshStandardMaterial,
   kind: ResourceKind,
   x: number,
@@ -136,15 +136,108 @@ export function createResourceNodeEntity(
       sp.scale.set(0.7, 1.8, 0.7)
       g.add(sp)
     }
+  } else if (kind === 'herb') {
+    maxHp = 30
+    const leafMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.45,
+      roughness: 0.65,
+      flatShading: true,
+    })
+    const bloomMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.7,
+      roughness: 0.4,
+    })
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2
+      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.9, 5), leafMat)
+      frond.position.set(Math.cos(a) * 0.35, 0.42, Math.sin(a) * 0.35)
+      frond.rotation.z = Math.cos(a) * 0.38
+      frond.rotation.x = -Math.sin(a) * 0.38
+      g.add(frond)
+    }
+    const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), bloomMat)
+    bloom.position.y = 0.85
+    g.add(bloom)
+  } else if (kind === 'coral') {
+    maxHp = 50
+    const coralMat = new THREE.MeshStandardMaterial({
+      color: 0xfb7185,
+      emissive: 0xe11d48,
+      emissiveIntensity: 0.45,
+      roughness: 0.5,
+      flatShading: true,
+    })
+    const pearlMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.65,
+      metalness: 0.3,
+      roughness: 0.15,
+    })
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + 0.4
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.28, 1.15, 6), coralMat)
+      branch.position.set(Math.cos(a) * 0.32, 0.58, Math.sin(a) * 0.32)
+      branch.rotation.z = Math.cos(a) * 0.3
+      branch.rotation.x = -Math.sin(a) * 0.3
+      g.add(branch)
+    }
+    const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), pearlMat)
+    pearl.position.y = 0.55
+    g.add(pearl)
+  } else if (kind === 'sunstone') {
+    maxHp = 75
+    const base = new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.9, 0),
+      new THREE.MeshStandardMaterial({ color: 0x9a3412, flatShading: true }),
+    )
+    base.position.y = 0.55
+    g.add(base)
+    const sunMat = new THREE.MeshStandardMaterial({
+      color: 0xfb923c,
+      emissive: 0xf97316,
+      emissiveIntensity: 0.9,
+      metalness: 0.35,
+      roughness: 0.25,
+      flatShading: true,
+    })
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), sunMat)
+      sp.position.set((i - 1) * 0.4, 1.15, (i % 2) * 0.2)
+      sp.scale.set(0.75, 1.65, 0.75)
+      g.add(sp)
+    }
+  } else if (kind === 'frostcrystal') {
+    maxHp = 90
+    const iceMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.95,
+      metalness: 0.25,
+      roughness: 0.12,
+      flatShading: true,
+    })
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2
+      const shard = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.55, 5), iceMat)
+      shard.position.set(Math.cos(a) * 0.36, 0.95, Math.sin(a) * 0.36)
+      shard.rotation.z = Math.cos(a) * 0.24
+      shard.rotation.x = -Math.sin(a) * 0.24
+      g.add(shard)
+    }
   }
 
   g.position.set(x, getTerrainHeight(x, z), z)
-  scene.add(g)
+  parent.add(g)
   return { id: makeUid('node'), kind, x, z, hp: maxHp, maxHp, mesh: g, alive: true, respawn: 0, isEvent }
 }
 
 export function createTreasureChestEntity(
-  scene: THREE.Scene,
+  parent: THREE.Object3D,
   x: number,
   z: number,
   goldAmount: number,
@@ -174,7 +267,7 @@ export function createTreasureChestEntity(
   g.add(lid)
 
   g.position.set(x, getTerrainHeight(x, z), z)
-  scene.add(g)
+  parent.add(g)
   return { id: makeUid('chest'), x, z, mesh: g, lid, opened: false, respawn: 0, gold: goldAmount, isEvent }
 }
 

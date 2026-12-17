@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronUp,
   Crosshair,
@@ -186,6 +187,7 @@ export function GameHud({
   const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
   const [tickerText, setTickerText] = useState<string | null>(null)
   const [questCollapsed, setQuestCollapsed] = useState(false)
+  const [bossCompassCollapsed, setBossCompassCollapsed] = useState(false)
 
   // Live On-Chain Market Ticker using existing GET /api/market/txs (Zero-Infra, 15s poll)
   useEffect(() => {
@@ -358,6 +360,20 @@ export function GameHud({
             </div>
           </div>
         </div>
+
+        {/* Road Sprint (+40% SPD / -40% Dash CD) Buff Pill */}
+        {snapshot.roadSprintActive && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Wind className="h-3 w-3 text-[#7dd3fc] drop-shadow-[0_2px_0_#161820]" />
+              Road Sprint (+40% SPD · -40% Dash CD)
+            </span>
+          </div>
+        )}
 
         {/* Well-Rested Home Buff Pill */}
         {snapshot.restBuffTime > 0 && (
@@ -552,6 +568,72 @@ export function GameHud({
             {snapshot.currentZone.name.toUpperCase()}
           </span>
         </div>
+
+        {(() => {
+          const ZONE_MIN_LEVEL: Record<number, number> = {
+            0: 1,
+            1: 1,
+            2: 6,
+            3: 12,
+            4: 18,
+            5: 24,
+            6: 30,
+            7: 36,
+            8: 42,
+          }
+          const minLv = ZONE_MIN_LEVEL[snapshot.currentZone.id] ?? 1
+          if (minLv < snapshot.level + 5) return null
+          return (
+            <div
+              className="stud-card relative overflow-hidden px-3 py-1 flex items-center gap-1.5 text-[10.5px] font-display font-extrabold tracking-wide text-white stud-text-stroke-sm"
+              style={{ background: 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)' }}
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-[#ffd624] shrink-0 drop-shadow-[0_2px_0_#161820]" />
+              <span className="truncate">
+                DANGER: {snapshot.currentZone.name} (Rec. Lv.{minLv}+)
+              </span>
+            </div>
+          )
+        })()}
+
+        {(() => {
+          const FRONTIER_BOSSES: Array<{ type: string; name: string; zone: string }> = [
+            { type: 'warlord', name: 'Goblin Warlord', zone: 'Z1 Emerald Deepwood' },
+            { type: 'captain_dreadtide', name: 'Captain Dreadtide', zone: 'Z2 Sunlit Coast' },
+            { type: 'pharaoh_colossus', name: 'Pharaoh Colossus', zone: 'Z4 Sunscarred Badlands' },
+            { type: 'colossus', name: 'Obsidian Colossus', zone: 'Z5 Ironcrag Highlands' },
+            { type: 'frostpeak_sovereign', name: 'Frostpeak Sovereign', zone: 'Z6 Frostpeak Tundra' },
+            { type: 'wyvern', name: 'Elder Wyvern', zone: 'Z7 Ashen Caldera' },
+            { type: 'abyssal_stalker', name: 'Abyssal Stalker', zone: 'Z8 Obsidian Frontier' },
+          ]
+          const nextBoss = FRONTIER_BOSSES.find((b) => !snapshot.defeatedBosses.includes(b.type))
+          if (!nextBoss) return null
+          const cleared = FRONTIER_BOSSES.length - FRONTIER_BOSSES.filter((b) => !snapshot.defeatedBosses.includes(b.type)).length
+          return (
+            <button
+              type="button"
+              onClick={() => setBossCompassCollapsed((v) => !v)}
+              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161820]/85 border-2 border-[#161820] text-[9.5px] font-display font-bold text-[#dce4f5] shadow-[0_2px_0_#161820] hover:brightness-110 transition cursor-pointer"
+              title="Frontier Boss Milestone (คลิกเพื่อพับ/ขยาย)"
+            >
+              <Skull className="h-3 w-3 text-[#fb7185] shrink-0 drop-shadow-[0_2px_0_#161820]" />
+              {bossCompassCollapsed ? (
+                <span className="font-mono-code text-[#ffd624]">
+                  Boss {cleared}/{FRONTIER_BOSSES.length}
+                </span>
+              ) : (
+                <span className="truncate">
+                  Next Boss: <span className="text-[#ffd624]">{nextBoss.name}</span> · {nextBoss.zone} ({cleared}/{FRONTIER_BOSSES.length})
+                </span>
+              )}
+              {bossCompassCollapsed ? (
+                <ChevronDown className="h-3 w-3 text-[#9aa5bd]" />
+              ) : (
+                <ChevronUp className="h-3 w-3 text-[#9aa5bd]" />
+              )}
+            </button>
+          )
+        })()}
 
         {tickerText && (
           <div className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161820]/88 border-2 border-[#ffd624]/50 text-[9.5px] font-mono-code font-bold text-[#ffd624] shadow-[0_2px_0_#161820] max-w-full truncate">

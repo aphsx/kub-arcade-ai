@@ -25,10 +25,8 @@ export type SunhavenLandmarkId =
   | 'rift_portal'
   | 'waystone'
   | 'guild_house'
-  | 'bounty_board'
   | 'alchemy'
   | 'se_cottage'
-  | 'training_dummy'
 
 export type SunhavenLandmarkModal = 'forge' | 'market' | 'atlas' | 'storage'
 
@@ -68,7 +66,7 @@ export interface SunhavenLandmark {
   hotkey?: string
   modal?: SunhavenLandmarkModal
   /** Engine-side interact hook instead of a modal. */
-  interact?: 'rift' | 'dummy'
+  interact?: 'rift'
   /** Decorative structure (no label / interaction). */
   decorative?: boolean
 }
@@ -211,25 +209,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     modal: 'atlas',
   },
   {
-    id: 'bounty_board',
-    label: 'กระดานภารกิจ',
-    kind: 'interact',
-    x: CX + 9.6,
-    z: CZ - 8.2,
-    rotY: -0.3,
-    size: [1.9, 2.2, 0.7],
-    localInteractOffset: { x: 0, z: 1.4 },
-    interactRadius: 5.5,
-    softRadius: 24,
-    clickRadius: 10,
-    labelYOffset: 2.8,
-    colliderRadius: 0.85,
-    mapColor: '#93c5fd',
-    action: 'ดูภารกิจ & รางวัล',
-    hotkey: 'E',
-    modal: 'atlas',
-  },
-  {
     id: 'alchemy',
     label: 'โต๊ะปรุงยา',
     kind: 'landmark',
@@ -265,25 +244,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.3,
     mapColor: '#d97706',
     decorative: false,
-  },
-  {
-    id: 'training_dummy',
-    label: 'Training Dummy',
-    kind: 'interact',
-    x: CX - 5.5,
-    z: CZ + 8.0,
-    rotY: 0,
-    size: [1.2, 2.2, 1.2],
-    localInteractOffset: { x: 0, z: 1.4 },
-    interactRadius: 5.0,
-    softRadius: 14,
-    clickRadius: 8,
-    labelYOffset: 2.9,
-    colliderRadius: 0.75,
-    mapColor: '#94a3b8',
-    action: 'ทดสอบสกิล / DPS',
-    hotkey: 'E',
-    interact: 'dummy',
   },
 ] as const
 

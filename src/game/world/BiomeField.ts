@@ -1,6 +1,6 @@
 /**
  * Domain-warped Voronoi Biome Field & Polar-Warped Continent Boundary
- * for the organic 560x560 (WORLD_HALF = 280) Verdant Realms world.
+ * for the organic 960x960 (WORLD_HALF = 480) Verdant Realms world.
  * Zero boxy borders, zero square corners.
  */
 
@@ -18,21 +18,21 @@ export interface BiomeSeed {
 }
 
 export const BIOME_SEEDS: BiomeSeed[] = [
-  { id: 0, name: 'Sunhaven Citadel', x: 0, z: 82, weight: 0.55, mapRgb: [212, 182, 120] },
-  { id: 1, name: 'Emerald Deepwood', x: 74, z: 68, weight: 1.08, mapRgb: [64, 148, 68] },
-  { id: 2, name: "Sunlit Coast & Smuggler's Cove", x: -6, z: 196, weight: 1.05, mapRgb: [204, 184, 122] },
-  { id: 3, name: 'Whispering Jungle Ruins', x: -124, z: 66, weight: 1.08, mapRgb: [42, 128, 114] },
-  { id: 4, name: 'Sunscarred Badlands', x: 176, z: 112, weight: 1.02, mapRgb: [194, 126, 74] },
-  { id: 5, name: 'Ironcrag Highlands', x: 108, z: -86, weight: 1.02, mapRgb: [96, 116, 134] },
-  { id: 6, name: 'Frostpeak Tundra', x: 184, z: -176, weight: 1.04, mapRgb: [208, 226, 238] },
-  { id: 7, name: 'Ashen Caldera', x: -8, z: -126, weight: 1.02, mapRgb: [108, 52, 46] },
-  { id: 8, name: 'Obsidian Frontier', x: -152, z: -118, weight: 1.08, mapRgb: [64, 38, 102] },
+  { id: 0, name: 'Sunhaven Citadel', x: 0, z: 140, weight: 0.55, mapRgb: [212, 182, 120] },
+  { id: 1, name: 'Emerald Deepwood', x: 128, z: 116, weight: 1.08, mapRgb: [64, 148, 68] },
+  { id: 2, name: "Sunlit Coast & Smuggler's Cove", x: -10, z: 336, weight: 1.05, mapRgb: [204, 184, 122] },
+  { id: 3, name: 'Whispering Jungle Ruins', x: -212, z: 112, weight: 1.08, mapRgb: [42, 128, 114] },
+  { id: 4, name: 'Sunscarred Badlands', x: 302, z: 192, weight: 1.02, mapRgb: [194, 126, 74] },
+  { id: 5, name: 'Ironcrag Highlands', x: 185, z: -148, weight: 1.02, mapRgb: [96, 116, 134] },
+  { id: 6, name: 'Frostpeak Tundra', x: 316, z: -302, weight: 1.04, mapRgb: [208, 226, 238] },
+  { id: 7, name: 'Ashen Caldera', x: -14, z: -216, weight: 1.02, mapRgb: [108, 52, 46] },
+  { id: 8, name: 'Obsidian Frontier', x: -260, z: -202, weight: 1.08, mapRgb: [64, 38, 102] },
 ]
 
-/** Sunhaven 7-sided organic hilltop citadel parameters */
-export const SUNHAVEN_CENTER = { x: 0, z: 82 } as const
+/** Sunhaven 7-sided organic hilltop citadel parameters (compact inner footprint) */
+export const SUNHAVEN_CENTER = { x: 0, z: 140 } as const
 export const SUNHAVEN_TILT = 0.192 // legacy alias preserved for compatibility
-export const SUNHAVEN_RADIUS = 26.5
+export const SUNHAVEN_RADIUS = 27.5
 export const SUNHAVEN_SIDES = 7
 
 /**
@@ -180,8 +180,8 @@ export function isInsideSunhaven(x: number, z: number, pad = 0): boolean {
 }
 
 /**
- * Polar-warped natural continent boundary radius (~218..272u).
- * Eliminates square ±280 world corners.
+ * Polar-warped natural continent boundary radius (370..470u).
+ * Eliminates square ±480 world corners.
  */
 export function maxPlayableRadius(angleRad: number): number {
   const c = Math.cos(angleRad)
@@ -189,8 +189,8 @@ export function maxPlayableRadius(angleRad: number): number {
   const n1 = fbm2D(c * 1.6 + 11.3, s * 1.6 + 7.1, 3)
   const n2 = valueNoise2D(c * 3.8 + 4.2, s * 3.8 + 19.7)
   // Slightly wider E/W & N/S coves
-  const organic = 224 + n1 * 36 + n2 * 14
-  return Math.max(212, Math.min(274, organic))
+  const organic = 384 + n1 * 62 + n2 * 24
+  return Math.max(370, Math.min(470, organic))
 }
 
 /**
@@ -198,7 +198,7 @@ export function maxPlayableRadius(angleRad: number): number {
  */
 export function getOceanCoastFactor(x: number, z: number): number {
   const ang = Math.atan2(z, x)
-  // South & Southwest arc: roughly z > 95 (angle in [0.35, 2.78])
+  // South & Southwest arc
   const southArc =
     ang > 0.25 && ang < 2.88
       ? Math.sin(((ang - 0.25) / (2.88 - 0.25)) * Math.PI)
@@ -206,20 +206,20 @@ export function getOceanCoastFactor(x: number, z: number): number {
   if (southArc <= 0.001) return 0
   const r = Math.hypot(x, z)
   const maxR = maxPlayableRadius(ang)
-  const t = (r - (maxR - 46)) / 52
+  const t = (r - (maxR - 78)) / 88
   const clamped = t < 0 ? 0 : t > 1 ? 1 : t
   return clamped * clamped * (3 - 2 * clamped) * Math.min(1, southArc * 1.35)
 }
 
 /**
- * Low-frequency FBM domain warp (±82u) so biome borders curve organically.
+ * Low-frequency FBM domain warp (±140u) so biome borders curve organically across 960x960.
  */
 export function warpCoords(x: number, z: number): { wx: number; wz: number } {
-  const nx = fbm2D(x * 0.0048 + 13.7, z * 0.0048 + 5.2, 3) - 0.5
-  const nz = fbm2D(x * 0.0048 + 41.3, z * 0.0048 + 29.8, 3) - 0.5
+  const nx = fbm2D(x * 0.0028 + 13.7, z * 0.0028 + 5.2, 3) - 0.5
+  const nz = fbm2D(x * 0.0028 + 41.3, z * 0.0028 + 29.8, 3) - 0.5
   return {
-    wx: x + nx * 164,
-    wz: z + nz * 164,
+    wx: x + nx * 280,
+    wz: z + nz * 280,
   }
 }
 
@@ -242,8 +242,8 @@ export function getOrganicBiomeWeights(x: number, z: number): Float32Array {
   }
 
   const { wx, wz } = warpCoords(x, z)
-  // Softmin temperature (~28u blend belt)
-  const invTemp = 1 / 28
+  // Softmin temperature (~46u blend belt across 960x960)
+  const invTemp = 1 / 46
   let minD = Infinity
   const dists = _distsScratch
   dists[0] = 9999

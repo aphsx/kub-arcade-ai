@@ -15,6 +15,7 @@ import {
   CALDERA_LAVA_BASINS,
   CALDERA_LAVA_Y,
   getTerrainHeight,
+  HOLLOW_KEEP_CENTER,
 } from '@/game/world/Heightmap'
 import {
   TEMPLE,
@@ -93,7 +94,8 @@ export interface WorldBuilderContext {
   }) => void
   /** Engine hooks for landmark interactables that are not simple modals. */
   onRiftInteract?: () => void
-  onDummyInteract?: () => void
+  /** Optional helper to attach non-Sunhaven PointLights into chunk buckets. */
+  addChunkObject?: (obj: THREE.Object3D, x: number, z: number) => void
   spawnResourceNode: (kind: ResourceKind, x: number, z: number, isEvent?: boolean) => void
   spawnTreasureChest: (x: number, z: number, goldAmount: number, isEvent?: boolean) => void
   openModal: (modal: ModalId) => void
@@ -311,8 +313,8 @@ export function buildTerrainBase(ctx: WorldBuilderContext): void {
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
   ctx.scene.add(buildSunhavenFloorMesh(ctx))
 
-  // Southern & Southwestern Ocean water plane along the winding coastline
-  const oceanGeo = new THREE.PlaneGeometry(640, 240, 1, 1)
+  // Southern & Southwestern Ocean water plane along the winding 960x960 coastline
+  const oceanGeo = new THREE.PlaneGeometry(1080, 420, 1, 1)
   oceanGeo.rotateX(-Math.PI / 2)
   const oceanMat = new THREE.MeshPhongMaterial({
     map: ctx.textures.ripple,
@@ -324,7 +326,7 @@ export function buildTerrainBase(ctx: WorldBuilderContext): void {
     opacity: 0.88,
   })
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat)
-  oceanMesh.position.set(0, -0.35, 225)
+  oceanMesh.position.set(0, -0.35, 385)
   oceanMesh.receiveShadow = true
   ctx.scene.add(oceanMesh)
   ctx.animatedProps.push({ mesh: oceanMesh, kind: 'water' })
@@ -482,14 +484,14 @@ function buildGoblinCamp(
 }
 
 export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
-  // 1) Three distinct Goblin camps + Pond landmark
-  buildGoblinCamp(ctx, 66, 92, { rot: Math.PI, largeTent: false, phase: 1.1 })
-  buildGoblinCamp(ctx, 104, 46, { rot: 0.4, largeTent: true, phase: 2.2 })
-  placeCampPond(ctx, 88, 68, 3.6)
+  // 1) Three distinct Goblin camps + Pond landmark (960x960 scaled)
+  buildGoblinCamp(ctx, 114, 158, { rot: Math.PI, largeTent: false, phase: 1.1 })
+  buildGoblinCamp(ctx, 185, 78, { rot: 0.4, largeTent: true, phase: 2.2 })
+  placeCampPond(ctx, 150, 116, 4.2)
 
-  // 2) Deepwood Goblin Warlord Timber Fort (124, 98) + Boss Arena Boundary Ring
-  const fx = 124
-  const fz = 98
+  // 2) Deepwood Goblin Warlord Timber Fort (236, 178) — off main East Trail
+  const fx = 236
+  const fz = 178
   const fy = getTerrainHeight(fx, fz)
   buildGoblinCamp(ctx, fx, fz, { rot: -Math.PI * 0.7, largeTent: true, phase: 3.1 })
   for (let i = 0; i < 8; i++) {
@@ -510,41 +512,40 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
     ctx.scene.add(flag)
   }
 
-  // 3) Riverside Watermill Vignette (44, 5): Tudor mill house + mounted waterwheel on river side
-  const millHouse = buildTudorHouse(ctx, 44, 5, -0.35, true, 2.8)
-  const millY = getTerrainHeight(44, 5)
+  // 3) Riverside Watermill Vignette (76, 8): Tudor mill house + mounted waterwheel on river side
+  const millHouse = buildTudorHouse(ctx, 76, 8, -0.35, true, 2.8)
+  const millY = getTerrainHeight(76, 8)
   millHouse.position.y = millY
   const wm = ctx.cloneAsset('watermill', 2.4)
   if (wm) {
-    // Kenney watermill.glb is a wheel centered at its axle — mount it on the mill's north/river wall
-    wm.position.set(44.2, millY + 1.35, 2.2)
+    wm.position.set(76.2, millY + 1.35, 5.2)
     wm.rotation.y = -0.35
     ctx.scene.add(wm)
   }
   const millCart = ctx.cloneAsset('cart', 1.9)
   if (millCart) {
-    millCart.position.set(39.5, getTerrainHeight(39.5, 8.5), 8.5)
+    millCart.position.set(71.5, getTerrainHeight(71.5, 11.5), 11.5)
     millCart.rotation.y = 0.8
     ctx.scene.add(millCart)
-    ctx.addObstacle(39.5, 8.5, 1.3)
+    ctx.addObstacle(71.5, 11.5, 1.3)
   }
 
   // 4) Road verge dressing from East Gate into Deepwood
-  for (let x = 28; x <= 62; x += 4.2) {
-    plantBush(ctx, x, 92.2, 1.35, Math.floor(x))
-    plantBush(ctx, x + 1.5, 83.8, 1.3, Math.floor(x) + 3)
+  for (let x = 36; x <= 96; x += 5.5) {
+    plantBush(ctx, x, 148, 1.35, Math.floor(x))
+    plantBush(ctx, x + 1.5, 134, 1.3, Math.floor(x) + 3)
   }
 
-  // Timber resource nodes framing clearings & Southern Timberlands
+  // Timber resource nodes framing clearings & Southern Timberlands (8 nodes)
   ;[
-    [56, 102],
-    [76, 102],
-    [94, 58],
-    [114, 38],
-    [116, 108],
-    [134, 92],
-    [-10, 128],
-    [12, 134],
+    [94, 172],
+    [130, 174],
+    [162, 98],
+    [194, 66],
+    [206, 184],
+    [224, 158],
+    [-18, 218],
+    [22, 228],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('wood', nx, nz))
 }
 
@@ -900,11 +901,12 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   ctx.scene.add(runeRing)
   ctx.addObstacle(cx, cz, 1.35)
 
-  // Waystone PointLight #1 of 2 (mystical cyan glow; campfire is #2)
+  // Waystone PointLight #1 of 2 (chunk-culled when far from Zone 3)
   const wsLight = new THREE.PointLight(cyan, 55, 17, 1.6)
   wsLight.position.set(cx, tileTop2 + 4.5, cz)
   wsLight.userData.baseI = 55
-  ctx.scene.add(wsLight)
+  if (ctx.addChunkObject) ctx.addChunkObject(wsLight, cx, cz)
+  else ctx.scene.add(wsLight)
   ctx.animatedProps.push({ mesh: wsLight, kind: 'light', phase: 0.8 })
 
   // North backdrop ONLY: 1 mossy stone archway behind the Waystone + 4
@@ -1082,19 +1084,19 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   ctx.animatedProps.push({ mesh: spores, kind: 'spores' })
 
   // ------------------------------------------------------------------
-  // 7) Rune nodes, treasure & labels (all coords from blueprint SSOT)
+  // 7) Rune nodes, treasure & labels (all coords relative to WHISPERING_TEMPLE SSOT)
   // ------------------------------------------------------------------
   ;[
-    [-90, 50],
-    [-114, 66],
-    [-95, 76],
-    [-108, 40],
-    [-88, 66],
-    [-116, 52],
-    [-86, 20],
-    [-98, 12],
+    [cx + 12, cz - 8],
+    [cx - 12, cz + 8],
+    [cx + 7, cz + 18],
+    [cx - 6, cz - 18],
+    [cx + 14, cz + 8],
+    [cx - 14, cz - 6],
+    [cx + 16, cz - 38],
+    [cx + 4, cz - 46],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('rune', nx, nz))
-  ctx.spawnTreasureChest(-94, 74, 95, false)
+  ctx.spawnTreasureChest(cx + 8, cz + 16, 95, false)
   ctx.registerWorldLabel({
     kind: 'landmark',
     title: 'Whispering Ruins (Sunken Temple)',
@@ -1305,7 +1307,8 @@ function buildExplorerCamp(
   const fireLight = new THREE.PointLight(0xff9a3c, 42, 13, 1.7)
   fireLight.position.set(fireX, ground(fireX, fireZ) + 1.6, fireZ)
   fireLight.userData.baseI = 42
-  ctx.scene.add(fireLight)
+  if (ctx.addChunkObject) ctx.addChunkObject(fireLight, fireX, fireZ)
+  else ctx.scene.add(fireLight)
   ctx.animatedProps.push({ mesh: fireLight, kind: 'light', phase: 1.9 })
   // Supplies: wood stack, signpost, crates & chest
   placeTown('ks_resource_wood', c.x + 3.6, ground(c.x + 3.6, c.z + 1.4), c.z + 1.4, {
@@ -1499,18 +1502,18 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     plantBush(ctx, lx + (i - 1) * 1.0, lz + 1.4, 1.4, i, 0x8ea894)
   })
 
-  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (148, -64)
+  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (266, -118)
   ;[
-    [88, -52],
-    [98, -66],
-    [112, -82],
-    [122, -96],
+    [154, -90],
+    [172, -114],
+    [194, -142],
+    [210, -164],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('iron', nx, nz))
   ;[
-    [128, -104],
-    [142, -106],
-    [138, -84],
-    [146, -72],
+    [224, -176],
+    [244, -182],
+    [238, -144],
+    [256, -124],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
 }
 
@@ -2110,7 +2113,8 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     const l = new THREE.PointLight(0xff6a1a, intensity, 28, 1.6)
     l.position.set(x, y, z)
     l.userData.baseI = intensity
-    ctx.scene.add(l)
+    if (ctx.addChunkObject) ctx.addChunkObject(l, x, z)
+    else ctx.scene.add(l)
     ctx.animatedProps.push({ mesh: l, kind: 'light', phase })
   }
   mkVolcanoLight(cx, cy + 7.5, cz, 90, 0.4)
@@ -2164,23 +2168,23 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     if (obR > 0) ctx.addObstacle(x, z, obR)
   }
 
-  // 1) Outer Bastion Checkpoint (-120, -56) — aligned with West Bridge road
-  placeRuinedPiece('cgate', -120, -56, 0, 2.6, 0)
-  placeRuinedPiece('ctower_mid_win', -126, -56, 0.2, 2.4, 2.0)
-  placeRuinedPiece('ctower_mid_win', -114, -56, -0.2, 2.4, 2.0)
-  placeRuinedPiece('cwall_half', -131, -58, 0.3, 2.2, 1.3)
-  placeRuinedPiece('cwall_half', -109, -58, -0.3, 2.2, 1.3)
+  // 1) Outer Bastion Checkpoint (-206, -96) — aligned with West Bridge road
+  placeRuinedPiece('cgate', -206, -96, 0, 2.6, 0)
+  placeRuinedPiece('ctower_mid_win', -212, -96, 0.2, 2.4, 2.0)
+  placeRuinedPiece('ctower_mid_win', -200, -96, -0.2, 2.4, 2.0)
+  placeRuinedPiece('cwall_half', -217, -98, 0.3, 2.2, 1.3)
+  placeRuinedPiece('cwall_half', -195, -98, -0.3, 2.2, 1.3)
   for (const sx of [-4.2, 4.2]) {
     const lan = ctx.cloneAsset('lantern', 1.8)
     if (lan) {
-      lan.position.set(-120 + sx, getTerrainHeight(-120 + sx, -52.5), -52.5)
+      lan.position.set(-206 + sx, getTerrainHeight(-206 + sx, -92.5), -92.5)
       ctx.scene.add(lan)
     }
   }
 
-  // 2) The Hollow Keep (-156, -112) — aligned with Heightmap flat keep dais
-  const kx = -156
-  const kz = -112
+  // 2) The Hollow Keep — aligned with Heightmap flat keep dais (HOLLOW_KEEP_CENTER)
+  const kx = HOLLOW_KEEP_CENTER.x
+  const kz = HOLLOW_KEEP_CENTER.z
   placeRuinedPiece('ctower_mid_win', kx - 12, kz - 10, 0.4, 2.6, 2.2)
   placeRuinedPiece('ctower_mid_win', kx + 12, kz - 10, -0.4, 2.6, 2.2)
   placeRuinedPiece('cwall_corner', kx - 12, kz + 10, Math.PI / 2, 2.5, 1.8)
@@ -2189,27 +2193,28 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
   placeRuinedPiece('cflag_banner', kx - 8, kz + 8, 0.3, 2.4, 0)
   placeRuinedPiece('cflag_banner', kx + 8, kz + 8, -0.3, 2.4, 0)
 
-  // 3) Outer NW Cliff Wall framing the Abyssal Ridge (-140, -132)
+  // 3) Outer NW Cliff Wall framing the Abyssal Ridge
   const nwCliffs: Array<[number, number, number]> = [
-    [-150, -64, 6.8],
-    [-152, -96, 7.6],
-    [-152, -126, 8.2],
-    [-136, -148, 8.4],
-    [-108, -150, 7.8],
-    [-76, -148, 7.2],
+    [-256, -110, 6.8],
+    [-260, -164, 7.6],
+    [-260, -216, 8.2],
+    [-234, -254, 8.4],
+    [-186, -258, 7.8],
+    [-130, -254, 7.2],
   ]
   nwCliffs.forEach(([x, z, s], i) => {
     plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x7d7099)
   })
 
-  // 4) Glowing violet void-spore mushrooms across Zone 5
+  // 4) Glowing violet void-spore mushrooms across Zone 8
   const sporeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc })
-  for (let i = 0; i < 24; i++) {
-    const sx = -62 - (i * 19) % 86
-    const sz = -28 - ((i * 29) % 114)
+  for (let i = 0; i < 32; i++) {
+    const sx = -106 - ((i * 31) % 168)
+    const sz = -48 - ((i * 47) % 210)
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.32, 6, 5), sporeMat)
     cap.position.set(sx, getTerrainHeight(sx, sz) + 0.25, sz)
-    ctx.scene.add(cap)
+    if (ctx.addChunkObject) ctx.addChunkObject(cap, sx, sz)
+    else ctx.scene.add(cap)
   }
 
   ctx.registerWorldLabel({

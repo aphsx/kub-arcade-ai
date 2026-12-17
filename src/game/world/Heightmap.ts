@@ -38,7 +38,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 // Zone 7 Ashen Caldera — organic carved lava basins & fissures
 // =========================================================================
 
-export const CALDERA_CENTER = { x: -8, z: -126 } as const
+export const CALDERA_CENTER = { x: -14, z: -216 } as const
+export const HOLLOW_KEEP_CENTER = { x: -268, z: -192 } as const
 /** Shared magma plane height — terrain above this clips the shoreline organically. */
 export const CALDERA_LAVA_Y = -0.55
 const CALDERA_LAVA_BED_Y = -1.65
@@ -51,17 +52,17 @@ export interface CalderaBasin {
 
 /** FBM-warped magma basins flanking the Wyvern arena + northern back pool. */
 export const CALDERA_LAVA_BASINS: CalderaBasin[] = [
-  { x: -37, z: -108, r: 12.5 },
-  { x: 22, z: -113, r: 11.5 },
-  { x: -2, z: -152, r: 9.0 },
+  { x: CALDERA_CENTER.x - 29, z: CALDERA_CENTER.z + 18, r: 12.5 },
+  { x: CALDERA_CENTER.x + 30, z: CALDERA_CENTER.z + 13, r: 11.5 },
+  { x: CALDERA_CENTER.x + 6, z: CALDERA_CENTER.z - 26, r: 9.0 },
 ]
 
 /** Curved lava fissure polyline snaking behind the altar. */
 const LAVA_FISSURE: Array<[number, number]> = [
-  [-30, -131],
-  [-17, -142],
-  [1, -147],
-  [13, -141],
+  [CALDERA_CENTER.x - 22, CALDERA_CENTER.z - 5],
+  [CALDERA_CENTER.x - 9, CALDERA_CENTER.z - 16],
+  [CALDERA_CENTER.x + 9, CALDERA_CENTER.z - 21],
+  [CALDERA_CENTER.x + 21, CALDERA_CENTER.z - 15],
 ]
 
 /**
@@ -163,7 +164,7 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
 }
 
 function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
-  if (activeRiver.length === 0 || z < -54 || z > 24) {
+  if (activeRiver.length === 0 || z < -86 || z > 24) {
     return { dist: 99, hw: 3.8 }
   }
   let bestD2 = Infinity
@@ -247,8 +248,8 @@ export function getTerrainHeight(x: number, z: number, precomputedBw?: Float32Ar
     h = h * (1 - mask) + target * mask
   }
 
-  // 5. Zone 8: Hollow Keep flat dais (-156, -112)
-  const keepDist = Math.hypot(x + 156, z + 112)
+  // 5. Zone 8: Hollow Keep flat dais
+  const keepDist = Math.hypot(x - HOLLOW_KEEP_CENTER.x, z - HOLLOW_KEEP_CENTER.z)
   if (keepDist < 24) {
     const kf = smoothstep(12, 22, keepDist)
     h = h * kf + 0.8 * (1 - kf)

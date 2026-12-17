@@ -244,8 +244,8 @@ export function growWilds(
     })
   }
 
-  // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts
-  const CELL = 6.2
+  // 3) Mother-Child Organic Forest Clustering + Undergrowth + Grass Tufts (tuned for 960x960 12x12 chunks)
+  const CELL = 7.4
   const grassTufts: Array<{ x: number; y: number; z: number; scale: number; rotY: number; colorHex: number }> = []
   const deadwood: Array<{
     x: number
@@ -625,7 +625,7 @@ export function growWilds(
         getRoadDistance(x, z) > 1.2 &&
         riverEdgeDistance(river, x, z) > 1.8 &&
         y > 0.08 &&
-        grassTufts.length < 22000
+        grassTufts.length < 36000
       ) {
         const gColors = ZONE_GRASS_COLORS[zoneId] || ZONE_GRASS_COLORS[1]
         const tuftsHere = zoneId === 2 ? 1 : 2 + (treeProb > 0.2 ? 1 : 0)
