@@ -12,6 +12,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
+import type { AudioVolumes } from '@/game/systems/audio'
 import { ModalFrame } from './ModalFrame'
 
 export type ControlModeSetting = 'auto' | 'desktop' | 'touch'
@@ -33,9 +34,11 @@ interface SettingsModalProps {
   settings: GameSettings
   effectiveTouchMode: boolean
   soundEnabled: boolean
+  audioVolumes?: AudioVolumes
   cameraZoom: number
   onUpdateSettings: (patch: Partial<GameSettings>) => void
   onToggleSound: () => void
+  onChangeAudioVolumes?: (patch: Partial<AudioVolumes>) => void
   onChangeZoom: (zoom: number) => void
   onResetZoom: () => void
 }
@@ -78,9 +81,11 @@ export function SettingsModal({
   settings,
   effectiveTouchMode,
   soundEnabled,
+  audioVolumes,
   cameraZoom,
   onUpdateSettings,
   onToggleSound,
+  onChangeAudioVolumes,
   onChangeZoom,
   onResetZoom,
 }: SettingsModalProps) {
@@ -188,6 +193,34 @@ export function SettingsModal({
               {soundEnabled ? 'เปิดเสียง' : 'ปิดเสียง'}
             </button>
           </div>
+
+          {audioVolumes && onChangeAudioVolumes && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t-2 border-[#161820]/60">
+              {(
+                [
+                  ['master', 'Master', audioVolumes.master],
+                  ['sfx', 'SFX', audioVolumes.sfx],
+                  ['music', 'Ambience', audioVolumes.music],
+                ] as const
+              ).map(([key, label, val]) => (
+                <div key={key} className="space-y-1">
+                  <div className="flex items-center justify-between text-[10.5px] font-mono-code text-[#cbd5e1]">
+                    <span className="font-bold">{label}</span>
+                    <span className="text-[#ffd624] font-extrabold">{Math.round(val * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(val * 100)}
+                    onChange={(e) => onChangeAudioVolumes({ [key]: Number(e.target.value) / 100 })}
+                    className="w-full accent-[#38bdf8] cursor-pointer"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
 
           <div className="pt-2 border-t-2 border-[#161820]/60 space-y-2">
             <div className="flex items-center justify-between gap-2">

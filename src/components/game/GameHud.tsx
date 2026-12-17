@@ -36,7 +36,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react'
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
@@ -167,6 +167,7 @@ interface GameHudProps {
   onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
   onExtractRiftSafe?: () => void
   onPushRiftDeeper?: () => void
+  latestMarketTx?: { kind?: string; itemName?: string; priceFormatted?: string; currency?: string } | null
 }
 
 export function GameHud({
@@ -192,41 +193,16 @@ export function GameHud({
   onUseHotbarSlot,
   onExtractRiftSafe,
   onPushRiftDeeper,
+  latestMarketTx,
 }: GameHudProps) {
-  const avatarCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const avatarPreviewRef = useRef<CharacterPreview3D | null>(null)
-  const [tickerText, setTickerText] = useState<string | null>(null)
+  const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
   const [questCollapsed, setQuestCollapsed] = useState(false)
   const [bossCompassCollapsed, setBossCompassCollapsed] = useState(false)
 
-  // Live On-Chain Market Ticker using existing GET /api/market/txs (Zero-Infra, 15s poll)
-  useEffect(() => {
-    if (!snapshot.started) return
-    let alive = true
-    const load = async () => {
-      try {
-        const res = await fetch('/api/market/txs', { cache: 'no-store' })
-        if (!res.ok) return
-        const data = (await res.json()) as {
-          txs?: Array<{ kind?: string; itemName?: string; priceFormatted?: string; currency?: string }>
-        }
-        const latest = data.txs?.[0]
-        if (alive && latest) {
-          setTickerText(
-            `KUB Mainnet: ${latest.kind || 'TRADE'} ${latest.itemName || 'Relic'}${latest.priceFormatted ? ` · ${latest.priceFormatted} ${latest.currency || 'KUB'}` : ''}`,
-          )
-        }
-      } catch {
-        // Ignore transient RPC/network errors
-      }
-    }
-    void load()
-    const id = window.setInterval(() => void load(), 15_000)
-    return () => {
-      alive = false
-      window.clearInterval(id)
-    }
-  }, [snapshot.started])
+  // Deduplicated live ticker fed by single >=15s poller in useVerdantContracts
+  const tickerText = latestMarketTx
+    ? `KUB Mainnet: ${latestMarketTx.kind || 'TRADE'} ${latestMarketTx.itemName || 'Relic'}${latestMarketTx.priceFormatted ? ` · ${latestMarketTx.priceFormatted} ${latestMarketTx.currency || 'KUB'}` : ''}`
+    : null
 
   const equipKey = [
     snapshot.equipment.head?.uid ?? '',
@@ -236,49 +212,47 @@ export function GameHud({
     snapshot.equipment.offhand?.uid ?? '',
   ].join('|')
 
+  // One-shot offscreen snapshot so HUD portrait NEVER holds a 2nd continuous WebGL context!
   useEffect(() => {
-    const cv = avatarCanvasRef.current
-    if (!snapshot.started || !snapshot.assetsReady || !previewHelpers || !cv) {
-      if (avatarPreviewRef.current) {
-        avatarPreviewRef.current.dispose()
-        avatarPreviewRef.current = null
-      }
+    if (!snapshot.started || !snapshot.assetsReady || !previewHelpers) {
       return
     }
-
-    const cls = CLASSES[snapshot.classId] || CLASSES.ranger
-    const prev = new CharacterPreview3D(cv, {
-      autoRotate: false,
-      bgAlpha: true,
-      cameraZ: 1.55,
-      cameraY: 1.62,
-      lookY: 1.5,
-      pedestal: false,
-    })
-    prev.setCharacter(
-      cls.modelKey,
-      snapshot.equipment,
-      previewHelpers.cloneChar,
-      previewHelpers.cloneWeaponModel,
-      previewHelpers.sharedRigAnimations,
-    )
-    prev.resize()
-    prev.start()
-    avatarPreviewRef.current = prev
-
-    return () => {
+    let cancelled = false
+    const rafId = window.requestAnimationFrame(() => {
+      if (cancelled) return
+      const offscreen = document.createElement('canvas')
+      offscreen.width = 112
+      offscreen.height = 112
+      const cls = CLASSES[snapshot.classId] || CLASSES.ranger
+      const prev = new CharacterPreview3D(offscreen, {
+        autoRotate: false,
+        bgAlpha: true,
+        cameraZ: 1.55,
+        cameraY: 1.62,
+        lookY: 1.5,
+        pedestal: false,
+      })
+      prev.setCharacter(
+        cls.modelKey,
+        snapshot.equipment,
+        previewHelpers.cloneChar,
+        previewHelpers.cloneWeaponModel,
+        previewHelpers.sharedRigAnimations,
+      )
+      prev.renderOnce()
+      try {
+        if (!cancelled) setAvatarSnapshotUrl(offscreen.toDataURL('image/png'))
+      } catch {
+        if (!cancelled) setAvatarSnapshotUrl(null)
+      }
       prev.dispose()
-      if (avatarPreviewRef.current === prev) avatarPreviewRef.current = null
+    })
+    return () => {
+      cancelled = true
+      window.cancelAnimationFrame(rafId)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- equipment updates handled by effect below
-  }, [snapshot.started, snapshot.assetsReady, snapshot.classId, previewHelpers])
-
-  useEffect(() => {
-    const prev = avatarPreviewRef.current
-    if (!prev || !previewHelpers) return
-    prev.updateEquipment(snapshot.equipment, previewHelpers.cloneWeaponModel)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by equipKey
-  }, [equipKey, previewHelpers])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-render snapshot ONLY on class or equipped visual change
+  }, [snapshot.started, snapshot.assetsReady, snapshot.classId, equipKey, previewHelpers])
 
   if (!snapshot.started) return null
 
@@ -323,10 +297,12 @@ export function GameHud({
           >
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-black/35" />
-            {previewHelpers && snapshot.assetsReady ? (
-              <canvas
-                ref={avatarCanvasRef}
-                className="relative z-10 w-full h-full block pointer-events-none"
+            {avatarSnapshotUrl ? (
+              <img
+                src={avatarSnapshotUrl}
+                alt={snapshot.playerName}
+                draggable={false}
+                className="relative z-10 w-full h-full object-contain block pointer-events-none"
               />
             ) : (
               <Shield className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />

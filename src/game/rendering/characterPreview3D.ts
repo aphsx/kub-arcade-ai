@@ -293,6 +293,7 @@ export class CharacterPreview3D {
       canvas,
       antialias: true,
       alpha: this.options.bgAlpha,
+      preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
@@ -651,6 +652,12 @@ export class CharacterPreview3D {
     if (this.renderer && this.scene && this.camera) {
       this.renderer.render(this.scene, this.camera)
     }
+  }
+
+  public renderOnce(): void {
+    if (this.disposed || !this.renderer || !this.scene || !this.camera) return
+    if (this.mixer) this.mixer.update(0.016)
+    this.renderer.render(this.scene, this.camera)
   }
 
   public start(): void {

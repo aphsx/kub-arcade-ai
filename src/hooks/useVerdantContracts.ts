@@ -35,6 +35,10 @@ export interface OwnedOnChainRelic {
   name: string
 }
 
+const EMPTY_RELICS: OwnedOnChainRelic[] = []
+const EMPTY_LISTINGS: SerializedOnChainListing[] = []
+const EMPTY_TXS: SerializedMarketTx[] = []
+
 export function useVerdantContracts() {
   const { address, chainId, status } = useConnection()
   const publicClient = usePublicClient({ chainId: ACTIVE_KUB_CHAIN.id })
@@ -540,11 +544,11 @@ export function useVerdantContracts() {
   return {
     contractsReady,
     isConnectedOnChain,
-    myRelics: myRelicsQuery.data ?? [],
+    myRelics: myRelicsQuery.data ?? EMPTY_RELICS,
     isRelicsLoading: myRelicsQuery.isFetching,
-    listings: listingsQuery.data ?? [],
+    listings: listingsQuery.data ?? EMPTY_LISTINGS,
     isListingsLoading: listingsQuery.isFetching,
-    txs: txsQuery.data ?? [],
+    txs: txsQuery.data ?? EMPTY_TXS,
     isTxsLoading: txsQuery.isFetching,
     busyLabel,
     errorMessage,

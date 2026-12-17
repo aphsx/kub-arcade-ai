@@ -29,7 +29,6 @@ import {
   hasEnemyStatus,
   tickEnemyStatuses,
 } from '@/game/combat/StatusSystem'
-import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { updateEnemiesAi } from '@/game/ai/AiController'
 import {
   checkBossPhaseTransitions,
@@ -101,7 +100,9 @@ import {
   raymarchTerrain,
   setHeightmapRiver,
 } from '@/game/world/Heightmap'
-import { AudioSynth } from '@/game/systems/audio'
+import { AudioSynth, type AudioVolumes } from '@/game/systems/audio'
+import { resolveWeaponCombatProfile } from '@/game/engine/CombatController'
+import { pickSmartLootTemplateId, resolveEnemyLootTable } from '@/game/engine/LootController'
 import {
   SHARED_MARKET_STORAGE_KEY,
   type WalletPlayerSave,
@@ -315,6 +316,8 @@ export class GameEngine {
   private lastBagFullWarnAt = 0
   private mythicHitCounter = 0
   private hpRegenAcc = 0
+  private footstepTimer = 0
+  private ambienceCheckTimer = 0
   private riftArenaRing: THREE.Mesh | null = null
   private savedNormalFogColor: number | null = null
   private savedNormalFogDensity: number | null = null
@@ -1853,110 +1856,11 @@ export class GameEngine {
     return w.weaponModel || ITEM_TEMPLATES[w.templateId]?.weaponModel || null
   }
 
-  /** Combat + idle aliases keyed off equipped weaponModel (not class). */
-  private getWeaponCombatProfile(): {
-    mode: 'melee' | 'ranged'
-    range: number
-    minDot: number
-    maxTargets: number
-    dmgMul: number
-    cdMult: number
-    attack: string
-    attackLock: number
-    idle: string
-    arcAngle: number
-  } {
+  /** Combat + idle aliases keyed off equipped weaponModel (delegated to CombatController). */
+  private getWeaponCombatProfile() {
     const model = this.getEquippedWeaponModel()
-    if (model === 'bow') {
-      return {
-        mode: 'ranged',
-        range: 25,
-        minDot: -1,
-        maxTargets: 1,
-        dmgMul: 1.0,
-        cdMult: 0.96,
-        attack: 'shoot_bow',
-        attackLock: 0.34,
-        idle: 'idle_bow',
-        arcAngle: 0,
-      }
-    }
-    if (model === 'staff') {
-      return {
-        mode: 'ranged',
-        range: 17,
-        minDot: -1,
-        maxTargets: 1,
-        dmgMul: 1.12,
-        cdMult: 1.08,
-        attack: 'shoot_magic',
-        attackLock: 0.42,
-        idle: 'idle',
-        arcAngle: 0,
-      }
-    }
-    if (model === 'axe') {
-      return {
-        mode: 'melee',
-        range: 3.35,
-        minDot: 0.05,
-        maxTargets: 5,
-        dmgMul: 1.38,
-        cdMult: 1.28,
-        attack: 'melee_axe',
-        attackLock: 0.5,
-        idle: 'idle_2h',
-        arcAngle: Math.PI * 1.05,
-      }
-    }
-    if (model === 'blade') {
-      const w = this.state.equipment.weapon || this.state.equipped
-      const tpl = w ? ITEM_TEMPLATES[w.templateId] : undefined
-      const scale = w?.weaponScale ?? tpl?.weaponScale ?? 1
-      const isDagger = !!(
-        w &&
-        (scale <= 0.75 ||
-          /dagger|knife|fang|kris/i.test(String(w.templateId || '') + ' ' + String(w.name || '')))
-      )
-      if (isDagger) {
-        return {
-          mode: 'melee',
-          range: 2.05,
-          minDot: 0.45,
-          maxTargets: 1,
-          dmgMul: 1.0,
-          cdMult: 0.72,
-          attack: 'melee_stab',
-          attackLock: 0.28,
-          idle: 'idle',
-          arcAngle: Math.PI * 0.42,
-        }
-      }
-      return {
-        mode: 'melee',
-        range: 2.85,
-        minDot: 0.25,
-        maxTargets: 3,
-        dmgMul: 1.18,
-        cdMult: 1.0,
-        attack: 'melee_blade',
-        attackLock: 0.4,
-        idle: 'idle',
-        arcAngle: Math.PI * 0.8,
-      }
-    }
-    return {
-      mode: 'melee',
-      range: 1.85,
-      minDot: 0.5,
-      maxTargets: 1,
-      dmgMul: 0.9,
-      cdMult: 0.85,
-      attack: 'melee_unarmed',
-      attackLock: 0.34,
-      idle: 'idle',
-      arcAngle: Math.PI * 0.35,
-    }
+    const w = this.state.equipment.weapon || this.state.equipped
+    return resolveWeaponCombatProfile(model, w)
   }
 
   private getProjectileStyleForWeapon(weaponModel: WeaponModelKey | null): ProjectileStyle {
@@ -2681,6 +2585,14 @@ export class GameEngine {
   public toggleSound(): void {
     this.state.soundEnabled = this.audio.toggle()
     this.emit()
+  }
+
+  public getAudioVolumes(): AudioVolumes {
+    return { ...this.audio.volumes }
+  }
+
+  public setAudioVolumes(patch: Partial<AudioVolumes>): AudioVolumes {
+    return this.audio.setVolumes(patch)
   }
 
   public respecStats(): void {
@@ -5138,78 +5050,10 @@ export class GameEngine {
       }
     }
 
-    // 3) Class-inclusive tiered equipment & item drops with LUK scaling
-    const pools: Partial<Record<EnemyType, { tier: number; common: string[]; rare: string[] }>> = {
-      goblin: {
-        tier: 1,
-        common: ['cons_hp_potion', 'good_spice', 'cloak_traveler', 'acc_lucky_charm'],
-        rare: ['wpn_elven_bow', 'wpn_knight_sword', 'off_iron_kite', 'wpn_shadow_fang'],
-      },
-      chieftain: {
-        tier: 2,
-        common: ['wpn_knight_sword', 'wpn_elven_bow', 'off_iron_kite', 'good_silk', 'cons_elixir'],
-        rare: ['body_emerald_mail', 'wpn_runeblade', 'off_wind_quiver', 'acc_ruby_ring'],
-      },
-      moss_golem: {
-        tier: 2,
-        common: ['wpn_arcane_staff', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring', 'cons_elixir'],
-        rare: ['wpn_runeblade', 'off_star_grimoire', 'cloak_astral_mantle', 'wpn_shadow_fang'],
-      },
-      stone_golem: {
-        tier: 3,
-        common: ['wpn_berserker_axe', 'good_gem', 'cons_elixir', 'body_emerald_mail'],
-        rare: [
-          'head_mythril_crown',
-          'off_aegis_shield',
-          'body_mythril_plate',
-          'wpn_titan_cleaver',
-          'wpn_astral_staff',
-          'acc_kub_signet',
-        ],
-      },
-      wyvern: {
-        tier: 4,
-        common: [
-          'wpn_titan_cleaver',
-          'wpn_astral_staff',
-          'body_mythril_plate',
-          'off_star_grimoire',
-          'acc_kub_signet',
-        ],
-        rare: [
-          'wpn_dragon_bow',
-          'wpn_sunforged_blade',
-          'body_dragonscale',
-          'head_wyvern_crest',
-          'cloak_wyvern_wings',
-          'acc_dragon_amulet',
-        ],
-      },
-      warlord: {
-        tier: 2,
-        common: ['wpn_knight_sword', 'wpn_elven_bow', 'body_emerald_mail', 'acc_ruby_ring'],
-        rare: ['wpn_runeblade', 'wpn_berserker_axe', 'cloak_crimson_royal', 'off_wind_quiver'],
-      },
-      colossus: {
-        tier: 3,
-        common: ['wpn_berserker_axe', 'body_emerald_mail', 'good_gem', 'cons_elixir'],
-        rare: ['head_mythril_crown', 'body_mythril_plate', 'off_aegis_shield', 'wpn_titan_cleaver'],
-      },
-      void_wraith: {
-        tier: 4,
-        common: ['mat_astral_ore', 'wpn_astral_staff', 'cloak_astral_mantle', 'acc_kub_signet'],
-        rare: ['wpn_dragon_bow', 'wpn_sunforged_blade', 'body_dragonscale', 'head_wyvern_crest'],
-      },
-    }
-
+    // 3) Class-inclusive tiered equipment & item drops with LUK scaling (delegated to LootController)
     const computed = computePlayerStats(this.state)
     const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.005 + computed.magicFind * 0.15
-    const def = getEnemyDef(e.type)
-    const table = pools[e.type] ?? {
-      tier: Math.max(1, Math.min(4, Math.ceil(def.zoneId / 2))),
-      common: def.lootTable.length ? def.lootTable : ['cons_hp_potion', 'good_silk'],
-      rare: def.lootTable.length ? def.lootTable : ['wpn_elven_bow', 'acc_ruby_ring'],
-    }
+    const table = resolveEnemyLootTable(e)
     const baseChance =
       e.type === 'wyvern'
         ? 1.0
@@ -5234,19 +5078,7 @@ export class GameEngine {
           ? Math.min(0.35, 0.18 + computed.magicFind * 0.1)
           : Math.min(0.4, 0.18 + lukBonus)
       const pickList = Math.random() < rareChance ? table.rare : table.common
-      // 60% Smart Loot Bias toward player's current class weapons/armor
-      let tplId = pickList[Math.floor(Math.random() * pickList.length)]
-      if (Math.random() < 0.6) {
-        const classPreferred = pickList.filter((id) => {
-          const t = ITEM_TEMPLATES[id]
-          if (!t) return false
-          if (t.slot === 'weapon') return hasClassWeaponMastery(this.state.classId, t as unknown as ItemInstance)
-          return t.slot === 'body' || t.slot === 'head' || t.slot === 'cloak' || t.slot === 'accessory'
-        })
-        if (classPreferred.length > 0) {
-          tplId = classPreferred[Math.floor(Math.random() * classPreferred.length)]
-        }
-      }
+      const tplId = pickSmartLootTemplateId(pickList, this.state.classId)
       const inst = this.rollFarmedItem(tplId, table.tier)
       if (!inst) continue
       if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
@@ -6406,6 +6238,12 @@ export class GameEngine {
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
         const animSpeed = Math.max(0.7, Math.min(2.15, spd / cycleSpd))
         this.setPlayerAnim(useRunAnim ? 'sprint' : 'walk', { speed: animSpeed })
+        // Synced CC0 footsteps (faster cadence during +40% road sprint)
+        this.footstepTimer -= dt
+        if (!dashing && this.footstepTimer <= 0) {
+          this.audio.play('footstep')
+          this.footstepTimer = isRoadSprint ? 0.24 : useRunAnim ? 0.31 : 0.42
+        }
         if (!this.playerAnim && this.playerLegL && this.playerLegR) {
           const legRate = 4.5 * animSpeed * (useRunAnim ? 1.35 : 1)
           const legAmp = useRunAnim ? 0.65 : 0.42
@@ -6422,6 +6260,12 @@ export class GameEngine {
       }
 
       // Apply & decay player knockback (e.g., Wyvern wing gust / Golem quake)
+      this.ambienceCheckTimer -= dt
+      if (this.ambienceCheckTimer <= 0) {
+        this.ambienceCheckTimer = 0.8
+        const zNow = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
+        this.audio.setBiomeAmbience(zNow.id, Boolean(this.state.activeRift), Boolean(this.state.bossActive))
+      }
       if (Math.abs(this.playerKbX) > 0.05 || Math.abs(this.playerKbZ) > 0.05) {
         this.playerGroup.position.x += this.playerKbX * dt
         this.playerGroup.position.z += this.playerKbZ * dt

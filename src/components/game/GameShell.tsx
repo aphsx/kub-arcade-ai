@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
+import type { AudioVolumes } from '@/game/systems/audio'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
@@ -62,6 +63,7 @@ export function GameShell() {
     )
   })
   const [cameraZoom, setCameraZoom] = useState(26)
+  const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({ master: 0.85, sfx: 0.9, music: 0.65 })
   const kubWallet = useKubWallet()
   const verdantContracts = useVerdantContracts()
 
@@ -79,8 +81,15 @@ export function GameShell() {
   useEffect(() => {
     if (snapshot?.activeModal === 'settings' && engineRef.current) {
       setCameraZoom(engineRef.current.getCameraZoom())
+      setAudioVolumes(engineRef.current.getAudioVolumes())
     }
   }, [snapshot?.activeModal])
+
+  const handleChangeAudioVolumes = useCallback((patch: Partial<AudioVolumes>) => {
+    const next = engineRef.current?.setAudioVolumes(patch)
+    if (next) setAudioVolumes(next)
+    else setAudioVolumes((prev) => ({ ...prev, ...patch }))
+  }, [])
 
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => {
@@ -270,6 +279,7 @@ export function GameShell() {
             onUseHotbarSlot={(slot) => engineRef.current?.useHotbarSlot(slot)}
             onExtractRiftSafe={() => engineRef.current?.extractRiftSafe()}
             onPushRiftDeeper={() => engineRef.current?.pushRiftDeeper()}
+            latestMarketTx={verdantContracts.txs[0] ?? null}
           />
 
           <SettingsModal
@@ -278,9 +288,11 @@ export function GameShell() {
             settings={settings}
             effectiveTouchMode={effectiveTouchMode}
             soundEnabled={snapshot.soundEnabled}
+            audioVolumes={audioVolumes}
             cameraZoom={cameraZoom}
             onUpdateSettings={handleUpdateSettings}
             onToggleSound={() => engineRef.current?.toggleSound()}
+            onChangeAudioVolumes={handleChangeAudioVolumes}
             onChangeZoom={handleChangeZoom}
             onResetZoom={handleResetZoom}
           />
