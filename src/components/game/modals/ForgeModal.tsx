@@ -157,7 +157,6 @@ export function ForgeModal({
   }
 
   const targetItem = snapshot.equipment[selectedSlot]
-  const w = targetItem || snapshot.equipped
   const equippedStyle = RARITY_STYLE[targetItem?.rarity || 'common'] || RARITY_STYLE.common
   const enhRule = targetItem ? getEnhanceRule(targetItem.plus || 0) : null
   const maxEnhanced = !targetItem || (targetItem.plus || 0) >= MAX_ENHANCE_LEVEL

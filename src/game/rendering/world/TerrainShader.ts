@@ -76,7 +76,7 @@ export function buildTerrainSplatMesh(
 
       // Forest floor moss weight
       const fd = forestDensityFn(wx, wz)
-      const forest = smoothstep(0.34, 0.65, fd) * (1 - dirt * 0.7)
+      let forest = smoothstep(0.34, 0.65, fd) * (1 - dirt * 0.7)
 
       // Slope / highland stone weight (Zone 3 & steep slopes)
       const hC = getTerrainHeight(wx, wz)
@@ -100,7 +100,7 @@ export function buildTerrainSplatMesh(
       // Keep Sunhaven interior clean
       if (Math.abs(wx - TOWN_CENTER.x) < 22 && Math.abs(wz - TOWN_CENTER.z) < 22) {
         dirt = 0.25
-        forest * 0
+        forest = 0
         stone = 0.2
         corrupt = 0
       }

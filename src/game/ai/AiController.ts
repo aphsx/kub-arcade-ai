@@ -1,0 +1,436 @@
+import * as THREE from 'three'
+import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
+import { resolveCollisions } from '@/game/engine/collision'
+import type { AnimController, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
+import { getWalkableHeight } from '@/game/world/Heightmap'
+import type { ChunkManager } from '@/game/world/ChunkManager'
+import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
+import {
+  getWyvernMouthWorld,
+  tryBossOrSpecialAbility,
+  type BossControllerContext,
+} from '@/game/ai/BossController'
+
+export interface AiTickContext extends BossControllerContext {
+  inSafe: boolean
+  playerDying: boolean
+  playerInvuln: number
+  playerRadius: number
+  river: RiverPoint[]
+  worldObstacles: WorldObstacle[]
+  obstacleGrid: SpatialHashGrid<WorldObstacle>
+  chunkManager: ChunkManager
+  enemyPosScratch: THREE.Vector3
+  clearEnemyPendingAttack: (e: EnemyEntity) => void
+  alertNearbyAllies: (source: EnemyEntity, radius: number) => void
+  triggerPerfectDodge: (label: string) => void
+  damagePlayer: (rawDmg: number) => void
+  spawnEnemyProjectile: (
+    e: EnemyEntity,
+    dirX: number,
+    dirZ: number,
+    speed: number,
+    dmg: number,
+    colorHex: number,
+    radius: number,
+  ) => void
+  spawnEnemyMeleeTelegraph: (
+    e: EnemyEntity,
+    range: number,
+    arcAngle: number,
+    colorHex: number,
+  ) => THREE.Mesh
+  onBossRegen: (e: EnemyEntity) => void
+}
+
+/**
+ * Runs the enemy AI state machine, status effect gating (Slow/Freeze/Stun),
+ * chunk sleep/wake culling, obstacle avoidance steering, and telegraphed attacks.
+ */
+export function updateEnemiesAi(
+  enemies: EnemyEntity[],
+  dt: number,
+  ctx: AiTickContext,
+): void {
+  const { inSafe, playerPos: pPos } = ctx
+
+  for (const e of enemies) {
+    if (e.dead) continue
+
+    // Chunk sleep/wake gating: distant idle/patrolling enemies sleep at 0 AI cost
+    if (!ctx.chunkManager.isEnemyAwake(e, pPos.x, pPos.z)) {
+      continue
+    }
+
+    const dx = pPos.x - e.x
+    const dz = pPos.z - e.z
+    const dist = Math.hypot(dx, dz)
+    const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
+    const eAnim = e.mesh.userData.anim as AnimController | undefined
+    const cdMul = e.type === 'wyvern' ? (e.phase >= 3 ? 0.65 : e.phase === 2 ? 0.78 : 1.0) : 1.0
+
+    // Tick cooldowns
+    if (e.atkCd > 0) e.atkCd = Math.max(0, e.atkCd - dt)
+    if (e.specialCd > 0) e.specialCd = Math.max(0, e.specialCd - dt)
+
+    // Apply & decay knockback velocity
+    if (Math.abs(e.kbX) > 0.05 || Math.abs(e.kbZ) > 0.05) {
+      ctx.enemyPosScratch.set(e.x + e.kbX * dt, 0, e.z + e.kbZ * dt)
+      resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, {
+        flying: e.flying,
+        avoidSafeZone: true,
+        obstacleGrid: ctx.obstacleGrid,
+      })
+      e.x = ctx.enemyPosScratch.x
+      e.z = ctx.enemyPosScratch.z
+      e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+      const damp = Math.exp(-10 * dt)
+      e.kbX *= damp
+      e.kbZ *= damp
+    } else {
+      e.kbX = 0
+      e.kbZ = 0
+    }
+
+    // Hard Crowd Control (Stun / Freeze): cancels windup telegraphs and halts movement/attacks
+    if (hasEnemyStatus(e, 'stun') || hasEnemyStatus(e, 'freeze')) {
+      if (e.aiState === 'windup') {
+        ctx.clearEnemyPendingAttack(e)
+        e.aiState = 'chase'
+      }
+      if (eAnim && !eAnim.locked()) eAnim.play('idle')
+      continue
+    }
+
+    const statusSpdMul = getEnemySpeedMultiplier(e)
+    const collisionOpts = {
+      flying: e.flying,
+      avoidSafeZone: true,
+      obstacleGrid: ctx.obstacleGrid,
+    }
+
+    const moveToward = (
+      tx: number,
+      tz: number,
+      spdMul: number,
+      run: boolean,
+      faceTarget = true,
+    ) => {
+      const prevX = e.x
+      const prevZ = e.z
+      const mx = tx - prevX
+      const mz = tz - prevZ
+      const md = Math.hypot(mx, mz)
+      if (md < 0.02) return
+
+      const effectiveSpeed = e.speed * spdMul * statusSpdMul
+      const step = effectiveSpeed * dt
+      if (step <= 0.0001) return
+      const moveDist = Math.min(step, md)
+      const baseDirX = mx / md
+      const baseDirZ = mz / md
+
+      const trySteer = (angleRad: number): { x: number; z: number; moved: number } => {
+        const cs = Math.cos(angleRad)
+        const sn = Math.sin(angleRad)
+        const sx = baseDirX * cs - baseDirZ * sn
+        const sz = baseDirX * sn + baseDirZ * cs
+        ctx.enemyPosScratch.set(prevX + sx * moveDist, 0, prevZ + sz * moveDist)
+        resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+        const x = ctx.enemyPosScratch.x
+        const z = ctx.enemyPosScratch.z
+        return { x, z, moved: Math.hypot(x - prevX, z - prevZ) }
+      }
+
+      let avoidTimer = e.avoidTimer ?? 0
+      const prefSide: 1 | -1 = e.avoidSide ?? (e.id.charCodeAt(0) % 2 === 0 ? 1 : -1)
+
+      let chosen =
+        !e.flying && avoidTimer > 0 ? trySteer(prefSide * 1.08) : trySteer(0)
+
+      if (avoidTimer > 0) {
+        avoidTimer = Math.max(0, avoidTimer - dt)
+        e.avoidTimer = avoidTimer
+      }
+
+      if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.48) {
+        const probeAngles = [
+          prefSide * 1.15,
+          -prefSide * 1.15,
+          prefSide * 1.85,
+          -prefSide * 1.85,
+        ]
+        let best = chosen
+        let bestSide: 1 | -1 = prefSide
+        for (let pi = 0; pi < probeAngles.length; pi++) {
+          const cand = trySteer(probeAngles[pi])
+          if (cand.moved > best.moved + 0.004) {
+            best = cand
+            bestSide = probeAngles[pi] >= 0 ? 1 : -1
+          }
+        }
+        if (best.moved > chosen.moved + 0.002) {
+          chosen = best
+          e.avoidSide = bestSide
+          e.avoidTimer = 0.65
+        }
+      }
+
+      e.x = chosen.x
+      e.z = chosen.z
+      e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+
+      if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.25) {
+        e.stuckTimer = (e.stuckTimer ?? 0) + dt
+        if (e.aiState === 'patrol' && e.stuckTimer > 0.4) {
+          e.think = 0
+          e.stuckTimer = 0
+          e.avoidSide = prefSide === 1 ? -1 : 1
+        } else if (e.aiState === 'chase' && e.stuckTimer > 0.65) {
+          e.avoidSide = prefSide === 1 ? -1 : 1
+          e.avoidTimer = 0.9
+          e.stuckTimer = 0
+        } else if (e.aiState === 'return' && e.stuckTimer > 2.0) {
+          ctx.enemyPosScratch.set(e.homeX, 0, e.homeZ)
+          resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+          e.x = ctx.enemyPosScratch.x
+          e.z = ctx.enemyPosScratch.z
+          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+          e.stuckTimer = 0
+          e.avoidTimer = 0
+        }
+      } else {
+        e.stuckTimer = 0
+      }
+
+      const actualDx = e.x - prevX
+      const actualDz = e.z - prevZ
+      if (faceTarget) {
+        if (chosen.moved > 0.01) {
+          e.mesh.rotation.y = Math.atan2(actualDx, actualDz)
+        } else if (md > 0.05) {
+          e.mesh.rotation.y = Math.atan2(mx, mz)
+        }
+      }
+      if (eAnim && !eAnim.locked()) {
+        if (chosen.moved > 0.004) {
+          eAnim.play(run || effectiveSpeed > 4.4 ? 'sprint' : 'walk', {
+            speed: (run ? 1.15 : 0.92) * statusSpdMul,
+          })
+        } else {
+          eAnim.play('idle')
+        }
+      }
+    }
+
+    // Safe zone immediately cancels combat & sends enemy home
+    if (inSafe || ctx.playerDying) {
+      if (e.aiState === 'windup') ctx.clearEnemyPendingAttack(e)
+      if (e.aiState !== 'patrol' && homeDist > 1.4) e.aiState = 'return'
+      else if (homeDist <= 1.4) e.aiState = 'patrol'
+    }
+
+    // 1) WINDUP: committed to attack — stands ground so player can dodge
+    if (e.aiState === 'windup' && e.pendingAtk) {
+      const pa = e.pendingAtk
+      pa.timer -= dt
+      if (pa.kind === 'ranged' && pa.timer > pa.maxTimer * 0.45 && dist > 0.1) {
+        pa.dirX = dx / dist
+        pa.dirZ = dz / dist
+        e.mesh.rotation.y = Math.atan2(dx, dz)
+      }
+      if (pa.telegraph) {
+        const mat = (pa.telegraph as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
+        if (mat) {
+          const pct = 1 - Math.max(0, pa.timer) / Math.max(0.01, pa.maxTimer)
+          mat.opacity = 0.22 + pct * 0.48
+        }
+      }
+
+      if (pa.timer <= 0) {
+        if (pa.kind === 'melee') {
+          const curDx = pPos.x - e.x
+          const curDz = pPos.z - e.z
+          const curDist = Math.hypot(curDx, curDz)
+          const inReach = curDist <= pa.range + ctx.playerRadius
+          const dot = curDist > 0.01 ? (curDx * pa.dirX + curDz * pa.dirZ) / curDist : 1
+          const inArc = curDist <= e.r + 0.85 || dot >= 0.15
+
+          if (e.type === 'wyvern') {
+            const mouth = getWyvernMouthWorld(e)
+            ctx.spawnFireStream(mouth.x, mouth.y, mouth.z, pa.dirX, pa.dirZ, 10, 11)
+          }
+
+          if (inReach && inArc && !inSafe) {
+            if (ctx.playerInvuln > 0) {
+              ctx.triggerPerfectDodge('⚡ หลบได้!')
+            } else {
+              ctx.damagePlayer(pa.dmg)
+            }
+          }
+        } else if (pa.kind === 'ranged') {
+          ctx.spawnEnemyProjectile(e, pa.dirX, pa.dirZ, 14.5, pa.dmg, 0x22d3ee, 0.42)
+        }
+        ctx.clearEnemyPendingAttack(e)
+        e.aiState = 'recover'
+        e.recoverTimer = e.type === 'wyvern' ? 0.35 * cdMul : e.role === 'bruiser' ? 0.34 : 0.2
+      }
+      continue
+    }
+
+    // 2) RECOVER: brief post-attack punish window
+    if (e.aiState === 'recover') {
+      e.recoverTimer -= dt
+      if (eAnim && !eAnim.locked()) eAnim.play('idle')
+      if (e.recoverTimer <= 0) {
+        e.aiState = dist <= e.range ? 'attack' : 'chase'
+      }
+      continue
+    }
+
+    // 3) State Transitions
+    if (!inSafe && !ctx.playerDying) {
+      if (e.aiState === 'chase' || e.aiState === 'attack') {
+        if (dist > e.vision * 1.55 || homeDist > e.leash) {
+          e.aiState = 'return'
+        } else if (dist <= e.range) {
+          e.aiState = 'attack'
+        } else {
+          e.aiState = 'chase'
+        }
+      } else if (e.aiState === 'return') {
+        if (homeDist < 1.35) {
+          e.aiState = 'patrol'
+          e.think = 0.25
+        } else if (dist < e.vision * 0.7 && homeDist < e.leash * 0.75) {
+          e.aiState = 'chase'
+        }
+      } else if (dist < e.vision) {
+        e.aiState = dist <= e.range ? 'attack' : 'chase'
+        ctx.alertNearbyAllies(e, 8.5)
+      }
+    }
+
+    // 4) Special Abilities (Boss, Bruisers, Casters)
+    if ((e.aiState === 'chase' || e.aiState === 'attack') && e.specialCd <= 0 && !inSafe) {
+      if (tryBossOrSpecialAbility(e, dx, dz, dist, cdMul, eAnim, ctx)) {
+        continue
+      }
+    }
+
+    // 5) Movement & Basic Attack Execution
+    if (e.aiState === 'chase') {
+      moveToward(pPos.x, pPos.z, e.type === 'wyvern' && e.phase >= 2 ? 1.15 : 1.0, true)
+    } else if (e.aiState === 'attack') {
+      e.mesh.rotation.y = Math.atan2(dx, dz)
+
+      if (e.role === 'caster') {
+        if (dist < e.preferredRange - 2.6 && dist > 2.8) {
+          const awayX = e.x - (dx / (dist || 1)) * 3
+          const awayZ = e.z - (dz / (dist || 1)) * 3
+          moveToward(awayX, awayZ, 0.65, false, false)
+          e.mesh.rotation.y = Math.atan2(dx, dz)
+        }
+        if (e.atkCd <= 0) {
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          if (dist <= 2.75) {
+            e.atkCd = 1.25
+            if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45 })
+            e.aiState = 'windup'
+            e.pendingAtk = {
+              kind: 'melee',
+              timer: 0.36,
+              maxTimer: 0.36,
+              dirX,
+              dirZ,
+              range: 2.6,
+              dmg: Math.round(e.dmg * 0.85),
+            }
+          } else {
+            e.atkCd = e.atkInterval
+            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15 })
+            ctx.spawnParticles(e.x + dirX * 1.0, 1.6, e.z + dirZ * 1.0, 0x22d3ee, 5)
+            e.aiState = 'windup'
+            e.pendingAtk = {
+              kind: 'ranged',
+              timer: e.windup,
+              maxTimer: e.windup,
+              dirX,
+              dirZ,
+              range: e.range,
+              dmg: e.dmg,
+            }
+          }
+        } else if (eAnim && !eAnim.locked() && dist >= e.preferredRange - 2.6) {
+          eAnim.play('idle')
+        }
+      } else {
+        const strikeReach = e.range
+        if (dist > strikeReach * 0.92) {
+          moveToward(pPos.x, pPos.z, 0.85, false)
+        } else if (e.atkCd <= 0) {
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          const wind = e.windup * cdMul
+          e.atkCd = e.atkInterval * cdMul
+          if (eAnim) {
+            const animName =
+              e.type === 'chieftain' || e.type === 'stone_golem' ? 'melee_axe' : 'melee'
+            eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2 })
+          }
+          const showTelegraph = e.type !== 'goblin'
+          const telegraph = showTelegraph
+            ? ctx.spawnEnemyMeleeTelegraph(
+                e,
+                strikeReach + 0.35,
+                e.type === 'wyvern' ? Math.PI * 0.72 : Math.PI * 0.65,
+                e.type === 'wyvern' ? 0xf97316 : 0xef4444,
+              )
+            : null
+          e.aiState = 'windup'
+          e.pendingAtk = {
+            kind: 'melee',
+            timer: wind,
+            maxTimer: wind,
+            dirX,
+            dirZ,
+            range: strikeReach + 0.35,
+            dmg: e.dmg,
+            telegraph,
+          }
+        } else if (eAnim && !eAnim.locked()) {
+          eAnim.play('idle')
+        }
+      }
+    } else if (e.aiState === 'return') {
+      moveToward(e.homeX, e.homeZ, 0.82, false)
+      if (e.hp < e.maxHp) {
+        e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.14 * dt)
+        const bar = e.mesh.getObjectByName('hpFill')
+        if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
+        if (e.role === 'boss') {
+          ctx.onBossRegen(e)
+        }
+      }
+    } else {
+      e.think -= dt
+      if (e.think <= 0) {
+        const ang = Math.random() * Math.PI * 2
+        const rad = e.patrolR * (0.35 + Math.random() * 0.65)
+        ctx.enemyPosScratch.set(e.homeX + Math.cos(ang) * rad, 0, e.homeZ + Math.sin(ang) * rad)
+        resolveCollisions(ctx.enemyPosScratch, e.r + 0.25, ctx.river, ctx.worldObstacles, collisionOpts)
+        e.patrolTx = ctx.enemyPosScratch.x
+        e.patrolTz = ctx.enemyPosScratch.z
+        e.think = 1.6 + Math.random() * 2.8
+      }
+      const pd = Math.hypot(e.patrolTx - e.x, e.patrolTz - e.z)
+      if (pd > 0.45) {
+        moveToward(e.patrolTx, e.patrolTz, 0.42, false)
+      } else if (eAnim && !eAnim.locked()) {
+        eAnim.play('idle')
+        e.mesh.rotation.y += dt * 0.55
+      }
+    }
+  }
+}

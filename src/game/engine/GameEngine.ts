@@ -25,10 +25,14 @@ import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import {
   applyStatusToEnemy,
   getEnemyEffectiveDef,
-  getEnemySpeedMultiplier,
-  hasEnemyStatus,
   tickEnemyStatuses,
 } from '@/game/combat/StatusSystem'
+import { updateEnemiesAi } from '@/game/ai/AiController'
+import {
+  checkBossPhaseTransitions,
+  type BossControllerContext,
+} from '@/game/ai/BossController'
+import { ChunkManager } from '@/game/world/ChunkManager'
 import {
   EXTRACTION_SHRINES,
   FRONTIER_ENEMY_SPAWNS,
@@ -83,14 +87,12 @@ import {
   SHARED_MARKET_STORAGE_KEY,
   type WalletPlayerSave,
   formatKubPrice,
-  npcSalvageGold,
   readSharedMarket,
   readWalletSave,
   sanitizeMarketPrice,
   shortAddress,
   suggestKubPrice,
   writeSharedMarket,
-  writeWalletSave,
 } from '@/config/economy'
 import {
   applyClassSelection,
@@ -189,7 +191,9 @@ export class GameEngine {
   public readonly state: GameState
   public readonly adapters: GameAdapters = createDefaultAdapters()
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
+  private readonly chunkManager = new ChunkManager()
   private readonly propInstancer = new PropInstancer()
+  private bountyRolloverAcc = 0
   private readonly recallVfx = new RecallChannelVfx()
   private readonly combatVfx: CombatVfxManager
   private readonly targetFogColor = new THREE.Color(0x8bc6e8)
@@ -214,7 +218,6 @@ export class GameEngine {
     dashFillEl: null,
   }
 
-  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private readonly raycaster = new THREE.Raycaster()
   private readonly mouseNDC = new THREE.Vector2(0, 0)
   private readonly aimPoint = new THREE.Vector3(0, 0, 38)
@@ -1028,7 +1031,7 @@ export class GameEngine {
     if (this.state.skillCds[slot] > 0) return
 
     const computed = computePlayerStats(this.state)
-    if (!computed.hasWeaponMastery) {
+    if (!hasClassWeaponMastery(this.state.classId, this.state.equipment.weapon)) {
       this.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${this.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
       return
     }
@@ -1660,6 +1663,7 @@ export class GameEngine {
     if (Array.isArray(saved.marketHistory)) {
       this.state.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
     }
+    this.state.bounties = generateUtcBounties(this.state.bounties)
     this.syncAllItemIconUrls()
     this.state.maxHp = getPlayerMaxHp(this.state)
     this.state.hp = Math.min(this.state.hp, this.state.maxHp) || this.state.maxHp
@@ -3181,15 +3185,25 @@ export class GameEngine {
     }
   }
 
-  private getWyvernMouthWorld(e: EnemyEntity): THREE.Vector3 {
-    const head = e.mesh.getObjectByName('Head')
-    if (head) {
-      const p = new THREE.Vector3()
-      head.getWorldPosition(p)
-      return p
+  private createBossControllerContext(): BossControllerContext {
+    return {
+      scene: this.scene,
+      playerPos: this.playerGroup.position,
+      aoeWarnings: this.aoeWarnings,
+      playAudio: (sfx) => this.audio.play(sfx),
+      triggerCamShake: (intensity) => this.triggerCamShake(intensity),
+      spawnParticles: (x, y, z, colorHex, count) => this.spawnParticles(x, y, z, colorHex, count),
+      spawnFireStream: (x, y, z, dirX, dirZ, count, speed) =>
+        this.spawnFireStream(x, y, z, dirX, dirZ, count, speed),
+      spawnGroundRingAoe: (opts) => this.spawnGroundRingAoe(opts),
+      spawnPillar: (x, z, color, radius, duration) =>
+        this.combatVfx.spawnPillar(x, z, color, radius, duration),
+      spawnExplosion: (x, z, color, radius, duration, height) =>
+        this.combatVfx.spawnExplosion(x, z, color, radius, duration, height),
+      spawnEnemy: (type, x, z, homeX, homeZ, isEvent) =>
+        this.spawnEnemy(type, x, z, homeX, homeZ, isEvent),
+      pushFeed: (text, colorClass) => this.pushFeed(text, colorClass),
     }
-    const yaw = e.mesh.rotation.y
-    return new THREE.Vector3(e.x + Math.sin(yaw) * 3.2, 4.2, e.z + Math.cos(yaw) * 3.2)
   }
 
   private disposeObject3D(obj: THREE.Object3D): void {
@@ -3337,164 +3351,6 @@ export class GameEngine {
       color,
     })
     this.audio.play('shoot')
-  }
-
-  private startWyvernFireBreath(e: EnemyEntity): void {
-    const eAnim = e.mesh.userData.anim as AnimController | undefined
-    const castTime = e.phase === 2 ? 0.92 : 1.05
-    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime + 0.2 })
-    this.audio.play('boss')
-
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    const dx = px - e.x
-    const dz = pz - e.z
-    const len = Math.hypot(dx, dz) || 1
-    const dirX = dx / len
-    const dirZ = dz / len
-    e.mesh.rotation.y = Math.atan2(dirX, dirZ)
-
-    // Start cone from front of dragon mouth, not body center
-    const startOffset = e.r * 0.65
-    const startX = e.x + dirX * startOffset
-    const startZ = e.z + dirZ * startOffset
-    const breathLen = Math.min(16, Math.max(9.5, len - startOffset + 3.0))
-    const midX = startX + dirX * (breathLen * 0.5)
-    const midZ = startZ + dirZ * (breathLen * 0.5)
-
-    const cone = new THREE.Mesh(
-      new THREE.ConeGeometry(3.6, breathLen, 18, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xf97316,
-        transparent: true,
-        opacity: 0.28,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    const quat = new THREE.Quaternion()
-    quat.setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      new THREE.Vector3(-dirX, 0, -dirZ).normalize(),
-    )
-    cone.quaternion.copy(quat)
-    cone.position.set(midX, 1.35, midZ)
-    this.scene.add(cone)
-
-    const mouth = this.getWyvernMouthWorld(e)
-    this.spawnFireStream(mouth.x, mouth.y, mouth.z, dirX, dirZ, 14, 16)
-
-    this.aoeWarnings.push({
-      x: midX,
-      z: midZ,
-      r: 3.6,
-      timer: castTime,
-      maxTimer: castTime,
-      dmg: Math.round(e.dmg * 1.35),
-      mesh: cone,
-      kind: 'breath',
-      fromX: startX,
-      fromZ: startZ,
-      fromY: mouth.y,
-      dirX,
-      dirZ,
-      length: breathLen,
-      emitAcc: 0,
-      sourceId: e.id,
-      hitLabel: '🔥 พ่นไฟ!',
-    })
-
-    // Lock Wyvern in place during breath windup so it never flies away from its own cone
-    e.aiState = 'windup'
-    e.pendingAtk = {
-      kind: 'breath',
-      timer: castTime,
-      maxTimer: castTime,
-      dirX,
-      dirZ,
-      range: breathLen,
-      dmg: Math.round(e.dmg * 1.35),
-    }
-  }
-
-  private startWyvernMeteorBarrage(e: EnemyEntity): void {
-    const eAnim = e.mesh.userData.anim as AnimController | undefined
-    const castTime = e.phase === 2 ? 1.05 : 1.22
-    if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime })
-    this.audio.play('boss')
-
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    const dx = px - e.x
-    const dz = pz - e.z
-    const len = Math.hypot(dx, dz) || 1
-    e.mesh.rotation.y = Math.atan2(dx, dz)
-
-    const ringCount = e.phase === 2 ? 3 : 2
-    const dmg = Math.round(e.dmg * 1.25)
-    for (let i = 0; i < ringCount; i++) {
-      let tx = px
-      let tz = pz
-      if (i > 0) {
-        const ang = (Math.PI * 2 * i) / ringCount + Math.random() * 0.9
-        const rad = 3.8 + Math.random() * 2.8
-        tx = px + Math.cos(ang) * rad
-        tz = pz + Math.sin(ang) * rad
-      }
-      this.spawnGroundRingAoe({
-        x: tx,
-        z: tz,
-        r: 3.5,
-        timer: castTime + i * 0.14,
-        dmg,
-        color: 0xf97316,
-        fxColor: 0xef4444,
-        hitLabel: '☄️ อุกกาบาตไฟ!',
-        sourceId: e.id,
-      })
-    }
-
-    e.aiState = 'windup'
-    e.pendingAtk = {
-      kind: 'meteor',
-      timer: 0.72,
-      maxTimer: 0.72,
-      dirX: dx / len,
-      dirZ: dz / len,
-      range: 24,
-      dmg,
-    }
-  }
-
-  private startWyvernWingGust(e: EnemyEntity): void {
-    const eAnim = e.mesh.userData.anim as AnimController | undefined
-    const castTime = e.phase === 2 ? 0.85 : 1.0
-    if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: castTime + 0.15 })
-    this.audio.play('boss')
-
-    this.spawnGroundRingAoe({
-      x: e.x,
-      z: e.z,
-      r: 6.4,
-      timer: castTime,
-      dmg: Math.round(e.dmg * 0.95),
-      color: 0xfbbf24,
-      fxColor: 0xf97316,
-      knockback: 18,
-      hitLabel: '💨 กระพือปีก!',
-      sourceId: e.id,
-    })
-
-    e.aiState = 'windup'
-    e.pendingAtk = {
-      kind: 'gust',
-      timer: castTime,
-      maxTimer: castTime,
-      dirX: 0,
-      dirZ: 1,
-      range: 6.4,
-      dmg: Math.round(e.dmg * 0.95),
-    }
   }
 
   private spawnFloatingText(
@@ -3832,12 +3688,12 @@ export class GameEngine {
   private applyHitToEnemy(e: EnemyEntity, mul = 1, isMelee = false, forceCrit = false): void {
     this.combatIdleTimer = 0
     const computed = computePlayerStats(this.state)
-    const critChance = computed.crit + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
+    const critChance = getPlayerCrit(this.state) + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
     const isStealthCrit = this.state.stealthTime > 0
     const isCrit = forceCrit || isStealthCrit || Math.random() < Math.min(0.95, critChance)
     if (isStealthCrit) this.state.stealthTime = 0
 
-    let critDmg = computed.critDmg
+    let critDmg = getPlayerCritDmg(this.state)
     // Rogue passive: +40% Crit DMG after Perfect Dodge or Stealth
     if (this.state.classId === 'rogue' && (this.perfectDodgeBuff > 0 || isStealthCrit)) {
       critDmg += 0.4
@@ -3923,37 +3779,8 @@ export class GameEngine {
       return
     }
 
-    // 3-Phase Elder Wyvern transitions (65% -> Phase 2 Flight/Whelps, 30% -> Phase 3 Enrage)
-    if (e.type === 'wyvern' && e.phase === 1 && e.hp <= e.maxHp * 0.65) {
-      e.phase = 2
-      e.specialCd = Math.min(e.specialCd, 1.2)
-      this.audio.play('boss')
-      this.triggerCamShake(0.45)
-      this.combatVfx.spawnPillar(e.x, e.z, 0xf97316, 4.2, 1.1)
-      this.combatVfx.spawnExplosion(e.x, e.z, 0xf97316, 8.5, 0.65, 2.0)
-      this.spawnParticles(e.x, 3.0, e.z, 0xf97316, 26)
-      // Summon 2 Wyvern Whelps (fast skirmishers)
-      this.spawnEnemy('goblin', e.x - 5, e.z + 3, e.homeX, e.homeZ, true)
-      this.spawnEnemy('goblin', e.x + 5, e.z + 3, e.homeX, e.homeZ, true)
-      this.pushFeed(
-        '🔥 ELDER WYVERN Phase 2 (65% HP): เรียกลูกสมุน + ฝนดาวตกเพลิง!',
-        'text-amber-300 font-bold',
-      )
-    } else if (e.type === 'wyvern' && e.phase === 2 && e.hp <= e.maxHp * 0.3) {
-      e.phase = 3
-      e.speed *= 1.2
-      e.atkInterval = Math.max(0.95, e.atkInterval * 0.8)
-      e.specialCd = Math.min(e.specialCd, 0.9)
-      this.audio.play('boss')
-      this.triggerCamShake(0.55)
-      this.combatVfx.spawnPillar(e.x, e.z, 0xef4444, 5.0, 1.25)
-      this.combatVfx.spawnExplosion(e.x, e.z, 0xef4444, 10.5, 0.75, 2.2)
-      this.spawnParticles(e.x, 3.4, e.z, 0xef4444, 34)
-      this.pushFeed(
-        '🌋 ELDER WYVERN Phase 3 ENRAGE (30% HP): โจมตีไวสุดขีด + วงไฟรอบสนาม!',
-        'text-rose-300 font-bold',
-      )
-    }
+    // Multi-phase Boss transitions (Elder Wyvern 65% & 30% HP)
+    checkBossPhaseTransitions(e, this.createBossControllerContext())
 
     // Hit pulls aggro (unless enemy is actively evading past its leash) + alerts nearby pack
     const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
@@ -4881,8 +4708,13 @@ export class GameEngine {
     this.lastTime = now
     const tSec = now * 0.001
 
-    // Update GLSL wind sway, lava shader, Canopy Occlusion Fade & 3D Combat VFX
+    // Update GLSL wind sway, lava shader, Canopy Occlusion Fade, Chunk culling & 3D Combat VFX
     this.propInstancer.update(tSec, this.playerGroup.position, this.camera.position)
+    this.chunkManager.updateActiveChunks(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      this.camZoom,
+    )
     this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
 
     // Environmental props animation
@@ -5342,480 +5174,46 @@ export class GameEngine {
         }
       }
 
-      // Enemy AI — distinct archetypes, telegraphed windups, collision, leash & boss phases
-      const inSafe = curZone.id === 0
-      const pPos = this.playerGroup.position
-
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        const dx = pPos.x - e.x
-        const dz = pPos.z - e.z
-        const dist = Math.hypot(dx, dz)
-        const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
-        const eAnim = e.mesh.userData.anim as AnimController | undefined
-        const cdMul = e.type === 'wyvern' && e.phase === 2 ? 0.78 : 1.0
-
-        // Tick cooldowns
-        if (e.atkCd > 0) e.atkCd = Math.max(0, e.atkCd - dt)
-        if (e.specialCd > 0) e.specialCd = Math.max(0, e.specialCd - dt)
-
-        // Apply & decay knockback velocity
-        if (Math.abs(e.kbX) > 0.05 || Math.abs(e.kbZ) > 0.05) {
-          this.enemyPosScratch.set(e.x + e.kbX * dt, 0, e.z + e.kbZ * dt)
-          resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, {
-            flying: e.flying,
-            avoidSafeZone: true,
-            obstacleGrid: this.obstacleGrid,
-          })
-          e.x = this.enemyPosScratch.x
-          e.z = this.enemyPosScratch.z
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-          const damp = Math.exp(-10 * dt)
-          e.kbX *= damp
-          e.kbZ *= damp
-        } else {
-          e.kbX = 0
-          e.kbZ = 0
-        }
-
-        const collisionOpts = {
-          flying: e.flying,
-          avoidSafeZone: true,
-          obstacleGrid: this.obstacleGrid,
-        }
-
-        const moveToward = (tx: number, tz: number, spdMul: number, run: boolean, faceTarget = true) => {
-          const prevX = e.x
-          const prevZ = e.z
-          const mx = tx - prevX
-          const mz = tz - prevZ
-          const md = Math.hypot(mx, mz)
-          if (md < 0.02) return
-
-          const step = e.speed * spdMul * dt
-          const moveDist = Math.min(step, md)
-          const baseDirX = mx / md
-          const baseDirZ = mz / md
-
-          const trySteer = (angleRad: number): { x: number; z: number; moved: number } => {
-            const cs = Math.cos(angleRad)
-            const sn = Math.sin(angleRad)
-            const sx = baseDirX * cs - baseDirZ * sn
-            const sz = baseDirX * sn + baseDirZ * cs
-            this.enemyPosScratch.set(prevX + sx * moveDist, 0, prevZ + sz * moveDist)
-            resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, collisionOpts)
-            const x = this.enemyPosScratch.x
-            const z = this.enemyPosScratch.z
-            return { x, z, moved: Math.hypot(x - prevX, z - prevZ) }
-          }
-
-          let avoidTimer = e.avoidTimer ?? 0
-          const prefSide: 1 | -1 = e.avoidSide ?? (e.id.charCodeAt(0) % 2 === 0 ? 1 : -1)
-
-          // Primary attempt: curve around obstacle if currently steering, else straight
-          let chosen =
-            !e.flying && avoidTimer > 0
-              ? trySteer(prefSide * 1.08)
-              : trySteer(0)
-
-          if (avoidTimer > 0) {
-            avoidTimer = Math.max(0, avoidTimer - dt)
-            e.avoidTimer = avoidTimer
-          }
-
-          // If blocked by tree/rock/building/river, probe tangent detour angles and commit a side
-          if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.48) {
-            const probeAngles = [
-              prefSide * 1.15,
-              -prefSide * 1.15,
-              prefSide * 1.85,
-              -prefSide * 1.85,
-            ]
-            let best = chosen
-            let bestSide: 1 | -1 = prefSide
-            for (let pi = 0; pi < probeAngles.length; pi++) {
-              const cand = trySteer(probeAngles[pi])
-              if (cand.moved > best.moved + 0.004) {
-                best = cand
-                bestSide = probeAngles[pi] >= 0 ? 1 : -1
-              }
-            }
-            if (best.moved > chosen.moved + 0.002) {
-              chosen = best
-              e.avoidSide = bestSide
-              e.avoidTimer = 0.65
-            }
-          }
-
-          e.x = chosen.x
-          e.z = chosen.z
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-
-          // Track stuck state so mobs never moonwalk endlessly into an obstacle
-          if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.25) {
-            e.stuckTimer = (e.stuckTimer ?? 0) + dt
-            if (e.aiState === 'patrol' && e.stuckTimer > 0.4) {
-              e.think = 0
-              e.stuckTimer = 0
-              e.avoidSide = prefSide === 1 ? -1 : 1
-            } else if (e.aiState === 'chase' && e.stuckTimer > 0.65) {
-              e.avoidSide = prefSide === 1 ? -1 : 1
-              e.avoidTimer = 0.9
-              e.stuckTimer = 0
-            } else if (e.aiState === 'return' && e.stuckTimer > 2.0) {
-              // Failsafe: snap back to clear home position if leashed behind a river/cliff
-              this.enemyPosScratch.set(e.homeX, 0, e.homeZ)
-              resolveCollisions(this.enemyPosScratch, e.r, this.river, this.worldObstacles, collisionOpts)
-              e.x = this.enemyPosScratch.x
-              e.z = this.enemyPosScratch.z
-              e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-              e.stuckTimer = 0
-              e.avoidTimer = 0
-            }
-          } else {
-            e.stuckTimer = 0
-          }
-
-          const actualDx = e.x - prevX
-          const actualDz = e.z - prevZ
-          if (faceTarget) {
-            if (chosen.moved > 0.01) {
-              e.mesh.rotation.y = Math.atan2(actualDx, actualDz)
-            } else if (md > 0.05) {
-              e.mesh.rotation.y = Math.atan2(mx, mz)
-            }
-          }
-          if (eAnim && !eAnim.locked()) {
-            if (chosen.moved > 0.004) {
-              eAnim.play(run || e.speed * spdMul > 4.4 ? 'sprint' : 'walk', {
-                speed: run ? 1.15 : 0.92,
-              })
-            } else {
-              eAnim.play('idle')
-            }
-          }
-        }
-
-        // Safe zone immediately cancels combat & sends enemy home
-        if (inSafe || this.state.dying) {
-          if (e.aiState === 'windup') this.clearEnemyPendingAttack(e)
-          if (e.aiState !== 'patrol' && homeDist > 1.4) e.aiState = 'return'
-          else if (homeDist <= 1.4) e.aiState = 'patrol'
-        }
-
-        // 1) WINDUP: committed to attack — stands ground so player can dodge!
-        if (e.aiState === 'windup' && e.pendingAtk) {
-          const pa = e.pendingAtk
-          pa.timer -= dt
-          // Ranged caster slightly tracks during first half of windup, then locks aim
-          if (pa.kind === 'ranged' && pa.timer > pa.maxTimer * 0.45 && dist > 0.1) {
-            pa.dirX = dx / dist
-            pa.dirZ = dz / dist
-            e.mesh.rotation.y = Math.atan2(dx, dz)
-          }
-          if (pa.telegraph) {
-            const mat = (pa.telegraph as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined
-            if (mat) {
-              const pct = 1 - Math.max(0, pa.timer) / Math.max(0.01, pa.maxTimer)
-              mat.opacity = 0.22 + pct * 0.48
-            }
-          }
-
-          if (pa.timer <= 0) {
-            if (pa.kind === 'melee') {
-              // Check if player is STILL in strike range & front arc when swing lands
-              const curDx = pPos.x - e.x
-              const curDz = pPos.z - e.z
-              const curDist = Math.hypot(curDx, curDz)
-              const inReach = curDist <= pa.range + PLAYER_RADIUS
-              const dot = curDist > 0.01 ? (curDx * pa.dirX + curDz * pa.dirZ) / curDist : 1
-              const inArc = curDist <= e.r + 0.85 || dot >= 0.15
-
-              if (e.type === 'wyvern') {
-                const mouth = this.getWyvernMouthWorld(e)
-                this.spawnFireStream(mouth.x, mouth.y, mouth.z, pa.dirX, pa.dirZ, 10, 11)
-              }
-
-              if (inReach && inArc && !inSafe) {
-                if (this.state.invuln > 0) {
-                  this.triggerPerfectDodge('⚡ หลบได้!')
-                } else {
-                  this.damagePlayer(pa.dmg)
-                }
-              }
-            } else if (pa.kind === 'ranged') {
-              this.spawnEnemyProjectile(e, pa.dirX, pa.dirZ, 14.5, pa.dmg, 0x22d3ee, 0.42)
-            }
-            // AoE attacks (slam/breath/meteor/gust) resolve in aoeWarnings
-            this.clearEnemyPendingAttack(e)
-            e.aiState = 'recover'
-            e.recoverTimer = e.type === 'wyvern' ? 0.35 * cdMul : e.role === 'bruiser' ? 0.34 : 0.2
-          }
-          continue
-        }
-
-        // 2) RECOVER: brief post-attack pause (punish window)
-        if (e.aiState === 'recover') {
-          e.recoverTimer -= dt
-          if (eAnim && !eAnim.locked()) eAnim.play('idle')
-          if (e.recoverTimer <= 0) {
-            e.aiState = dist <= e.range ? 'attack' : 'chase'
-          }
-          continue
-        }
-
-        // 3) State Transitions
-        if (!inSafe && !this.state.dying) {
-          if (e.aiState === 'chase' || e.aiState === 'attack') {
-            if (dist > e.vision * 1.55 || homeDist > e.leash) {
-              e.aiState = 'return'
-            } else if (dist <= e.range) {
-              e.aiState = 'attack'
-            } else {
-              e.aiState = 'chase'
-            }
-          } else if (e.aiState === 'return') {
-            if (homeDist < 1.35) {
-              e.aiState = 'patrol'
-              e.think = 0.25
-            } else if (dist < e.vision * 0.7 && homeDist < e.leash * 0.75) {
-              e.aiState = 'chase'
-            }
-          } else if (dist < e.vision) {
-            e.aiState = dist <= e.range ? 'attack' : 'chase'
-            this.alertNearbyAllies(e, 8.5)
-          }
-        }
-
-        // 4) Special Abilities (Boss, Bruisers, Casters) while in combat
-        if ((e.aiState === 'chase' || e.aiState === 'attack') && e.specialCd <= 0 && !inSafe) {
-          if (e.type === 'wyvern' && dist < e.vision) {
-            if (dist <= 5.8 && Math.random() < 0.45) {
-              e.specialCd = 5.4 * cdMul
-              this.startWyvernWingGust(e)
-              continue
-            } else if (dist >= 4.2 && dist <= 16.5 && Math.random() < 0.58) {
-              e.specialCd = 5.0 * cdMul
-              this.startWyvernFireBreath(e)
-              continue
-            } else {
-              e.specialCd = 5.6 * cdMul
-              this.startWyvernMeteorBarrage(e)
-              continue
-            }
-          } else if (e.type === 'chieftain' && dist <= 4.4) {
-            const wind = 0.92
-            e.specialCd = 6.2
-            e.atkCd = Math.max(e.atkCd, 0.9)
-            e.mesh.rotation.y = Math.atan2(dx, dz)
-            if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
-            this.audio.play('swing')
-            this.spawnGroundRingAoe({
-              x: e.x + (dx / (dist || 1)) * 1.1,
-              z: e.z + (dz / (dist || 1)) * 1.1,
-              r: 3.6,
-              timer: wind,
-              dmg: Math.round(e.dmg * 1.55),
-              color: 0xf59e0b,
-              fxColor: 0xf97316,
-              hitLabel: '🪓 ทุบพื้น!',
-              sourceId: e.id,
-            })
-            e.aiState = 'windup'
-            e.pendingAtk = {
-              kind: 'slam',
-              timer: wind,
-              maxTimer: wind,
-              dirX: dx / (dist || 1),
-              dirZ: dz / (dist || 1),
-              range: 3.6,
-              dmg: Math.round(e.dmg * 1.55),
-            }
-            continue
-          } else if (e.type === 'stone_golem' && dist <= 5.0) {
-            const wind = 1.08
-            e.specialCd = 6.6
-            e.atkCd = Math.max(e.atkCd, 1.0)
-            e.mesh.rotation.y = Math.atan2(dx, dz)
-            if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
-            this.audio.play('boss')
-            this.spawnGroundRingAoe({
-              x: e.x,
-              z: e.z,
-              r: 4.6,
-              timer: wind,
-              dmg: Math.round(e.dmg * 1.5),
-              color: 0xef4444,
-              fxColor: 0x94a3b8,
-              knockback: 12,
-              hitLabel: '💥 แผ่นดินไหว!',
-              sourceId: e.id,
-            })
-            e.aiState = 'windup'
-            e.pendingAtk = {
-              kind: 'slam',
-              timer: wind,
-              maxTimer: wind,
-              dirX: dx / (dist || 1),
-              dirZ: dz / (dist || 1),
-              range: 4.6,
-              dmg: Math.round(e.dmg * 1.5),
-            }
-            continue
-          } else if (e.type === 'moss_golem' && dist <= 4.0) {
-            const wind = 0.95
-            e.specialCd = 6.8
-            e.atkCd = Math.max(e.atkCd, 0.9)
-            e.mesh.rotation.y = Math.atan2(dx, dz)
-            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: wind })
-            this.spawnGroundRingAoe({
-              x: e.x,
-              z: e.z,
-              r: 3.8,
-              timer: wind,
-              dmg: Math.round(e.dmg * 1.35),
-              color: 0x22d3ee,
-              fxColor: 0x22d3ee,
-              knockback: 10,
-              hitLabel: '🔮 คลื่นรูน!',
-              sourceId: e.id,
-            })
-            e.aiState = 'windup'
-            e.pendingAtk = {
-              kind: 'slam',
-              timer: wind,
-              maxTimer: wind,
-              dirX: dx / (dist || 1),
-              dirZ: dz / (dist || 1),
-              range: 3.8,
-              dmg: Math.round(e.dmg * 1.35),
-            }
-            continue
-          }
-        }
-
-        // 5) Movement & Basic Attack Execution
-        if (e.aiState === 'chase') {
-          moveToward(pPos.x, pPos.z, e.type === 'wyvern' && e.phase === 2 ? 1.15 : 1.0, true)
-        } else if (e.aiState === 'attack') {
-          e.mesh.rotation.y = Math.atan2(dx, dz)
-
-          if (e.role === 'caster') {
-            // Ranged caster: backs away if player is too close, fires Rune Bolts at range
-            if (dist < e.preferredRange - 2.6 && dist > 2.8) {
-              const awayX = e.x - (dx / (dist || 1)) * 3
-              const awayZ = e.z - (dz / (dist || 1)) * 3
-              moveToward(awayX, awayZ, 0.65, false, false)
-              e.mesh.rotation.y = Math.atan2(dx, dz)
-            }
-            if (e.atkCd <= 0) {
-              const dirX = dx / (dist || 1)
-              const dirZ = dz / (dist || 1)
-              if (dist <= 2.75) {
-                // Close-range staff slap
-                e.atkCd = 1.25
-                if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45 })
-                e.aiState = 'windup'
-                e.pendingAtk = {
-                  kind: 'melee',
-                  timer: 0.36,
-                  maxTimer: 0.36,
-                  dirX,
-                  dirZ,
-                  range: 2.6,
-                  dmg: Math.round(e.dmg * 0.85),
-                }
-              } else {
-                // Ranged Rune Bolt
-                e.atkCd = e.atkInterval
-                if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15 })
-                this.spawnParticles(e.x + dirX * 1.0, 1.6, e.z + dirZ * 1.0, 0x22d3ee, 5)
-                e.aiState = 'windup'
-                e.pendingAtk = {
-                  kind: 'ranged',
-                  timer: e.windup,
-                  maxTimer: e.windup,
-                  dirX,
-                  dirZ,
-                  range: e.range,
-                  dmg: e.dmg,
-                }
-              }
-            } else if (eAnim && !eAnim.locked() && dist >= e.preferredRange - 2.6) {
-              eAnim.play('idle')
-            }
-          } else {
-            // Melee enemies & Boss bite
-            const strikeReach = e.range
-            if (dist > strikeReach * 0.92) {
-              moveToward(pPos.x, pPos.z, 0.85, false)
-            } else if (e.atkCd <= 0) {
-              const dirX = dx / (dist || 1)
-              const dirZ = dz / (dist || 1)
-              const wind = e.windup * cdMul
-              e.atkCd = e.atkInterval * cdMul
-              if (eAnim) {
-                const animName =
-                  e.type === 'chieftain' || e.type === 'stone_golem' ? 'melee_axe' : 'melee'
-                eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2 })
-              }
-              const showTelegraph = e.type !== 'goblin'
-              const telegraph = showTelegraph
-                ? this.spawnEnemyMeleeTelegraph(
-                    e,
-                    strikeReach + 0.35,
-                    e.type === 'wyvern' ? Math.PI * 0.72 : Math.PI * 0.65,
-                    e.type === 'wyvern' ? 0xf97316 : 0xef4444,
-                  )
-                : null
-              e.aiState = 'windup'
-              e.pendingAtk = {
-                kind: 'melee',
-                timer: wind,
-                maxTimer: wind,
-                dirX,
-                dirZ,
-                range: strikeReach + 0.35,
-                dmg: e.dmg,
-                telegraph,
-              }
-            } else if (eAnim && !eAnim.locked()) {
-              eAnim.play('idle')
-            }
-          }
-        } else if (e.aiState === 'return') {
-          moveToward(e.homeX, e.homeZ, 0.82, false)
-          // Regenerate HP while returning home so leashed monsters reset cleanly
-          if (e.hp < e.maxHp) {
-            e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.14 * dt)
-            const bar = e.mesh.getObjectByName('hpFill')
-            if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
-            if (e.role === 'boss') {
-      this.state.bossActive = e
-      this.emit()
-    }
-          }
-        } else {
-          // Patrol: wander near home, pick a collision-free point so mobs don't walk into trees/rocks
-          e.think -= dt
-          if (e.think <= 0) {
-            const ang = Math.random() * Math.PI * 2
-            const rad = e.patrolR * (0.35 + Math.random() * 0.65)
-            this.enemyPosScratch.set(e.homeX + Math.cos(ang) * rad, 0, e.homeZ + Math.sin(ang) * rad)
-            resolveCollisions(this.enemyPosScratch, e.r + 0.25, this.river, this.worldObstacles, collisionOpts)
-            e.patrolTx = this.enemyPosScratch.x
-            e.patrolTz = this.enemyPosScratch.z
-            e.think = 1.6 + Math.random() * 2.8
-          }
-          const pd = Math.hypot(e.patrolTx - e.x, e.patrolTz - e.z)
-          if (pd > 0.45) {
-            moveToward(e.patrolTx, e.patrolTz, 0.42, false)
-          } else if (eAnim && !eAnim.locked()) {
-            eAnim.play('idle')
-            e.mesh.rotation.y += dt * 0.55
-          }
+      // Check UTC daily/weekly bounty rollover every 60s
+      this.bountyRolloverAcc += dt
+      if (this.bountyRolloverAcc >= 60) {
+        this.bountyRolloverAcc = 0
+        const refreshed = generateUtcBounties(this.state.bounties)
+        const changed =
+          refreshed.length !== this.state.bounties.length ||
+          refreshed.some((b, idx) => b.id !== this.state.bounties[idx]?.id)
+        if (changed) {
+          this.state.bounties = refreshed
+          this.emit()
         }
       }
+
+      // Enemy AI — delegated to AiController + BossController + ChunkManager
+      const pPos = this.playerGroup.position
+      updateEnemiesAi(this.enemies, dt, {
+        ...this.createBossControllerContext(),
+        inSafe: curZone.id === 0,
+        playerDying: this.state.dying,
+        playerInvuln: this.state.invuln,
+        playerRadius: PLAYER_RADIUS,
+        river: this.river,
+        worldObstacles: this.worldObstacles,
+        obstacleGrid: this.obstacleGrid,
+        chunkManager: this.chunkManager,
+        enemyPosScratch: this.enemyPosScratch,
+        clearEnemyPendingAttack: (enemy) => this.clearEnemyPendingAttack(enemy),
+        alertNearbyAllies: (source, radius) => this.alertNearbyAllies(source, radius),
+        triggerPerfectDodge: (label) => this.triggerPerfectDodge(label),
+        damagePlayer: (rawDmg) => this.damagePlayer(rawDmg),
+        spawnEnemyProjectile: (enemy, dirX, dirZ, speed, dmg, colorHex, radius) =>
+          this.spawnEnemyProjectile(enemy, dirX, dirZ, speed, dmg, colorHex, radius),
+        spawnEnemyMeleeTelegraph: (enemy, range, arcAngle, colorHex) =>
+          this.spawnEnemyMeleeTelegraph(enemy, range, arcAngle, colorHex),
+        onBossRegen: (enemy) => {
+          this.state.bossActive = enemy
+          this.emit()
+        },
+      })
 
       // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard
       for (let i = 0; i < this.enemies.length; i++) {

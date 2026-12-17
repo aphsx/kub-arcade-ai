@@ -172,7 +172,7 @@ export function GameHud({
   onDash,
   onAllocateStat,
   onClaimQuest,
-  onTeleportEvent,
+  onTeleportEvent: _onTeleportEvent,
   onRecallHome,
   onVirtualKey,
   onVirtualMove,

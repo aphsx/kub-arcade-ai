@@ -8,7 +8,6 @@ import { ItemIcon } from '@/components/game/ItemIcon'
 import { CLASSES } from '@/game/data/catalog'
 import {
   CLASS_LABELS,
-  hexToRgba,
   LEFT_EQUIP_SLOTS,
   RARITY_STYLE,
   RIGHT_EQUIP_SLOTS,

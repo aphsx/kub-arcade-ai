@@ -249,6 +249,8 @@ function TetrisReadoutGrid({
   )
 }
 
+const EMPTY_ITEMS: ItemInstance[] = []
+
 export function StorageModal({
   open,
   snapshot,
@@ -277,8 +279,8 @@ export function StorageModal({
   const packBoardRef = useRef<HTMLDivElement | null>(null)
   const storageBoardRef = useRef<HTMLDivElement | null>(null)
 
-  const gridItems = snapshot.gridItems ?? []
-  const storageItems = snapshot.storageItems ?? []
+  const gridItems = snapshot.gridItems ?? EMPTY_ITEMS
+  const storageItems = snapshot.storageItems ?? EMPTY_ITEMS
   const vaultGold = snapshot.vaultGold ?? 0
   const restBuffTime = snapshot.restBuffTime ?? 0
   const tier = getStorageTier(snapshot.storageLevel ?? 1)

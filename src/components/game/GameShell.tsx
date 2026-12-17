@@ -30,30 +30,13 @@ export function GameShell() {
 
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
-  const [settings, setSettings] = useState<GameSettings>(DEFAULT_GAME_SETTINGS)
-  const [isTouchDevice, setIsTouchDevice] = useState(false)
-  const [cameraZoom, setCameraZoom] = useState(26)
-  const kubWallet = useKubWallet()
-  const verdantContracts = useVerdantContracts()
-
-  const effectiveTouchMode =
-    settings.controlMode === 'touch'
-      ? true
-      : settings.controlMode === 'desktop'
-        ? false
-        : isTouchDevice
-
-  // Load saved game settings & detect touch capability on mount
-  useEffect(() => {
-    const touchCapable = Boolean(
-      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
-    )
-    setIsTouchDevice(touchCapable)
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    if (typeof window === 'undefined') return DEFAULT_GAME_SETTINGS
     try {
       const raw = window.localStorage.getItem('vr_game_settings')
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<GameSettings>
-        setSettings({
+        return {
           controlMode:
             parsed.controlMode === 'auto' ||
             parsed.controlMode === 'desktop' ||
@@ -64,12 +47,29 @@ export function GameShell() {
             parsed.touchScale === 0.85 || parsed.touchScale === 1 || parsed.touchScale === 1.15
               ? parsed.touchScale
               : 1,
-        })
+        }
       }
     } catch {
       // Ignore storage access errors
     }
-  }, [])
+    return DEFAULT_GAME_SETTINGS
+  })
+  const [isTouchDevice] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return Boolean(
+      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
+    )
+  })
+  const [cameraZoom, setCameraZoom] = useState(26)
+  const kubWallet = useKubWallet()
+  const verdantContracts = useVerdantContracts()
+
+  const effectiveTouchMode =
+    settings.controlMode === 'touch'
+      ? true
+      : settings.controlMode === 'desktop'
+        ? false
+        : isTouchDevice
 
   useEffect(() => {
     engineRef.current?.setTouchMode(effectiveTouchMode)
