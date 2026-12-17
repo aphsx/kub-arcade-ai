@@ -290,8 +290,8 @@ function buildProceduralCloak(cloakItem: ItemTemplate): THREE.Group {
     const buildWingSide = (side: -1 | 1) => {
       const pivot = new THREE.Group()
       pivot.position.set(side * 0.1, 0.02, -0.3)
-      // Sweep cleanly backward & slightly tilted, well clear of head
-      pivot.rotation.set(0.14, side * -0.55, side * -0.04)
+      // Sweep cleanly backward (-Z) behind the back, well clear of head
+      pivot.rotation.set(0.12, side * 0.55, side * -0.04)
       pivot.scale.set(side * 0.85, 0.85, 0.85)
 
       pivot.add(new THREE.Mesh(wingGeo, membraneMat))
