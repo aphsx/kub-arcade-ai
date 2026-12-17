@@ -148,11 +148,16 @@ export function warpCoords(x: number, z: number): { wx: number; wz: number } {
   }
 }
 
+const _weightsScratch = new Float32Array(NUM_BIOMES)
+const _distsScratch = new Float32Array(NUM_BIOMES)
+
 /**
  * Smooth normalized weights across all 9 biomes (natural 25-35u blended border belts).
+ * Zero-allocation: reuses module scratch buffer (consume values before next call).
  */
 export function getOrganicBiomeWeights(x: number, z: number): Float32Array {
-  const weights = new Float32Array(NUM_BIOMES)
+  const weights = _weightsScratch
+  weights.fill(0)
 
   // Zone 0: Sunhaven hilltop polygon takes clean precedence inside safe perimeter
   const sunDist = sunhavenPolyDistance(x, z)
@@ -165,7 +170,7 @@ export function getOrganicBiomeWeights(x: number, z: number): Float32Array {
   // Softmin temperature (~28u blend belt)
   const invTemp = 1 / 28
   let minD = Infinity
-  const dists = new Float32Array(NUM_BIOMES)
+  const dists = _distsScratch
   dists[0] = 9999
 
   for (let i = 1; i < NUM_BIOMES; i++) {

@@ -199,6 +199,8 @@ export class GameEngine {
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private pendingWaystoneTarget: { zoneId: number; x: number; z: number; costGold: number; name: string } | null = null
   private bountyRolloverAcc = 0
+  private lastMinimapDraw = 0
+  private readonly visibleEnemiesScratch: EnemyEntity[] = []
   private readonly recallVfx = new RecallChannelVfx()
   private readonly combatVfx: CombatVfxManager
   private readonly targetFogColor = new THREE.Color(0x8bc6e8)
@@ -331,10 +333,10 @@ export class GameEngine {
       antialias: true,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.04
@@ -357,17 +359,18 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
     this.sunLight.position.set(42, 68, 36)
     this.sunLight.castShadow = true
-    this.sunLight.shadow.mapSize.width = 2048
-    this.sunLight.shadow.mapSize.height = 2048
+    this.sunLight.shadow.mapSize.width = 1024
+    this.sunLight.shadow.mapSize.height = 1024
     this.sunLight.shadow.camera.near = 10
-    this.sunLight.shadow.camera.far = 190
-    const d = 78
+    this.sunLight.shadow.camera.far = 160
+    const d = 46
     this.sunLight.shadow.camera.left = -d
     this.sunLight.shadow.camera.right = d
     this.sunLight.shadow.camera.top = d
     this.sunLight.shadow.camera.bottom = -d
     this.sunLight.shadow.bias = -0.0005
     this.scene.add(this.sunLight)
+    this.scene.add(this.sunLight.target)
 
     // 250-particle per-biome ambient atmosphere emitter (leaves, sea spray, wisps, sand, snow, embers, void ash)
     const AMBIENT_COUNT = 250
@@ -5407,9 +5410,29 @@ export class GameEngine {
         }
       }
 
-      // Enemy AI — delegated to AiController + BossController + ChunkManager
+      // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position
-      updateEnemiesAi(this.enemies, dt, {
+      const visibleEnemies = this.visibleEnemiesScratch
+      visibleEnemies.length = 0
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i]
+        if (e.dead) continue
+        const ex = pPos.x - e.x
+        const ez = pPos.z - e.z
+        const maxVis = e.role === 'boss' || e.isRift ? 92 : 66
+        const isVis = ex * ex + ez * ez <= maxVis * maxVis
+        if (e.mesh.visible !== isVis) e.mesh.visible = isVis
+        if (isVis) visibleEnemies.push(e)
+      }
+
+      // Follow-player shadow frustum (snapped to 2u grid to prevent shadow shimmer)
+      const snapX = Math.round(pPos.x * 0.5) * 2
+      const snapZ = Math.round(pPos.z * 0.5) * 2
+      this.sunLight.target.position.set(snapX, 0, snapZ)
+      this.sunLight.position.set(snapX + 42, 68, snapZ + 36)
+
+      // Enemy AI — delegated to AiController + BossController + ChunkManager (only nearby/visible enemies)
+      updateEnemiesAi(visibleEnemies, dt, {
         ...this.createBossControllerContext(),
         inSafe: curZone.id === 0,
         playerDying: this.state.dying,
@@ -5434,17 +5457,16 @@ export class GameEngine {
         },
       })
 
-      // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard
-      for (let i = 0; i < this.enemies.length; i++) {
-        const a = this.enemies[i]
+      // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard (visible enemies ONLY!)
+      for (let i = 0; i < visibleEnemies.length; i++) {
+        const a = visibleEnemies[i]
         if (a.dead) continue
-        // Distance + combat culling on enemy HP bar so distant enemies NEVER clutter the screen
-        const barGroup = a.mesh.getObjectByName('hpBarGroup')
+        // Cached HP bar group ref (zero recursive getObjectByName per frame)
+        const barGroup =
+          (a.mesh.userData.hpBarGroup as THREE.Object3D | undefined) ??
+          a.mesh.getObjectByName('hpBarGroup')
         if (barGroup) {
-          const distToP = Math.hypot(
-            this.playerGroup.position.x - a.x,
-            this.playerGroup.position.z - a.z,
-          )
+          const distToP = Math.hypot(pPos.x - a.x, pPos.z - a.z)
           const maxBarDist = a.role === 'boss' ? 32 : 24
           const showBar =
             distToP <= maxBarDist && (a.hp < a.maxHp || distToP <= 15 || a.role === 'boss')
@@ -5455,8 +5477,8 @@ export class GameEngine {
         }
 
         if (!a.flying) {
-          for (let j = i + 1; j < this.enemies.length; j++) {
-            const b = this.enemies[j]
+          for (let j = i + 1; j < visibleEnemies.length; j++) {
+            const b = visibleEnemies[j]
             if (b.dead || b.flying) continue
             const sdx = b.x - a.x
             const sdz = b.z - a.z
@@ -5709,11 +5731,12 @@ export class GameEngine {
       }
     }
 
-    // Character animation mixers always tick
+    // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
     this.playerMixer?.update(dt)
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i]
+      if (!e.dead && !e.mesh.visible) continue
       const eAnim = e.mesh.userData.anim as AnimController | undefined
       const eMixer = e.mesh.userData.mixer as THREE.AnimationMixer | undefined
       if (e.dead) {
@@ -5884,7 +5907,9 @@ export class GameEngine {
       l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
     }
 
-    if (this.state.started && this.domRefs.minimapCanvas) {
+    // Throttle minimap redraws to ~12 Hz (every 85ms) instead of 60 Hz
+    if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 85) {
+      this.lastMinimapDraw = now
       drawMinimap(this.domRefs.minimapCanvas, {
         river: this.river,
         resourceNodes: this.resourceNodes,

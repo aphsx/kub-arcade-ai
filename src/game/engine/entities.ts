@@ -266,6 +266,7 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     const barGroup = new THREE.Group()
     barGroup.name = 'hpBarGroup'
     barGroup.position.y = Math.max(2.6, topY + (isMiniBoss ? 0.85 : 0.65))
+    g.userData.hpBarGroup = barGroup
 
     // Outer frame (gold for Mini-Boss, amber for Bruiser, dark slate for normal)
     const borderColor = isMiniBoss ? 0xfbbf24 : isBruiser ? 0xf59e0b : 0x161820

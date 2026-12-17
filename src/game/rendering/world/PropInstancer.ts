@@ -274,6 +274,8 @@ export class PropInstancer {
           }
           inst.instanceMatrix.needsUpdate = true
           if (hasTint && inst.instanceColor) inst.instanceColor.needsUpdate = true
+          inst.computeBoundingSphere()
+          inst.frustumCulled = true
           targetParent.add(inst)
           this.createdMeshes.push(inst)
           totalDrawCalls += 1
@@ -373,6 +375,8 @@ export class PropInstancer {
       }
       inst.instanceMatrix.needsUpdate = true
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true
+      inst.computeBoundingSphere()
+      inst.frustumCulled = true
       targetParent.add(inst)
       this.createdMeshes.push(inst)
     }

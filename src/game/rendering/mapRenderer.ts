@@ -47,6 +47,24 @@ export interface WorldMapRenderData extends MinimapRenderData {
 }
 
 let cachedTopoCanvas: HTMLCanvasElement | null = null
+let cachedMinimapCanvas: HTMLCanvasElement | null = null
+
+function getBakedMinimapCanvas(river: RiverPoint[]): HTMLCanvasElement | null {
+  if (cachedMinimapCanvas) return cachedMinimapCanvas
+  const topo = getBakedTopographicCanvas(river)
+  if (!topo || typeof document === 'undefined') return topo
+  const mini = document.createElement('canvas')
+  mini.width = 256
+  mini.height = 256
+  const ctx = mini.getContext('2d')
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(topo, 0, 0, 256, 256)
+    cachedMinimapCanvas = mini
+    return mini
+  }
+  return topo
+}
 
 /**
  * Bakes a 1024x1024 Organic Topographic Map Canvas once on first call:
@@ -282,7 +300,7 @@ export function drawMinimap(
   const toM = (val: number) => (val + WORLD_HALF) * scale
   const now = performance.now()
 
-  const topo = getBakedTopographicCanvas(data.river)
+  const topo = getBakedMinimapCanvas(data.river)
   if (topo) {
     mctx.drawImage(topo, 0, 0, w, h)
   } else {
