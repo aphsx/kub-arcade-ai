@@ -2942,8 +2942,14 @@ export class GameEngine {
       return
     }
 
-    if (ws.costGold > 0 && this.state.gold < ws.costGold) {
-      this.pushFeed(`💰 ทองไม่พอสำหรับวาร์ปไป ${z.th} (ต้องการ ${ws.costGold} G)`, 'text-rose-300')
+    const nearWaystone = WAYSTONES.some(
+      (w) =>
+        (w.zoneId === 0 || this.discoveredWaystones.has(w.id)) &&
+        Math.hypot(this.playerGroup.position.x - w.x, this.playerGroup.position.z - w.z) <= 9.5,
+    )
+    const effectiveCost = nearWaystone ? 0 : ws.costGold
+    if (effectiveCost > 0 && this.state.gold < effectiveCost) {
+      this.pushFeed(`ทองไม่พอสำหรับวาร์ปไป ${z.th} (ต้องการ ${effectiveCost} G)`, 'text-rose-300')
       return
     }
 
@@ -2952,14 +2958,14 @@ export class GameEngine {
       zoneId,
       x: ws.x,
       z: ws.z + 2.4,
-      costGold: ws.costGold,
+      costGold: effectiveCost,
       name: z.th,
     }
     this.state.recallChannelMax = 1.5
     this.state.recallChannelTime = 1.5
     this.audio.play('dash')
     this.pushFeed(
-      `🌀 กำลังเปิดประตูมิติสู่ ${z.th} (1.5 วินาที)${ws.costGold > 0 ? ` — ค่าใช้จ่าย ${ws.costGold} G` : ' — ฟรี'}...`,
+      `กำลังเปิดประตูมิติสู่ ${z.th} (1.5 วินาที)${effectiveCost > 0 ? ` — ค่าใช้จ่าย ${effectiveCost} G` : ' — ฟรี (เชื่อมต่อเสา Waystone)'}...`,
       'text-sky-300 font-bold',
     )
     this.emit()

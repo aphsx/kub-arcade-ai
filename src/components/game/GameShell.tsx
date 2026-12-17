@@ -460,6 +460,7 @@ export function GameShell() {
             snapshot={snapshot}
             onClose={() => engineRef.current?.closeModal()}
             onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
+            onOpenQuests={() => engineRef.current?.openModal('quests')}
             onDrawMap={handleDrawAtlasMap}
           />
 

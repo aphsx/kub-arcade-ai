@@ -1,8 +1,7 @@
 'use client'
 
-import { Check, Compass, Lock, MapPin, Navigation, ScrollText } from 'lucide-react'
+import { Compass, Lock, Navigation, ScrollText, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { QUEST_CHAIN } from '@/game/data/quests'
 import { WAYSTONES, WORLD_HALF, ZONES } from '@/game/data/zones'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
@@ -12,6 +11,7 @@ interface AtlasModalProps {
   snapshot: GameUISnapshot
   onClose: () => void
   onTeleport: (zoneId: number) => void
+  onOpenQuests?: () => void
   onDrawMap: (
     canvas: HTMLCanvasElement,
     selectedZoneId: number,
@@ -25,11 +25,11 @@ export function AtlasModal({
   snapshot,
   onClose,
   onTeleport,
+  onOpenQuests,
   onDrawMap,
 }: AtlasModalProps) {
   const [pickedZoneId, setPickedZoneId] = useState<number | null>(null)
   const [hoveredZoneId, setHoveredZoneId] = useState(-1)
-  const [drawerTab, setDrawerTab] = useState<'region' | 'quests'>('region')
   const [layers, setLayers] = useState<MapLayerFlags>({
     resources: true,
     enemies: true,
@@ -74,15 +74,21 @@ export function AtlasModal({
   const discoveredSet = new Set(snapshot.discoveredWaystones)
   const selUnlocked = selZ.id === 0 || (selWs ? discoveredSet.has(selWs.id) : false)
   const discoveredCount = WAYSTONES.filter((w) => w.zoneId === 0 || discoveredSet.has(w.id)).length
+  const px = snapshot.playerX ?? 0
+  const pz = snapshot.playerZ ?? 0
+  const nearWaystone = WAYSTONES.some(
+    (w) => (w.zoneId === 0 || discoveredSet.has(w.id)) && Math.hypot(px - w.x, pz - w.z) <= 9.5,
+  )
+  const selFee = nearWaystone ? 0 : selWs.costGold
 
   return (
     <ModalFrame
       open={open}
       onClose={handleClose}
-      title="Atlas & Quest Board"
-      subtitle="คลิกหมุดบนแผนที่เพื่อเลือกดินแดน · ดับเบิลคลิกเพื่อวาร์ปทันที"
+      title="Frontier World Atlas & Waystones"
+      subtitle="แผนที่โลกและเครือข่ายเสาวาร์ป · คลิกเลือกโซน · ดับเบิลคลิกเพื่อวาร์ปทันที (ยืนใกล้เสาวาร์ป = ฟรี!)"
       icon={<Compass className="h-4 w-4 text-[#ffd624]" />}
-      headerGradient="linear-gradient(180deg, #a64dff 0%, #6818cc 100%)"
+      headerGradient="linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)"
       maxWidthClass="max-w-[980px]"
       heightClass="h-[min(88vh,740px,calc(100dvh-1.5rem))]"
     >
@@ -94,8 +100,12 @@ export function AtlasModal({
               <span className="font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
                 Frontier Map
               </span>
-              <span className="text-[#8f99b0]">·</span>
-              <span className="font-semibold text-[#aeb8cc]">ดับเบิลคลิกเพื่อวาร์ป</span>
+              {nearWaystone && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-[#16a34a] border-2 border-[#161820] text-white font-display text-[9.5px] font-extrabold stud-text-stroke-sm">
+                  <Sparkles className="h-3 w-3" />
+                  เชื่อมต่อเสาวาร์ป · ฟรี 0 G
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5">
               {(
@@ -130,10 +140,7 @@ export function AtlasModal({
               onMouseLeave={() => setHoveredZoneId(-1)}
               onClick={(ev) => {
                 const hit = findZoneNearPointer(ev)
-                if (hit >= 0) {
-                  setPickedZoneId(hit)
-                  setDrawerTab('region')
-                }
+                if (hit >= 0) setPickedZoneId(hit)
               }}
               onDoubleClick={(ev) => {
                 const hit = findZoneNearPointer(ev)
@@ -149,220 +156,140 @@ export function AtlasModal({
           </div>
         </div>
 
-        {/* Right: Region Inspector & Quest Chronicle Drawer */}
+        {/* Right: Unified Region Inspector & All 9 Waystones */}
         <div className="lg:col-span-5 lg:min-h-0 lg:overflow-hidden flex flex-col bg-[#2f3442]/90">
-          <div className="flex shrink-0 gap-2 border-b-[3px] border-[#161820] bg-[#242834] p-2.5">
-            <button
-              type="button"
-              onClick={() => setDrawerTab('region')}
-              className={`stud-btn flex-1 py-1.5 text-[11px] font-extrabold uppercase tracking-wider stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                drawerTab === 'region' ? 'stud-btn-blue' : 'stud-btn-slate opacity-85'
-              }`}
-            >
-              <MapPin className="h-3.5 w-3.5" />
-              <span>Region</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDrawerTab('quests')}
-              className={`stud-btn flex-1 py-1.5 text-[11px] font-extrabold uppercase tracking-wider stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                drawerTab === 'quests' ? 'stud-btn-gold' : 'stud-btn-slate opacity-85'
-              }`}
-            >
-              <ScrollText className="h-3.5 w-3.5" />
-              <span>Quests ({Math.min(snapshot.questIndex, QUEST_CHAIN.length)}/{QUEST_CHAIN.length})</span>
-            </button>
+          {/* Selected Region Card (Sticky Top) */}
+          <div className="p-3 shrink-0 border-b-[3px] border-[#161820] bg-[#262b38]">
+            <div className="rounded-[10px] border-[3px] border-[#161820] bg-[#242834] overflow-hidden shadow-[0_3px_0_#161820]">
+              <div
+                className="relative px-3.5 py-2 border-b-[3px] border-[#161820] flex items-center justify-between gap-2 overflow-hidden"
+                style={{ background: selZ.color }}
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+                <div className="relative z-10 min-w-0">
+                  <div className="font-display text-sm font-black tracking-wider uppercase stud-text-stroke-sm truncate">
+                    {selZ.name}
+                  </div>
+                  <div className="text-[11px] font-bold text-white/95 stud-text-stroke-sm truncate">
+                    {selZ.th}
+                  </div>
+                </div>
+                <span className="relative z-10 font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] bg-[#161820]/85 border border-white/25 text-[#ffd624] shrink-0">
+                  {selZ.tier}
+                </span>
+              </div>
+
+              <div className="p-2.5 space-y-2">
+                <p className="text-[11px] text-[#dce4f5] leading-snug rounded-[7px] border-2 border-[#161820] bg-[#1a1e28] px-2.5 py-1.5">
+                  {selZ.desc}
+                </p>
+                <div className="text-[10px] font-semibold text-[#aeb8cc]">{selZ.hint}</div>
+                <button
+                  type="button"
+                  disabled={!selUnlocked}
+                  onClick={() => {
+                    if (!selUnlocked) return
+                    onTeleport(selZ.id)
+                    handleClose()
+                  }}
+                  className={`stud-btn w-full py-2 text-xs font-extrabold tracking-wide uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
+                    selUnlocked ? 'stud-btn-gold' : 'stud-btn-slate opacity-60 cursor-not-allowed'
+                  }`}
+                >
+                  {selUnlocked ? (
+                    <>
+                      <Navigation className="h-3.5 w-3.5" />
+                      <span>
+                        วาร์ปไป {selZ.th} ({selFee > 0 ? `${selFee} G` : 'ฟรี'})
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="h-3.5 w-3.5" />
+                      <span>ยังไม่ปลดล็อก — เดินไปใกล้เสา Waystone ในโซนนี้</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="p-3.5 flex-1 min-h-0 overflow-y-auto space-y-3">
-            {drawerTab === 'region' ? (
-              <>
-                <div className="rounded-[10px] border-[3px] border-[#161820] bg-[#242834] overflow-hidden shadow-[0_3px_0_#161820]">
-                  <div
-                    className="relative px-3.5 py-2 border-b-[3px] border-[#161820] flex items-center justify-between gap-2 overflow-hidden"
-                    style={{ background: selZ.color }}
-                  >
-                    <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
-                    <div className="relative z-10 min-w-0">
-                      <div className="font-display text-sm font-black tracking-wider uppercase stud-text-stroke-sm truncate">
-                        {selZ.name}
-                      </div>
-                      <div className="text-[11px] font-bold text-white/95 stud-text-stroke-sm truncate">
-                        {selZ.th}
-                      </div>
-                    </div>
-                    <span className="relative z-10 font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] bg-[#161820]/85 border border-white/25 text-[#ffd624] shrink-0">
-                      {selZ.tier}
+          {/* Scrollable Waystone Network List (All 9 Zones) */}
+          <div className="p-3 flex-1 min-h-0 overflow-y-auto space-y-1.5">
+            <div className="flex items-center justify-between text-[10.5px] pb-0.5">
+              <span className="font-display uppercase tracking-[0.12em] text-[#ffd624] font-extrabold stud-text-stroke-sm">
+                Waystone Network ({discoveredCount}/{ZONES.length})
+              </span>
+              <span className="font-mono-code text-[9.5px] text-[#9aa5bd]">
+                {nearWaystone ? 'ฟรีทุกเสา!' : 'วาร์ปไกลเสีย Gold'}
+              </span>
+            </div>
+            {ZONES.map((z) => {
+              const active = z.id === selZ.id
+              const ws = WAYSTONES.find((w) => w.zoneId === z.id)
+              const unlocked = z.id === 0 || (ws ? discoveredSet.has(ws.id) : false)
+              const fee = nearWaystone ? 0 : (ws?.costGold ?? 0)
+              return (
+                <button
+                  key={z.id}
+                  type="button"
+                  onClick={() => setPickedZoneId(z.id)}
+                  onDoubleClick={() => {
+                    if (!unlocked) return
+                    onTeleport(z.id)
+                    handleClose()
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-[8px] border-2 border-[#161820] transition flex items-center justify-between cursor-pointer ${
+                    active
+                      ? 'bg-[#2b3346] ring-2 ring-[#ffe600]'
+                      : unlocked
+                        ? 'bg-[#222733] hover:bg-[#292f3d]'
+                        : 'bg-[#1b1f29] opacity-70 hover:opacity-90'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {unlocked ? (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-[#161820] shrink-0"
+                        style={{ background: z.color }}
+                      />
+                    ) : (
+                      <Lock className="h-3 w-3 text-[#94a3b8] shrink-0" />
+                    )}
+                    <span className="font-display text-xs font-extrabold truncate text-white stud-text-stroke-sm">
+                      Z{z.id} · {z.th}
                     </span>
                   </div>
-
-                  <div className="p-3 space-y-2.5">
-                    <p className="max-h-[84px] overflow-y-auto pr-1 text-[11.5px] text-[#dce4f5] leading-relaxed rounded-[7px] border-2 border-[#161820] bg-[#1a1e28] px-2.5 py-2">
-                      {selZ.desc}
-                    </p>
-                    <div className="text-[10.5px] font-semibold text-[#aeb8cc]">{selZ.hint}</div>
-                    <button
-                      type="button"
-                      disabled={!selUnlocked}
-                      onClick={() => {
-                        if (!selUnlocked) return
-                        onTeleport(selZ.id)
-                        handleClose()
-                      }}
-                      className={`stud-btn w-full py-2 text-xs font-extrabold tracking-wide uppercase stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                        selUnlocked ? 'stud-btn-gold' : 'stud-btn-slate opacity-60 cursor-not-allowed'
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className={`font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-[#161820] ${
+                        fee === 0 ? 'text-[#4ade80]' : 'text-[#ffd624]'
                       }`}
                     >
-                      {selUnlocked ? (
-                        <>
-                          <Navigation className="h-3.5 w-3.5" />
-                          <span>
-                            Fast Travel สู่ {selZ.name} ({selWs.costGold > 0 ? `${selWs.costGold} G` : 'ฟรี'})
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>ยังไม่ปลดล็อก — เดินไปแตะเสาวาร์ป (ระยะ 6u)</span>
-                        </>
-                      )}
-                    </button>
+                      {fee === 0 ? 'FREE' : `${fee}G`}
+                    </span>
+                    <span className="font-mono-code text-[9.5px] text-[#9aa5bd]">
+                      {z.tier.split(' ')[0]} {z.tier.split(' ')[1] || ''}
+                    </span>
                   </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-[10.5px] font-display uppercase tracking-[0.14em] text-[#ffd624] font-extrabold stud-text-stroke-sm">
-                    Discovered Waypoints ({discoveredCount}/{ZONES.length})
-                  </div>
-                  <div className="space-y-1.5">
-                    {ZONES.map((z) => {
-                      const active = z.id === selZ.id
-                      const ws = WAYSTONES.find((w) => w.zoneId === z.id)
-                      const unlocked = z.id === 0 || (ws ? discoveredSet.has(ws.id) : false)
-                      return (
-                        <button
-                          key={z.id}
-                          type="button"
-                          onClick={() => setPickedZoneId(z.id)}
-                          className={`w-full text-left px-3 py-2 rounded-[8px] border-2 border-[#161820] transition flex items-center justify-between cursor-pointer ${
-                            active
-                              ? 'bg-[#2b3346] ring-2 ring-[#ffe600]'
-                              : unlocked
-                                ? 'bg-[#222733] hover:bg-[#292f3d]'
-                                : 'bg-[#1b1f29] opacity-70 hover:opacity-90'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {unlocked ? (
-                              <span
-                                className="w-2.5 h-2.5 rounded-full border border-[#161820] shrink-0"
-                                style={{ background: z.color }}
-                              />
-                            ) : (
-                              <Lock className="h-3 w-3 text-[#94a3b8] shrink-0" />
-                            )}
-                            <span className="font-display text-xs font-extrabold text-white stud-text-stroke-sm truncate">
-                              {z.th}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624]">
-                              {ws && ws.costGold > 0 ? `${ws.costGold}G` : 'FREE'}
-                            </span>
-                            <span className="font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#cfd7e8]">
-                              {z.tier}
-                            </span>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-2">
-                <div className="text-[10.5px] font-display uppercase tracking-[0.14em] text-[#ffd624] font-extrabold stud-text-stroke-sm">
-                  Main Frontier Chronicle
-                </div>
-                {QUEST_CHAIN.map((q, i) => {
-                  const done = i < snapshot.questIndex
-                  const active = i === snapshot.questIndex
-                  const cur = Math.min(q.target, snapshot.questCounts[q.key] || 0)
-                  const pct = Math.min(100, Math.round((cur / q.target) * 100))
-                  return (
-                    <div
-                      key={q.id}
-                      className={`rounded-[9px] border-2 border-[#161820] p-3 space-y-1.5 ${
-                        active
-                          ? 'bg-[#2a3245] ring-2 ring-[#ffd624]'
-                          : done
-                            ? 'bg-[#1a2b22]/85 opacity-80'
-                            : 'bg-[#222733] opacity-75'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`font-display text-xs font-extrabold stud-text-stroke-sm ${
-                            done ? 'text-[#4ade80] line-through' : 'text-white'
-                          }`}
-                        >
-                          {i + 1}. {q.title}
-                        </span>
-                        <span
-                          className={`font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] border border-[#161820] shrink-0 inline-flex items-center gap-1 ${
-                            done
-                              ? 'bg-[#16a34a] text-white stud-text-stroke-sm'
-                              : active
-                                ? 'bg-[#ffd624] text-white stud-text-stroke-sm'
-                                : 'bg-[#161820] text-[#9aa5bd]'
-                          }`}
-                        >
-                          {done ? (
-                            <>
-                              <Check className="h-3 w-3" />
-                              <span>DONE</span>
-                            </>
-                          ) : (
-                            `${cur}/${q.target}`
-                          )}
-                        </span>
-                      </div>
-
-                      {active && (
-                        <>
-                          <div className="rpg-bar-track h-2 w-full">
-                            <div
-                              className="rpg-bar-xp h-full transition-all duration-200"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                          <div className="text-[10.5px] font-semibold text-[#cfd7e8]">{q.hint}</div>
-                          <div className="flex flex-wrap gap-1 pt-0.5 font-mono-code text-[9.5px] font-bold">
-                            <span className="px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ffd624]">
-                              +{q.rewardGold} G
-                            </span>
-                            <span className="px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#60a5fa]">
-                              +{q.rewardXp} XP
-                            </span>
-                            {q.rewardKub ? (
-                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#4ade80]">
-                                +{q.rewardKub} KUB
-                              </span>
-                            ) : null}
-                            {q.rewardSeal ? (
-                              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#161820] text-[#ff8aa1]">
-                                +1 Boss Seal
-                              </span>
-                            ) : null}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
+                </button>
+              )
+            })}
           </div>
+
+          {/* Clean Footer Shortcut to Dedicated Quest Modal [J] */}
+          {onOpenQuests && (
+            <div className="p-2.5 shrink-0 border-t-[3px] border-[#161820] bg-[#242834]">
+              <button
+                type="button"
+                onClick={onOpenQuests}
+                className="stud-btn stud-btn-gold w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
+              >
+                <ScrollText className="h-3.5 w-3.5" />
+                <span>เปิดหน้าต่างเควส & ใบสั่งเผาของ [J]</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </ModalFrame>
