@@ -299,7 +299,7 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
     ctx.textures,
     ctx.noise,
     ctx.river,
-    (x, z) => computeForestDensity(ctx.noise, ctx.river, x, z),
+    (x, z, pre) => computeForestDensity(ctx.noise, ctx.river, x, z, [], pre),
     ctx.chunkManager,
     ctx.instancer.uniforms.uTime,
   )

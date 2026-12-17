@@ -85,19 +85,12 @@ export function patchMaterialForInstancing(
 ): THREE.Material {
   const mat = baseMat.clone()
 
-  // Root-cause fix for pitch-black instanced trees: GLB foliage materials
-  // often carry a dark baseColorFactor / vertex colors, and setColorAt()
-  // instance colors MULTIPLY on top -> near-black canopies. Force a white
-  // base so instanceColor is the only tint, kill metalness, lift roughness
-  // and add a subtle emissive floor so shade never crushes to black.
+  // Preserve GLB baseColorFactor (leaf green & trunk brown live on material.color);
+  // only clamp metalness/roughness so instanced foliage stays matte and readable.
   if (opts.foliageLift) {
     const std = mat as THREE.MeshStandardMaterial
-    if ('color' in std) std.color.setHex(0xffffff)
     if ('metalness' in std) std.metalness = 0
     if ('roughness' in std) std.roughness = 0.85
-    if ('emissive' in std) {
-      ;(std as THREE.MeshStandardMaterial).emissive.setHex(0x0b1f12)
-    }
   }
 
   if (!opts.sway && !opts.canopyFade && !opts.grassDistanceFade) return mat

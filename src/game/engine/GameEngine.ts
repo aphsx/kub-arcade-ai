@@ -7,7 +7,7 @@ import {
 } from '@/game/assets/assetLoader'
 import {
   applyIconUrlToItem,
-  bakeAllTemplateIcons,
+  bakeTemplateIconsDeferred,
 } from '@/game/assets/itemIconBaker'
 import { createProceduralTextures, createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
@@ -546,25 +546,34 @@ export class GameEngine {
     }
     if (this.disposed) return
 
-    try {
-      bakeAllTemplateIcons(this.assets.cloneWeaponModel)
-      this.syncAllItemIconUrls()
-    } catch (bakeErr) {
-      console.warn('Item icon bake issue', bakeErr)
-    }
+    this.buildWorld()
+    this.buildPlayerMesh()
 
     this.assetsReady = true
     this.assetStatusText = ''
-
-    this.buildWorld()
-    this.buildPlayerMesh()
-    this.populateFrontierEnemies()
 
     window.addEventListener('storage', this.onStorageSync)
     window.addEventListener('beforeunload', this.onBeforeUnload)
     this.lastTime = performance.now()
     this.rafId = window.requestAnimationFrame(this.animate)
     this.emit()
+
+    // Populate frontier enemies & bake 3D item icons in non-blocking slices
+    // after the 3D scene and StartScreen are already live.
+    this.populateFrontierEnemiesDeferred()
+    try {
+      bakeTemplateIconsDeferred(
+        this.assets.cloneWeaponModel,
+        () => {
+          if (this.disposed) return
+          this.syncAllItemIconUrls()
+          this.emit()
+        },
+        () => this.disposed,
+      )
+    } catch (bakeErr) {
+      console.warn('Item icon bake issue', bakeErr)
+    }
   }
 
   private scheduleTimeout(fn: () => void, ms: number): void {
@@ -1402,10 +1411,20 @@ export class GameEngine {
     return e
   }
 
-  private populateFrontierEnemies(): void {
-    for (const s of FRONTIER_ENEMY_SPAWNS) {
-      this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
+  private populateFrontierEnemiesDeferred(batchSize = 24): void {
+    let idx = 0
+    const spawnBatch = () => {
+      if (this.disposed) return
+      const end = Math.min(idx + batchSize, FRONTIER_ENEMY_SPAWNS.length)
+      for (; idx < end; idx++) {
+        const s = FRONTIER_ENEMY_SPAWNS[idx]
+        this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
+      }
+      if (idx < FRONTIER_ENEMY_SPAWNS.length) {
+        this.scheduleTimeout(spawnBatch, 0)
+      }
     }
+    this.scheduleTimeout(spawnBatch, 0)
   }
 
   private getEquippedWeaponModel(): WeaponModelKey | null {

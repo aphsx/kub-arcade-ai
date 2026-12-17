@@ -107,14 +107,18 @@ function prepareCharScene(root: THREE.Object3D): void {
 export function retargetClipToRoot(
   clip: THREE.AnimationClip | null,
   targetRoot: THREE.Object3D | null,
+  precomputedBySanitized?: Record<string, string>,
 ): THREE.AnimationClip | null {
   if (!clip || !targetRoot) return null
   try {
-    const bySanitized: Record<string, string> = Object.create(null)
-    targetRoot.traverse((o) => {
-      const key = String(o.name || '').replace(/\./g, '')
-      if (key && !bySanitized[key]) bySanitized[key] = o.name
-    })
+    let bySanitized = precomputedBySanitized
+    if (!bySanitized) {
+      bySanitized = Object.create(null) as Record<string, string>
+      targetRoot.traverse((o) => {
+        const key = String(o.name || '').replace(/\./g, '')
+        if (key && !bySanitized![key]) bySanitized![key] = o.name
+      })
+    }
     const tracks: THREE.KeyframeTrack[] = []
     for (const src of clip.tracks) {
       const dot = src.name.lastIndexOf('.')
@@ -199,6 +203,8 @@ export class AssetLibrary {
   private readonly charGLTFs: Partial<Record<CharAssetKey, StoredCharGLTF | null>> = {}
   private readonly expansionCache = new Map<string, StoredCharGLTF | null>()
   private readonly expansionInFlight = new Map<string, Promise<StoredCharGLTF | null>>()
+  private cachedSharedAnimClips: Record<string, THREE.AnimationClip | null> | null = null
+  private readonly retargetedSharedClipsCache = new Map<string, Record<string, THREE.AnimationClip>>()
   private preloadPromise: Promise<void> | null = null
   public sharedRigAnimations: THREE.AnimationClip[] = []
   public ready = false
@@ -215,8 +221,20 @@ export class AssetLibrary {
 
     this.preloadPromise = (async () => {
       const propEntries = Object.entries(ASSET_URLS) as Array<[PropAssetKey, string]>
-      let doneProps = 0
-      await Promise.all(
+      const charEntries = Object.entries(CHAR_URLS) as Array<[CharAssetKey, string]>
+      let done = 0
+      let total = propEntries.length + charEntries.length
+      let lastEmitAt = 0
+
+      const emitProgress = (label: string, force = false) => {
+        if (!onProgress) return
+        const now = performance.now()
+        if (!force && now - lastEmitAt < 100) return
+        lastEmitAt = now
+        onProgress(`${label} ${done}/${total}…`)
+      }
+
+      const loadProps = Promise.all(
         propEntries.map(async ([key, url]) => {
           try {
             const gltf = await this.loadGLTF(url)
@@ -226,14 +244,12 @@ export class AssetLibrary {
             console.warn('Prop asset failed', key, url, err)
             this.propTemplates[key] = null
           }
-          doneProps += 1
-          onProgress?.(`Loading props ${doneProps}/${propEntries.length}…`)
+          done += 1
+          emitProgress('Loading world assets')
         }),
       )
 
-      const charEntries = Object.entries(CHAR_URLS) as Array<[CharAssetKey, string]>
-      let doneChars = 0
-      await Promise.all(
+      const loadChars = Promise.all(
         charEntries.map(async ([key, url]) => {
           try {
             const gltf = await this.loadGLTF(url)
@@ -243,10 +259,20 @@ export class AssetLibrary {
             console.warn('Char asset failed', key, url, err)
             this.charGLTFs[key] = null
           }
-          doneChars += 1
-          onProgress?.(`Loading KayKit adventurers ${doneChars}/${charEntries.length}…`)
+          done += 1
+          emitProgress('Loading world assets')
         }),
       )
+
+      // Optional CC0 packs run in parallel with core props & characters (eliminates sequential waterfall)
+      const loadTownV2 = this.preloadTownV2IfPresent((deltaTotal) => {
+        total += deltaTotal
+      }, () => {
+        done += 1
+        emitProgress('Loading world assets')
+      })
+
+      await Promise.all([loadProps, loadChars, loadTownV2])
 
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),
@@ -254,38 +280,41 @@ export class AssetLibrary {
         ...(this.charGLTFs.animMelee?.animations || []),
         ...(this.charGLTFs.animRanged?.animations || []),
       ]
+      this.cachedSharedAnimClips = null
+      this.retargetedSharedClipsCache.clear()
 
-      // Optional CC0 packs: Sunhaven Town v2 (`/models/town_v2/index.json`) plus the
-      // Kenney Nature Kit (`/models/cc0/index.json`, written by fetch-kenney-cc0.mjs).
-      // Missing indexes cause zero 404 console spam and zero crashes.
-      await this.preloadTownV2IfPresent(onProgress)
-
+      emitProgress('Building world', true)
       this.ready = true
     })()
 
     return this.preloadPromise
   }
 
-  private async preloadTownV2IfPresent(onProgress?: (text: string) => void): Promise<void> {
+  private async preloadTownV2IfPresent(
+    onDiscovered?: (count: number) => void,
+    onItemDone?: () => void,
+  ): Promise<void> {
     try {
       const available = new Set<string>()
-      for (const indexUrl of ['/models/town_v2/index.json', '/models/cc0/index.json']) {
-        try {
-          const res = await fetch(indexUrl)
-          if (!res.ok) continue
-          const data = (await res.json()) as { files?: string[] }
-          for (const f of Array.isArray(data.files) ? data.files : []) available.add(f)
-        } catch {
-          // Index absent (offline/CI): that pack simply contributes no URLs
-        }
-      }
+      await Promise.all(
+        ['/models/town_v2/index.json', '/models/cc0/index.json'].map(async (indexUrl) => {
+          try {
+            const res = await fetch(indexUrl)
+            if (!res.ok) return
+            const data = (await res.json()) as { files?: string[] }
+            for (const f of Array.isArray(data.files) ? data.files : []) available.add(f)
+          } catch {
+            // Index absent (offline/CI): that pack simply contributes no URLs
+          }
+        }),
+      )
       this.townV2AvailableUrls = available
       const entries = (
         Object.entries(TOWN_V2_ASSETS) as Array<[TownV2AssetKey, (typeof TOWN_V2_ASSETS)[TownV2AssetKey]]>
       ).filter(([, meta]) => available.has(meta.url))
       if (entries.length === 0) return
 
-      let done = 0
+      onDiscovered?.(entries.length)
       await Promise.all(
         entries.map(async ([key, meta]) => {
           try {
@@ -295,8 +324,7 @@ export class AssetLibrary {
           } catch {
             this.townV2Templates[key] = null
           }
-          done += 1
-          onProgress?.(`Loading Sunhaven CC0 packs ${done}/${entries.length}…`)
+          onItemDone?.()
         }),
       )
     } catch {
@@ -369,7 +397,7 @@ export class AssetLibrary {
     const data = this.charGLTFs[key as CharAssetKey]
     if (!data) return null
     const root = SkeletonUtils.clone(data.scene)
-    prepareCharScene(root)
+    root.userData.__rigCacheKey = key
     return {
       root,
       animations: data.animations.length ? data.animations : this.sharedRigAnimations,
@@ -379,12 +407,11 @@ export class AssetLibrary {
   public cloneWeaponModel = (key: string): THREE.Object3D | null => {
     const data = this.charGLTFs[key as CharAssetKey]
     if (!data) return null
-    const root = data.scene.clone(true)
-    prepareCharScene(root)
-    return root
+    return data.scene.clone(true)
   }
 
   public getSharedAnimClips(): Record<string, THREE.AnimationClip | null> {
+    if (this.cachedSharedAnimClips) return this.cachedSharedAnimClips
     const clips: THREE.AnimationClip[] = []
     for (const k of ['rig_movement', 'rig_general', 'animMelee', 'animRanged'] as const) {
       const d = this.charGLTFs[k]
@@ -410,7 +437,7 @@ export class AssetLibrary {
       'Melee_1H_Attack_Chop',
       'Melee_1H_Attack_Stab',
     )
-    return {
+    const result: Record<string, THREE.AnimationClip | null> = {
       idle: pick('Idle_A', 'Idle_B', 'Melee_Unarmed_Idle'),
       idle_bow: pick('Ranged_Bow_Idle', 'Idle_A', 'Idle_B'),
       idle_2h: pick('Melee_2H_Idle', 'Idle_A', 'Idle_B'),
@@ -450,17 +477,38 @@ export class AssetLibrary {
       death: pick('Death_A', 'Death_B'),
       interact: pick('Interact', 'Use_Item', 'PickUp'),
     }
+    if (clips.length > 0) {
+      this.cachedSharedAnimClips = result
+    }
+    return result
   }
 
   public bindSharedAnims(
     mixer: THREE.AnimationMixer,
     targetRoot: THREE.Object3D,
   ): Record<string, THREE.AnimationAction> {
-    const shared = this.getSharedAnimClips()
+    const cacheKey = targetRoot.userData.__rigCacheKey as string | undefined
+    let adaptedMap = cacheKey ? this.retargetedSharedClipsCache.get(cacheKey) : undefined
+
+    if (!adaptedMap) {
+      const shared = this.getSharedAnimClips()
+      const bySanitized: Record<string, string> = Object.create(null)
+      targetRoot.traverse((o) => {
+        const key = String(o.name || '').replace(/\./g, '')
+        if (key && !bySanitized[key]) bySanitized[key] = o.name
+      })
+      adaptedMap = {}
+      for (const [alias, clip] of Object.entries(shared)) {
+        if (!clip) continue
+        adaptedMap[alias] = retargetClipToRoot(clip, targetRoot, bySanitized) || clip
+      }
+      if (cacheKey) {
+        this.retargetedSharedClipsCache.set(cacheKey, adaptedMap)
+      }
+    }
+
     const actions: Record<string, THREE.AnimationAction> = {}
-    for (const [alias, clip] of Object.entries(shared)) {
-      if (!clip) continue
-      const adapted = retargetClipToRoot(clip, targetRoot) || clip
+    for (const [alias, adapted] of Object.entries(adaptedMap)) {
       const action = mixer.clipAction(adapted)
       action.enabled = true
       action.clampWhenFinished = false
@@ -591,7 +639,7 @@ export class AssetLibrary {
 
     if (cached) {
       const root = monsterMeta ? SkeletonUtils.clone(cached.scene) : cached.scene.clone(true)
-      prepareCharScene(root)
+      root.userData.__rigCacheKey = `exp:${primaryKey}`
       const baseScale = monsterMeta?.autoScale ?? propMeta?.autoScale ?? 1
       root.scale.setScalar(scaleOverride ?? baseScale)
       if (tintColor !== undefined) this.applyTint(root, tintColor)

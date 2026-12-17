@@ -7,7 +7,7 @@ import {
 } from '@/game/rendering/equipmentVisuals'
 import type { ItemInstance, ItemTemplate } from '@/game/types'
 
-const RENDER_SIZE = 256
+const RENDER_SIZE = 160
 const OUT_SIZE = 160
 const INK_COLOR = '#161820'
 const OUTLINE_RADIUS = 5.5
@@ -234,9 +234,45 @@ export function bakeItemIcon(
 export function bakeAllTemplateIcons(cloneModelFn?: CloneModelFn): Record<string, string> {
   if (!ensureRenderer()) return iconCache
   for (const tpl of Object.values(ITEM_TEMPLATES)) {
+    if (getStudIconUrl(tpl)) continue
     bakeItemIcon(tpl, cloneModelFn)
   }
   return iconCache
+}
+
+/**
+ * Non-blocking background icon baker: bakes 3D item icons in small per-frame
+ * slices so startup never stalls waiting on 60+ GPU readbacks + PNG encodes.
+ */
+export function bakeTemplateIconsDeferred(
+  cloneModelFn?: CloneModelFn,
+  onBatchComplete?: () => void,
+  isCancelled?: () => boolean,
+  batchSize = 4,
+): void {
+  if (!ensureRenderer()) return
+  const queue = Object.values(ITEM_TEMPLATES).filter(
+    (tpl) => !iconCache[tpl.templateId] && !getStudIconUrl(tpl),
+  )
+  if (queue.length === 0) {
+    onBatchComplete?.()
+    return
+  }
+
+  let idx = 0
+  const runSlice = () => {
+    if (isCancelled?.()) return
+    const end = Math.min(idx + batchSize, queue.length)
+    for (; idx < end; idx++) {
+      bakeItemIcon(queue[idx], cloneModelFn)
+    }
+    if (idx < queue.length) {
+      window.setTimeout(runSlice, 0)
+    } else {
+      onBatchComplete?.()
+    }
+  }
+  window.setTimeout(runSlice, 0)
 }
 
 export function getBakedIconUrl(templateId?: string | null): string | null {

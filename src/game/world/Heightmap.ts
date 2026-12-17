@@ -189,13 +189,13 @@ function exactRiverDistance(x: number, z: number): { dist: number; hw: number } 
  *   North/East/NW rises into impassable Mountain/Glacier/Basalt ridges (+14..+26).
  * - Wide gentle valley (±18u) carved along the Great River spline.
  */
-export function getTerrainHeight(x: number, z: number): number {
+export function getTerrainHeight(x: number, z: number, precomputedBw?: Float32Array): number {
   // 1. Sunhaven 7-sided hilltop plateau (flat y = 0 inside citadel)
   const sunDist = sunhavenPolyDistance(x, z)
   const townMask = smoothstep(0, 14, sunDist)
   if (townMask <= 0.001) return 0
 
-  const bw = getOrganicBiomeWeights(x, z)
+  const bw = precomputedBw ?? getOrganicBiomeWeights(x, z)
 
   // 2. 4-octave rolling FBM base
   const roll = (fbm2D(x * 0.011 + 4.1, z * 0.011 + 8.7, 4) - 0.42) * 5.2

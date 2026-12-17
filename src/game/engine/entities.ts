@@ -14,6 +14,39 @@ import type {
 /** Re-exported data-driven Bestiary from EnemyRegistry (23 archetypes + 6 bosses). */
 export const ENEMY_CONFIGS = ENEMY_REGISTRY
 
+// Shared HP bar geometries & materials + per-archetype cached bounding height
+// (avoids 188x Box3 skinned-mesh traversals & 564 geometry/material allocations on startup)
+const cachedEnemyTopY = new Map<EnemyType, number>()
+const sharedHpGeoCache = new Map<string, THREE.PlaneGeometry>()
+const sharedHpMatCache = new Map<string, THREE.MeshBasicMaterial>()
+
+function getSharedHpGeo(key: string, w: number, h: number, translateHalfX = false): THREE.PlaneGeometry {
+  let geo = sharedHpGeoCache.get(key)
+  if (!geo) {
+    geo = new THREE.PlaneGeometry(w, h)
+    if (translateHalfX) geo.translate(w * 0.5, 0, 0)
+    sharedHpGeoCache.set(key, geo)
+  }
+  return geo
+}
+
+function getSharedHpMat(color: number, opacity: number): THREE.MeshBasicMaterial {
+  const key = `${color}_${opacity}`
+  let mat = sharedHpMatCache.get(key)
+  if (!mat) {
+    mat = new THREE.MeshBasicMaterial({
+      color,
+      side: THREE.DoubleSide,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity,
+    })
+    sharedHpMatCache.set(key, mat)
+  }
+  return mat
+}
+
 export function createResourceNodeEntity(
   scene: THREE.Scene,
   trunkMat: THREE.MeshStandardMaterial,
@@ -247,16 +280,21 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     const isMiniBoss = def.role === 'boss'
     const isBruiser = def.role === 'bruiser'
 
-    // Dynamically measure scaled 3D model height so HP bar NEVER clips inside big monsters
-    let topY = isMiniBoss ? 4.6 : isBruiser ? 3.2 : type === 'void_wraith' ? 3.6 : 2.3
-    if (packed) {
-      g.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(packed.root)
-      if (Number.isFinite(box.max.y) && box.max.y > 0.5) {
-        topY = box.max.y
+    // Dynamically measure scaled 3D model height once per archetype so HP bar NEVER clips inside big monsters
+    let topY = cachedEnemyTopY.get(type)
+    if (topY === undefined) {
+      topY = isMiniBoss ? 4.6 : isBruiser ? 3.2 : type === 'void_wraith' ? 3.6 : 2.3
+      if (packed) {
+        g.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(packed.root)
+        if (Number.isFinite(box.max.y) && box.max.y > 0.5) {
+          topY = box.max.y
+        }
       }
+      cachedEnemyTopY.set(type, topY)
     }
 
+    const tierKey = isMiniBoss ? 'boss' : isBruiser ? 'bruiser' : 'normal'
     const barW = isMiniBoss ? 2.9 : isBruiser ? 2.15 : 1.7
     const barH = isMiniBoss ? 0.32 : isBruiser ? 0.24 : 0.2
     const pad = 0.08
@@ -271,35 +309,19 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     // Outer frame (gold for Mini-Boss, amber for Bruiser, dark slate for normal)
     const borderColor = isMiniBoss ? 0xfbbf24 : isBruiser ? 0xf59e0b : 0x161820
     const barBorder = new THREE.Mesh(
-      new THREE.PlaneGeometry(barW + 0.1, barH + 0.1),
-      new THREE.MeshBasicMaterial({
-        color: borderColor,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-        opacity: 0.95,
-      }),
+      getSharedHpGeo(`border_${tierKey}`, barW + 0.1, barH + 0.1),
+      getSharedHpMat(borderColor, 0.95),
     )
     barBorder.renderOrder = 998
     barGroup.add(barBorder)
 
     const barBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(barW, barH),
-      new THREE.MeshBasicMaterial({
-        color: 0x09090b,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-        opacity: 0.92,
-      }),
+      getSharedHpGeo(`bg_${tierKey}`, barW, barH),
+      getSharedHpMat(0x09090b, 0.92),
     )
     barBg.renderOrder = 999
     barGroup.add(barBg)
 
-    const fillGeo = new THREE.PlaneGeometry(innerW, innerH)
-    fillGeo.translate(innerW * 0.5, 0, 0)
     const fillColor = isMiniBoss
       ? 0xf43f5e
       : type === 'void_wraith'
@@ -310,14 +332,8 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
             ? 0x22d3ee
             : 0xef4444
     const barFill = new THREE.Mesh(
-      fillGeo,
-      new THREE.MeshBasicMaterial({
-        color: fillColor,
-        side: THREE.DoubleSide,
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-      }),
+      getSharedHpGeo(`fill_${tierKey}`, innerW, innerH, true),
+      getSharedHpMat(fillColor, 1),
     )
     barFill.position.set(-innerW * 0.5, 0, 0.01)
     barFill.renderOrder = 1000

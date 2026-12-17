@@ -39,6 +39,7 @@ export function computeForestDensity(
   x: number,
   z: number,
   pools: PoolInfo[] = [],
+  precomputed?: { roadDist?: number; riverEdge?: number; zoneId?: number },
 ): number {
   const macro = noise.fbm(x * 0.018, z * 0.018)
   const detail = (noise.vnoise(x * 0.13 + 31, z * 0.13 + 31) - 0.5) * 0.24
@@ -46,22 +47,24 @@ export function computeForestDensity(
   const maxR = maxPlayableRadius(Math.atan2(z, x))
   const edgeBoost = smoothstep(maxR - 46, maxR - 8, r) * 0.28
 
+  const rd = precomputed?.roadDist ?? getRoadDistance(x, z)
+  const re = precomputed?.riverEdge ?? riverEdgeDistance(river, x, z)
   let d = macro + detail + 0.14 + edgeBoost
-  d -= 0.45 * Math.exp(-getRoadDistance(x, z) / 3.6)
-  d += 0.2 * Math.exp(-Math.max(0, riverEdgeDistance(river, x, z)) / 6.0)
+  d -= 0.45 * Math.exp(-rd / 3.6)
+  d += 0.2 * Math.exp(-Math.max(0, re) / 6.0)
   for (const p of pools) {
     d += 0.15 * Math.exp(-Math.max(0, Math.hypot(x - p.x, z - p.z) - p.r) / 5.0)
   }
 
-  const zone = getZoneAt(x, z)
-  if (zone.id === 1) d += 0.16 // Emerald Deepwood
-  else if (zone.id === 2) d -= 0.22 // Sunlit Coast (open beaches & palms/scrub)
-  else if (zone.id === 3) d += 0.32 // Overgrown Whispering Jungle Ruins (~75% canopy)
-  else if (zone.id === 4) d -= 0.34 // Sunscarred Badlands (arid)
-  else if (zone.id === 5) d -= 0.06 // Ironcrag alpine pines
-  else if (zone.id === 6) d += 0.04 // Frostpeak snow pines
-  else if (zone.id === 7) d -= 0.26 // Ashen Caldera scorched rim
-  else if (zone.id === 8) d += 0.08 // Obsidian dark pine woods
+  const zoneId = precomputed?.zoneId ?? getZoneAt(x, z).id
+  if (zoneId === 1) d += 0.16 // Emerald Deepwood
+  else if (zoneId === 2) d -= 0.22 // Sunlit Coast (open beaches & palms/scrub)
+  else if (zoneId === 3) d += 0.32 // Overgrown Whispering Jungle Ruins (~75% canopy)
+  else if (zoneId === 4) d -= 0.34 // Sunscarred Badlands (arid)
+  else if (zoneId === 5) d -= 0.06 // Ironcrag alpine pines
+  else if (zoneId === 6) d += 0.04 // Frostpeak snow pines
+  else if (zoneId === 7) d -= 0.26 // Ashen Caldera scorched rim
+  else if (zoneId === 8) d += 0.08 // Obsidian dark pine woods
 
   return d
 }
@@ -83,12 +86,11 @@ const ZONE_TREE_PALETTES: Record<number, { primary: InstancedPropKey[]; accent: 
     tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
   },
   3: {
-    // Readable deep-emerald jungle canopy (never near-black): Kenney Nature
-    // trees tinted toward readable deep jungle greens (#2F7A44 / #3C8C50 /
-    // #26683C / #489656) — never near-black; trunks read as warm wood brown.
+    // Readable deep-emerald jungle canopy: bright emerald multipliers preserve
+    // GLB leaf green & brown trunks without crushing to black.
     primary: ['kn_tree_oak', 'kn_tree_detailed', 'tree_tall', 'tree_plateau'],
     accent: ['kn_tree_detailed', 'tree_small', 'tree_simple'],
-    tint: [0x2f7a44, 0x3c8c50, 0x26683c, 0x489656],
+    tint: [0x82d69a, 0x92e0a8, 0x72c78c, 0xa0e8b2],
   },
   4: {
     primary: ['tree_plateau', 'tree_simple'],
@@ -411,7 +413,7 @@ export function growWilds(
                 : zoneId === 4
                   ? 0xc4a26c
                   : zoneId === 3
-                    ? 0x2d6e42
+                    ? 0x82d69a
                     : 0xeaf7d8
         const bushKeys: InstancedPropKey[] =
           zoneId === 3 ? ['kn_plant_bush_large', 'kn_fern'] : ['bush', 'bush_sm']

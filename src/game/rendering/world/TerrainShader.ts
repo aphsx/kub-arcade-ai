@@ -30,28 +30,46 @@ export function buildChunkedTerrainSplatMeshes(
   textures: ProceduralTextures,
   noise: SeededNoise,
   river: RiverPoint[],
-  forestDensityFn: (x: number, z: number) => number,
+  forestDensityFn: (
+    x: number,
+    z: number,
+    precomputed?: { roadDist?: number; riverEdge?: number; zoneId?: number },
+  ) => number,
   chunkManager?: ChunkManager,
   uTime?: { value: number },
 ): THREE.Mesh[] {
   const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
-  const S = 512
+  const S = 256
+  const step = span / (S - 1)
   const dataA = new Uint8Array(S * S * 4)
   const dataB = new Uint8Array(S * S * 4)
   const dataC = new Uint8Array(S * S * 4)
+  const heightGrid = new Float32Array(S * S)
+
+  // Pass 1: sample heightmap once per splat texel (eliminates 3x redundant calls per pixel)
+  for (let py = 0; py < S; py++) {
+    const wz = py * step - halfSpan
+    const rowOff = py * S
+    for (let px = 0; px < S; px++) {
+      const wx = px * step - halfSpan
+      heightGrid[rowOff + px] = getTerrainHeight(wx, wz)
+    }
+  }
 
   for (let py = 0; py < S; py++) {
-    const wz = (py / (S - 1)) * span - halfSpan
+    const wz = py * step - halfSpan
+    const rowOff = py * S
+    const nextRowOff = Math.min(S - 1, py + 1) * S
     for (let px = 0; px < S; px++) {
-      const wx = (px / (S - 1)) * span - halfSpan
-      const idx = (py * S + px) * 4
+      const wx = px * step - halfSpan
+      const idx = (rowOff + px) * 4
 
       const bw = getOrganicBiomeWeights(wx, wz)
-      const hC = getTerrainHeight(wx, wz)
-      const hX = getTerrainHeight(wx + 2.5, wz)
-      const hZ = getTerrainHeight(wx, wz + 2.5)
-      const slope = Math.hypot(hX - hC, hZ - hC) / 2.5
+      const hC = heightGrid[rowOff + px]
+      const hX = heightGrid[rowOff + Math.min(S - 1, px + 1)]
+      const hZ = heightGrid[nextRowOff + px]
+      const slope = Math.hypot(hX - hC, hZ - hC) / step
 
       // 1) Dirt / feathered spline roads / warped clearings / riverbanks
       let dirt = 0
@@ -85,8 +103,18 @@ export function buildChunkedTerrainSplatMeshes(
         )
       }
 
+      // Derive dominant zoneId from already-computed biome weights (avoids re-running Voronoi)
+      let zoneId = 0
+      let bestW = bw[0]
+      for (let bi = 1; bi < bw.length; bi++) {
+        if (bw[bi] > bestW) {
+          bestW = bw[bi]
+          zoneId = bi
+        }
+      }
+
       // 2) Forest floor humus (Deepwood 1 + Jungle Ruins 3)
-      const fd = forestDensityFn(wx, wz)
+      const fd = forestDensityFn(wx, wz, { roadDist: rd, riverEdge: re, zoneId })
       let forest = smoothstep(0.32, 0.66, fd) * (0.65 + bw[1] * 0.35 + bw[3] * 0.45) * (1 - dirt * 0.75)
 
       // 3) Sand (Sunlit Coast 2 + Sunscarred Badlands 4 + Ocean coastline)
@@ -400,7 +428,7 @@ export function buildChunkedTerrainSplatMeshes(
   mat.customProgramCacheKey = () => 'vr_splat_terrain_7w_v3'
 
   const meshes: THREE.Mesh[] = []
-  const SEG = 48
+  const SEG = 40
 
   for (let cz = -CHUNK_GRID_HALF; cz <= CHUNK_GRID_HALF; cz++) {
     for (let cx = -CHUNK_GRID_HALF; cx <= CHUNK_GRID_HALF; cx++) {
