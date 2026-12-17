@@ -293,7 +293,11 @@ function buildTudorHouse(
   return g
 }
 
-export function buildTerrain(ctx: WorldBuilderContext): void {
+/**
+ * Builds the zero-GLB terrain base (chunked splatmap meshes, Sunhaven stone floor,
+ * ocean, and river) so the live 3D world can render on frame 1 while GLBs download.
+ */
+export function buildTerrainBase(ctx: WorldBuilderContext): void {
   buildChunkedTerrainSplatMeshes(
     ctx.scene,
     ctx.textures,
@@ -329,7 +333,12 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
   riverMesh.position.y = -0.32
   riverMesh.receiveShadow = true
   ctx.scene.add(riverMesh)
+}
 
+/**
+ * Builds GLB-dependent terrain props (bridges + riverbank dressing) after preloadAll.
+ */
+export function buildTerrainProps(ctx: WorldBuilderContext): void {
   BRIDGES.forEach((b, idx) => {
     const bm = buildBridgeMesh(b, idx, ctx)
     bm.position.y = 0.04
@@ -354,6 +363,11 @@ export function buildTerrain(ctx: WorldBuilderContext): void {
 
   // Ecological riverbank dressing: reeds, half-submerged boulders, biome accents
   dressRiverbanks(ctx)
+}
+
+export function buildTerrain(ctx: WorldBuilderContext): void {
+  buildTerrainBase(ctx)
+  buildTerrainProps(ctx)
 }
 
 export function buildSunhavenCitadel(rawCtx: WorldBuilderContext): void {

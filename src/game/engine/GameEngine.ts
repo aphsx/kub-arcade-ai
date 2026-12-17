@@ -71,7 +71,8 @@ import {
   buildIroncragMines,
   buildObsidianFrontier,
   buildSunhavenCitadel,
-  buildTerrain,
+  buildTerrainBase,
+  buildTerrainProps,
   buildWhisperingRuins,
   buildWyvernSanctum,
   type WorldBuilderContext,
@@ -537,6 +538,19 @@ export class GameEngine {
   }
 
   public async bootstrap(): Promise<void> {
+    // 1. Immediately build zero-GLB terrain + sky + river and start the 3D render loop
+    //    so the sunlit 3D world renders behind StartScreen on frame 1 (zero dark screen).
+    const builderCtx = this.createWorldBuilderContext()
+    buildTerrainBase(builderCtx)
+    this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
+    this.snapCamFollow()
+    window.addEventListener('storage', this.onStorageSync)
+    window.addEventListener('beforeunload', this.onBeforeUnload)
+    this.lastTime = performance.now()
+    this.rafId = window.requestAnimationFrame(this.animate)
+
+    // 2. Load 3D GLB assets (Phase 1: 5 hero classes first -> instant StartScreen previews;
+    //    Phase 2: world props + remaining chars + CC0 packs in parallel).
     try {
       await this.assets.preloadAll(
         (text) => {
@@ -557,20 +571,15 @@ export class GameEngine {
 
     this.previewReady = true
 
-    this.buildWorld()
+    // 3. Populate GLB-dependent world structures, foliage & player mesh
+    this.populateWorldStructures(builderCtx)
     this.buildPlayerMesh()
 
     this.assetsReady = true
     this.assetStatusText = ''
-
-    window.addEventListener('storage', this.onStorageSync)
-    window.addEventListener('beforeunload', this.onBeforeUnload)
-    this.lastTime = performance.now()
-    this.rafId = window.requestAnimationFrame(this.animate)
     this.emit()
 
-    // Populate frontier enemies & bake 3D item icons in non-blocking slices
-    // after the 3D scene and StartScreen are already live.
+    // 4. Populate frontier enemies & bake 3D item icons in non-blocking slices
     this.populateFrontierEnemiesDeferred()
     try {
       bakeTemplateIconsDeferred(
@@ -605,9 +614,9 @@ export class GameEngine {
     this.state.marketListings.forEach((l) => applyIconUrlToItem(l.item))
   }
 
-  private buildWorld(): void {
+  private createWorldBuilderContext(): WorldBuilderContext {
     const noise = createSeededNoise(SCATTER_SEED)
-    const builderCtx: WorldBuilderContext = {
+    return {
       scene: this.scene,
       textures: this.textures,
       waterMat: this.waterMat,
@@ -641,8 +650,10 @@ export class GameEngine {
       onRiftInteract: () => this.startAbyssalRift(Math.max(1, this.state.riftBestTier + 1)),
       onDummyInteract: () => this.strikeTrainingDummy(),
     }
+  }
 
-    buildTerrain(builderCtx)
+  private populateWorldStructures(builderCtx: WorldBuilderContext): void {
+    buildTerrainProps(builderCtx)
     buildSunhavenCitadel(builderCtx)
     buildEmeraldMeadow(builderCtx)
     buildWhisperingRuins(builderCtx)
