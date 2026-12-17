@@ -28,18 +28,6 @@ export interface InstancerUniforms {
   uCamPos: { value: THREE.Vector3 }
 }
 
-/**
- * Foliage prop keys whose instanced materials get the "never crush to black"
- * lift: white base color (instanceColor must not double-multiply a dark
- * GLB baseColorFactor), zero metalness, roughness 0.85 and a faint green
- * emissive floor so canopies stay readable in shade.
- */
-const FOLIAGE_KEY_RE = /tree|bush|fern|grass|flower|plant|lily|leaf|shrub|crop|ivy|vine/i
-
-function isFoliagePropKey(key: InstancedPropKey): boolean {
-  return FOLIAGE_KEY_RE.test(key)
-}
-
 const CANOPY_FADE_GLSL = /* glsl */ `
   vec3 seg = uPlayerPos - uCamPos;
   float segLen2 = max(0.001, dot(seg, seg));
@@ -80,18 +68,9 @@ export function patchMaterialForInstancing(
     sway: boolean
     canopyFade: boolean
     grassDistanceFade?: boolean
-    foliageLift?: boolean
   },
 ): THREE.Material {
   const mat = baseMat.clone()
-
-  // Preserve GLB baseColorFactor (leaf green & trunk brown live on material.color);
-  // only clamp metalness/roughness so instanced foliage stays matte and readable.
-  if (opts.foliageLift) {
-    const std = mat as THREE.MeshStandardMaterial
-    if ('metalness' in std) std.metalness = 0
-    if ('roughness' in std) std.roughness = 0.85
-  }
 
   if (!opts.sway && !opts.canopyFade && !opts.grassDistanceFade) return mat
 
@@ -237,11 +216,7 @@ export class PropInstancer {
         const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material
         subs.push({
           geo: mesh.geometry,
-          mat: patchMaterialForInstancing(mat, this.uniforms, {
-            sway,
-            canopyFade,
-            foliageLift: isFoliagePropKey(key),
-          }),
+          mat: patchMaterialForInstancing(mat, this.uniforms, { sway, canopyFade }),
           matrix: mesh.matrixWorld.clone(),
         })
       })

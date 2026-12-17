@@ -86,11 +86,9 @@ const ZONE_TREE_PALETTES: Record<number, { primary: InstancedPropKey[]; accent: 
     tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
   },
   3: {
-    // Readable deep-emerald jungle canopy: bright emerald multipliers preserve
-    // GLB leaf green & brown trunks without crushing to black.
-    primary: ['kn_tree_oak', 'kn_tree_detailed', 'tree_tall', 'tree_plateau'],
-    accent: ['kn_tree_detailed', 'tree_small', 'tree_simple'],
-    tint: [0x82d69a, 0x92e0a8, 0x72c78c, 0xa0e8b2],
+    primary: ['tree_tall', 'tree_pine_round', 'tree_plateau', 'tree_oak'],
+    accent: ['tree_small', 'tree_simple'],
+    tint: [0x9ed9c4, 0x85c7b4, 0xb2e0ca],
   },
   4: {
     primary: ['tree_plateau', 'tree_simple'],
@@ -123,7 +121,7 @@ const ZONE_GRASS_COLORS: Record<number, number[]> = {
   0: [0x5ea844, 0x6cb84e, 0x4e943a],
   1: [0x57a63e, 0x6bbd4b, 0x468e34, 0x7bc252],
   2: [0x8eb854, 0xa4c462, 0x78a648],
-  3: [0x2d4f32, 0x3d422e, 0x27452c, 0x35543a], // mossy humus + damp earth
+  3: [0x3d8a73, 0x4ca186, 0x327562],
   4: [0xb39459, 0x9e7d47],
   5: [0x6b8268, 0x7c9178, 0x5d735c],
   6: [0xadc9d6, 0xc2dce8, 0x9ab8c7],
@@ -413,7 +411,7 @@ export function growWilds(
                 : zoneId === 4
                   ? 0xc4a26c
                   : zoneId === 3
-                    ? 0x82d69a
+                    ? 0x8cc9b3
                     : 0xeaf7d8
         const bushKeys: InstancedPropKey[] =
           zoneId === 3 ? ['kn_plant_bush_large', 'kn_fern'] : ['bush', 'bush_sm']
@@ -486,7 +484,7 @@ export function growWilds(
             z,
             rotY: noise.srand() * Math.PI * 2,
             scale: noise.srange(1.0, 1.9),
-            colorHex: jitterColorHex(noise.srand() < 0.5 ? 0x2e6b52 : 0x3f7a58, noise),
+            colorHex: jitterColorHex(noise.srand() < 0.5 ? 0x8cc9b3 : 0x9ed9c4, noise),
             sway: true,
             canopyFade: false,
             castShadow: false,
@@ -545,7 +543,7 @@ export function growWilds(
               z: cz3,
               rotY: noise.srand() * Math.PI * 2,
               scale: noise.srange(0.9, 1.8),
-              colorHex: jitterColorHex(0x2e6b52, noise),
+              colorHex: jitterColorHex(0x8cc9b3, noise),
               sway: true,
               canopyFade: false,
               castShadow: false,
@@ -571,7 +569,7 @@ export function growWilds(
               z: cz3,
               rotY: noise.srand() * Math.PI * 2,
               scale: noise.srange(0.8, 1.6),
-              colorHex: roll3 < 0.68 ? 0x3f7a58 : 0x55684f,
+              colorHex: roll3 < 0.68 ? 0x9ed9c4 : 0x8fa399,
               sway: roll3 < 0.68,
               canopyFade: false,
               castShadow: false,
