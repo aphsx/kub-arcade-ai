@@ -25,7 +25,7 @@ export const TEMPLE = {
   /** Island platform height above the surrounding jungle floor. */
   islandHeight: 0.8,
   /** Carved moat bed height (well below the water plane). */
-  moatBedY: -1.1,
+  moatBedY: -1.2,
   /** Translucent emerald-teal moat water plane height. */
   waterY: -0.25,
   /** Walkable stone bridge width across the moat. */

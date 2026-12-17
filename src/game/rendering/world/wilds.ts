@@ -83,10 +83,12 @@ const ZONE_TREE_PALETTES: Record<number, { primary: InstancedPropKey[]; accent: 
     tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
   },
   3: {
-    // Dark-emerald jungle canopy: Kenney Nature trees tinted deep teal-green
+    // Readable deep-emerald jungle canopy (never near-black): Kenney Nature
+    // trees tinted toward readable deep jungle greens (#2F7A44 / #3C8C50 /
+    // #26683C / #489656) — never near-black; trunks read as warm wood brown.
     primary: ['kn_tree_oak', 'kn_tree_detailed', 'tree_tall', 'tree_plateau'],
     accent: ['kn_tree_detailed', 'tree_small', 'tree_simple'],
-    tint: [0x1f5c46, 0x276b52, 0x1a4a3a, 0x2e7a5c, 0x17402f],
+    tint: [0x2f7a44, 0x3c8c50, 0x26683c, 0x489656],
   },
   4: {
     primary: ['tree_plateau', 'tree_simple'],
@@ -409,7 +411,7 @@ export function growWilds(
                 : zoneId === 4
                   ? 0xc4a26c
                   : zoneId === 3
-                    ? 0x2e6b52
+                    ? 0x2d6e42
                     : 0xeaf7d8
         const bushKeys: InstancedPropKey[] =
           zoneId === 3 ? ['kn_plant_bush_large', 'kn_fern'] : ['bush', 'bush_sm']

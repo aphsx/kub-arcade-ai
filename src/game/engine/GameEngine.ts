@@ -9,7 +9,7 @@ import {
   applyIconUrlToItem,
   bakeAllTemplateIcons,
 } from '@/game/assets/itemIconBaker'
-import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
+import { createProceduralTextures, createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { FORGE_RECIPES } from '@/game/data/recipes'
@@ -399,6 +399,7 @@ export class GameEngine {
     const ambGeo = new THREE.BufferGeometry()
     ambGeo.setAttribute('position', new THREE.BufferAttribute(this.ambientPositions, 3))
     const ambMat = new THREE.PointsMaterial({
+      map: createSoftGlowTexture(64),
       color: 0xfef08a,
       size: 0.24,
       transparent: true,
@@ -4877,20 +4878,26 @@ export class GameEngine {
             0.22 * Math.sin(tSec * 11 + (p.phase || 0)) +
             0.12 * Math.sin(tSec * 23.7 + (p.phase || 0) * 1.7))
       } else if (p.kind === 'spores') {
-        // Drifting cyan Spirit Spore motes around the Whispering Ruins temple:
-        // slow upward bob with wrap inside the authored minY/maxY band.
+        // Soft glowing cyan-emerald spore motes: each particle rises gently
+        // through its own 0..cycle band above its terrain height, plus a slow
+        // horizontal drift — fireflies, not snow confetti on the floor.
         const attr = (p.mesh as THREE.Points).geometry.attributes
           .position as THREE.BufferAttribute
         const arr = attr.array as Float32Array
-        const band = p.mesh.userData as { minY?: number; maxY?: number }
-        const minY = band.minY ?? 0
-        const maxY = band.maxY ?? 8
-        const speed = 0.22 + (p.phase || 0) * 0.05
-        for (let i = 0; i < arr.length; i += 3) {
-          arr[i + 1] += speed * dt
-          arr[i] += Math.sin(tSec * 0.6 + i * 0.9) * 0.1 * dt
-          arr[i + 2] += Math.cos(tSec * 0.5 + i * 0.6) * 0.08 * dt
-          if (arr[i + 1] > maxY) arr[i + 1] = minY
+        const ud = p.mesh.userData as { baseY?: Float32Array; cycle?: number }
+        const baseY = ud.baseY
+        const cycle = ud.cycle ?? 2.6
+        const n = arr.length / 3
+        for (let i = 0; i < n; i++) {
+          const speed = 0.16 + ((i * 37) % 11) * 0.012
+          const phase = (i * 0.6180339887) % 1
+          const ii = i * 3
+          const ground = baseY ? baseY[i] : arr[ii + 1] - 1.4
+          // Hover band 1.2u..~3.7u above each mote's own terrain height
+          const rise = ((tSec * speed + phase * cycle) % cycle) / cycle
+          arr[ii + 1] = ground + 1.2 + rise * 2.5 + Math.sin(tSec * 0.9 + i * 1.7) * 0.22
+          arr[ii] += Math.sin(tSec * 0.5 + i * 0.8) * 0.12 * dt
+          arr[ii + 2] += Math.cos(tSec * 0.45 + i * 0.6) * 0.1 * dt
         }
         attr.needsUpdate = true
       } else if (p.kind === 'embers') {

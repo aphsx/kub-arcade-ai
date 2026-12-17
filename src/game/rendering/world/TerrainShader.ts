@@ -22,7 +22,7 @@ import { riverEdgeDistance } from './river'
  * Generates dual 512x512 RGBA Splatmap DataTextures covering all 6+ terrain weights:
  * - SplatA: R = Dirt/Roads/Riverbanks, G = Forest Humus, B = Coastal/Badlands Sand, A = Alpine Stone/Cliffs
  * - SplatB: R = Frostpeak Snow/Ice, G = Volcanic Ash (Zone 7), B = Obsidian Corruption (Zone 8), A = Wet Bank
- * - SplatC (Zone 3 Whispering Jungle): R = mossy humus, G = sunken flagstones, B = bridge trails, A = reserved
+ * - SplatC (Zone 3 Whispering Jungle): R = mossy humus, G = sunken flagstones, B = bridge trails, A = wet moat shoreline rims
  * Builds 7x7 chunked terrain meshes (80x80 units, 48x48 segs each) attached to ChunkManager.
  */
 export function buildChunkedTerrainSplatMeshes(
@@ -148,6 +148,7 @@ export function buildChunkedTerrainSplatMeshes(
       let jungle = 0
       let flagstone = 0
       let trail = 0
+      let wetRim = 0
       if (jungleW > 0.05 && templeD > 5.5) {
         // R: dark mossy humus floor (damp earth variation baked via dirt tex)
         jungle = jungleW * smoothstep(0.25, 0.6, fd + noise.vnoise(wx * 0.11, wz * 0.11) * 0.2) * (1 - dirt * 0.7)
@@ -175,11 +176,16 @@ export function buildChunkedTerrainSplatMeshes(
             smoothstep(5, 8, templeD) *
             (1 - smoothstep(21, 25, templeD))
         }
+        // A: wet-earth / pebble shoreline rims where the smooth U-trough
+        // crosses the water plane (inner bank ~r8.0, outer bank ~r14.2) —
+        // matches the Great River's organic mud edge instead of a hard seam.
+        const rimD = Math.min(Math.abs(templeD - 8.0), Math.abs(templeD - 14.2))
+        wetRim = jungleW * (1 - smoothstep(0.7, 2.0, rimD + (noise.vnoise(wx * 0.6, wz * 0.6) - 0.5) * 0.9)) * 0.85
       }
       dataC[idx] = Math.min(255, Math.round(jungle * 255))
       dataC[idx + 1] = Math.min(255, Math.round(flagstone * 255))
       dataC[idx + 2] = Math.min(255, Math.round(trail * 255))
-      dataC[idx + 3] = 0
+      dataC[idx + 3] = Math.min(255, Math.round(wetRim * 255))
     }
   }
 
@@ -312,6 +318,11 @@ export function buildChunkedTerrainSplatMeshes(
         if (spC.b > 0.01) {
           vec3 cTrail = cDirt * vec3(0.72, 0.78, 0.68);
           blended = mix(blended, cTrail, spC.b * 0.85);
+        }
+        // Wet pebble shoreline rims along the carved moat banks
+        if (spC.a > 0.01) {
+          vec3 cWetRim = vec3(0.19, 0.155, 0.11) * (0.8 + 0.42 * cDirt.r);
+          blended = mix(blended, cWetRim, spC.a * 0.85);
         }
 
         // --- Wet riverbank damp earth (organic mud edge, no beige ribbon) ---

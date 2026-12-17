@@ -228,17 +228,15 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   // 4. Zone 3: Whispering Jungle Ruins — sunken temple island + carved moat.
-  //    Raised sanctum island (r<=7.5, +0.8) -> sloped banks -> moat bed (-1.1)
-  //    ring (7.5<r<=13.5) -> gently undulating mossy outer ruin ring (to r=24).
+  //    Smooth U-shaped trough (no step cuts / sawtooth teeth): raised sanctum
+  //    island (r<=7.5, +0.8) -> wide smoothstep banks -> moat bed (-1.2 at
+  //    r~10.5) -> gentle mossy outer ruin ring (to r=24).
   const ruinDist = Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z)
   if (ruinDist < TEMPLE.sculptRadius) {
-    const wIsland = 1 - smoothstep(TEMPLE.islandRadius - 0.5, TEMPLE.islandRadius + 1.1, ruinDist)
-    const wOuter = smoothstep(
-      TEMPLE.moatOuterRadius - 1.1,
-      TEMPLE.moatOuterRadius + 0.9,
-      ruinDist,
-    )
-    const wMoat = Math.max(0, 1 - wIsland - wOuter)
+    const wIsland = 1 - smoothstep(6.9, 7.9, ruinDist)
+    const wMoat =
+      smoothstep(7.2, 9.8, ruinDist) * (1 - smoothstep(11.6, 14.4, ruinDist))
+    const wOuter = smoothstep(13.8, 16.2, ruinDist)
     const moatRipple = (fbm2D(x * 0.22 + 11.3, z * 0.22 + 5.9, 2) - 0.5) * 0.35
     const outerUndulate = 0.16 + (fbm2D(x * 0.07 + 2.2, z * 0.07 + 9.4, 3) - 0.5) * 0.5
     const target =
@@ -310,19 +308,14 @@ function templeBridgeDeckFrame(
 }
 
 /**
- * Walkable Y of the 3 stone bridges crossing the Whispering Jungle moat.
- * Flat deck with a gentle crown; outer end ramps down onto the ruin ring.
+ * Walkable Y of the 3 flat stone bridges crossing the Whispering Jungle moat.
+ * Deck top sits 0.15u above the water plane; Math.max(deck, terrain) yields
+ * smooth bank ramps where the carved island/outer-bank slopes cross deck height.
  */
 export function getTempleBridgeDeckHeight(x: number, z: number): number | null {
   const f = templeBridgeDeckFrame(x, z)
   if (!f) return null
-  const t = (f.radial - TEMPLE.bridgeInnerR) / (TEMPLE.bridgeOuterR - TEMPLE.bridgeInnerR)
-  const deck = 0.62 + 0.16 * Math.sin(Math.PI * Math.min(1, Math.max(0, t)))
-  if (f.radial > 13.8) {
-    const u = smoothstep(13.8, 15.8, f.radial)
-    return deck * (1 - u) + getTerrainHeight(x, z) * u
-  }
-  return deck
+  return Math.max(TEMPLE.waterY + 0.15, getTerrainHeight(x, z))
 }
 
 /**

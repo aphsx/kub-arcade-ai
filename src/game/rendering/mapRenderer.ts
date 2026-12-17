@@ -254,8 +254,8 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
     for (const b of TEMPLE_BRIDGES) {
       ctx.save()
       ctx.rotate(b.angle)
-      const r0 = TEMPLE.bridgeInnerR * scale
-      const r1 = (TEMPLE.bridgeOuterR + 1.6) * scale
+      const r0 = (TEMPLE.bridgeInnerR - 0.1) * scale
+      const r1 = 15.5 * scale
       const hw = TEMPLE.bridgeHalfWidth * scale
       ctx.fillStyle = '#161820'
       ctx.fillRect(r0 - 2, -hw - 1.5, r1 - r0 + 4, hw * 2 + 3)

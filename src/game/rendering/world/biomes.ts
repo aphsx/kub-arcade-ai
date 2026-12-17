@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
-import type { ProceduralTextures } from '@/game/assets/textures'
+import { createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
 import { BRIDGES } from '@/game/data/zones'
 import type {
   AnimatedProp,
@@ -20,6 +20,7 @@ import {
   TEMPLE,
   TEMPLE_BRIDGES,
   TEMPLE_LANDMARKS,
+  templeBridgeFrame,
   WHISPERING_TEMPLE,
 } from '@/game/world/ruins/whisperingRuinsBlueprint'
 import type { ChunkManager } from '@/game/world/ChunkManager'
@@ -533,6 +534,80 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('wood', nx, nz))
 }
 
+/**
+ * Radial-ring variant of the Great River water shader for the sunken temple
+ * moat: translucent turquoise-teal, animated ripple + sheen, a radial depth
+ * gradient (deep at r~10.5 fading to shallow at both carved banks), broken
+ * shoreline foam and a soft edge fade so no hard polygon rim ever shows.
+ */
+function createMoatWaterMaterial(
+  uTime: { value: number },
+  center: THREE.Vector2,
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime, uCenter: { value: center } },
+    vertexShader: /* glsl */ `
+      uniform vec2 uCenter;
+      varying float vR;
+      varying vec3 vWorld;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        vR = distance(wp.xz, uCenter);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying float vR;
+      varying vec3 vWorld;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      void main() {
+        // Radial depth: deepest mid-moat (~r10.5), shallow toward both banks
+        float depth = smoothstep(8.0, 9.9, vR) * (1.0 - smoothstep(11.7, 13.9, vR));
+        vec3 shallowC = vec3(0.20, 0.56, 0.51);
+        vec3 deepC = vec3(0.045, 0.19, 0.225);
+        vec3 col = mix(shallowC, deepC, smoothstep(0.05, 0.85, depth));
+
+        // Animated ripple + sheen (two scrolling noise layers)
+        vec2 uv = vWorld.xz * 0.55;
+        float n1 = vnoise(uv + vec2(uTime * 0.045, -uTime * 0.028));
+        float n2 = vnoise(uv * 2.4 - vec2(uTime * 0.06, uTime * 0.04));
+        col += vec3(0.30, 0.55, 0.50) * (n1 * 0.5 + n2 * 0.5) * 0.10 * (0.4 + 0.6 * depth);
+        float sheen = smoothstep(0.58, 0.92, n2) * depth;
+        col += vec3(0.45, 0.75, 0.70) * sheen * 0.14;
+
+        // Broken shoreline foam hugging both carved banks (~r8.1 / ~r14.1)
+        float shore = max(
+          1.0 - smoothstep(0.0, 1.5, abs(vR - 8.1)),
+          1.0 - smoothstep(0.0, 1.5, abs(vR - 14.1))
+        );
+        float foamN = vnoise(vec2(vR * 3.5 - uTime * 0.45, uTime * 0.15));
+        float foam = shore * smoothstep(0.42, 0.8, foamN * 0.6 + 0.4 * sin(vR * 5.0 - uTime * 1.4));
+        col = mix(col, vec3(0.82, 0.94, 0.90), clamp(foam, 0.0, 1.0) * 0.4);
+
+        // Edge fade so the ring never shows a hard polygon rim
+        float edge = smoothstep(7.15, 7.9, vR) * (1.0 - smoothstep(13.6, 14.65, vR));
+        float alpha = clamp(edge * (0.62 + 0.30 * depth) + foam * 0.15, 0.0, 0.92);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+}
+
 export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   const { x: cx, z: cz } = WHISPERING_TEMPLE
   const moss = TEMPLE.mossTint
@@ -564,17 +639,22 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   }
 
   // ------------------------------------------------------------------
-  // 1) Sunken Moat — translucent emerald-teal water ring + shoreline dressing
+  // 1) Sunken Moat — translucent river-style water ring + shoreline dressing
   // ------------------------------------------------------------------
+  // Custom radial GLSL water matching the Great River look (translucent
+  // turquoise-teal, animated ripple/sheen, deep mid-ring -> shallow banks).
+  const moatMat = createMoatWaterMaterial(
+    ctx.instancer.uniforms.uTime,
+    new THREE.Vector2(cx, cz),
+  )
   const moat = new THREE.Mesh(
-    new THREE.RingGeometry(7.1, 14.7, 72),
-    ctx.waterMat,
+    new THREE.RingGeometry(7.1, 14.7, 96),
+    moatMat,
   )
   moat.rotation.x = -Math.PI / 2
   moat.position.set(cx, TEMPLE.waterY, cz)
   moat.receiveShadow = true
   ctx.scene.add(moat)
-  ctx.animatedProps.push({ mesh: moat, kind: 'water' })
 
   // Soft shoreline foam rings (additive, zero-cost shimmer)
   const foamMat = new THREE.MeshBasicMaterial({
@@ -599,7 +679,11 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   for (let i = 0; i < 18; i++) {
     const a = noise.srand() * Math.PI * 2
     const r = noise.srange(12.4, 14.2)
-    lilySpots.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r, noise.srange(0.8, 1.5)])
+    const lx = cx + Math.cos(a) * r
+    const lz = cz + Math.sin(a) * r
+    const lf = templeBridgeFrame(lx, lz)
+    if (lf && Math.abs(lf.lateral) < TEMPLE.bridgeHalfWidth + 1.6) continue
+    lilySpots.push([lx, lz, noise.srange(0.8, 1.5)])
   }
   for (const [lx, lz, ls] of lilySpots) {
     instancerSafeAdd(ctx, 'kn_lily_large', lx, TEMPLE.waterY + 0.02, lz, {
@@ -608,89 +692,109 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
       colorHex: [0x2f7d4f, 0x3f9e5f, 0x256b44][Math.floor(noise.srand() * 3)],
     })
   }
-  for (let i = 0; i < 22; i++) {
+  // Reeds + mossy boulders lining BOTH moat banks to hide the jagged
+  // terrain/water seam — bridge landings stay completely clear.
+  const onBridgeMouth = (rx: number, rz: number) => {
+    const f = templeBridgeFrame(rx, rz)
+    return f !== null && Math.abs(f.lateral) < TEMPLE.bridgeHalfWidth + 2.0
+  }
+  for (let i = 0; i < 30; i++) {
     const a = noise.srand() * Math.PI * 2
-    const bank = i % 2 === 0 ? noise.srange(8.0, 8.9) : noise.srange(13.6, 14.6)
+    const bank = i % 2 === 0 ? noise.srange(7.7, 8.6) : noise.srange(13.3, 14.1)
     const rx = cx + Math.cos(a) * bank
     const rz = cz + Math.sin(a) * bank
-    instancerSafeAdd(ctx, 'bush_sm', rx, getTerrainHeight(rx, rz) - 0.12, rz, {
-      scale: noise.srange(0.9, 1.5),
-      rotY: noise.srand() * Math.PI * 2,
-      colorHex: 0x27503c,
-      sway: true,
-    })
+    if (onBridgeMouth(rx, rz)) continue
+    const ry = getTerrainHeight(rx, rz)
+    if (i % 3 === 0) {
+      // Mossy boulder skirt breaking the waterline
+      if (ry < -0.9) continue
+      instancerSafeAdd(ctx, 'kc_rocks_small', rx, ry - 0.18, rz, {
+        scale: noise.srange(0.7, 1.5),
+        rotY: noise.srand() * Math.PI * 2,
+        colorHex: 0x4c5f4a,
+        castShadow: true,
+      })
+    } else {
+      // Reed / fern clump
+      instancerSafeAdd(ctx, 'bush_sm', rx, ry - 0.1, rz, {
+        scale: noise.srange(0.9, 1.6),
+        rotY: noise.srand() * Math.PI * 2,
+        colorHex: 0x27503c,
+        sway: true,
+      })
+    }
   }
 
   // ------------------------------------------------------------------
   // 2) Three walkable stone bridges across the moat (SSOT: TEMPLE_BRIDGES)
   // ------------------------------------------------------------------
+  // Weathered light-grey mossy stone — readable against the moat water
+  // (was near-black charcoal which read as asphalt).
   const bridgeStoneMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
-    color: 0x6d7f6a,
-    roughness: 0.92,
+    color: 0x748274,
+    roughness: 0.9,
+    metalness: 0,
   })
   const bridgeDarkMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
-    color: 0x4c5a4b,
-    roughness: 0.95,
+    color: 0x8a9688,
+    roughness: 0.9,
+    metalness: 0,
   })
+  // Flat walkable stone deck: top surface at waterY + 0.15 (matches
+  // getTempleBridgeDeckHeight — Math.max(deck, terrain) gives bank ramps).
+  const deckTop = TEMPLE.waterY + 0.15
   for (const spec of TEMPLE_BRIDGES) {
     const ux = Math.cos(spec.angle)
     const uz = Math.sin(spec.angle)
-    // Deck center sits mid-span; length covers inner landing -> outer bank + ramps
-    const midR = (TEMPLE.bridgeInnerR + TEMPLE.bridgeOuterR) * 0.5 + 0.6
+    // Span r ~6.6 (island edge) -> ~15.3 (outer bank), overlapping both banks
+    const midR = 10.95
     const bx = cx + ux * midR
     const bz = cz + uz * midR
-    const deckLen = TEMPLE.bridgeOuterR - TEMPLE.bridgeInnerR + 3.4
-    const deckY = 0.55
+    const deckLen = 8.7
 
-    const glb = placeTown('kc_bridge_straight', bx, deckY - 0.15, bz, {
-      scale: 2.4,
-      rotY: Math.PI / 2 - spec.angle,
-      tint: null,
-    })
-    if (!glb) {
-      // Procedural stone deck + rails + support posts (always matches walkable Y)
-      const bridge = new THREE.Group()
-      const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(TEMPLE.bridgeWidth, 0.5, deckLen),
-        bridgeStoneMat,
+    const bridge = new THREE.Group()
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(TEMPLE.bridgeWidth, 0.5, deckLen),
+      bridgeStoneMat,
+    )
+    deck.position.y = deckTop - 0.25
+    deck.castShadow = true
+    deck.receiveShadow = true
+    bridge.add(deck)
+    // Low weathered side curbs (h = 0.35)
+    for (const side of [-1, 1]) {
+      const curb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.35, 0.35, deckLen),
+        bridgeDarkMat,
       )
-      deck.position.y = deckY
-      deck.castShadow = true
-      deck.receiveShadow = true
-      bridge.add(deck)
-      for (const side of [-1, 1]) {
-        const rail = new THREE.Mesh(
-          new THREE.BoxGeometry(0.22, 0.55, deckLen),
-          bridgeDarkMat,
-        )
-        rail.position.set(side * (TEMPLE.bridgeHalfWidth - 0.05), deckY + 0.5, 0)
-        rail.castShadow = true
-        bridge.add(rail)
-      }
-      for (const pr of [-deckLen * 0.32, 0, deckLen * 0.32]) {
-        const post = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.22, 0.3, 1.6, 6),
-          bridgeDarkMat,
-        )
-        post.position.set(0, deckY - 0.9, pr)
-        bridge.add(post)
-      }
-      // Stone abutments tying the deck into both banks
-      for (const end of [-1, 1]) {
-        const abut = new THREE.Mesh(
-          new THREE.BoxGeometry(TEMPLE.bridgeWidth + 1.2, 0.7, 1.4),
-          bridgeDarkMat,
-        )
-        abut.position.set(0, deckY - 0.15, end * (deckLen / 2 + 0.4))
-        abut.receiveShadow = true
-        bridge.add(abut)
-      }
-      bridge.position.set(bx, 0, bz)
-      bridge.rotation.y = Math.PI / 2 - spec.angle
-      ctx.scene.add(bridge)
+      curb.position.set(side * (TEMPLE.bridgeHalfWidth - 0.175), deckTop + 0.175, 0)
+      curb.castShadow = true
+      bridge.add(curb)
     }
+    // Stone support posts down into the moat bed
+    for (const pr of [-deckLen * 0.3, 0, deckLen * 0.3]) {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.3, 1.5, 6),
+        bridgeDarkMat,
+      )
+      post.position.set(0, deckTop - 1.0, pr)
+      bridge.add(post)
+    }
+    // Stone abutments tying the deck into both banks
+    for (const end of [-1, 1]) {
+      const abut = new THREE.Mesh(
+        new THREE.BoxGeometry(TEMPLE.bridgeWidth + 1.2, 0.7, 1.4),
+        bridgeDarkMat,
+      )
+      abut.position.set(0, deckTop - 0.1, end * (deckLen / 2 + 0.3))
+      abut.receiveShadow = true
+      bridge.add(abut)
+    }
+    bridge.position.set(bx, 0, bz)
+    bridge.rotation.y = Math.PI / 2 - spec.angle
+    ctx.scene.add(bridge)
     // Mossy boulders flanking each bridge mouth
     for (const side of [-1, 1]) {
       const px = -uz * side
@@ -715,8 +819,9 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   // ------------------------------------------------------------------
   const daisStoneMat = new THREE.MeshStandardMaterial({
     map: ctx.textures.stone,
-    color: moss,
-    roughness: 0.95,
+    color: 0x748274,
+    roughness: 0.9,
+    metalness: 0,
   })
   const dais = new THREE.Group()
   const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(5.9, 6.6, 0.44, 8), daisStoneMat)
@@ -732,50 +837,33 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   dais.position.set(cx, 0, cz)
   ctx.scene.add(dais)
 
-  // KayKit floor tiles paving both tier tops (broken/partial ring = ruins)
-  const tileTop1 = islandY + 0.44
+  // Clean open tier tops — NO tile clutter (the old wall_block fallback ring
+  // read as a pile of grey cubes). Waystone sits centered & unobstructed.
   const tileTop2 = islandY + 0.84
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + 0.22
-    if (i % 4 === 3) continue // missing tiles = collapsed floor
-    const tx = cx + Math.cos(a) * 5.1
-    const tz = cz + Math.sin(a) * 5.1
-    placeTown('kk_floor_tile_large', tx, tileTop1, tz, {
-      scale: 1.35,
-      rotY: -a - Math.PI / 4,
-      tint: 0x8a9a86,
-    })
-  }
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2 + 0.5
-    if (i % 5 === 2) continue
-    const tx = cx + Math.cos(a) * 3.3
-    const tz = cz + Math.sin(a) * 3.3
-    placeTown('kk_floor_tile_large', tx, tileTop2, tz, {
-      scale: 1.15,
-      rotY: -a - Math.PI / 4,
-      tint: 0x8a9a86,
-    })
-  }
 
-  // Waystone Obelisk — glowing cyan rune core bound to the ws_ruins trigger
-  const obelisk = placeTown('kk_pillar_decorated', cx, tileTop2, cz, {
-    scale: 2.1,
-    tint: null,
+  // Weathered light-grey ruin stone shared by obelisk / pillars / arch —
+  // procedural so the Waystone is ALWAYS visible regardless of GLB packs.
+  const ruinStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x8c968b,
+    roughness: 0.9,
+    metalness: 0,
   })
-  if (obelisk) {
-    // Re-seat the model so its base sits on the upper dais
-    const bb = new THREE.Box3().setFromObject(obelisk)
-    obelisk.position.y = tileTop2 - bb.min.y
-  } else {
-    const fallbackObelisk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 0.95, 4.4, 6),
-      daisStoneMat,
-    )
-    fallbackObelisk.position.set(cx, tileTop2 + 2.2, cz)
-    fallbackObelisk.castShadow = true
-    ctx.scene.add(fallbackObelisk)
-  }
+
+  // Waystone Obelisk — 1.1u x 1.1u base, ~4.4u tall, centered on the upper
+  // dais with a glowing cyan rune core on top (bound to ws_ruins trigger).
+  const obelisk = new THREE.Group()
+  const obBase = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 1.1), ruinStoneMat)
+  obBase.position.y = 0.225
+  obBase.castShadow = true
+  const obShaft = new THREE.Mesh(new THREE.BoxGeometry(0.78, 3.6, 0.78), ruinStoneMat)
+  obShaft.position.y = 0.45 + 1.8
+  obShaft.castShadow = true
+  const obCap = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.32, 0.98), ruinStoneMat)
+  obCap.position.y = 0.45 + 3.6 + 0.16
+  obCap.castShadow = true
+  obelisk.add(obBase, obShaft, obCap)
+  obelisk.position.set(cx, tileTop2, cz)
+  ctx.scene.add(obelisk)
   const runeCore = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.72, 0),
     new THREE.MeshStandardMaterial({
@@ -786,9 +874,9 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
     }),
   )
   runeCore.scale.set(0.8, 1.4, 0.8)
-  runeCore.position.set(cx, tileTop2 + 4.6, cz)
+  runeCore.position.set(cx, tileTop2 + 4.35, cz)
   ctx.scene.add(runeCore)
-  ctx.animatedProps.push({ mesh: runeCore, kind: 'float', baseY: tileTop2 + 4.6, phase: 0.4 })
+  ctx.animatedProps.push({ mesh: runeCore, kind: 'float', baseY: tileTop2 + 4.35, phase: 0.4 })
   const runeRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.15, 0.05, 8, 28),
     new THREE.MeshBasicMaterial({ color: cyan, transparent: true, opacity: 0.7 }),
@@ -800,62 +888,67 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
 
   // Waystone PointLight #1 of 2 (mystical cyan glow; campfire is #2)
   const wsLight = new THREE.PointLight(cyan, 55, 17, 1.6)
-  wsLight.position.set(cx, tileTop2 + 4.2, cz)
+  wsLight.position.set(cx, tileTop2 + 4.5, cz)
   wsLight.userData.baseI = 55
   ctx.scene.add(wsLight)
   ctx.animatedProps.push({ mesh: wsLight, kind: 'light', phase: 0.8 })
 
-  // Northern half framing: 3 arched/broken walls + 4 leaning pillars + torches
-  const wallAngles = [-Math.PI / 2 - 0.88, -Math.PI / 2, -Math.PI / 2 + 0.88]
-  wallAngles.forEach((a, i) => {
-    const wx = cx + Math.cos(a) * 5.5
-    const wz = cz + Math.sin(a) * 5.5
-    const wy = getTerrainHeight(wx, wz)
-    const wall = placeTown(i === 1 ? 'kk_wall_broken' : 'kk_wall_arched', wx, wy - 0.1, wz, {
-      scale: 1.5,
-      rotY: -a - Math.PI / 2,
-      rotZ: i === 2 ? 0.05 : 0,
-    })
-    if (wall) ctx.addObstacle(wx, wz, 1.15)
-  })
-  const pillarOffsets = [-1.18, -0.42, 0.42, 1.18]
-  pillarOffsets.forEach((off, i) => {
-    const a = -Math.PI / 2 + off
-    const px = cx + Math.cos(a) * 4.4
-    const pz = cz + Math.sin(a) * 4.4
-    const broken = i === 1 || i === 3
-    const py = getTerrainHeight(px, pz)
-    const pil = placeTown('kk_pillar_decorated', px, broken ? py - 0.5 : py - 0.05, pz, {
-      scale: 1.45,
-      rotZ: broken ? (i === 1 ? 1.32 : -1.28) : i % 2 === 0 ? 0.07 : -0.09,
-      tint: null,
-    })
-    if (pil) ctx.addObstacle(px, pz, 0.85)
-  })
-  // Cyan-flamed torches (emissive cones — no extra PointLights)
-  const torchAngles = [-Math.PI / 2 - 1.5, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45, -Math.PI / 2 + 1.5]
-  torchAngles.forEach((a, i) => {
-    const tx = cx + Math.cos(a) * 4.9
-    const tz = cz + Math.sin(a) * 4.9
-    const ty = getTerrainHeight(tx, tz)
-    const torch = placeTown('kk_torch_lit', tx, ty, tz, {
-      scale: 1.35,
-      tint: null,
-    })
-    if (!torch) return
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.16, 0.75, 6),
-      new THREE.MeshBasicMaterial({
-        color: cyan,
-        transparent: true,
-        opacity: 0.85,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
+  // North backdrop ONLY: 1 mossy stone archway behind the Waystone + 4
+  // substantial weathered pillars on the island rim (r = 5.4). South/front
+  // stays open for the camera. Procedural so proportions are guaranteed.
+  // NOTE: pillars/arch stand on the lower dais tier top (rimY), not tileTop2.
+  const rimY = islandY + 0.44
+  const archA = -Math.PI / 2
+  const archCx = cx + Math.cos(archA) * 5.7
+  const archCz = cz + Math.sin(archA) * 5.7
+  const archPx = -Math.sin(archA)
+  const archPz = Math.cos(archA)
+  for (const side of [-1, 1]) {
+    const postX = archCx + archPx * side * 1.75
+    const postZ = archCz + archPz * side * 1.75
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.48, 3.0, 7),
+      ruinStoneMat,
     )
-    flame.position.set(tx, ty + 1.75, tz)
-    ctx.scene.add(flame)
-    ctx.animatedProps.push({ mesh: flame, kind: 'flame', phase: i * 1.3 })
+    post.position.set(postX, rimY + 1.5, postZ)
+    post.castShadow = true
+    ctx.scene.add(post)
+    ctx.addObstacle(postX, postZ, 0.6)
+  }
+  const archLintel = new THREE.Mesh(
+    new THREE.BoxGeometry(4.5, 0.6, 0.85),
+    ruinStoneMat,
+  )
+  archLintel.position.set(archCx, rimY + 3.15, archCz)
+  archLintel.rotation.y = -archA - Math.PI / 2
+  archLintel.castShadow = true
+  ctx.scene.add(archLintel)
+
+  const pillarAngles = [-Math.PI / 2 - 1.02, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5, -Math.PI / 2 + 1.02]
+  pillarAngles.forEach((a, i) => {
+    const px = cx + Math.cos(a) * 5.4
+    const pz = cz + Math.sin(a) * 5.4
+    const broken = i === 0 || i === 3
+    const h = broken ? noise.srange(1.9, 2.4) : noise.srange(3.0, 4.0)
+    const pil = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.55, h, 8),
+      ruinStoneMat,
+    )
+    pil.position.set(px, rimY + h / 2, pz)
+    pil.rotation.z = broken ? (i === 0 ? 0.16 : -0.13) : i % 2 === 0 ? 0.04 : -0.06
+    pil.castShadow = true
+    ctx.scene.add(pil)
+    if (!broken) {
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.28, 1.15),
+        ruinStoneMat,
+      )
+      cap.position.set(px, rimY + h + 0.14, pz)
+      cap.rotation.y = a
+      cap.castShadow = true
+      ctx.scene.add(cap)
+    }
+    ctx.addObstacle(px, pz, 0.6)
   })
 
   // Rubble, mossy rocks and glowing mushroom clusters hugging the dais
@@ -934,35 +1027,43 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   }
 
   // ------------------------------------------------------------------
-  // 6) Drifting cyan Spirit Spore particles around the temple
+  // 6) Drifting cyan-emerald Spirit Spore / firefly particles (<=45 soft
+  //    radial-glow sprites hovering 1.2u-3.8u above the ground — no more
+  //    white square confetti points)
   // ------------------------------------------------------------------
-  const sporeCount = 130
+  const sporeCount = 40
   const sporePos = new Float32Array(sporeCount * 3)
+  const sporeBaseY = new Float32Array(sporeCount)
   for (let i = 0; i < sporeCount; i++) {
     const a = noise.srand() * Math.PI * 2
     const r = Math.sqrt(noise.srand()) * 26
     const sx = cx + Math.cos(a) * r
     const sz = cz + Math.sin(a) * r
+    const gy = getTerrainHeight(sx, sz)
     sporePos[i * 3] = sx
-    sporePos[i * 3 + 1] = getTerrainHeight(sx, sz) + noise.srange(0.4, 6.5)
+    sporePos[i * 3 + 1] = gy + noise.srange(1.2, 3.8)
     sporePos[i * 3 + 2] = sz
+    sporeBaseY[i] = gy
   }
   const sporeGeo = new THREE.BufferGeometry()
   sporeGeo.setAttribute('position', new THREE.BufferAttribute(sporePos, 3))
   const spores = new THREE.Points(
     sporeGeo,
     new THREE.PointsMaterial({
-      color: cyan,
-      size: 0.32,
+      map: createSoftGlowTexture(64),
+      color: 0x42f5d8,
+      size: 0.55,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.65,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       sizeAttenuation: true,
     }),
   )
   spores.frustumCulled = false
-  spores.userData = { minY: islandY + 0.3, maxY: islandY + 7.5 }
+  // baseY per particle drives a gentle rise-and-fade cycle above each mote's
+  // own terrain height (no global floor band -> nothing sits on ground).
+  spores.userData = { baseY: sporeBaseY, cycle: 3.0 }
   ctx.scene.add(spores)
   ctx.animatedProps.push({ mesh: spores, kind: 'spores' })
 
