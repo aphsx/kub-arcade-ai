@@ -4477,7 +4477,7 @@ export class GameEngine {
       return
     }
     this.state.mats.seal -= 1
-    this.spawnEnemy('wyvern', -6, -112, -6, -108)
+    this.spawnEnemy('wyvern', -8, -130, -8, -126)
     this.audio.play('boss')
     this.pushFeed(
       '🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!',
@@ -4490,9 +4490,9 @@ export class GameEngine {
     if (this.state.activeEvent) return
     // Open clearings on the 320x320 map (zero tree/river overlap)
     const spots = [
-      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 66, z: 92 },
-      { zoneId: 2, name: 'โบราณสถานตะวันตก', x: -98, z: 56 },
-      { zoneId: 3, name: 'เหมือง Ironcrag', x: 76, z: -68 },
+      { zoneId: 1, name: 'ป่ามรกตตะวันออก', x: 74, z: 74 },
+      { zoneId: 3, name: 'โบราณสถานตะวันตก', x: -102, z: 58 },
+      { zoneId: 5, name: 'เหมือง Ironcrag', x: 102, z: -76 },
     ]
     const spot = spots[Math.floor(Math.random() * spots.length)]
     const sy = getTerrainHeight(spot.x, spot.z)

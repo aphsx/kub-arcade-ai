@@ -243,6 +243,12 @@ export function growWilds(
   const rockKeys: PropAssetKey[] = ['rock_a', 'rock_b', 'rock_c']
   const flowerKeys: PropAssetKey[] = ['flower_purple', 'flower_yellow']
 
+  const getSlope = (tx: number, tz: number, h0: number): number => {
+    const hx = getTerrainHeight(tx + 1.5, tz)
+    const hz = getTerrainHeight(tx, tz + 1.5)
+    return Math.hypot(hx - h0, hz - h0) / 1.5
+  }
+
   const placeInstancedTree = (
     tx: number,
     tz: number,
@@ -251,7 +257,9 @@ export function growWilds(
     isSapling = false,
   ) => {
     const ty = getTerrainHeight(tx, tz)
-    if (ty < 0.05 || ty > 15.5) return
+    if (ty < 0.08 || ty > 14.5) return
+    // Prevent trees from clipping/sinking sideways into steep cliffs or slopes
+    if (getSlope(tx, tz, ty) > 0.42) return
     const pal = ZONE_TREE_PALETTES[zoneId] || ZONE_TREE_PALETTES[1]
     const useAccent =
       isSapling ||
@@ -264,7 +272,7 @@ export function growWilds(
     instancer.add({
       key,
       x: tx,
-      y: ty - 0.35,
+      y: ty - (isSapling ? 0.04 : 0.08),
       z: tz,
       rotY: noise.srand() * Math.PI * 2,
       rotX: noise.srange(-0.07, 0.07),
@@ -353,11 +361,11 @@ export function growWilds(
           const bx = x + Math.cos(ang) * dist
           const bz = z + Math.sin(ang) * dist
           const by = getTerrainHeight(bx, bz)
-          if (by < 0.05) continue
+          if (by < 0.08 || getSlope(bx, bz, by) > 0.48) continue
           instancer.add({
             key: noise.srand() < 0.5 ? 'bush' : 'bush_sm',
             x: bx,
-            y: by - 0.14,
+            y: by - 0.06,
             z: bz,
             rotY: noise.srand() * Math.PI * 2,
             scale: noise.srange(1.1, 2.0),

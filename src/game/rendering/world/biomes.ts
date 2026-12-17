@@ -801,18 +801,6 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
   const fx = 124
   const fz = 98
   const fy = getTerrainHeight(fx, fz)
-  const warlordRing = new THREE.Mesh(
-    new THREE.RingGeometry(17.4, 18.2, 48),
-    new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
-      transparent: true,
-      opacity: 0.32,
-      side: THREE.DoubleSide,
-    }),
-  )
-  warlordRing.rotation.x = -Math.PI / 2
-  warlordRing.position.set(fx, fy + 0.14, fz)
-  ctx.scene.add(warlordRing)
   buildGoblinCamp(ctx, fx, fz, { rot: -Math.PI * 0.7, largeTent: true, phase: 3.1 })
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 1.45 - Math.PI * 0.2
@@ -900,9 +888,9 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
     plantBush(ctx, gx - 1.2, gz + (dz > 0 ? 1.4 : -1.4), 1.6, Math.abs(dz), 0x80c7b0)
   }
 
-  // 2) Sunken Temple Amphitheater (-98, 56) — stepped mossy stone courtyard + ancient ruins
-  const cx = -98
-  const cz = 56
+  // 2) Sunken Temple Amphitheater (-102, 58) — aligned with Heightmap flat plateau
+  const cx = -102
+  const cz = 58
   const cy = getTerrainHeight(cx, cz)
   const pillarR = 11.5
 
@@ -1038,9 +1026,9 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.45, 0x73808f)
   })
 
-  // 2) Upper Quarry Staging Camp (76, -68)
-  const qx = 76
-  const qz = -68
+  // 2) Upper Quarry Staging Camp (102, -76)
+  const qx = 102
+  const qz = -76
   const qy = getTerrainHeight(qx, qz)
   const tent = ctx.cloneAsset('tent_sm', 2.7)
   if (tent) {
@@ -1063,8 +1051,8 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     ctx.addObstacle(qx + 4.2, qz + 2, 1.4)
   }
 
-  // 3) Main Mine Shaft Complex (116, -112)
-  const sx = 116
+  // 3) Main Mine Shaft Complex (136, -112)
+  const sx = 136
   const sz = -112
   const sy = getTerrainHeight(sx, sz)
   const shaft = new THREE.Group()
@@ -1106,41 +1094,28 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     plantBush(ctx, lx + (i - 1) * 1.0, lz + 1.4, 1.4, i, 0x8ea894)
   })
 
-  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (132, -62)
+  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (148, -64)
   ;[
-    [68, -46],
-    [82, -58],
-    [94, -76],
-    [102, -92],
+    [88, -52],
+    [98, -66],
+    [112, -82],
+    [122, -96],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('iron', nx, nz))
   ;[
-    [112, -100],
-    [126, -104],
-    [124, -84],
-    [134, -70],
+    [128, -104],
+    [142, -106],
+    [138, -84],
+    [146, -72],
   ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
-
-  // Obsidian Colossus Boss Arena Boundary Ring (132, -62)
-  const colRing = new THREE.Mesh(
-    new THREE.RingGeometry(17.4, 18.2, 48),
-    new THREE.MeshBasicMaterial({
-      color: 0xa855f7,
-      transparent: true,
-      opacity: 0.34,
-      side: THREE.DoubleSide,
-    }),
-  )
-  colRing.rotation.x = -Math.PI / 2
-  colRing.position.set(132, getTerrainHeight(132, -62) + 0.14, -62)
-  ctx.scene.add(colRing)
 }
 
 export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
-  const cx = -6
-  const cz = -108
+  // Aligned with Heightmap flat Caldera arena center (-8, -126)
+  const cx = -8
+  const cz = -126
   const cy = getTerrainHeight(cx, cz)
 
-  // 1) Volcanic Basalt Cliff Rim (24+ scaled dark rock_tall formations — ZERO primitive cones!)
+  // 1) Volcanic Basalt Cliff Rim (24+ scaled dark rock_tall formations)
   for (let i = 0; i < 24; i++) {
     const ang = (i / 24) * Math.PI * 2
     // Keep southern approach road (ang ≈ +PI/2) open
@@ -1152,19 +1127,19 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     plantRock(ctx, rx, rz, scale, 3 + (i % 3), ang, 0x2a2326)
   }
 
-  // 2) Shattered Dragon Gate Bridgehead (-6, -48)
-  const gx = -6
-  const gz = -48
+  // 2) Shattered Dragon Gate Bridgehead (-8, -74)
+  const gx = -8
+  const gz = -74
   const gy = getTerrainHeight(gx, gz)
   const gate = ctx.cloneAsset('cgate', 2.8)
   if (gate) {
-    gate.position.set(gx, gy - 0.1, gz)
+    gate.position.set(gx, gy - 0.05, gz)
     ctx.scene.add(gate)
   }
   for (const sx of [-5.8, 5.8]) {
     const tw = ctx.cloneAsset('ctower_base', 2.5)
     if (tw) {
-      tw.position.set(gx + sx, getTerrainHeight(gx + sx, gz) - 0.15, gz)
+      tw.position.set(gx + sx, getTerrainHeight(gx + sx, gz) - 0.08, gz)
       ctx.scene.add(tw)
       ctx.addObstacle(gx + sx, gz, 2.0)
     }
@@ -1176,47 +1151,39 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     }
   }
 
-  // 3) Animated GLSL Molten Lava Pools flanking the Caldera (framed by basalt rim rocks)
+  // 3) Animated GLSL Molten Lava Pools flanking the Caldera (aligned with Heightmap lava pits)
   const lavaMat = createLavaMaterial(ctx.instancer.uniforms.uTime)
   for (const [lx, lz, lr] of [
-    [-34, -92, 9.0],
-    [22, -96, 8.8],
+    [-36, -110, 9.0],
+    [20, -114, 8.8],
   ] as Array<[number, number, number]>) {
     const ly = getTerrainHeight(lx, lz)
     const lava = new THREE.Mesh(new THREE.CircleGeometry(lr, 28), lavaMat)
     lava.rotation.x = -Math.PI / 2
-    lava.position.set(lx, ly + 0.08, lz)
+    lava.position.set(lx, ly + 0.12, lz)
     ctx.scene.add(lava)
     ctx.addObstacle(lx, lz, lr * 0.85)
-    // Basalt boulder rim around magma pool so edges look natural, never clipped
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2 + lx * 0.1
       plantRock(ctx, lx + Math.cos(a) * (lr - 0.4), lz + Math.sin(a) * (lr - 0.4), 1.8 + (i % 3) * 0.5, i, a, 0x5c4b47)
     }
   }
 
-  // 4) Epic Multi-Stepped Wyvern Altar (-6, -108) with 6 volcanic monoliths & braziers
+  // 4) Epic Multi-Stepped Wyvern Altar (-8, -126) — seated cleanly on flat Caldera floor
   const obsidianMat = new THREE.MeshStandardMaterial({
     color: 0x3a3033,
     roughness: 0.72,
     flatShading: true,
   })
   const altar = new THREE.Group()
-  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.0, 0.45, 8), obsidianMat)
-  step1.position.y = 0.22
+  const step1 = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.2, 0.75, 8), obsidianMat)
+  step1.position.y = 0.25
   step1.receiveShadow = true
   altar.add(step1)
-  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 0.5, 8), obsidianMat)
-  step2.position.y = 0.65
+  const step2 = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.0, 0.55, 8), obsidianMat)
+  step2.position.y = 0.78
   step2.receiveShadow = true
   altar.add(step2)
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(4.35, 0.14, 8, 32),
-    new THREE.MeshBasicMaterial({ color: 0xf97316 }),
-  )
-  ring.rotation.x = Math.PI / 2
-  ring.position.y = 0.5
-  altar.add(ring)
   const sigil = new THREE.Mesh(
     new THREE.OctahedronGeometry(1.05, 0),
     new THREE.MeshStandardMaterial({
@@ -1227,10 +1194,10 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     }),
   )
   sigil.scale.set(0.85, 1.35, 0.85)
-  sigil.position.y = 3.1
+  sigil.position.y = 3.2
   altar.add(sigil)
-  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 3.1, phase: 0.5 })
-  altar.position.set(cx, cy, cz)
+  ctx.animatedProps.push({ mesh: sigil, kind: 'float', baseY: 3.2, phase: 0.5 })
+  altar.position.set(cx, cy + 0.05, cz)
   ctx.scene.add(altar)
   ctx.addObstacle(cx, cz, 2.6)
 
@@ -1306,23 +1273,23 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     if (obR > 0) ctx.addObstacle(x, z, obR)
   }
 
-  // 1) Outer Bastion Checkpoint (-88, -42) — full stone gatehouse + windowed bastion towers
-  placeRuinedPiece('cgate', -88, -42, 0, 2.6, 0)
-  placeRuinedPiece('ctower_mid_win', -94, -42, 0.2, 2.4, 2.0)
-  placeRuinedPiece('ctower_mid_win', -82, -42, -0.2, 2.4, 2.0)
-  placeRuinedPiece('cwall_half', -99, -44, 0.3, 2.2, 1.3)
-  placeRuinedPiece('cwall_half', -77, -44, -0.3, 2.2, 1.3)
+  // 1) Outer Bastion Checkpoint (-120, -56) — aligned with West Bridge road
+  placeRuinedPiece('cgate', -120, -56, 0, 2.6, 0)
+  placeRuinedPiece('ctower_mid_win', -126, -56, 0.2, 2.4, 2.0)
+  placeRuinedPiece('ctower_mid_win', -114, -56, -0.2, 2.4, 2.0)
+  placeRuinedPiece('cwall_half', -131, -58, 0.3, 2.2, 1.3)
+  placeRuinedPiece('cwall_half', -109, -58, -0.3, 2.2, 1.3)
   for (const sx of [-4.2, 4.2]) {
     const lan = ctx.cloneAsset('lantern', 1.8)
     if (lan) {
-      lan.position.set(-88 + sx, getTerrainHeight(-88 + sx, -38.5), -38.5)
+      lan.position.set(-120 + sx, getTerrainHeight(-120 + sx, -52.5), -52.5)
       ctx.scene.add(lan)
     }
   }
 
-  // 2) The Hollow Keep (-118, -98) — ruined obsidian fortress courtyard
-  const kx = -118
-  const kz = -98
+  // 2) The Hollow Keep (-156, -112) — aligned with Heightmap flat keep dais
+  const kx = -156
+  const kz = -112
   placeRuinedPiece('ctower_mid_win', kx - 12, kz - 10, 0.4, 2.6, 2.2)
   placeRuinedPiece('ctower_mid_win', kx + 12, kz - 10, -0.4, 2.6, 2.2)
   placeRuinedPiece('cwall_corner', kx - 12, kz + 10, Math.PI / 2, 2.5, 1.8)
@@ -1356,7 +1323,7 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
 
   ctx.registerWorldLabel({
     kind: 'landmark',
-    title: 'The Hollow Keep (Zone 5)',
+    title: 'The Hollow Keep (Zone 8)',
     pos: new THREE.Vector3(kx, getTerrainHeight(kx, kz) + 5.2, kz),
     softRadius: 22,
   })
