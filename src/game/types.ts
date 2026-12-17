@@ -40,6 +40,10 @@ export type MaterialKey =
   | 'sunstone'
   | 'frostcrystal'
   | 'cardExtractor'
+  | 'corruptionOrb'
+  | 'frontierScrip'
+  | 'huntContract'
+  | 'dragonwardShard'
 export type ResourceKind =
   | 'wood'
   | 'iron'
@@ -160,7 +164,137 @@ export interface ActiveRiftState {
   unbankedShards?: number
   unbankedItems?: ItemInstance[]
 }
-export type ModalId = 'forge' | 'inventory' | 'market' | 'atlas' | 'storage' | 'settings' | 'rift' | null
+export interface AbyssalImplicit {
+  id: 'all_dmg' | 'extra_socket' | 'life_leech' | 'cdr' | 'boss_dmg'
+  label: string
+  value: number
+}
+
+export interface QuestObjective {
+  id: string
+  label: string
+  kind:
+    | 'discover_waystone'
+    | 'kill_zone_mobs'
+    | 'kill_enemy'
+    | 'harvest_mat'
+    | 'clear_rift'
+    | 'extract_astral'
+    | 'craft_item'
+    | 'salvage_item'
+    | 'enhance_plus'
+    | 'socket_card'
+    | 'reforge_item'
+    | 'synthesize_card'
+    | 'corrupt_item'
+  targetKey?: string
+  zoneId?: number
+  target: number
+  progress: number
+}
+
+export interface SagaQuestReward {
+  gold?: number
+  xp?: number
+  statPts?: number
+  mats?: Partial<Record<MaterialKey, number>>
+  rareGearRoll?: boolean
+}
+
+export interface SagaQuestDef {
+  id: string
+  layer: 'main' | 'mastery'
+  actNumber?: number
+  title: string
+  summary: string
+  zoneId: number
+  recLevel: number
+  prerequisiteId?: string
+  objectives: Omit<QuestObjective, 'progress'>[]
+  rewards: SagaQuestReward
+}
+
+export interface ActiveQuestProgress {
+  id: string
+  objectives: QuestObjective[]
+  completed: boolean
+  claimed: boolean
+}
+
+export type RequisitionDemandKind = 'material_burn' | 'gear_burn' | 'card_dust_burn' | 'hybrid_trophy'
+
+export interface RequisitionOrder {
+  id: string
+  title: string
+  tier: 1 | 2 | 3
+  kind: RequisitionDemandKind
+  zoneId: number
+  matCosts?: Partial<Record<MaterialKey, number>>
+  gearBurn?: {
+    count: number
+    minRarity: Rarity
+    minPlus?: number
+  }
+  cardBurnCount?: number
+  killTarget?: {
+    enemyType?: EnemyType
+    zoneId?: number
+    eliteOnly?: boolean
+    label: string
+    target: number
+    progress: number
+  }
+  rewards: {
+    xp: number
+    frontierScrip: number
+    mats: Partial<Record<MaterialKey, number>>
+  }
+}
+
+export interface ActiveHuntContract {
+  id: string
+  title: string
+  zoneId: number
+  targetX: number
+  targetZ: number
+  targetNames: string
+  totalTargets: number
+  slainTargets: number
+  enemyIds: string[]
+  completed: boolean
+  claimed: boolean
+  tier: number
+}
+
+export interface QuestBannerEvent {
+  id: string
+  badge: string
+  title: string
+  subtitle?: string
+  tone: 'gold' | 'cyan' | 'purple'
+}
+
+export interface QuestSystemState {
+  quests: Record<string, ActiveQuestProgress>
+  pinnedIds: string[]
+  requisitions: RequisitionOrder[]
+  activeContract: ActiveHuntContract | null
+  requisitionsCompleted: number
+  contractsCompleted: number
+  compassEnabled: boolean
+  lastBanner: QuestBannerEvent | null
+}
+
+export type ModalId =
+  | 'forge'
+  | 'inventory'
+  | 'market'
+  | 'atlas'
+  | 'storage'
+  | 'settings'
+  | 'rift'
+  | 'quests'
+  | null
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
 export type MarketCurrency = 'KUB' | 'USDT'
@@ -233,6 +367,14 @@ export interface ItemInstance extends ItemTemplate {
   unextractedZone5?: boolean
   /** Itemization 2.0: Card ID when this item is a Monster Soul Card */
   cardId?: MonsterCardId
+  /** Itemization 2.0: Prevents accidental Salvage-All, Requisition burn, or Corruption */
+  locked?: boolean
+  /** Itemization 2.0: Permanently corrupted via Abyssal Corruption Orb */
+  corrupted?: boolean
+  /** Itemization 2.0: Cracked/bricked from failed Abyssal Corruption */
+  bricked?: boolean
+  /** Itemization 2.0: Unique implicit gained from Abyssal Corruption jackpot */
+  abyssalImplicit?: AbyssalImplicit
 }
 
 export type EquipmentState = Record<EquipmentSlotId, ItemInstance | null>
@@ -423,6 +565,10 @@ export interface PlayerMaterials {
   sunstone?: number
   frostcrystal?: number
   cardExtractor?: number
+  corruptionOrb?: number
+  frontierScrip?: number
+  huntContract?: number
+  dragonwardShard?: number
 }
 
 export interface PlayerStats {
@@ -810,6 +956,8 @@ export interface GameState {
   marketHistory: MarketHistoryEntry[]
   questIndex: number
   questCounts: QuestCounts
+  questSystem?: QuestSystemState
+  atlasPingPos?: { x: number; z: number; label: string } | null
   dashCd: number
   dashMaxCd: number
   dashTime: number
@@ -890,6 +1038,10 @@ export interface GameUISnapshot {
   marketHistory: MarketHistoryEntry[]
   questIndex: number
   questCounts: QuestCounts
+  questSystem?: QuestSystemState
+  atlasPingPos?: { x: number; z: number; label: string } | null
+  playerX?: number
+  playerZ?: number
   currentZone: ZoneDefinition
   activeEvent: WorldEventInfo | null
   bossInfo: {

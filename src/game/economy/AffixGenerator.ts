@@ -201,14 +201,23 @@ export function rollAffixesForItem(
   item: ItemInstance,
   tierBias = 1,
   rng: () => number = Math.random,
+  lockedAffixIndex?: number,
 ): ItemInstance {
   if (!item.slot) return item
 
-  // Quality roll: 85%..115%
-  const quality = randInt(85, 115, rng)
+  const lockedAffix =
+    typeof lockedAffixIndex === 'number' &&
+    item.affixes &&
+    lockedAffixIndex >= 0 &&
+    lockedAffixIndex < item.affixes.length
+      ? item.affixes[lockedAffixIndex]
+      : null
+
+  // Preserve quality on Locked Reforge; otherwise roll 85..115%
+  const quality = lockedAffix && item.quality ? item.quality : randInt(85, 115, rng)
   item.quality = quality
-  item.durability = 100
-  item.maxDurability = 100
+  item.durability = item.durability ?? 100
+  item.maxDurability = item.maxDurability ?? 100
 
   const affixCountByRarity: Record<Rarity, number> = {
     common: 0,
@@ -220,8 +229,12 @@ export function rollAffixesForItem(
   const count = affixCountByRarity[item.rarity] ?? 0
   const used = new Set<string>()
   const affixes: ItemAffix[] = []
+  if (lockedAffix) {
+    used.add(lockedAffix.stat)
+    affixes.push({ ...lockedAffix })
+  }
 
-  for (let i = 0; i < count; i++) {
+  for (let i = affixes.length; i < count; i++) {
     const candidates = AFFIX_POOL.filter((a) => !used.has(a.stat))
     if (candidates.length === 0) break
     const pick = candidates[Math.floor(rng() * candidates.length)]
@@ -308,6 +321,36 @@ export function rollMonsterCardDrop(
     return entry.card
   }
   return null
+}
+
+/**
+ * Soul Card 3->1 Synthesis: burns 3 unlocked cards to forge 1 new card
+ * biased toward higher-tier / Boss / unowned Soul Cards.
+ */
+export function synthesizeSoulCardResult(
+  burnedCardIds: MonsterCardId[],
+  rng: () => number = Math.random,
+): MonsterCardId {
+  const highTierPool: MonsterCardId[] = [
+    'card_dreadtide',
+    'card_pharaoh_colossus',
+    'card_ironcrag_golem',
+    'card_obsidian_colossus',
+    'card_frostpeak_sovereign',
+    'card_ash_templar',
+    'card_elder_wyvern',
+    'card_abyssal_stalker',
+  ]
+  const allIds = Object.keys(MONSTER_CARDS) as MonsterCardId[]
+  const burnedSet = new Set(burnedCardIds)
+  const freshHigh = highTierPool.filter((id) => !burnedSet.has(id))
+  const pool =
+    rng() < 0.72 && freshHigh.length > 0
+      ? freshHigh
+      : allIds.filter((id) => !burnedSet.has(id)).length > 0
+        ? allIds.filter((id) => !burnedSet.has(id))
+        : highTierPool
+  return pool[Math.floor(rng() * pool.length)]
 }
 
 export function formatAffixSummary(item: ItemInstance | null | undefined): string[] {

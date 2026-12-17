@@ -79,6 +79,10 @@ export function createEmptyMaterials(): PlayerMaterials {
     sunstone: 0,
     frostcrystal: 0,
     cardExtractor: 0,
+    corruptionOrb: 0,
+    frontierScrip: 0,
+    huntContract: 1,
+    dragonwardShard: 0,
   }
 }
 

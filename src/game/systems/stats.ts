@@ -113,6 +113,14 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
       out.bossDmgPct += 0.1
     }
 
+    // Abyssal Corruption Implicit bonuses
+    if (it.abyssalImplicit) {
+      if (it.abyssalImplicit.id === 'all_dmg') out.atkPct += it.abyssalImplicit.value
+      else if (it.abyssalImplicit.id === 'life_leech') out.lifeLeechPct += it.abyssalImplicit.value
+      else if (it.abyssalImplicit.id === 'cdr') out.cdrPct += it.abyssalImplicit.value
+      else if (it.abyssalImplicit.id === 'boss_dmg') out.bossDmgPct += it.abyssalImplicit.value
+    }
+
     // Procedural Affixes
     if (it.affixes) {
       for (const af of it.affixes) {

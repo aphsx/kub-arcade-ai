@@ -15,6 +15,17 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
     type: 'seal',
   },
   {
+    id: 'craft_dragonward_from_shards',
+    name: 'Dragonward Scroll (จากเศษชิ้นส่วน)',
+    type: 'material',
+    matOutput: { key: 'dragonwardScroll', qty: 1 },
+    rarity: 'mythic',
+    tradable: true,
+    tier: 4,
+    cost: { gold: 120, wood: 0, iron: 0, rune: 0, mythril: 0, core: 0, dragonwardShard: 5 },
+    desc: 'รวม Dragonward Shard ×5 จากใบสั่ง Requisition เป็น Dragonward Scroll ×1',
+  },
+  {
     id: 'craft_rift_key',
     name: 'Abyssal Rift Key',
     desc: 'เปิดประตูสู่ Abyssal Rift (Tier 1–20+) ดันเจี้ยนสุ่ม Mutator & Rift Guardian',
