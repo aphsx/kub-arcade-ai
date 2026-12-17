@@ -313,23 +313,70 @@ export function buildTerrainBase(ctx: WorldBuilderContext): void {
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
   ctx.scene.add(buildSunhavenFloorMesh(ctx))
 
-  // Southern & Southwestern Ocean water plane along the winding 960x960 coastline
-  const oceanGeo = new THREE.PlaneGeometry(1080, 420, 1, 1)
+  // Southern & Southwestern Ocean — animated world-space GLSL water shader
+  // (dual scrolling ripples, shallow turquoise -> deep cobalt gradient, sun glint, never stretched!)
+  const oceanGeo = new THREE.PlaneGeometry(1180, 560, 1, 1)
   oceanGeo.rotateX(-Math.PI / 2)
-  const oceanMat = new THREE.MeshPhongMaterial({
-    map: ctx.textures.ripple,
-    color: 0x2699d6,
-    emissive: 0x0b3d63,
-    shininess: 90,
-    specular: 0xbbeeff,
+  const oceanMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: ctx.instancer.uniforms.uTime },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec3 vWorld;
+      float oHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float oNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(oHash(i), oHash(i + vec2(1.0, 0.0)), f.x),
+          mix(oHash(i + vec2(0.0, 1.0)), oHash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      void main() {
+        vec2 p = vWorld.xz;
+        float r = length(p);
+        float deepT = smoothstep(325.0, 445.0, r);
+        vec3 shallowCol = vec3(0.16, 0.68, 0.76);
+        vec3 midCol = vec3(0.09, 0.46, 0.68);
+        vec3 deepCol = vec3(0.04, 0.22, 0.42);
+        vec3 col = mix(shallowCol, midCol, smoothstep(0.0, 0.45, deepT));
+        col = mix(col, deepCol, smoothstep(0.35, 1.0, deepT));
+
+        // World-space dual-layer scrolling wave ripples & caustics
+        vec2 uv1 = p * 0.16 + vec2(uTime * 0.14, -uTime * 0.09);
+        vec2 uv2 = p * 0.34 + vec2(-uTime * 0.11, uTime * 0.16);
+        float w1 = oNoise(uv1);
+        float w2 = oNoise(uv2);
+        float ripple = w1 * 0.55 + w2 * 0.45;
+        col += vec3(0.18, 0.36, 0.42) * (ripple - 0.45) * 0.42;
+
+        // Animated crest glints & subtle sea-foam swells
+        float crest = smoothstep(0.68, 0.92, ripple);
+        col += vec3(0.62, 0.88, 0.96) * crest * 0.28;
+        float swell = sin(r * 0.24 - uTime * 1.45 + w1 * 3.5) * 0.5 + 0.5;
+        float foamWave = smoothstep(0.84, 0.98, swell) * (1.0 - deepT) * 0.32;
+        col = mix(col, vec3(0.88, 0.97, 1.0), foamWave);
+
+        float alpha = mix(0.76, 0.95, deepT);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
     transparent: true,
-    opacity: 0.88,
+    depthWrite: false,
   })
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat)
-  oceanMesh.position.set(0, -0.35, 385)
-  oceanMesh.receiveShadow = true
+  oceanMesh.position.set(0, -0.35, 365)
+  oceanMesh.renderOrder = 2
   ctx.scene.add(oceanMesh)
-  ctx.animatedProps.push({ mesh: oceanMesh, kind: 'water' })
 
   const riverMesh = new THREE.Mesh(buildRiverRibbonGeometry(ctx.river), ctx.riverWaterMat)
   riverMesh.position.y = -0.32
