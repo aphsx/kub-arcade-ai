@@ -951,19 +951,20 @@ export function InventoryModal({
             </div>
           </div>
 
-          {/* Item Inspector Panel */}
+          {/* Item Inspector Panel: Sticky Header + Single Unified Scrollable Body + Sticky Action Footer */}
           {selItem && selStyle && resolvedSelection ? (
-            <div className="rpg-slot p-2.5 flex flex-col gap-2 md:flex-1 md:min-h-0 overflow-hidden">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+            <div className="rpg-slot p-2.5 flex flex-col gap-1.5 md:flex-1 md:min-h-[185px] overflow-hidden">
+              {/* Pinned Header */}
+              <div className="shrink-0 flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <div
-                    className="stud-card w-14 h-14 flex items-center justify-center shrink-0 overflow-hidden"
+                    className="stud-card w-11 h-11 flex items-center justify-center shrink-0 overflow-hidden"
                     style={{
                       background: selStyle.studBg,
                     }}
                   >
                     <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                    <ItemIcon item={selItem} showBurst imgClassName="w-11 h-11 object-contain" />
+                    <ItemIcon item={selItem} showBurst imgClassName="w-8 h-8 object-contain" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -1049,6 +1050,8 @@ export function InventoryModal({
                 </div>
               </div>
 
+              {/* Single Unified Scrollable Details Area (Durability, Stats, Affixes, Implicit, Set, Sockets, Desc) */}
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5">
               {selItem.slot && selItem.durability !== undefined && (
                 <div className="flex items-center gap-2 text-[9.5px] font-mono-code">
                   <span className={selItem.durability < 25 ? 'text-[#ff5c7c] font-bold' : 'text-[#9aa5bd]'}>
@@ -1111,7 +1114,7 @@ export function InventoryModal({
 
               {/* Rolled Affixes (clickable to Lock 1 for Locked Reforge), Abyssal Implicit, Sockets/Cards, Armor Set & Mythic Passive */}
               {(selItem.affixes?.length || selItem.abyssalImplicit || selItem.sockets || selItem.setId || selItem.mythicPassive) && (
-                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80 max-h-[120px] overflow-y-auto">
+                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80">
                   {selItem.abyssalImplicit && (
                     <div className="text-[#d8b4fe] font-extrabold text-[10.5px]">
                       Abyssal Implicit: {selItem.abyssalImplicit.label}
@@ -1203,10 +1206,11 @@ export function InventoryModal({
               )}
 
               {selItem.desc && (
-                <div className="min-h-[38px] max-h-[120px] md:max-h-none md:flex-1 md:min-h-0 overflow-y-auto pr-1.5 text-[11px] text-[#cfd7e8] leading-snug rounded-[5px] bg-[#1e222d]/60 px-2 py-1.5 border border-[#161820]/60">
+                <div className="text-[11px] text-[#cfd7e8] leading-snug rounded-[5px] bg-[#1e222d]/60 px-2 py-1.5 border border-[#161820]/60">
                   {selItem.desc}
                 </div>
               )}
+              </div>
 
               <div className="shrink-0 flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
                 {resolvedSelection.source === 'grid' && selItem.slot && (() => {
