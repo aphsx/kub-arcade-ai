@@ -78,6 +78,7 @@ export function createEmptyMaterials(): PlayerMaterials {
     coral: 0,
     sunstone: 0,
     frostcrystal: 0,
+    cardExtractor: 0,
   }
 }
 

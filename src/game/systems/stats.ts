@@ -36,6 +36,10 @@ export interface AggregatedEquipmentBonuses {
   maxHpPct: number
   hpRegenPct: number
   manaRegenPct: number
+  normalMobDmgPct: number
+  kbResistPct: number
+  poiseBreakPct: number
+  skillDmgPct: number
   strFlat: number
   agiFlat: number
   intFlat: number
@@ -64,6 +68,10 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     maxHpPct: 0,
     hpRegenPct: 0,
     manaRegenPct: 0,
+    normalMobDmgPct: 0,
+    kbResistPct: 0,
+    poiseBreakPct: 0,
+    skillDmgPct: 0,
     strFlat: 0,
     agiFlat: 0,
     intFlat: 0,
@@ -167,6 +175,9 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
         if (card.bonuses.defPct) out.defPct += card.bonuses.defPct
         if (card.bonuses.armorPenPct) out.armorPenPct += card.bonuses.armorPenPct
         if (card.bonuses.bossDmgPct) out.bossDmgPct += card.bonuses.bossDmgPct
+        if (card.bonuses.normalMobDmgPct) out.normalMobDmgPct += card.bonuses.normalMobDmgPct
+        if (card.bonuses.kbResistPct) out.kbResistPct += card.bonuses.kbResistPct
+        if (card.bonuses.poiseBreakPct) out.poiseBreakPct += card.bonuses.poiseBreakPct
       }
     }
 
@@ -191,11 +202,29 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     }
     if (count >= 4) {
       out.activeSetBonuses.push(`${spec.name} (4pc): ${spec.fourPieceDesc}`)
-      if (setId === 'whispering_arcanist') out.manaRegenPct += 0.5
+      if (setId === 'whispering_arcanist') {
+        out.manaRegenPct += 0.5
+        out.skillDmgPct += 0.15
+      }
     }
   }
 
   return out
+}
+
+export function getActiveSetBonuses(
+  equipment: GameState['equipment'],
+): Array<{ setId: ArmorSetId; count: number }> {
+  const counts: Partial<Record<ArmorSetId, number>> = {}
+  for (const it of Object.values(equipment)) {
+    if (it?.setId) {
+      counts[it.setId] = (counts[it.setId] || 0) + 1
+    }
+  }
+  return (Object.entries(counts) as Array<[ArmorSetId, number]>).map(([setId, count]) => ({
+    setId,
+    count,
+  }))
 }
 
 export function sumEquipStat(state: GameState, key: NumericEquipKey): number {
@@ -330,6 +359,11 @@ export function computePlayerStats(state: GameState): ComputedStats {
     resourceRegen,
     hasWeaponMastery: hasClassWeaponMastery(state.classId, state.equipment.weapon),
     activeSetBonuses: agg.activeSetBonuses,
+    normalMobDmg: agg.normalMobDmgPct,
+    hpRegenPct: agg.hpRegenPct,
+    kbResistPct: Math.min(0.85, agg.kbResistPct),
+    poiseBreakPct: agg.poiseBreakPct,
+    skillDmgPct: agg.skillDmgPct,
   }
 }
 

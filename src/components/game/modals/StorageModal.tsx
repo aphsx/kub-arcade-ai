@@ -15,6 +15,7 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { formatItemSpecLine } from '@/game/systems/stats'
 import {
@@ -772,8 +773,27 @@ export function StorageModal({
                       {resolvedSelected.source === 'pack' ? 'อยู่ในกระเป๋า' : 'อยู่ในคลังที่บ้าน'}
                     </span>
                   </div>
-                  <div className="truncate font-mono-code text-[10.5px] text-[#b4bed4] mt-0.5">
-                    {formatItemSpecLine(resolvedSelected.item)}
+                  <div className="truncate font-mono-code text-[10.5px] text-[#b4bed4] mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <span>{formatItemSpecLine(resolvedSelected.item)}</span>
+                    {resolvedSelected.item.quality !== undefined && resolvedSelected.item.slot && (
+                      <span className="text-[#ffd624] font-bold">Q{resolvedSelected.item.quality}%</span>
+                    )}
+                    {resolvedSelected.item.slot && (
+                      <span className="text-[#9aa5bd]">
+                        Req. Lv.{resolvedSelected.item.reqLevel ?? ITEM_TEMPLATES[resolvedSelected.item.templateId]?.reqLevel ?? 1}
+                      </span>
+                    )}
+                    {resolvedSelected.item.affixes?.map((af, idx) => (
+                      <span
+                        key={`${af.stat}-${idx}`}
+                        className={af.tier >= 3 ? 'text-[#ffd624]' : af.tier === 2 ? 'text-[#38bdf8]' : 'text-[#cbd5e1]'}
+                      >
+                        {af.label}
+                      </span>
+                    ))}
+                    {resolvedSelected.item.mythicPassive && (
+                      <span className="text-[#fbbf24] font-bold">· {resolvedSelected.item.mythicPassive}</span>
+                    )}
                   </div>
                 </div>
               </div>

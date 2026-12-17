@@ -11,6 +11,7 @@ import {
   BOSS_SEAL_USDT_RAW,
   GAME_CONTRACTS,
   INDEX_TO_RARITY,
+  ITEM_TEMPLATE_IDS,
   RARITY_TO_INDEX,
   RECIPE_TEMPLATE_IDS,
   USDT_DECIMALS,
@@ -447,8 +448,9 @@ export function useVerdantContracts() {
       try {
         // 1. Mint item as ERC-721 NFT on VerdantRelicNFT
         const tplHash =
-          Array.from(item.templateId).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 60000, 200) ||
-          201
+          ITEM_TEMPLATE_IDS[item.templateId] ??
+          (Array.from(item.templateId).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 60000, 200) ||
+            201)
         const rarityIdx = RARITY_TO_INDEX[item.rarity] ?? 0
         const atk = Math.max(0, Math.min(65000, Math.round(item.baseAtk || 0)))
         const def = Math.max(0, Math.min(65000, Math.round(item.baseDef || 0)))

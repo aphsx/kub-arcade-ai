@@ -279,6 +279,7 @@ export function MarketModal({
   const [nftCurrencies, setNftCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
   const [bagPrices, setBagPrices] = useState<Record<string, string>>({})
   const [bagCurrencies, setBagCurrencies] = useState<Record<string, 'KUB' | 'USDT'>>({})
+  const [confirmCapUid, setConfirmCapUid] = useState<string | null>(null)
 
   const walletReady = Boolean(onChainWallet?.isOnActiveChain)
   const isMainnet = Boolean(onChainWallet?.isMainnet)
@@ -719,7 +720,16 @@ export function MarketModal({
                             {st.label}
                           </span>
                         </div>
-                        <div className="text-[10.5px] text-[#9aa5bd]">ขายเป็น NFT บนเชน</div>
+                        <div className="flex items-center gap-1.5 flex-wrap text-[10px] text-[#9aa5bd] mt-0.5">
+                          <span className="px-1.5 py-0.5 rounded bg-[#1d2230] border border-[#161820] text-[#7dd3fc] font-mono-code font-bold">
+                            KUB V1 Market Relic (+0..+5 cap)
+                          </span>
+                          {it.plus > 5 && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#421b22] border border-[#f87171]/60 text-[#fca5a5] font-bold">
+                              +{it.plus} จะถูกจำกัดเป็น +5 บนเชน
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 ml-auto">
                         <input
@@ -739,17 +749,31 @@ export function MarketModal({
                           allowUsdt={isMainnet}
                           onChange={(c) => setBagCurrencies((prev) => ({ ...prev, [it.uid]: c }))}
                         />
-                        <button
-                          type="button"
-                          disabled={Boolean(onChainMarket.busyLabel)}
-                          onClick={async () => {
-                            const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
-                            if (rec) setTab('browse')
-                          }}
-                          className="stud-btn stud-btn-gold h-8 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm"
-                        >
-                          ขาย
-                        </button>
+                        {it.plus > 5 && confirmCapUid !== it.uid ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(onChainMarket.busyLabel)}
+                            onClick={() => setConfirmCapUid(it.uid)}
+                            className="stud-btn stud-btn-orange h-8 px-3 text-[11px] font-extrabold shrink-0 stud-text-stroke-sm"
+                          >
+                            ลงขาย (+5 cap)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={Boolean(onChainMarket.busyLabel)}
+                            onClick={async () => {
+                              setConfirmCapUid(null)
+                              const rec = await onChainMarket.onMintAndListItem(it, pVal, cVal)
+                              if (rec) setTab('browse')
+                            }}
+                            className={`stud-btn h-8 px-3.5 text-[11.5px] font-extrabold shrink-0 stud-text-stroke-sm ${
+                              it.plus > 5 ? 'stud-btn-pink' : 'stud-btn-gold'
+                            }`}
+                          >
+                            {it.plus > 5 ? 'ยืนยันลงขาย' : 'ลงขายในตลาด'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   )

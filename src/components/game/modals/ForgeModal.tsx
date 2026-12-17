@@ -1,9 +1,8 @@
 'use client'
 
-import { ExternalLink, Hammer, ShieldCheck, Sparkles, Wrench } from 'lucide-react'
+import { ExternalLink, Hammer, RefreshCw, ShieldCheck, Wrench } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
-import { emitRewardPopup } from '@/components/game/RewardOverlay'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
@@ -20,7 +19,6 @@ interface ForgeOnChainProps {
   busyLabel: string | null
   errorMessage: string | null
   lastTx: LastTxRecord | null
-  onForgeMintNft: (recipe: ForgeRecipe) => Promise<LastTxRecord | null>
   onEnhanceNft: (tokenId: string, name: string) => Promise<LastTxRecord | null>
 }
 
@@ -32,6 +30,7 @@ interface ForgeModalProps {
   onEnhance: () => void
   onEnhanceSlot?: (slotId: EquipmentSlotId, useProtection: boolean) => void
   onRepairAll?: () => void
+  onReforgeItem?: (itemUid: string) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -133,6 +132,7 @@ export function ForgeModal({
   onEnhance,
   onEnhanceSlot,
   onRepairAll,
+  onReforgeItem,
   onCraft,
 }: ForgeModalProps) {
   const [forgingKey, setForgingKey] = useState<string | null>(null)
@@ -339,13 +339,26 @@ export function ForgeModal({
                 </div>
               ))}
             </div>
+            {targetItem && onReforgeItem && (
+              <button
+                type="button"
+                disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || Boolean(forgingKey)}
+                onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid))}
+                className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
+                  snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 ? 'stud-btn-blue' : 'stud-btn-slate'
+                }`}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Reforge Affixes (5 Dust + 1 Shard)</span>
+              </button>
+            )}
           </div>
 
           {/* On-Chain Owned NFT Relics + Enhance */}
           <div className="space-y-2 pt-2 border-t-2 border-[#161820]/60">
             <div className="flex items-center justify-between text-[10.5px]">
               <span className="font-display uppercase tracking-[0.12em] text-[#4ade80] font-extrabold stud-text-stroke-sm">
-                ⛓️ My On-Chain Relics ({onChainForge?.myRelics.length ?? 0})
+                My On-Chain Relics ({onChainForge?.myRelics.length ?? 0})
               </span>
             </div>
             {!onChainForge?.contractsReady ? (
@@ -358,7 +371,7 @@ export function ForgeModal({
               </div>
             ) : onChainForge.myRelics.length === 0 ? (
               <div className="rpg-slot px-3 py-2 text-[10.5px] text-[#9aa5bd] font-semibold">
-                No on-chain relics yet — click <b>Mint NFT</b> on any Tradable blueprint →
+                No on-chain relics yet — craft or farm tradable gear and click <b>List on Market</b> in Market [B].
               </div>
             ) : (
               <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
@@ -444,13 +457,25 @@ export function ForgeModal({
           <div className="space-y-2.5">
             {FORGE_RECIPES.map((r) => {
               const st = RARITY_STYLE[r.rarity]
+              const dustNeed = r.cost.arcaneDust ?? 0
+              const herbNeed = r.cost.herb ?? 0
+              const coralNeed = r.cost.coral ?? 0
+              const sunstoneNeed = r.cost.sunstone ?? 0
+              const frostNeed = r.cost.frostcrystal ?? 0
+              const astralNeed = r.cost.astralOre ?? 0
               const can =
                 snapshot.gold >= r.cost.gold &&
                 snapshot.mats.wood >= r.cost.wood &&
                 snapshot.mats.iron >= r.cost.iron &&
                 snapshot.mats.rune >= r.cost.rune &&
                 snapshot.mats.mythril >= r.cost.mythril &&
-                snapshot.mats.core >= r.cost.core
+                snapshot.mats.core >= r.cost.core &&
+                snapshot.mats.arcaneDust >= dustNeed &&
+                (snapshot.mats.herb ?? 0) >= herbNeed &&
+                (snapshot.mats.coral ?? 0) >= coralNeed &&
+                (snapshot.mats.sunstone ?? 0) >= sunstoneNeed &&
+                (snapshot.mats.frostcrystal ?? 0) >= frostNeed &&
+                (snapshot.mats.astralOre ?? 0) >= astralNeed
 
               return (
                 <div
@@ -513,6 +538,24 @@ export function ForgeModal({
                         {r.cost.core > 0 && (
                           <CostChip label="Core" need={r.cost.core} have={snapshot.mats.core} />
                         )}
+                        {dustNeed > 0 && (
+                          <CostChip label="Dust" need={dustNeed} have={snapshot.mats.arcaneDust} />
+                        )}
+                        {herbNeed > 0 && (
+                          <CostChip label="Herb" need={herbNeed} have={snapshot.mats.herb ?? 0} />
+                        )}
+                        {coralNeed > 0 && (
+                          <CostChip label="Coral" need={coralNeed} have={snapshot.mats.coral ?? 0} />
+                        )}
+                        {sunstoneNeed > 0 && (
+                          <CostChip label="Sunstone" need={sunstoneNeed} have={snapshot.mats.sunstone ?? 0} />
+                        )}
+                        {frostNeed > 0 && (
+                          <CostChip label="Frost" need={frostNeed} have={snapshot.mats.frostcrystal ?? 0} />
+                        )}
+                        {astralNeed > 0 && (
+                          <CostChip label="Astral" need={astralNeed} have={snapshot.mats.astralOre ?? 0} />
+                        )}
                       </div>
                     </div>
                   </div>
@@ -536,50 +579,6 @@ export function ForgeModal({
                         'วัตถุดิบไม่พอ'
                       )}
                     </button>
-                    {r.tradable && onChainForge && (
-                      <button
-                        type="button"
-                        disabled={
-                          !onChainForge.contractsReady ||
-                          !onChainForge.isConnectedOnChain ||
-                          Boolean(onChainForge.busyLabel) ||
-                          Boolean(forgingKey)
-                        }
-                        onClick={async () => {
-                          const rec = await onChainForge.onForgeMintNft(r)
-                          if (rec) {
-                            emitRewardPopup({
-                              kind: 'nft',
-                              badge: 'NFT Forged on KUB!',
-                              title: r.name,
-                              subtitle: 'สร้าง Relics NFT บน KUB Chain สำเร็จแล้ว',
-                              rarity: r.rarity,
-                              item: recipeToIconItem(r),
-                              pills: r.baseAtk
-                                ? [
-                                    { label: 'ATK', value: String(r.baseAtk), colorClass: 'text-[#ffd624]' },
-                                    ...(r.baseCrit
-                                      ? [{ label: 'CRIT', value: `${Math.round(r.baseCrit * 100)}%`, colorClass: 'text-[#4ade80]' }]
-                                      : []),
-                                  ]
-                                : undefined,
-                              buttonLabel: 'เยี่ยมเลย!',
-                            })
-                          }
-                        }}
-                        className="stud-btn stud-btn-green px-3 py-1.5 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1"
-                        title={
-                          !onChainForge.contractsReady
-                            ? 'Deploy contracts first'
-                            : !onChainForge.isConnectedOnChain
-                              ? 'Connect KUB Wallet to mint ERC-721 NFT'
-                              : 'Mint directly as ERC-721 NFT on KUB Chain'
-                        }
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Mint NFT</span>
-                      </button>
-                    )}
                   </div>
                 </div>
               )

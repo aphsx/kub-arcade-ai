@@ -292,13 +292,13 @@ export function GameShell() {
               busyLabel: verdantContracts.busyLabel,
               errorMessage: verdantContracts.errorMessage,
               lastTx: verdantContracts.lastTx,
-              onForgeMintNft: verdantContracts.forgeMintNft,
               onEnhanceNft: verdantContracts.enhanceNft,
             }}
             onClose={() => engineRef.current?.closeModal()}
             onEnhance={() => engineRef.current?.enhanceWeapon()}
             onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
             onRepairAll={() => engineRef.current?.repairAllEquipped()}
+            onReforgeItem={(uid) => engineRef.current?.reforgeItemAffixes(uid)}
             onCraft={(id) => engineRef.current?.craftRecipe(id)}
           />
 
@@ -318,6 +318,11 @@ export function GameShell() {
             onUseItem={(uid) => engineRef.current?.useItem(uid)}
             onDropItem={(uid) => engineRef.current?.dropItem(uid)}
             onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
+            onSalvageAllJunk={() => engineRef.current?.salvageAllJunk()}
+            onSocketCard={(cardUid, slotId) => engineRef.current?.socketCardIntoEquipped(cardUid, slotId)}
+            onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
+            onReforgeItem={(uid) => engineRef.current?.reforgeItemAffixes(uid)}
+            onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
             onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
             onRespecStats={() => engineRef.current?.respecStats()}

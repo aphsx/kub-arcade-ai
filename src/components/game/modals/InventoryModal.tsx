@@ -6,7 +6,9 @@ import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
-import { CLASSES } from '@/game/data/catalog'
+import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
+import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
+import { getActiveSetBonuses } from '@/game/systems/stats'
 import {
   CLASS_LABELS,
   LEFT_EQUIP_SLOTS,
@@ -46,6 +48,11 @@ interface InventoryModalProps {
   onUseItem: (itemUid: string) => void
   onDropItem: (itemUid: string) => void
   onSalvageItem: (itemUid: string) => void
+  onSalvageAllJunk?: () => void
+  onSocketCard?: (cardUid: string, slotId: EquipmentSlotId) => void
+  onExtractCard?: (slotId: EquipmentSlotId, cardIdx: number) => void
+  onReforgeItem?: (itemUid: string) => void
+  onSplitStack?: (itemUid: string) => void
   onSellItem: (itemUid: string) => void
   onAllocateStat: (key: StatKey) => void
   onRespecStats?: () => void
@@ -126,6 +133,11 @@ export function InventoryModal({
   onUseItem,
   onDropItem,
   onSalvageItem,
+  onSalvageAllJunk,
+  onSocketCard,
+  onExtractCard,
+  onReforgeItem,
+  onSplitStack,
   onSellItem,
   onAllocateStat,
   onRespecStats,
@@ -762,6 +774,16 @@ export function InventoryModal({
               </span>
             </div>
             <div className="flex items-center gap-1.5">
+              {onSalvageAllJunk && (
+                <button
+                  type="button"
+                  onClick={onSalvageAllJunk}
+                  className="stud-btn stud-btn-orange px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm"
+                  title="แยกส่วนอุปกรณ์ Common/Uncommon (+0) ทั้งหมดในกระเป๋า"
+                >
+                  Salvage Junk
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onAutoPack}
@@ -842,7 +864,14 @@ export function InventoryModal({
                   return (
                     <div
                       key={item.uid}
-                      onPointerDown={(ev) => startDrag(ev, 'grid', item, null)}
+                      onPointerDown={(ev) => {
+                        if (ev.shiftKey && item.stackable && item.qty > 1 && onSplitStack) {
+                          ev.preventDefault()
+                          onSplitStack(item.uid)
+                          return
+                        }
+                        startDrag(ev, 'grid', item, null)
+                      }}
                       onDoubleClick={() => {
                         if (item.slot) {
                           setSelectedRef({ source: 'equip', slotId: item.slot })
@@ -974,13 +1003,51 @@ export function InventoryModal({
                           </strong>
                         </span>
                       )}
+                      {selItem.quality !== undefined && selItem.slot && (
+                        <span
+                          className={`font-bold ${
+                            selItem.quality >= 110
+                              ? 'text-[#ffd624]'
+                              : selItem.quality >= 103
+                                ? 'text-[#38bdf8]'
+                                : 'text-[#cfd7e8]'
+                          }`}
+                        >
+                          Q{selItem.quality}%
+                          {selItem.quality >= 110 ? ' [Masterwork]' : selItem.quality >= 103 ? ' [Fine]' : ''}
+                        </span>
+                      )}
+                      {selItem.slot && (() => {
+                        const reqLv = selItem.reqLevel ?? ITEM_TEMPLATES[selItem.templateId]?.reqLevel ?? 1
+                        const tooLow = snapshot.level < reqLv
+                        return (
+                          <span className={tooLow ? 'text-[#ff5c7c] font-extrabold' : 'text-[#9aa5bd]'}>
+                            Req. Lv.{reqLv}
+                          </span>
+                        )
+                      })()}
                       <span className={selItem.tradable ? 'text-[#4ade80] font-bold' : 'text-[#8f99b0]'}>
-                        {selItem.tradable ? '⛓️ Tradable · ตลาด KUB' : 'Soulbound'}
+                        {selItem.tradable ? 'Tradable · ตลาด KUB' : 'Soulbound'}
                       </span>
                     </div>
                   </div>
                 </div>
               </div>
+
+              {selItem.slot && selItem.durability !== undefined && (
+                <div className="flex items-center gap-2 text-[9.5px] font-mono-code">
+                  <span className={selItem.durability < 25 ? 'text-[#ff5c7c] font-bold' : 'text-[#9aa5bd]'}>
+                    Durability {selItem.durability}/{selItem.maxDurability ?? 100}
+                    {selItem.durability === 0 ? ' (BROKEN -50%)' : selItem.durability < 25 ? ' (LOW)' : ''}
+                  </span>
+                  <div className="flex-1 h-1.5 rounded bg-[#161820] overflow-hidden">
+                    <div
+                      className={`h-full ${selItem.durability < 25 ? 'bg-[#ef4444]' : 'bg-[#4ade80]'}`}
+                      style={{ width: `${Math.min(100, (selItem.durability / (selItem.maxDurability ?? 100)) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
                 {(selStats.atk > 0 || (cmpStats && cmpStats.atk > 0)) && (
@@ -1027,6 +1094,78 @@ export function InventoryModal({
                 )}
               </div>
 
+              {/* Rolled Affixes, Sockets/Cards, Armor Set & Mythic Passive */}
+              {(selItem.affixes?.length || selItem.sockets || selItem.setId || selItem.mythicPassive) && (
+                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80 max-h-[110px] overflow-y-auto">
+                  {selItem.affixes && selItem.affixes.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {selItem.affixes.map((af, idx) => (
+                        <span
+                          key={`${af.stat}-${idx}`}
+                          className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-[#232836] border border-[#161820] ${
+                            af.tier >= 3 ? 'text-[#ffd624]' : af.tier === 2 ? 'text-[#38bdf8]' : 'text-[#cbd5e1]'
+                          }`}
+                        >
+                          [T{af.tier}] {af.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {selItem.mythicPassive && (
+                    <div className="text-[#fbbf24] font-bold text-[10px]">
+                      Mythic Passive: {selItem.mythicPassive}
+                    </div>
+                  )}
+                  {selItem.setId && ARMOR_SETS[selItem.setId] && (() => {
+                    const setDef = ARMOR_SETS[selItem.setId!]
+                    const active = getActiveSetBonuses(snapshot.equipment).find((s) => s.setId === selItem.setId)
+                    const count = active?.count ?? 0
+                    return (
+                      <div className="text-[9.5px] space-y-0.5 border-t border-[#161820]/60 pt-1">
+                        <div className="text-[#38bdf8] font-bold">
+                          Set: {setDef.name} ({count}/4)
+                        </div>
+                        <div className={count >= 2 ? 'text-[#4ade80]' : 'text-[#8f99b0]'}>
+                          (2pc) {setDef.twoPieceDesc}
+                        </div>
+                        <div className={count >= 4 ? 'text-[#ffd624] font-semibold' : 'text-[#8f99b0]'}>
+                          (4pc) {setDef.fourPieceDesc}
+                        </div>
+                      </div>
+                    )
+                  })()}
+                  {(selItem.sockets ?? 0) > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 border-t border-[#161820]/60 pt-1">
+                      <span className="text-[#9aa5bd] font-mono-code text-[9.5px]">
+                        Sockets ({selItem.socketedCards?.length ?? 0}/{selItem.sockets}):
+                      </span>
+                      {Array.from({ length: selItem.sockets ?? 0 }).map((_, sIdx) => {
+                        const cid = selItem.socketedCards?.[sIdx]
+                        const card = cid ? MONSTER_CARDS[cid] : null
+                        return (
+                          <span
+                            key={sIdx}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#232836] border border-[#161820] text-[9.5px] font-bold text-[#fde68a]"
+                          >
+                            {card ? `${card.name} (${card.desc})` : 'Empty Socket'}
+                            {card && resolvedSelection.source === 'equip' && onExtractCard && (
+                              <button
+                                type="button"
+                                onClick={() => onExtractCard(resolvedSelection.slotId, sIdx)}
+                                className="ml-1 text-[#ff8aa1] hover:text-white underline text-[9px]"
+                                title="ใช้ Card Extractor ×1 เพื่อถอดการ์ดออก"
+                              >
+                                Extract
+                              </button>
+                            )}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {selItem.desc && (
                 <div className="min-h-[38px] max-h-[120px] md:max-h-none md:flex-1 md:min-h-0 overflow-y-auto pr-1.5 text-[11px] text-[#cfd7e8] leading-snug rounded-[5px] bg-[#1e222d]/60 px-2 py-1.5 border border-[#161820]/60">
                   {selItem.desc}
@@ -1034,17 +1173,63 @@ export function InventoryModal({
               )}
 
               <div className="shrink-0 flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
-                {resolvedSelection.source === 'grid' && selItem.slot && (
+                {resolvedSelection.source === 'grid' && selItem.slot && (() => {
+                  const reqLv = selItem.reqLevel ?? ITEM_TEMPLATES[selItem.templateId]?.reqLevel ?? 1
+                  const underLv = snapshot.level < reqLv
+                  return (
+                    <button
+                      type="button"
+                      disabled={underLv}
+                      onClick={() => {
+                        const slot = selItem.slot!
+                        setSelectedRef({ source: 'equip', slotId: slot })
+                        onEquipFromGrid(selItem.uid, slot)
+                      }}
+                      className={`stud-btn px-3 py-1 text-[11px] stud-text-stroke-sm ${
+                        underLv ? 'stud-btn-slate opacity-60' : 'stud-btn-green'
+                      }`}
+                    >
+                      {underLv ? `Req Lv.${reqLv}` : 'Equip'}
+                    </button>
+                  )
+                })()}
+                {resolvedSelection.source === 'grid' && selItem.cardId && onSocketCard && (() => {
+                  const validSlots = (Object.entries(snapshot.equipment) as Array<[EquipmentSlotId, ItemInstance | null]>)
+                    .filter(([, eq]) => eq && (eq.sockets ?? 0) > (eq.socketedCards?.length ?? 0))
+                  return validSlots.map(([slotId, eq]) => (
+                    <button
+                      key={slotId}
+                      type="button"
+                      onClick={() => onSocketCard(selItem.uid, slotId)}
+                      className="stud-btn stud-btn-gold px-2.5 py-1 text-[10.5px] stud-text-stroke-sm"
+                    >
+                      Socket → {eq?.name}
+                    </button>
+                  ))
+                })()}
+                {selItem.slot && onReforgeItem && (
                   <button
                     type="button"
-                    onClick={() => {
-                      const slot = selItem.slot!
-                      setSelectedRef({ source: 'equip', slotId: slot })
-                      onEquipFromGrid(selItem.uid, slot)
-                    }}
-                    className="stud-btn stud-btn-green px-3 py-1 text-[11px] stud-text-stroke-sm"
+                    disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1}
+                    onClick={() => onReforgeItem(selItem.uid)}
+                    className={`stud-btn px-2.5 py-1 text-[10.5px] stud-text-stroke-sm ${
+                      snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1
+                        ? 'stud-btn-blue'
+                        : 'stud-btn-slate opacity-60'
+                    }`}
+                    title="ใช้ 5 Arcane Dust + 1 Reforge Shard รีโรล Affix"
                   >
-                    Equip
+                    Reforge
+                  </button>
+                )}
+                {resolvedSelection.source === 'grid' && selItem.stackable && selItem.qty > 1 && onSplitStack && (
+                  <button
+                    type="button"
+                    onClick={() => onSplitStack(selItem.uid)}
+                    className="stud-btn stud-btn-slate px-2.5 py-1 text-[10.5px] stud-text-stroke-sm"
+                    title="แยกกองครึ่งหนึ่ง (หรือ Shift+Click)"
+                  >
+                    Split
                   </button>
                 )}
                 {resolvedSelection.source === 'equip' && resolvedSelection.slotId && (

@@ -26,6 +26,7 @@ import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat
 import {
   applyStatusToEnemy,
   getEnemyEffectiveDef,
+  hasEnemyStatus,
   tickEnemyStatuses,
 } from '@/game/combat/StatusSystem'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
@@ -114,6 +115,7 @@ import {
 } from '@/game/systems/state'
 import {
   computePlayerStats,
+  getActiveSetBonuses,
   getPlayerAps,
   getPlayerAtk,
   getPlayerCrit,
@@ -306,6 +308,8 @@ export class GameEngine {
   private combatIdleTimer = 0
   private perfectDodgeBuff = 0
   private lastBagFullWarnAt = 0
+  private mythicHitCounter = 0
+  private hpRegenAcc = 0
 
   private readonly playerGroup = new THREE.Group()
   private playerModelRoot: THREE.Object3D | null = null
@@ -1092,14 +1096,23 @@ export class GameEngine {
 
   public extractZone5Loot(): void {
     let extracted = 0
-    for (const it of this.state.gridItems) {
+    let astralOreExtracted = 0
+    for (let i = this.state.gridItems.length - 1; i >= 0; i--) {
+      const it = this.state.gridItems[i]
       if (it.unextractedZone5) {
-        it.unextractedZone5 = false
-        extracted += it.qty || 1
+        const qty = it.qty || 1
+        extracted += qty
+        if (it.matKey === 'astralOre' || it.templateId === 'mat_astral_ore') {
+          astralOreExtracted += qty
+          this.state.mats.astralOre += qty
+          this.state.gridItems.splice(i, 1)
+        } else {
+          it.unextractedZone5 = false
+        }
       }
     }
     if (extracted <= 0) {
-      this.pushFeed('แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 5 ค้างในกระเป๋า', 'text-[#94a3b8]')
+      this.pushFeed('แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 8 ค้างในกระเป๋า', 'text-[#94a3b8]')
       return
     }
     this.audio.play('levelup')
@@ -1119,7 +1132,7 @@ export class GameEngine {
     )
     this.spawnParticles(this.playerGroup.position.x, this.playerGroup.position.y + 1.6, this.playerGroup.position.z, 0x2dd4bf, 24)
     this.pushFeed(
-      `Extract สำเร็จ! เก็บไอเทม Zone 5 (${extracted} ชิ้น) ปลอดภัย 100%`,
+      `Extract สำเร็จ! เก็บไอเทม Zone 8 (${extracted} ชิ้น${astralOreExtracted > 0 ? ` · +${astralOreExtracted} Astral Ore เข้าคลัง` : ''}) ปลอดภัย 100%`,
       'text-purple-300 font-bold',
     )
     this.persistWalletProfile()
@@ -1289,7 +1302,7 @@ export class GameEngine {
         if (Math.hypot(e.x - cx, e.z - cz) <= radius + e.r) {
           this.applyHitToEnemy(
             e,
-            mul * rankInfo.dmgMult,
+            mul * rankInfo.dmgMult * (1 + (computed.skillDmgPct ?? 0)),
             true,
             overrideCrit ?? forceCrit,
             poiseDmg * rankInfo.poiseMult,
@@ -1949,6 +1962,21 @@ export class GameEngine {
     if (!addr || !this.state.started) return
     const payload = this.buildWalletSavePayload()
     void this.adapters.persistence.saveProfile(addr, payload)
+    // Shared Account Vault across all classes for this wallet
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          `vr:shared-vault:v1:${addr.toLowerCase()}`,
+          JSON.stringify({
+            storageItems: payload.storageItems,
+            storageLevel: payload.storageLevel,
+            vaultGold: payload.vaultGold,
+          }),
+        )
+      } catch {
+        // ignore storage quota errors
+      }
+    }
   }
 
   private hydrateSavedItem(item: ItemInstance): ItemInstance {
@@ -1994,6 +2022,30 @@ export class GameEngine {
         ? Math.max(1, Math.min(STORAGE_TIERS.length, saved.storageLevel))
         : 1
     this.state.vaultGold = typeof saved.vaultGold === 'number' ? Math.max(0, saved.vaultGold) : 0
+    // Hydrate Shared Account Vault if present for this wallet
+    if (typeof window !== 'undefined' && this.state.walletAddress) {
+      try {
+        const rawVault = window.localStorage.getItem(`vr:shared-vault:v1:${this.state.walletAddress.toLowerCase()}`)
+        if (rawVault) {
+          const parsed = JSON.parse(rawVault) as {
+            storageItems?: ItemInstance[]
+            storageLevel?: number
+            vaultGold?: number
+          }
+          if (Array.isArray(parsed.storageItems)) {
+            this.state.storageItems = parsed.storageItems.map((it) => this.hydrateSavedItem(it))
+          }
+          if (typeof parsed.storageLevel === 'number') {
+            this.state.storageLevel = Math.max(1, Math.min(STORAGE_TIERS.length, parsed.storageLevel))
+          }
+          if (typeof parsed.vaultGold === 'number') {
+            this.state.vaultGold = Math.max(0, parsed.vaultGold)
+          }
+        }
+      } catch {
+        // ignore malformed shared vault
+      }
+    }
     if (typeof saved.questIndex === 'number') {
       this.state.questIndex = saved.questIndex
     }
@@ -2126,6 +2178,14 @@ export class GameEngine {
   public recallHome(): void {
     if (!this.state.started || this.state.dying) return
     if (this.state.recallChannelTime > 0) return
+    if (this.state.gridItems.some((it) => it.unextractedZone5)) {
+      this.pushFeed(
+        'ไม่สามารถวาร์ปกลับเมืองได้ — นำไอเทม Zone 8 ไป Extract ที่ Extraction Shrine ก่อน!',
+        'text-rose-400 font-bold',
+      )
+      this.audio.play('hit')
+      return
+    }
     if (this.state.homeRecallCd > 0) {
       this.pushFeed(
         `🏠 วาร์ปกลับบ้านกำลังคูลดาวน์ (${Math.ceil(this.state.homeRecallCd)} วิ)`,
@@ -2854,6 +2914,25 @@ export class GameEngine {
       new THREE.Vector3(this.dashDirX, 0, this.dashDirZ),
       false,
     )
+    // Mythic Passive #2: Dash leaves a shadow clone exploding after 0.8s for 65% ATK AoE
+    if (this.hasMythicPassive('shadow clone')) {
+      const cx = this.playerGroup.position.x
+      const cz = this.playerGroup.position.z
+      this.vfxManager.spawnShadowBlink(
+        new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 0.8, cz),
+        new THREE.Vector3(cx + this.dashDirX * 2.5, getWalkableHeight(cx, cz) + 0.8, cz + this.dashDirZ * 2.5),
+      )
+      this.scheduleTimeout(() => {
+        if (!this.state.started || this.state.dying) return
+        this.vfxManager.spawnShockwave(new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 0.1, cz), 3.6, 0xa855f7)
+        for (const e of this.enemies) {
+          if (e.dead) continue
+          if (Math.hypot(e.x - cx, e.z - cz) <= 3.6 + e.r) {
+            this.applyHitToEnemy(e, 0.65, true, false, 14)
+          }
+        }
+      }, 800)
+    }
   }
 
   public allocateStat(key: StatKey): void {
@@ -3030,7 +3109,97 @@ export class GameEngine {
     this.state.mats.reforgeShards -= 1
     rollAffixesForItem(item, 2, () => this.adapters.rng.nextFloat())
     this.audio.play('forge')
-    this.pushFeed(`🎲 รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`, 'text-cyan-300 font-semibold')
+    this.vfxManager.spawnEnhanceResult(
+      new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 1.2, this.playerGroup.position.z),
+      'success',
+    )
+    this.pushFeed(`รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`, 'text-cyan-300 font-semibold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public extractCardFromEquipped(targetSlot: EquipmentSlotId, cardIdx = 0): void {
+    const target = this.state.equipment[targetSlot]
+    if (!target || !target.socketedCards || target.socketedCards.length <= cardIdx) {
+      this.pushFeed('ไม่มีการ์ดวิญญาณในอุปกรณ์นี้', 'text-rose-300')
+      return
+    }
+    if ((this.state.mats.cardExtractor ?? 0) < 1) {
+      this.pushFeed('ต้องการ Card Extractor ×1 (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
+      return
+    }
+    const cardId = target.socketedCards[cardIdx]
+    const cardInst = createItemInstance(cardId, { tradable: true, origin: 'farm' })
+    if (!cardInst) return
+    applyIconUrlToItem(cardInst)
+    const placed = addItemToGrid(this.state.gridItems, cardInst)
+    if (!placed.ok) {
+      this.pushFeed('กระเป๋าเต็ม! เคลียร์ช่องว่างก่อนถอดการ์ด', 'text-rose-300')
+      return
+    }
+    this.state.mats.cardExtractor = Math.max(0, (this.state.mats.cardExtractor ?? 0) - 1)
+    target.socketedCards = target.socketedCards.filter((_, idx) => idx !== cardIdx)
+    this.audio.play('loot')
+    this.pushFeed(`ถอด ${cardInst.name} ออกจาก ${target.name} สำเร็จ!`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public salvageAllJunk(): void {
+    let count = 0
+    let totalGold = 0
+    let totalDust = 0
+    let totalShards = 0
+    for (let i = this.state.gridItems.length - 1; i >= 0; i--) {
+      const it = this.state.gridItems[i]
+      if (!it.slot) continue
+      if (it.rarity !== 'common' && it.rarity !== 'uncommon') continue
+      if (it.plus > 0 || (it.socketedCards && it.socketedCards.length > 0)) continue
+      const yld = getSalvageYield(it.rarity, it.plus)
+      const qty = Math.max(1, it.qty || 1)
+      totalGold += yld.gold * qty
+      totalDust += yld.arcaneDust * qty
+      totalShards += yld.reforgeShards * qty
+      this.state.gridItems.splice(i, 1)
+      count += qty
+    }
+    if (count === 0) {
+      this.pushFeed('ไม่มีอุปกรณ์ Common/Uncommon (+0) ที่แยกส่วนได้ในกระเป๋า', 'text-slate-400')
+      return
+    }
+    this.state.gold += totalGold
+    this.state.mats.arcaneDust += totalDust
+    this.state.mats.reforgeShards += totalShards
+    this.audio.play('coin')
+    this.pushFeed(
+      `แยกส่วนอุปกรณ์ ${count} ชิ้น รับ +${totalGold} G, +${totalDust} Dust${totalShards > 0 ? `, +${totalShards} Shards` : ''}`,
+      'text-[#f3d48c] font-semibold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public splitGridItemStack(itemUid: string): void {
+    const item = this.state.gridItems.find((x) => x.uid === itemUid)
+    if (!item || !item.stackable || (item.qty || 1) <= 1) return
+    const splitQty = Math.floor(item.qty / 2)
+    if (splitQty < 1) return
+    const clone: ItemInstance = {
+      ...item,
+      uid: makeUid('split'),
+      qty: splitQty,
+    }
+    const spot = findFreeSpot(this.state.gridItems, clone)
+    if (!spot) {
+      this.pushFeed('กระเป๋าเต็ม! ไม่มีช่องว่างสำหรับแยกกองไอเทม', 'text-rose-300')
+      return
+    }
+    item.qty -= splitQty
+    clone.gx = spot.gx
+    clone.gy = spot.gy
+    clone.rotated = spot.rotated
+    this.state.gridItems.push(clone)
+    this.audio.play('loot')
     this.persistWalletProfile()
     this.emit()
   }
@@ -3063,6 +3232,11 @@ export class GameEngine {
     if (!r) return
     const { gold, mats } = this.state
     const dustNeed = r.cost.arcaneDust ?? 0
+    const herbNeed = r.cost.herb ?? 0
+    const coralNeed = r.cost.coral ?? 0
+    const sunstoneNeed = r.cost.sunstone ?? 0
+    const frostNeed = r.cost.frostcrystal ?? 0
+    const astralNeed = r.cost.astralOre ?? 0
     if (
       gold < r.cost.gold ||
       mats.wood < r.cost.wood ||
@@ -3070,7 +3244,12 @@ export class GameEngine {
       mats.rune < r.cost.rune ||
       mats.mythril < r.cost.mythril ||
       mats.core < r.cost.core ||
-      mats.arcaneDust < dustNeed
+      mats.arcaneDust < dustNeed ||
+      (mats.herb ?? 0) < herbNeed ||
+      (mats.coral ?? 0) < coralNeed ||
+      (mats.sunstone ?? 0) < sunstoneNeed ||
+      (mats.frostcrystal ?? 0) < frostNeed ||
+      (mats.astralOre ?? 0) < astralNeed
     ) {
       return
     }
@@ -3081,6 +3260,11 @@ export class GameEngine {
     this.state.mats.mythril -= r.cost.mythril
     this.state.mats.core -= r.cost.core
     this.state.mats.arcaneDust -= dustNeed
+    this.state.mats.herb = Math.max(0, (this.state.mats.herb ?? 0) - herbNeed)
+    this.state.mats.coral = Math.max(0, (this.state.mats.coral ?? 0) - coralNeed)
+    this.state.mats.sunstone = Math.max(0, (this.state.mats.sunstone ?? 0) - sunstoneNeed)
+    this.state.mats.frostcrystal = Math.max(0, (this.state.mats.frostcrystal ?? 0) - frostNeed)
+    this.state.mats.astralOre = Math.max(0, (this.state.mats.astralOre ?? 0) - astralNeed)
     this.audio.play('forge')
 
     if (r.type === 'seal') {
@@ -3168,6 +3352,12 @@ export class GameEngine {
     const slot = targetSlot || item.slot
     if (!slot || item.slot !== slot) {
       this.pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]')
+      return
+    }
+    const reqLv = item.reqLevel ?? ITEM_TEMPLATES[item.templateId]?.reqLevel ?? 1
+    if (this.state.level < reqLv) {
+      this.pushFeed(`ต้องการ Lv.${reqLv} เพื่อสวมใส่ ${item.name} (ปัจจุบัน Lv.${this.state.level})`, 'text-rose-400 font-bold')
+      this.audio.play('hit')
       return
     }
     const prev = this.state.equipment[slot]
@@ -3272,12 +3462,24 @@ export class GameEngine {
     if (item.templateId === 'cons_food_atk') {
       this.state.foodBuffType = 'atk'
       this.state.foodBuffTime = 900
-      this.pushFeed('🍖 ทาน Frontier Feast! ATK +15% เป็นเวลา 15 นาที', 'text-amber-300 font-semibold')
+      this.pushFeed('ทาน Frontier Feast! ATK +15% เป็นเวลา 15 นาที', 'text-amber-300 font-semibold')
     } else if (item.templateId === 'cons_food_hp') {
       this.state.foodBuffType = 'hp'
       this.state.foodBuffTime = 900
       this.state.maxHp = getPlayerMaxHp(this.state)
-      this.pushFeed('🍲 ทาน Hearty Stew! Max HP +20% เป็นเวลา 15 นาที', 'text-emerald-300 font-semibold')
+      this.pushFeed('ทาน Hearty Stew! Max HP +20% เป็นเวลา 15 นาที', 'text-emerald-300 font-semibold')
+    } else if (item.templateId === 'cons_oil_flame') {
+      this.state.oilBuffType = 'flame'
+      this.state.oilBuffTime = 600
+      this.pushFeed('เคลือบอาวุธด้วย Flame Oil! โจมตีติด Burn 10 นาที', 'text-orange-300 font-semibold')
+    } else if (item.templateId === 'cons_oil_bleed') {
+      this.state.oilBuffType = 'bleed'
+      this.state.oilBuffTime = 600
+      this.pushFeed('เคลือบอาวุธด้วย Venom Oil! โจมตีติด Bleed 10 นาที', 'text-rose-300 font-semibold')
+    } else if (item.templateId === 'cons_oil_frost') {
+      this.state.oilBuffType = 'frost'
+      this.state.oilBuffTime = 600
+      this.pushFeed('เคลือบอาวุธด้วย Frost Oil! โจมตีติด Slow 10 นาที', 'text-sky-300 font-semibold')
     } else {
       this.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
     }
@@ -4305,9 +4507,44 @@ export class GameEngine {
     return inst
   }
 
+  private hasMythicPassive(needle: string): boolean {
+    const lower = needle.toLowerCase()
+    for (const it of Object.values(this.state.equipment)) {
+      if (it?.mythicPassive && it.mythicPassive.toLowerCase().includes(lower)) return true
+    }
+    return false
+  }
+
+  private hasSet4pc(setId: string): boolean {
+    const sets = getActiveSetBonuses(this.state.equipment)
+    return sets.some((s) => s.setId === setId && s.count >= 4)
+  }
+
+  private fireDragonFlameWave(originX: number, originZ: number, dirX: number, dirZ: number): void {
+    const yaw = Math.atan2(dirX, dirZ)
+    this.vfxManager.spawnSlashArc(
+      new THREE.Vector3(originX, getWalkableHeight(originX, originZ) + 1.1, originZ),
+      { style: 'finisher', radius: 6.2, arcAngle: Math.PI * 0.55, yaw, roll: 0, flip: false },
+    )
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      const dx = e.x - originX
+      const dz = e.z - originZ
+      const dist = Math.hypot(dx, dz)
+      if (dist <= 6.8 + e.r) {
+        const dot = (dx * dirX + dz * dirZ) / Math.max(0.01, dist)
+        if (dot >= 0.35) {
+          this.applyHitToEnemy(e, 0.72, false, false, 12)
+          if (!e.dead) applyStatusToEnemy(e, 'burn', 3.0, { dps: getPlayerAtk(this.state) * 0.2 })
+        }
+      }
+    }
+  }
+
   private applyPoiseDamage(e: EnemyEntity, rawPoiseDmg: number): void {
     if (e.dead || rawPoiseDmg <= 0 || e.poiseBrokenTimer > 0) return
-    const perkMult = 1 + (this.state.masteryPerks?.poiseBreak ?? 0) * 0.05
+    const computed = computePlayerStats(this.state)
+    const perkMult = 1 + (this.state.masteryPerks?.poiseBreak ?? 0) * 0.05 + (computed.poiseBreakPct ?? 0)
     e.poiseCurrent = Math.max(0, e.poiseCurrent - rawPoiseDmg * perkMult)
     e.poiseRegenDelay = 4.0
     const pBar = e.mesh.getObjectByName('poiseFill')
@@ -4357,6 +4594,7 @@ export class GameEngine {
 
     let bonusDmgMult = 1
     if (e.role === 'boss') bonusDmgMult += computed.bossDmg
+    else bonusDmgMult += computed.normalMobDmg ?? 0
     // Poise Break bonus: +35% incoming damage during break
     if (e.poiseBrokenTimer > 0) bonusDmgMult *= 1.35
     // Ranger passive (Lv.5+): +20% bonus damage beyond 8 units
@@ -4406,6 +4644,27 @@ export class GameEngine {
     )
     if (hasWyvernCard && !e.dead) {
       applyStatusToEnemy(e, 'burn', 3.0, { dps: computed.atk * 0.28 })
+    }
+
+    // Mythic Passive #3: Crits have 20% chance to trigger Armor Break (-25% DEF, 4s)
+    if (isCrit && !e.dead && this.hasMythicPassive('armor break') && Math.random() < 0.2) {
+      applyStatusToEnemy(e, 'armor_break', 4.0)
+      this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'armor_break')
+    }
+
+    // Mythic Passive #4 (Every 5th hit) & Dragonforged 4pc (15% on hit): Dragon Flame Wave
+    if (mul >= 0.8) {
+      this.mythicHitCounter += 1
+      const triggerMythicWave = this.hasMythicPassive('5th hit') && this.mythicHitCounter % 5 === 0
+      const triggerSetWave = this.hasSet4pc('dragonforged_sovereign') && Math.random() < 0.15
+      if (triggerMythicWave || triggerSetWave) {
+        const px = this.playerGroup.position.x
+        const pz = this.playerGroup.position.z
+        const dx = e.x - px
+        const dz = e.z - pz
+        const dlen = Math.hypot(dx, dz) || 1
+        this.fireDragonFlameWave(px, pz, dx / dlen, dz / dlen)
+      }
     }
 
     this.flashEnemyMesh(e)
@@ -4826,7 +5085,19 @@ export class GameEngine {
           ? Math.min(0.35, 0.18 + computed.magicFind * 0.1)
           : Math.min(0.4, 0.18 + lukBonus)
       const pickList = Math.random() < rareChance ? table.rare : table.common
-      const tplId = pickList[Math.floor(Math.random() * pickList.length)]
+      // 60% Smart Loot Bias toward player's current class weapons/armor
+      let tplId = pickList[Math.floor(Math.random() * pickList.length)]
+      if (Math.random() < 0.6) {
+        const classPreferred = pickList.filter((id) => {
+          const t = ITEM_TEMPLATES[id]
+          if (!t) return false
+          if (t.slot === 'weapon') return hasClassWeaponMastery(this.state.classId, t as unknown as ItemInstance)
+          return t.slot === 'body' || t.slot === 'head' || t.slot === 'cloak' || t.slot === 'accessory'
+        })
+        if (classPreferred.length > 0) {
+          tplId = classPreferred[Math.floor(Math.random() * classPreferred.length)]
+        }
+      }
       const inst = this.rollFarmedItem(tplId, table.tier)
       if (!inst) continue
       if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
@@ -4904,10 +5175,27 @@ export class GameEngine {
 
   private handleEnemyKill(e: EnemyEntity): void {
     if (e.dead) return
+    const wasBurning = hasEnemyStatus(e, 'burn')
     e.dead = true
     this.clearEnemyPendingAttack(e)
     this.restoreEnemyFlash(e)
     this.enemyFlashTimers.delete(e.id)
+
+    // Mythic Passive #1: Burning enemies explode on death for 40% ATK AoE
+    if (wasBurning && this.hasMythicPassive('explode on death')) {
+      this.vfxManager.spawnFireballExplosion(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 0.5, e.z), 3.6)
+      for (const other of this.enemies) {
+        if (other.dead || other.id === e.id) continue
+        if (Math.hypot(other.x - e.x, other.z - e.z) <= 3.6 + other.r) {
+          this.applyHitToEnemy(other, 0.4, false, false, 8)
+        }
+      }
+    }
+
+    // Shadowstalker 4pc: Kills reset Dash cooldown
+    if (this.hasSet4pc('shadowstalker')) {
+      this.state.dashCd = 0
+    }
 
     // Cancel any unfinished AoE telegraphs belonging to the slain enemy
     for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
@@ -5041,7 +5329,7 @@ export class GameEngine {
         'text-sky-300',
       )
     } else if (n.kind === 'astralOre') {
-      this.state.mats.astralOre += 1
+      // Zone 8 Extraction Integrity: NEVER credit permanent mats.astralOre until extracted at a Shrine
       const oreItem = createItemInstance('mat_astral_ore', {
         tradable: true,
         origin: 'farm',
@@ -5052,9 +5340,9 @@ export class GameEngine {
         this.addItemToPlayerPack(oreItem)
       }
       this.gainXp(95)
-      this.spawnFloatingText(n.x, 2.1, n.z, '+1 🌠 Astral Ore (Unextracted)', 'text-purple-300 font-bold')
+      this.spawnFloatingText(n.x, 2.1, n.z, '+1 Astral Ore (Unextracted)', 'text-purple-300 font-bold')
       this.pushFeed(
-        '🌠 ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย',
+        'ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย (ห้ามใช้ [H] วาร์ป)',
         'text-purple-300 font-semibold',
       )
     } else if (n.kind === 'herb') {
@@ -5206,16 +5494,31 @@ export class GameEngine {
         }
       }
     }
+    // Ironcrag Sentinel 4pc: Reflect 20% melee damage taken
+    if (finalDmg > 0 && this.hasSet4pc('ironcrag_sentinel')) {
+      const refl = Math.max(4, Math.round(finalDmg * 0.2))
+      for (const e of this.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z) <= e.range + 2.0) {
+          e.hp -= refl
+          this.spawnFloatingText(e.x, 2.0, e.z, `-${refl}`, 'text-amber-300 text-xs font-bold')
+          if (e.hp <= 0) this.handleEnemyKill(e)
+          break
+        }
+      }
+    }
     this.audio.play('hurt')
     this.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
     this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
 
     if (knockback && knockback.force > 0 && this.state.shieldTime <= 0) {
+      const kbResist = computePlayerStats(this.state).kbResistPct ?? 0
+      const effForce = knockback.force * Math.max(0.1, 1 - kbResist)
       const kx = this.playerGroup.position.x - knockback.fromX
       const kz = this.playerGroup.position.z - knockback.fromZ
       const klen = Math.hypot(kx, kz) || 1
-      this.playerKbX += (kx / klen) * knockback.force
-      this.playerKbZ += (kz / klen) * knockback.force
+      this.playerKbX += (kx / klen) * effForce
+      this.playerKbZ += (kz / klen) * effForce
     }
 
     const vig = this.domRefs.hurtVignette
@@ -5613,6 +5916,15 @@ export class GameEngine {
       if ((this.state.oilBuffTime ?? 0) > 0) {
         this.state.oilBuffTime = Math.max(0, (this.state.oilBuffTime ?? 0) - dt)
         if (this.state.oilBuffTime === 0) this.state.oilBuffType = null
+      }
+      // Soul Card passive HP regen
+      const hpRegenPct = computedTick.hpRegenPct ?? 0
+      if (hpRegenPct > 0 && this.state.hp > 0 && this.state.hp < this.state.maxHp) {
+        this.hpRegenAcc += dt
+        if (this.hpRegenAcc >= 1.0) {
+          this.hpRegenAcc -= 1.0
+          this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.max(1, Math.round(this.state.maxHp * hpRegenPct)))
+        }
       }
       if ((this.state.potionCd ?? 0) > 0) {
         this.state.potionCd = Math.max(0, (this.state.potionCd ?? 0) - dt)

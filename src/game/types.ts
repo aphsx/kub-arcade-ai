@@ -39,6 +39,7 @@ export type MaterialKey =
   | 'coral'
   | 'sunstone'
   | 'frostcrystal'
+  | 'cardExtractor'
 export type ResourceKind =
   | 'wood'
   | 'iron'
@@ -49,6 +50,7 @@ export type ResourceKind =
   | 'coral'
   | 'sunstone'
   | 'frostcrystal'
+  | 'cardExtractor'
 export type EnemyType =
   | 'goblin'
   | 'goblin_archer'
@@ -88,6 +90,11 @@ export type MonsterCardId =
   | 'card_ironcrag_golem'
   | 'card_obsidian_colossus'
   | 'card_elder_wyvern'
+  | 'card_dreadtide'
+  | 'card_pharaoh_colossus'
+  | 'card_frostpeak_sovereign'
+  | 'card_ash_templar'
+  | 'card_abyssal_stalker'
 
 export interface ItemAffix {
   id: string
@@ -182,6 +189,7 @@ export interface ItemTemplate {
   maxStack: number
   healAmount: number
   matKey: MaterialKey | null
+  reqLevel?: number
 }
 
 export interface ItemInstance extends ItemTemplate {
@@ -402,6 +410,7 @@ export interface PlayerMaterials {
   coral?: number
   sunstone?: number
   frostcrystal?: number
+  cardExtractor?: number
 }
 
 export interface PlayerStats {
@@ -429,6 +438,11 @@ export interface ComputedStats {
   resourceRegen: number
   hasWeaponMastery: boolean
   activeSetBonuses: string[]
+  normalMobDmg?: number
+  hpRegenPct?: number
+  kbResistPct?: number
+  poiseBreakPct?: number
+  skillDmgPct?: number
 }
 
 export interface ExtractedItemStats {
