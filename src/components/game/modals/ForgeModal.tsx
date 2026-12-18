@@ -7,6 +7,15 @@ import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { calcRepairAllCost, getEnhanceRule, MAX_ENHANCE_LEVEL } from '@/game/economy/EnhancementSystem'
+import {
+  canAwakenWithFodder,
+  canImbueEssenceOnItem,
+  ESSENCE_EXTRACT_COST,
+  ESSENCE_IMBUE_COST,
+  getAwakeningCost,
+  getExtractableT3Affixes,
+  MAX_AWAKENING_STARS,
+} from '@/game/economy/ItemUtilitySystem'
 import type { EquipmentSlotId, ForgeRecipe, GameUISnapshot, ItemInstance } from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
@@ -33,6 +42,9 @@ interface ForgeModalProps {
   onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
   onCorruptItem?: (itemUid: string) => void
   onSynthesizeCards?: (cardUids: string[]) => void
+  onAwakenGear?: (targetUid: string, fodderUid: string) => void
+  onExtractEssence?: (itemUid: string, affixIdx: number) => void
+  onImbueEssence?: (targetUid: string, essenceId: string, replaceIdx: number) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -137,6 +149,9 @@ export function ForgeModal({
   onReforgeItem,
   onCorruptItem,
   onSynthesizeCards,
+  onAwakenGear,
+  onExtractEssence,
+  onImbueEssence,
   onCraft,
 }: ForgeModalProps) {
   const [forgingKey, setForgingKey] = useState<string | null>(null)
@@ -369,6 +384,124 @@ export function ForgeModal({
                 Abyssal Corrupt (1 Orb · Have {snapshot.mats.corruptionOrb ?? 0})
               </button>
             )}
+            {/* Duplicate Awakening (★1 -> ★3) */}
+            {targetItem && onAwakenGear && (() => {
+              const stars = targetItem.awakeningStars || 0
+              const cost = getAwakeningCost(stars)
+              const fodders = snapshot.gridItems.filter((it) => canAwakenWithFodder(targetItem, it))
+              return (
+                <div className="rpg-slot p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono-code">
+                    <span className="font-bold text-[#fbbf24]">
+                      Duplicate Awakening (★{stars}/{MAX_AWAKENING_STARS})
+                    </span>
+                    <span className="text-[#94a3b8]">
+                      {cost ? `${cost.gold} G + ${cost.arcaneDust} Dust` : 'MAX ★3 (+18%)'}
+                    </span>
+                  </div>
+                  {!cost ? (
+                    <div className="text-[9.5px] text-emerald-300 font-semibold">
+                      ปลุกพลังสูงสุด ★3 แล้ว (+18% Base ATK/DEF/HP)
+                    </div>
+                  ) : fodders.length === 0 ? (
+                    <div className="text-[9.5px] text-[#94a3b8]">
+                      ต้องมีอุปกรณ์ซ้ำ/ระดับเดียวกันที่ปลดล็อกแล้วในกระเป๋าเพื่อรวมปลุกพลัง (+6%/ขั้น)
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                      {fodders.map((f) => (
+                        <button
+                          key={f.uid}
+                          type="button"
+                          disabled={snapshot.gold < cost.gold || snapshot.mats.arcaneDust < cost.arcaneDust}
+                          onClick={() => runWithForgeAnim('awaken', () => onAwakenGear(targetItem.uid, f.uid))}
+                          className="stud-btn stud-btn-gold px-2 py-0.5 text-[9.5px] font-extrabold stud-text-stroke-sm disabled:opacity-45"
+                        >
+                          รวม {f.name} → ★{stars + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+
+            {/* Affix Essence (Extract T3 Gold Affix & Imbue) */}
+            {(onExtractEssence || onImbueEssence) && (() => {
+              const extractable = snapshot.gridItems
+                .map((it) => ({ item: it, t3s: getExtractableT3Affixes(it) }))
+                .filter((x) => x.t3s.length > 0)
+              const essences = snapshot.affixEssences ?? []
+              const canImbueTarget = Boolean(targetItem && canImbueEssenceOnItem(targetItem))
+              return (
+                <div className="rpg-slot p-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px] font-mono-code">
+                    <span className="font-bold text-[#38bdf8]">
+                      Affix Essence (มี {essences.length})
+                    </span>
+                    <span className="text-[#94a3b8]">
+                      สกัด {ESSENCE_EXTRACT_COST.gold}G+{ESSENCE_EXTRACT_COST.arcaneDust}D
+                    </span>
+                  </div>
+                  {essences.length > 0 && canImbueTarget && targetItem && onImbueEssence && (
+                    <div className="space-y-1">
+                      <div className="text-[9.5px] text-amber-200 font-semibold">
+                        ถ่ายทอดลง {targetItem.name} ({ESSENCE_IMBUE_COST.gold}G + {ESSENCE_IMBUE_COST.arcaneDust}D + {ESSENCE_IMBUE_COST.reforgeShards}S):
+                      </div>
+                      <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                        {essences.map((ess) => (
+                          <button
+                            key={ess.id}
+                            type="button"
+                            disabled={
+                              snapshot.gold < ESSENCE_IMBUE_COST.gold ||
+                              snapshot.mats.arcaneDust < ESSENCE_IMBUE_COST.arcaneDust ||
+                              snapshot.mats.reforgeShards < ESSENCE_IMBUE_COST.reforgeShards
+                            }
+                            onClick={() =>
+                              runWithForgeAnim('imbue', () => onImbueEssence(targetItem.uid, ess.id, 0))
+                            }
+                            className="stud-btn stud-btn-blue px-2 py-0.5 text-[9.5px] font-extrabold stud-text-stroke-sm disabled:opacity-45"
+                          >
+                            ใส่ {ess.affix.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {onExtractEssence && extractable.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-[9.5px] text-slate-300">สกัดออฟทอง T3 จากของในกระเป๋า:</div>
+                      <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
+                        {extractable.flatMap(({ item, t3s }) =>
+                          t3s.map(({ index, affix }) => (
+                            <button
+                              key={`${item.uid}_${index}`}
+                              type="button"
+                              disabled={
+                                snapshot.gold < ESSENCE_EXTRACT_COST.gold ||
+                                snapshot.mats.arcaneDust < ESSENCE_EXTRACT_COST.arcaneDust
+                              }
+                              onClick={() =>
+                                runWithForgeAnim('extract', () => onExtractEssence(item.uid, index))
+                              }
+                              className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-400/60 text-amber-200 text-[9px] font-bold hover:bg-amber-900/70 disabled:opacity-45"
+                            >
+                              สกัด {affix.label} ({item.name})
+                            </button>
+                          )),
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[9.5px] text-[#94a3b8]">
+                      เมื่อดรอปของต่างสายที่ติด Affix สีทอง (T3) สามารถสกัดเก็บไว้ยัดใส่ชิ้นหลักได้ที่นี่
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
+
             {onSynthesizeCards && (() => {
               const unlockedCards = snapshot.gridItems.filter((it) => Boolean(it.cardId) && !it.locked)
               return (
@@ -439,7 +572,7 @@ export function ForgeModal({
               </div>
             ) : !onChainForge.isConnectedOnChain ? (
               <div className="rpg-slot px-3 py-2 text-[10.5px] text-[#9aa5bd] font-semibold">
-                Connect KUB Wallet at the top bar to mint &amp; enhance ERC-721 relics.
+                Connect KUB Wallet at the top bar to enhance on-chain ERC-721 relics (list gear via Market [B]).
               </div>
             ) : onChainForge.myRelics.length === 0 ? (
               <div className="rpg-slot px-3 py-2 text-[10.5px] text-[#9aa5bd] font-semibold">

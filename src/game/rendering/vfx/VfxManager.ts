@@ -25,6 +25,7 @@ import {
 } from 'three.quarks'
 import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
 import type { Rarity } from '@/game/types'
+import { buildTerrainConformingPlane } from './terrainDecal'
 import { VfxTextureBank, type VfxTextureKey } from './VfxTextureBank'
 
 export type SlashStyle = 'sword' | 'axe' | 'dagger' | 'finisher' | 'boss'
@@ -72,11 +73,12 @@ interface ActiveShockwaveMesh {
 
 interface ActiveGroundSprite {
   mesh: THREE.Mesh
-  mat: THREE.MeshBasicMaterial
+  mat: THREE.ShaderMaterial
   life: number
   maxLife: number
-  baseScale: number
-  endScale: number
+  startRatio: number
+  endRatio: number
+  angle: number
   spinSpeed: number
   maxOpacity: number
   pulse: boolean
@@ -155,14 +157,35 @@ const SHOCKWAVE_FRAGMENT = /* glsl */ `
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
-    float ringPos = mix(0.2, 0.96, uProgress);
-    float width = mix(0.18, 0.06, uProgress);
+    float ringPos = mix(0.12, 0.94, uProgress);
+    float width = mix(0.14, 0.055, uProgress);
     float ring = exp(-pow((r - ringPos) / max(0.01, width), 2.0));
     float outerFade = 1.0 - smoothstep(0.88, 1.0, r);
-    float alpha = ring * outerFade * (1.0 - smoothstep(0.45, 1.0, uProgress)) * 0.9;
+    float alpha = ring * outerFade * (1.0 - smoothstep(0.45, 1.0, uProgress)) * 0.92;
     if (alpha < 0.015) discard;
     vec3 col = mix(uColor, vec3(1.0), ring * 0.35);
     gl_FragColor = vec4(col * 1.35, alpha);
+  }
+`
+
+const GROUND_SPRITE_FRAGMENT = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uAngle;
+  uniform float uScale;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 p = (vUv - 0.5) / max(0.05, uScale);
+    float c = cos(uAngle);
+    float s = sin(uAngle);
+    vec2 rot = vec2(p.x * c - p.y * s, p.x * s + p.y * c) + 0.5;
+    if (rot.x < 0.0 || rot.x > 1.0 || rot.y < 0.0 || rot.y > 1.0) discard;
+    vec4 tex = texture2D(uMap, rot);
+    float alpha = tex.a * uOpacity;
+    if (alpha < 0.015) discard;
+    gl_FragColor = vec4(tex.rgb * uColor, alpha);
   }
 `
 
@@ -298,27 +321,48 @@ export class VfxManager {
     yOffset?: number
   }): void {
     if (this.disposed) return
-    const mat = new THREE.MeshBasicMaterial({
-      map: VfxTextureBank.get(opts.texKey),
-      color: opts.color,
+    const endR = opts.endRadius ?? opts.startRadius
+    const maxR = Math.max(0.5, opts.startRadius, endR)
+    const segs = maxR >= 4.5 ? 12 : 8
+    const { geo, baseY } = buildTerrainConformingPlane(
+      opts.pos.x,
+      opts.pos.z,
+      maxR,
+      segs,
+      Math.max(0.14, (opts.yOffset ?? 0.08) + 0.08),
+    )
+    const startAngle = Math.random() * Math.PI * 2
+    const startRatio = Math.max(0.08, opts.startRadius / maxR)
+    const endRatio = Math.max(0.08, endR / maxR)
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: VfxTextureBank.get(opts.texKey) },
+        uColor: { value: new THREE.Color(opts.color) },
+        uOpacity: { value: opts.opacity ?? 0.85 },
+        uAngle: { value: startAngle },
+        uScale: { value: startRatio },
+      },
+      vertexShader: SHOCKWAVE_VERTEX,
+      fragmentShader: GROUND_SPRITE_FRAGMENT,
       transparent: true,
-      opacity: opts.opacity ?? 0.85,
       blending: opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     })
-    const mesh = new THREE.Mesh(this.shockwaveGeo, mat)
-    mesh.position.set(opts.pos.x, opts.pos.y + (opts.yOffset ?? 0.08), opts.pos.z)
-    mesh.scale.setScalar(opts.startRadius)
-    mesh.rotation.y = Math.random() * Math.PI * 2
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(opts.pos.x, baseY, opts.pos.z)
     this.scene.add(mesh)
     this.groundSprites.push({
       mesh,
       mat,
       life: opts.duration,
       maxLife: opts.duration,
-      baseScale: opts.startRadius,
-      endScale: opts.endRadius ?? opts.startRadius,
+      startRatio,
+      endRatio,
+      angle: startAngle,
       spinSpeed: opts.spinSpeed ?? 0.9,
       maxOpacity: opts.opacity ?? 0.85,
       pulse: opts.pulse ?? false,
@@ -506,6 +550,8 @@ export class VfxManager {
     duration = 0.42,
   ): void {
     if (this.disposed) return
+    const segs = radius >= 4.5 ? 12 : 8
+    const { geo, baseY } = buildTerrainConformingPlane(pos.x, pos.z, Math.max(0.6, radius), segs, 0.18)
     const mat = new THREE.ShaderMaterial({
       uniforms: {
         uProgress: { value: 0 },
@@ -516,19 +562,21 @@ export class VfxManager {
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       side: THREE.DoubleSide,
     })
-    const mesh = new THREE.Mesh(this.shockwaveGeo, mat)
-    mesh.position.set(pos.x, pos.y + 0.12, pos.z)
-    mesh.scale.setScalar(0.5)
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(pos.x, baseY, pos.z)
     this.scene.add(mesh)
     this.shockwaves.push({
       mesh,
       mat,
       life: duration,
       maxLife: duration,
-      startRadius: 0.45,
-      endRadius: radius,
+      startRadius: 1,
+      endRadius: 1,
     })
 
     this.spawnQuarksBurst({
@@ -1814,13 +1862,13 @@ export class VfxManager {
       sw.life -= clampedDt
       if (sw.life <= 0) {
         this.scene.remove(sw.mesh)
+        sw.mesh.geometry.dispose()
         sw.mat.dispose()
         this.shockwaves.splice(i, 1)
         continue
       }
       const p = 1 - sw.life / sw.maxLife
       sw.mat.uniforms.uProgress.value = p
-      sw.mesh.scale.setScalar(sw.startRadius + (sw.endRadius - sw.startRadius) * p)
     }
 
     for (let i = this.groundSprites.length - 1; i >= 0; i--) {
@@ -1828,6 +1876,7 @@ export class VfxManager {
       gs.life -= clampedDt
       if (gs.life <= 0) {
         this.scene.remove(gs.mesh)
+        gs.mesh.geometry.dispose()
         gs.mat.dispose()
         this.groundSprites.splice(i, 1)
         continue
@@ -1836,9 +1885,10 @@ export class VfxManager {
       const fadeIn = Math.min(1, p * 7)
       const fadeOut = Math.min(1, (1 - p) * 3.5)
       const pulseMul = gs.pulse ? 0.85 + 0.15 * Math.sin(p * gs.maxLife * 7.0) : 1.0
-      gs.mat.opacity = gs.maxOpacity * fadeIn * fadeOut * pulseMul
-      gs.mesh.scale.setScalar(gs.baseScale + (gs.endScale - gs.baseScale) * p)
-      gs.mesh.rotation.y += gs.spinSpeed * clampedDt
+      gs.angle += gs.spinSpeed * clampedDt
+      gs.mat.uniforms.uOpacity.value = gs.maxOpacity * fadeIn * fadeOut * pulseMul
+      gs.mat.uniforms.uAngle.value = gs.angle
+      gs.mat.uniforms.uScale.value = gs.startRatio + (gs.endRatio - gs.startRatio) * p
     }
 
     for (let i = this.fallingMeteors.length - 1; i >= 0; i--) {
@@ -1880,11 +1930,13 @@ export class VfxManager {
     this.slashes.length = 0
     for (const sw of this.shockwaves) {
       this.scene.remove(sw.mesh)
+      sw.mesh.geometry.dispose()
       sw.mat.dispose()
     }
     this.shockwaves.length = 0
     for (const gs of this.groundSprites) {
       this.scene.remove(gs.mesh)
+      gs.mesh.geometry.dispose()
       gs.mat.dispose()
     }
     this.groundSprites.length = 0

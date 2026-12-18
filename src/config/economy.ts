@@ -164,6 +164,8 @@ export interface WalletPlayerSave {
   questIndex?: number
   questCounts?: QuestCounts
   questSystem?: import('@/game/types').QuestSystemState
+  relicArchive?: string[]
+  affixEssences?: import('@/game/types').AffixEssence[]
   atlasPingPos?: { x: number; z: number; label: string } | null
   playerX?: number
   playerZ?: number

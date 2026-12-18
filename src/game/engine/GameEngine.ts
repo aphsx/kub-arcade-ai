@@ -12,75 +12,45 @@ import {
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
-import { QUEST_CHAIN, SCRIP_EXCHANGE_ITEMS } from '@/game/data/quests'
+import { QUEST_CHAIN } from '@/game/data/quests'
 import {
-  buildSingleRequisition,
-  canFulfillRequisition,
-  createHuntContractForLevel,
   ensureQuestSystem,
-  generateRequisitionBoard,
-  getActiveMainAct,
-  getQuestDef,
-  isItemEligibleForRequisition,
-  recordQuestEvent,
   resolveQuestTargetCoords,
 } from '@/game/systems/QuestManager'
-import { FORGE_RECIPES } from '@/game/data/recipes'
 import { createDefaultAdapters, type GameAdapters } from '@/game/adapters'
 import {
-  calcDamageToEnemy,
-  calcDefenseMitigation,
   calcXpNext,
-  getMultishotPerProjectileMul,
-  hasClassWeaponMastery,
   MAX_PLAYER_LEVEL,
 } from '@/game/combat/DamageFormula'
-import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
-import {
-  applyStatusToEnemy,
-  getEnemyEffectiveDef,
-  hasEnemyStatus,
-  tickEnemyStatuses,
-} from '@/game/combat/StatusSystem'
 import { updateEnemiesAi } from '@/game/ai/AiController'
-import {
-  checkBossPhaseTransitions,
-  type BossControllerContext,
-} from '@/game/ai/BossController'
+import { type BossControllerContext } from '@/game/ai/BossController'
 import { ChunkManager, worldToChunk } from '@/game/world/ChunkManager'
 import {
-  EXTRACTION_SHRINES,
   FRONTIER_ENEMY_SPAWNS,
   getRoadDistance,
   HOME_INTERACT_RADIUS,
   HOME_POS,
   HOME_SPAWN,
   HUB_SPAWN,
-  SHRINES_OF_POWER,
   WAYSTONES,
   getZoneAt,
   ZONES,
 } from '@/game/data/zones'
-import {
-  MONSTER_CARDS,
-  rollAffixesForItem,
-  rollMonsterCardDrop,
-  synthesizeSoulCardResult,
-} from '@/game/economy/AffixGenerator'
-import {
-  calcRepairRequirements,
-  getEnhanceRule,
-  getSalvageYield,
-  resolveAbyssalCorruption,
-  resolveEnhancement,
-} from '@/game/economy/EnhancementSystem'
-import {
-  createAbyssalRift,
-  getRiftEnemyMultipliers,
-  RIFT_ARENA_CENTER,
-  RIFT_ARENA_RADIUS,
-} from '@/game/world/RiftManager'
+import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
+import * as CombatCtrl from '@/game/engine/CombatController'
+import * as DevCheatsCtrl from '@/game/engine/DevCheatsController'
+import * as ForgeCtrl from '@/game/engine/ForgeController'
+import * as LootCtrl from '@/game/engine/LootController'
+import * as MarketCtrl from '@/game/engine/MarketController'
+import * as RiftCtrl from '@/game/engine/RiftController'
+import * as StorageCtrl from '@/game/engine/StorageController'
+import * as WorldPoiCtrl from '@/game/engine/WorldPoiController'
+import * as FrameSim from '@/game/engine/FrameSimulation'
+import * as InputCtrl from '@/game/engine/InputController'
+import * as QuestEngineCtrl from '@/game/engine/QuestEngineController'
+import * as SpawnCtrl from '@/game/engine/SpawnController'
+import * as SnapBuilder from '@/game/engine/SnapshotBuilder'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { VfxManager } from '@/game/rendering/vfx/VfxManager'
@@ -111,8 +81,6 @@ import {
 import { growWilds } from '@/game/rendering/world/wilds'
 import {
   CALDERA_CENTER,
-  CALDERA_LAVA_Y,
-  getCalderaLavaRepel,
   getTerrainHeight,
   getWalkableHeight,
   raymarchTerrain,
@@ -120,16 +88,12 @@ import {
 } from '@/game/world/Heightmap'
 import { AudioSynth, type AudioVolumes } from '@/game/systems/audio'
 import { resolveWeaponCombatProfile } from '@/game/engine/CombatController'
-import { pickSmartLootTemplateId, resolveEnemyLootTable } from '@/game/engine/LootController'
 import {
   SHARED_MARKET_STORAGE_KEY,
   type WalletPlayerSave,
-  formatKubPrice,
   readSharedMarket,
   readWalletSave,
-  sanitizeMarketPrice,
   shortAddress,
-  suggestKubPrice,
   writeSharedMarket,
 } from '@/config/economy'
 import {
@@ -141,26 +105,17 @@ import {
   computePlayerStats,
   getActiveSetBonuses,
   getPlayerAps,
-  getPlayerAtk,
-  getPlayerCrit,
-  getPlayerCritDmg,
-  getPlayerDef,
   getPlayerMaxHp,
   getPlayerSpeed,
 } from '@/game/systems/stats'
 import {
   addItemToGrid,
-  autoPackGrid,
-  canPlace,
   findFreeSpot,
-  getStorageTier,
-  STORAGE_TIERS,
 } from '@/game/systems/tetris'
 import type {
   AnimController,
   AnimatedProp,
   AoeWarning,
-  BuyOrder,
   ClassId,
   DevCheatFlags,
   EquipmentState,
@@ -175,7 +130,6 @@ import type {
   MasteryPerkKey,
   MarketCurrency,
   MarketFilter,
-  MarketListing,
   MarketTab,
   MaterialKey,
   ModalId,
@@ -262,11 +216,11 @@ export class GameEngine {
   private readonly recallVfx = new RecallChannelVfx()
   private readonly vfxManager: VfxManager
   private readonly combatVfx: CombatVfxManager
-  private readonly targetFogColor = new THREE.Color(0x8bc6e8)
-  private readonly targetSunColor = new THREE.Color(0xfff1cf)
-  private readonly targetHemiSky = new THREE.Color(0xdff4ff)
-  private readonly targetHemiGround = new THREE.Color(0x4b6b3c)
-  private readonly targetAmbientParticleColor = new THREE.Color(0xfef08a)
+  protected readonly targetFogColor = new THREE.Color(0x8bc6e8)
+  protected readonly targetSunColor = new THREE.Color(0xfff1cf)
+  protected readonly targetHemiSky = new THREE.Color(0xdff4ff)
+  protected readonly targetHemiGround = new THREE.Color(0x4b6b3c)
+  protected readonly targetAmbientParticleColor = new THREE.Color(0xfef08a)
   private readonly hemiLight: THREE.HemisphereLight
   private readonly sunLight: THREE.DirectionalLight
   private readonly ambientPoints: THREE.Points
@@ -322,17 +276,17 @@ export class GameEngine {
   private playerKbX = 0
   private playerKbZ = 0
   private camZoom = 11
-  private camFollowReady = false
+  protected camFollowReady = false
 
   private readonly worldObstacles: WorldObstacle[] = []
   private readonly animatedProps: AnimatedProp[] = []
-  private lavaBurnAcc = 0
+  protected lavaBurnAcc = 0
   private readonly worldLabels: WorldLabelEntry[] = []
   private readonly resourceNodes: ResourceNode[] = []
   private readonly treasureChests: TreasureChest[] = []
   private readonly enemies: EnemyEntity[] = []
   private readonly projectiles: ProjectileEntity[] = []
-  private readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
+  protected readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
   private readonly aoeWarnings: AoeWarning[] = []
   private readonly particles: ParticleEntity[] = []
   private readonly worldDrops: WorldDropEntity[] = []
@@ -349,20 +303,21 @@ export class GameEngine {
   >()
 
   private camShake = 0
-  private killStreak = 0
+  protected killStreak = 0
   private killStreakTimer = 0
   private combatIdleTimer = 0
   private perfectDodgeBuff = 0
-  private lastBagFullWarnAt = 0
-  private mythicHitCounter = 0
+  protected lastBagFullWarnAt = 0
+  protected mythicHitCounter = 0
   private hpRegenAcc = 0
   private footstepTimer = 0
   private ambienceCheckTimer = 0
-  private riftArenaRing: THREE.Mesh | null = null
-  private footCompassMesh: THREE.Mesh | null = null
-  private questBeaconMesh: THREE.Mesh | null = null
-  private savedNormalFogColor: number | null = null
-  private savedNormalFogDensity: number | null = null
+  protected riftArenaRing: THREE.Mesh | null = null
+  protected footCompassMesh: THREE.Mesh | null = null
+  protected questBeaconMesh: THREE.Mesh | null = null
+  private unbindInput: (() => void) | null = null
+  protected savedNormalFogColor: number | null = null
+  protected savedNormalFogDensity: number | null = null
 
   private readonly playerGroup = new THREE.Group()
   private playerModelRoot: THREE.Object3D | null = null
@@ -380,7 +335,7 @@ export class GameEngine {
   private virtualSprint = false
   private virtualAttack = false
   private touchMode = false
-  private pinchLastDist: number | null = null
+  protected pinchLastDist: number | null = null
   private activeModal: ModalId = null
   private previewReady = false
   private assetsReady = false
@@ -392,7 +347,7 @@ export class GameEngine {
   private lastHealHudTick = 0
   private lastBuffHudTick = 0
   private hoveredPoi: WorldLabelEntry | null = null
-  private pendingBuildingClick: WorldLabelEntry | null = null
+  protected pendingBuildingClick: WorldLabelEntry | null = null
   private revision = 0
 
   private rafId = 0
@@ -523,369 +478,270 @@ export class GameEngine {
   }
 
   public getSnapshot(): GameUISnapshot {
-    const pos = this.playerGroup.position
-    const currentZone = getZoneAt(pos.x, pos.z)
-    return {
-      started: this.state.started,
-      paused: this.state.paused,
+    return SnapBuilder.buildGameUISnapshot({
+      state: this.state,
+      playerGroup: this.playerGroup,
+      adapters: this.adapters,
       previewReady: this.previewReady,
       assetsReady: this.assetsReady,
       assetStatusText: this.assetStatusText,
       activeModal: this.activeModal,
-      classId: this.state.classId,
-      playerName: this.state.playerName,
-      level: this.state.level,
-      masteryLevel: this.state.masteryLevel,
-      xp: this.state.xp,
-      xpNext: this.state.xpNext,
-      statPts: this.state.statPts,
-      stats: { ...this.state.stats },
-      computedStats: computePlayerStats(this.state),
-      hp: this.state.hp,
-      maxHp: this.state.maxHp,
-      resource: Math.round(this.state.resource),
-      maxResource: this.state.maxResource,
-      resourceType: this.state.resourceType,
-      comboPoints: this.state.comboPoints,
-      skillCds: [...this.state.skillCds] as [number, number, number],
-      skillMaxCds: [...this.state.skillMaxCds] as [number, number, number],
-      shieldHp: Math.round(this.state.shieldHp),
-      foodBuffTime: this.state.foodBuffTime,
-      foodBuffType: this.state.foodBuffType,
-      oilBuffTime: this.state.oilBuffTime ?? 0,
-      oilBuffType: this.state.oilBuffType ?? null,
-      potionCd: this.state.potionCd ?? 0,
-      potionMaxCd: this.state.potionMaxCd ?? 3,
-      rmbHeavyCd: this.state.rmbHeavyCd ?? 0,
-      rmbHeavyMaxCd: this.state.rmbHeavyMaxCd ?? 2.2,
       comboStep: this.comboStep,
       perfectDodgeBuff: this.perfectDodgeBuff,
-      masteryPerks: { ...(this.state.masteryPerks ?? {}) },
-      masteryPerkPoints: this.state.masteryPerkPoints ?? 0,
-      shrineBuffTime: this.state.shrineBuffTime,
-      shrineBuffType: this.state.shrineBuffType,
-      activeRift: this.state.activeRift ? { ...this.state.activeRift } : null,
-      riftBestTier: this.state.riftBestTier,
-      defeatedBosses: [...this.state.defeatedBosses],
-      discoveredWaystones: Array.from(this.discoveredWaystones),
+      discoveredWaystones: this.discoveredWaystones,
       roadSprintActive: this.roadSprintActive,
-      gold: this.state.gold,
-      walletAddress: this.state.walletAddress,
-      autoFire: this.state.autoFire,
-      soundEnabled: this.state.soundEnabled,
-      mats: { ...this.state.mats },
-      equipment: { ...this.state.equipment },
-      equipped: { ...this.state.equipped },
-      gridItems: this.state.gridItems.map((it) => ({ ...it })),
-      storageItems: this.state.storageItems.map((it) => ({ ...it })),
-      storageLevel: this.state.storageLevel,
-      vaultGold: this.state.vaultGold,
-      nearHome: this.isNearHome(),
-      restBuffTime: this.state.restBuffTime,
-      homeRecallCd: this.state.homeRecallCd,
-      homeRecallMaxCd: this.state.homeRecallMaxCd,
-      recallChannelTime: this.state.recallChannelTime,
-      recallChannelMax: this.state.recallChannelMax,
-      marketTab: this.state.marketTab,
-      marketFocusUid: this.state.marketFocusUid,
-      marketFilter: { ...this.state.marketFilter },
-      marketListings: this.state.marketListings.slice(),
-      buyOrders: this.state.buyOrders.slice(),
-      marketHistory: this.state.marketHistory.slice(),
-      questIndex: this.state.questIndex,
-      questCounts: { ...this.state.questCounts },
-      questSystem: ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat()),
-      atlasPingPos: this.state.atlasPingPos ?? null,
-      playerX: this.playerGroup.position.x,
-      playerZ: this.playerGroup.position.z,
-      currentZone,
-      activeEvent: this.state.activeEvent
-        ? {
-            zoneId: this.state.activeEvent.zoneId,
-            name: this.state.activeEvent.name,
-            x: this.state.activeEvent.x,
-            z: this.state.activeEvent.z,
-            timeLeft: this.state.activeEvent.timeLeft,
-          }
-        : null,
-      bossInfo: this.state.bossActive
-        ? {
-            name: this.state.bossActive.name,
-            hp: Math.max(0, Math.round(this.state.bossActive.hp)),
-            maxHp: this.state.bossActive.maxHp,
-            poise: Math.max(0, Math.round(this.state.bossActive.poiseCurrent)),
-            maxPoise: this.state.bossActive.maxPoise,
-            poiseBroken: this.state.bossActive.poiseBrokenTimer > 0,
-          }
-        : null,
-      feed: this.feed.slice(),
-      devCheats: { ...this.devCheats },
+      isNearHome: () => this.isNearHome(),
+      feed: this.feed,
+      devCheats: this.devCheats,
       revision: this.revision,
-    }
+    })
   }
 
   // =========================================================================
-  // DEV CHEAT / SANDBOX TESTING API
   // =========================================================================
-  public devToggleCheat(key: keyof DevCheatFlags): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    this.devCheats[key] = !this.devCheats[key]
-    if (key === 'noCooldown' && this.devCheats.noCooldown) {
-      this.state.skillCds = [0, 0, 0]
-      this.state.rmbHeavyCd = 0
-      this.state.potionCd = 0
-      this.state.resource = this.state.maxResource
-    }
-    if (key === 'godMode' && this.devCheats.godMode) {
-      this.state.hp = this.state.maxHp
-    }
-    this.pushFeed(
-      `[DEV] ${key}: ${this.devCheats[key] ? 'ON' : 'OFF'}`,
-      this.devCheats[key] ? 'text-emerald-300 font-bold' : 'text-slate-300',
-    )
-    this.emit()
+  // CONTROLLER HOST & DEV CHEAT / SANDBOX TESTING API
+  // =========================================================================
+  private bindHost<T>(factory: (self: GameEngine) => T): T {
+    return factory(this)
   }
 
-  public devSetLevel(targetLevel: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const clamped = Math.max(1, Math.min(MAX_PLAYER_LEVEL, Math.floor(targetLevel)))
-    const delta = clamped - this.state.level
-    this.state.level = clamped
-    this.state.xp = 0
-    this.state.xpNext = calcXpNext(clamped)
-    if (delta > 0) {
-      this.state.statPts += delta * 2
-    }
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = this.state.maxHp
-    this.state.resource = this.state.maxResource
-    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
-    this.audio.play('levelup')
-    this.pushFeed(`[DEV] ตั้งเลเวลเป็น Lv.${clamped} (Stat Pts: ${this.state.statPts})`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
+  private getControllerHost(): DevCheatsCtrl.DevCheatsHost &
+    RiftCtrl.RiftHost &
+    StorageCtrl.StorageHost &
+    MarketCtrl.MarketHost &
+    ForgeCtrl.ForgeHost &
+    QuestEngineCtrl.QuestEngineHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get devCheats() { return self.devCheats },
+      get scene() { return self.scene },
+      get playerGroup() { return self.playerGroup },
+      get discoveredWaystones() { return self.discoveredWaystones },
+      get enemies() { return self.enemies },
+      get adapters() { return self.adapters },
+      get vfxManager() { return self.vfxManager },
+      get audio() { return self.audio },
+      get riftArenaRing() { return self.riftArenaRing },
+      set riftArenaRing(v) { self.riftArenaRing = v },
+      get savedNormalFogColor() { return self.savedNormalFogColor },
+      set savedNormalFogColor(v) { self.savedNormalFogColor = v },
+      get savedNormalFogDensity() { return self.savedNormalFogDensity },
+      set savedNormalFogDensity(v) { self.savedNormalFogDensity = v },
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      persistMarketBook: () => self.persistMarketBook(),
+      emit: () => self.emit(),
+      closeModal: () => self.closeModal(),
+      openModal: (m) => self.openModal(m),
+      isNearHome: () => self.isNearHome(),
+      buildPlayerMesh: () => self.buildPlayerMesh(),
+      refreshPlayerAppearance: () => self.refreshPlayerAppearance(),
+      snapCamFollow: () => self.snapCamFollow(),
+      addItemToPlayerPack: (it, silent) => self.addItemToPlayerPack(it, silent),
+      advanceQuest: (k, a) => self.advanceQuest(k, a),
+      spawnEnemy: (t, x, z, px, pz, ev, ri) => self.spawnEnemy(t, x, z, px, pz, ev, ri),
+      applyHitToEnemy: (e, d, c, s, p) => self.applyHitToEnemy(e, d, c, s, p),
+      gainXp: (a) => self.gainXp(a),
+      rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
+    }))
   }
 
-  public devAddMastery(delta: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    this.state.level = MAX_PLAYER_LEVEL
-    this.state.masteryLevel = Math.max(0, this.state.masteryLevel + Math.floor(delta))
-    this.state.statPts += Math.max(0, Math.floor(delta))
-    this.state.masteryPerkPoints = (this.state.masteryPerkPoints ?? 0) + Math.max(1, Math.floor(delta / 5))
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = this.state.maxHp
-    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
-    this.pushFeed(`[DEV] Mastery Lv.${this.state.masteryLevel}`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
+  private getCombatHost(): CombatCtrl.CombatHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get devCheats() { return self.devCheats },
+      get activeModal() { return self.activeModal },
+      get disposed() { return self.disposed },
+      get touchMode() { return self.touchMode },
+      get scene() { return self.scene },
+      get playerGroup() { return self.playerGroup },
+      get aimPoint() { return self.aimPoint },
+      get enemies() { return self.enemies },
+      get projectiles() { return self.projectiles },
+      get resourceNodes() { return self.resourceNodes },
+      get vfxManager() { return self.vfxManager },
+      get combatVfx() { return self.combatVfx },
+      get audio() { return self.audio },
+      get hurtVignette() { return self.domRefs.hurtVignette },
+      get combatIdleTimer() { return self.combatIdleTimer },
+      set combatIdleTimer(v) { self.combatIdleTimer = v },
+      get hitStopTimer() { return self.hitStopTimer },
+      set hitStopTimer(v) { self.hitStopTimer = v },
+      get perfectDodgeBuff() { return self.perfectDodgeBuff },
+      set perfectDodgeBuff(v) { self.perfectDodgeBuff = v },
+      get hurtInvulnTimer() { return self.hurtInvulnTimer },
+      set hurtInvulnTimer(v) { self.hurtInvulnTimer = v },
+      get skillInvulnTimer() { return self.skillInvulnTimer },
+      set skillInvulnTimer(v) { self.skillInvulnTimer = v },
+      get comboStep() { return self.comboStep },
+      set comboStep(v) { self.comboStep = v },
+      get comboResetTimer() { return self.comboResetTimer },
+      set comboResetTimer(v) { self.comboResetTimer = v },
+      get mythicHitCounter() { return self.mythicHitCounter },
+      set mythicHitCounter(v) { self.mythicHitCounter = v },
+      get killStreak() { return self.killStreak },
+      set killStreak(v) { self.killStreak = v },
+      get killStreakTimer() { return self.killStreakTimer },
+      set killStreakTimer(v) { self.killStreakTimer = v },
+      get playerKbX() { return self.playerKbX },
+      set playerKbX(v) { self.playerKbX = v },
+      get playerKbZ() { return self.playerKbZ },
+      set playerKbZ(v) { self.playerKbZ = v },
+      get activeSkillZones() { return self.activeSkillZones },
+      updateTouchFacingAim: () => self.updateTouchFacingAim(),
+      getEquippedWeaponModel: () => self.getEquippedWeaponModel(),
+      getWeaponCombatProfile: () => self.getWeaponCombatProfile(),
+      setPlayerAnim: (n, o) => self.setPlayerAnim(n, o),
+      startSkillMotion: (o) => self.startSkillMotion(o),
+      enemiesInMeleeArc: (r, d, m) => self.enemiesInMeleeArc(r, d, m),
+      facingDotToward: (x, z) => self.facingDotToward(x, z),
+      hasMythicPassive: (n) => self.hasMythicPassive(n),
+      hasSet4pc: (s) => self.hasSet4pc(s),
+      flashEnemyMesh: (e) => self.flashEnemyMesh(e),
+      clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
+      createBossControllerContext: () => self.createBossControllerContext(),
+      alertNearbyAllies: (s, r) => self.alertNearbyAllies(s, r),
+      handleEnemyKill: (e) => self.handleEnemyKill(e),
+      handleNodeHarvest: (n) => self.handleNodeHarvest(n),
+      clearRiftArenaVisuals: () => self.clearRiftArenaVisuals(),
+      cancelRecallChannel: (r) => self.cancelRecallChannel(r),
+      snapCamFollow: () => self.snapCamFollow(),
+      triggerCamShake: (a) => self.triggerCamShake(a),
+      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+    }))
   }
 
-  public devAddStatPoints(amount: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    this.state.statPts += Math.max(1, Math.floor(amount))
-    this.pushFeed(`[DEV] +${amount} Stat Points`, 'text-sky-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
+  private getLootHost(): LootCtrl.LootHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get scene() { return self.scene },
+      get enemies() { return self.enemies },
+      get aoeWarnings() { return self.aoeWarnings },
+      get enemyFlashTimers() { return self.enemyFlashTimers },
+      get adapters() { return self.adapters },
+      get vfxManager() { return self.vfxManager },
+      get audio() { return self.audio },
+      get killStreak() { return self.killStreak },
+      set killStreak(v) { self.killStreak = v },
+      get killStreakTimer() { return self.killStreakTimer },
+      set killStreakTimer(v) { self.killStreakTimer = v },
+      spawnWorldDrop: (o) => self.spawnWorldDrop(o),
+      rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
+      spawnGroundRingAoe: (o) => self.spawnGroundRingAoe(o),
+      spawnEnemy: (t, x, z, px, pz, ev, ri) => self.spawnEnemy(t, x, z, px, pz, ev, ri),
+      applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
+      hasMythicPassive: (n) => self.hasMythicPassive(n),
+      hasSet4pc: (s) => self.hasSet4pc(s),
+      clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
+      restoreEnemyFlash: (e) => self.restoreEnemyFlash(e),
+      disposeObject3D: (o) => self.disposeObject3D(o),
+      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      triggerCamShake: (a) => self.triggerCamShake(a),
+      gainXp: (a) => self.gainXp(a),
+      advanceQuest: (k, a) => self.advanceQuest(k, a),
+      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+      scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+    }))
   }
 
-  public devFullRestore(): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = this.state.maxHp
-    this.state.resource = this.state.maxResource
-    this.state.skillCds = [0, 0, 0]
-    this.state.rmbHeavyCd = 0
-    this.state.potionCd = 0
-    this.state.homeRecallCd = 0
-    this.state.dashCd = 0
-    this.pushFeed('[DEV] รีเซ็ต HP / Resource / Cooldown ทั้งหมดแล้ว', 'text-emerald-300 font-bold')
-    this.emit()
+  private getWorldPoiHost(): WorldPoiCtrl.WorldPoiHost {
+    return this.bindHost((self) => ({
+      get assets() { return self.assets },
+      get animatedProps() { return self.animatedProps },
+      get worldObstacles() { return self.worldObstacles },
+      get obstacleGrid() { return self.obstacleGrid },
+      get shrineStates() { return self.shrineStates },
+      spawnResourceNode: (k, x, z, e) => self.spawnResourceNode(k, x, z, e),
+      attachToChunk: (o, x, z) => self.attachToChunk(o, x, z),
+      registerWorldLabel: (o) => self.registerWorldLabel(o),
+      openAtlas: () => self.openModal('atlas'),
+      activateShrine: (id, k, l) => self.activateShrine(id, k, l),
+      extractZone5Loot: () => self.extractZone5Loot(),
+    }))
   }
 
-  public devSwitchClass(classId: ClassId): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const clsDef = CLASSES[classId]
-    if (!clsDef) return
-    this.state.classId = classId
-    this.state.resourceType = clsDef.resourceType ?? 'mana'
-    this.state.resource = this.state.maxResource
-    this.state.skillCds = [0, 0, 0]
-    this.state.comboPoints = 0
-    // Equip class-matching weapon if current weapon cannot cast this class's skills
-    if (!hasClassWeaponMastery(classId, this.state.equipment.weapon)) {
-      const starterWpnId = clsDef.starterEquipment.weapon
-      if (starterWpnId) {
-        const wpn = createItemInstance(starterWpnId)
-        if (wpn) {
-          this.state.equipment.weapon = wpn
-          this.state.equipped = wpn
-        }
-      }
-    }
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = this.state.maxHp
-    this.buildPlayerMesh()
-    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
-    this.pushFeed(`[DEV] เปลี่ยนอาชีพเป็น ${clsDef.name} (${clsDef.thTitle})`, 'text-purple-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
+  private getFrameSimHost(): FrameSim.FrameSimHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get scene() { return self.scene },
+      get camera() { return self.camera },
+      get playerGroup() { return self.playerGroup },
+      get adapters() { return self.adapters },
+      get vfxManager() { return self.vfxManager },
+      get audio() { return self.audio },
+      get river() { return self.river },
+      get worldObstacles() { return self.worldObstacles },
+      get enemies() { return self.enemies },
+      get projectiles() { return self.projectiles },
+      get aoeWarnings() { return self.aoeWarnings },
+      get worldDrops() { return self.worldDrops },
+      get treasureChests() { return self.treasureChests },
+      get resourceNodes() { return self.resourceNodes },
+      get ambientPoints() { return self.ambientPoints },
+      get ambientPositions() { return self.ambientPositions },
+      get ambientSeeds() { return self.ambientSeeds },
+      get targetFogColor() { return self.targetFogColor },
+      get targetSunColor() { return self.targetSunColor },
+      get targetHemiSky() { return self.targetHemiSky },
+      get targetHemiGround() { return self.targetHemiGround },
+      get targetAmbientParticleColor() { return self.targetAmbientParticleColor },
+      get sunLight() { return self.sunLight },
+      get hemiLight() { return self.hemiLight },
+      get coordsEl() { return self.domRefs.coordsEl ?? null },
+      get footCompassMesh() { return self.footCompassMesh },
+      set footCompassMesh(v) { self.footCompassMesh = v },
+      get questBeaconMesh() { return self.questBeaconMesh },
+      set questBeaconMesh(v) { self.questBeaconMesh = v },
+      get lastBagFullWarnAt() { return self.lastBagFullWarnAt },
+      set lastBagFullWarnAt(v) { self.lastBagFullWarnAt = v },
+      get playerRadius() { return PLAYER_RADIUS },
+      spawnWorldDrop: (o) => self.spawnWorldDrop(o),
+      rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
+      applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
+      handleEnemyKill: (e) => self.handleEnemyKill(e),
+      handleNodeHarvest: (n) => self.handleNodeHarvest(n),
+      damagePlayer: (a, kb) => self.damagePlayer(a, kb),
+      triggerPerfectDodge: (l) => self.triggerPerfectDodge(l),
+      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+      spawnFireStream: (fx, fy, fz, dx, dz, c, s) => self.spawnFireStream(fx, fy, fz, dx, dz, c, s),
+      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      triggerCamShake: (a) => self.triggerCamShake(a),
+      disposeObject3D: (o) => self.disposeObject3D(o),
+      canFitItemInPack: (it) => self.canFitItemInPack(it),
+      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+      rarityBeamColor: (r) => self.rarityBeamColor(r),
+      rarityFeedColor: (r) => self.rarityFeedColor(r),
+      gainXp: (a) => self.gainXp(a),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+    }))
   }
 
-  public devAddGold(amount: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    this.state.gold += Math.floor(amount)
-    this.audio.play('coin')
-    this.pushFeed(`[DEV] +${amount.toLocaleString()} Gold`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devAddAllMaterials(amount: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const keys = Object.keys(this.state.mats) as MaterialKey[]
-    for (const k of keys) {
-      this.state.mats[k] = (this.state.mats[k] ?? 0) + Math.floor(amount)
-    }
-    this.pushFeed(`[DEV] +${amount} วัตถุดิบทั้งหมด (${keys.length} ชนิด)`, 'text-emerald-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devUnlockAllWaystones(): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    for (const ws of WAYSTONES) {
-      this.discoveredWaystones.add(ws.id)
-    }
-    this.pushFeed(`[DEV] ปลดล็อก Waystone ครบทุกโซน (${WAYSTONES.length} จุด)`, 'text-sky-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devTeleportZone(zoneId: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const z = ZONES.find((zn) => zn.id === zoneId)
-    if (!z) return
-    const ws = WAYSTONES.find((w) => w.zoneId === zoneId)
-    if (ws) this.discoveredWaystones.add(ws.id)
-    const tx = z.spawn.x
-    const tz = z.spawn.z
-    const ty = getWalkableHeight(tx, tz)
-    this.playerGroup.position.set(tx, ty, tz)
-    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(tx, ty, tz), 0x38bdf8)
-    this.audio.play('levelup')
-    this.pushFeed(`[DEV] วาร์ปไป ${z.name} (${z.th})`, 'text-sky-300 font-bold')
-    this.closeModal()
-    this.emit()
-  }
-
-  public devSpawnItem(templateId: string, opts?: { rarity?: Rarity; plusLevel?: number }): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const inst = createItemInstance(templateId)
-    if (!inst) return
-    if (opts?.rarity) {
-      inst.rarity = opts.rarity
-      if (inst.slot) {
-        rollAffixesForItem(inst, opts.rarity === 'mythic' ? 3 : 2, () => this.adapters.rng.nextFloat())
-      }
-    }
-    if (opts?.plusLevel && opts.plusLevel > 0 && inst.slot) {
-      inst.plus = Math.min(15, Math.floor(opts.plusLevel))
-    }
-    const res = addItemToGrid(this.state.gridItems, inst)
-    if (!res) {
-      this.audio.play('hit')
-      this.pushFeed('[DEV] กระเป๋าเต็ม! เคลียร์ช่องก่อนเสกไอเทม', 'text-rose-300 font-bold')
-      return
-    }
-    this.audio.play('coin')
-    this.pushFeed(
-      `[DEV] เสก ${inst.name}${inst.plus ? ` +${inst.plus}` : ''} (${inst.rarity.toUpperCase()})`,
-      'text-amber-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devSetEquippedWeaponPlus(plusLevel: number): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const wpn = this.state.equipment.weapon
-    if (!wpn) return
-    wpn.plus = Math.max(0, Math.min(15, Math.floor(plusLevel)))
-    this.state.equipped = wpn
-    this.buildPlayerMesh()
-    this.vfxManager.spawnEnhanceResult(
-      this.playerGroup.position.clone(),
-      wpn.plus >= 12 ? 'mythic' : 'success',
-    )
-    this.pushFeed(`[DEV] อัปเกรดอาวุธเป็น +${wpn.plus}`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devEquipMythicKit(): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const cls = this.state.classId
-    const classWeapons: Record<ClassId, string> = {
-      knight: 'wpn_dragon_blade',
-      barbarian: 'wpn_wyvern_axe',
-      mage: 'wpn_astral_staff',
-      ranger: 'wpn_starfall_bow',
-      rogue: 'wpn_shadow_dagger',
-    }
-    const weaponId = ITEM_TEMPLATES[classWeapons[cls]]
-      ? classWeapons[cls]
-      : CLASSES[cls].starterEquipment.weapon
-    const slots: Array<{ slot: EquipmentSlotId; tplId: string | null; plus: number }> = [
-      { slot: 'weapon', tplId: weaponId, plus: 15 },
-      { slot: 'body', tplId: ITEM_TEMPLATES.body_dragon_plate ? 'body_dragon_plate' : CLASSES[cls].starterEquipment.body, plus: 12 },
-      { slot: 'head', tplId: ITEM_TEMPLATES.head_dragon_crown ? 'head_dragon_crown' : CLASSES[cls].starterEquipment.head, plus: 12 },
-      { slot: 'offhand', tplId: CLASSES[cls].starterEquipment.offhand, plus: 12 },
-    ]
-    for (const s of slots) {
-      if (!s.tplId) continue
-      const inst = createItemInstance(s.tplId)
-      if (!inst) continue
-      inst.rarity = 'mythic'
-      inst.plus = s.plus
-      rollAffixesForItem(inst, 3, () => this.adapters.rng.nextFloat())
-      this.state.equipment[s.slot] = inst
-      if (s.slot === 'weapon') this.state.equipped = inst
-    }
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = this.state.maxHp
-    this.buildPlayerMesh()
-    this.vfxManager.spawnEnhanceResult(this.playerGroup.position.clone(), 'mythic')
-    this.pushFeed(`[DEV] สวมชุด Mythic +15 ครบเซ็ตสำหรับ ${cls.toUpperCase()}!`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public devSpawnEnemy(type: EnemyType): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const yaw = this.playerGroup.rotation.y
-    const sx = this.playerGroup.position.x + Math.sin(yaw) * 8.5
-    const sz = this.playerGroup.position.z + Math.cos(yaw) * 8.5
-    this.spawnEnemy(type, sx, sz)
-    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(sx, getWalkableHeight(sx, sz), sz), 0xef4444)
-    this.pushFeed(`[DEV] เสกมอนสเตอร์ ${type} ด้านหน้า`, 'text-rose-300 font-bold')
-    this.emit()
-  }
-
-  public devKillNearbyEnemies(radius = 35): void {
-    if (!IS_DEV_CHEATS_ENABLED) return
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    let killed = 0
-    for (const e of this.enemies) {
-      if (e.dead) continue
-      if (Math.hypot(e.x - px, e.z - pz) <= radius) {
-        this.applyHitToEnemy(e, 9999, true, true, 9999)
-        killed += 1
-      }
-    }
-    this.pushFeed(`[DEV] กวาดมอนสเตอร์รอบตัว ${killed} ตัว`, 'text-rose-300 font-bold')
-    this.emit()
-  }
+  public devToggleCheat(key: keyof DevCheatFlags): void { DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key) }
+  public devSetLevel(targetLevel: number): void { DevCheatsCtrl.devSetLevel(this.getControllerHost(), targetLevel) }
+  public devAddMastery(delta: number): void { DevCheatsCtrl.devAddMastery(this.getControllerHost(), delta) }
+  public devAddStatPoints(amount: number): void { DevCheatsCtrl.devAddStatPoints(this.getControllerHost(), amount) }
+  public devFullRestore(): void { DevCheatsCtrl.devFullRestore(this.getControllerHost()) }
+  public devSwitchClass(classId: ClassId): void { DevCheatsCtrl.devSwitchClass(this.getControllerHost(), classId) }
+  public devAddGold(amount: number): void { DevCheatsCtrl.devAddGold(this.getControllerHost(), amount) }
+  public devAddAllMaterials(amount: number): void { DevCheatsCtrl.devAddAllMaterials(this.getControllerHost(), amount) }
+  public devUnlockAllWaystones(): void { DevCheatsCtrl.devUnlockAllWaystones(this.getControllerHost()) }
+  public devTeleportZone(zoneId: number): void { DevCheatsCtrl.devTeleportZone(this.getControllerHost(), zoneId) }
+  public devSpawnItem(templateId: string, opts?: { rarity?: Rarity; plusLevel?: number }): void { DevCheatsCtrl.devSpawnItem(this.getControllerHost(), templateId, opts) }
+  public devSetEquippedWeaponPlus(plusLevel: number): void { DevCheatsCtrl.devSetEquippedWeaponPlus(this.getControllerHost(), plusLevel) }
+  public devEquipMythicKit(): void { DevCheatsCtrl.devEquipMythicKit(this.getControllerHost()) }
+  public devSpawnEnemy(type: EnemyType): void { DevCheatsCtrl.devSpawnEnemy(this.getControllerHost(), type) }
+  public devKillNearbyEnemies(radius = 35): void { DevCheatsCtrl.devKillNearbyEnemies(this.getControllerHost(), radius) }
 
   public getPreviewHelpers(): PreviewHelpers {
     return {
@@ -1043,348 +899,10 @@ export class GameEngine {
   }
 
   private spawnUpgradedWorldPois(): void {
-    // 1. Expanded Frontier Harvest Nodes across all 8 wild zones (76 total with biomes.ts nodes)
-    // Zone 1: Extra Wood (2) + Wild Herbs (8)
-    const z1Wood: Array<[number, number]> = [
-      [154, 152],
-      [96, 98],
-    ]
-    for (const [nx, nz] of z1Wood) this.spawnResourceNode('wood', nx, nz, false)
-
-    const z1Herbs: Array<[number, number]> = [
-      [88, 122],
-      [112, 156],
-      [148, 108],
-      [172, 134],
-      [198, 114],
-      [162, 62],
-      [134, 88],
-      [210, 146],
-    ]
-    for (const [nx, nz] of z1Herbs) this.spawnResourceNode('herb', nx, nz, false)
-
-    // Zone 2: Sunlit Coast — Coral/Pearls (8) + Driftwood (2)
-    const z2Coral: Array<[number, number]> = [
-      [-44, 310],
-      [-26, 344],
-      [12, 338],
-      [42, 318],
-      [-62, 294],
-      [-94, 342],
-      [28, 362],
-      [-4, 368],
-    ]
-    for (const [nx, nz] of z2Coral) this.spawnResourceNode('coral', nx, nz, false)
-    for (const [nx, nz] of [
-      [-28, 266],
-      [18, 282],
-    ] as Array<[number, number]>) {
-      this.spawnResourceNode('wood', nx, nz, false)
-    }
-
-    // Zone 3: Whispering Jungle Ruins — Wild Herbs (6)
-    const z3Herbs: Array<[number, number]> = [
-      [-146, 128],
-      [-164, 72],
-      [-208, 124],
-      [-224, 88],
-      [-186, 144],
-      [-138, 86],
-    ]
-    for (const [nx, nz] of z3Herbs) this.spawnResourceNode('herb', nx, nz, false)
-
-    // Zone 4: Sunscarred Badlands — Sunstone (8)
-    const z4Sunstone: Array<[number, number]> = [
-      [252, 162],
-      [284, 214],
-      [318, 178],
-      [334, 224],
-      [298, 248],
-      [266, 232],
-      [362, 206],
-      [312, 146],
-    ]
-    for (const [nx, nz] of z4Sunstone) this.spawnResourceNode('sunstone', nx, nz, false)
-
-    // Zone 5: Ironcrag Highlands — Extra Iron (2) + Extra Mythril (2)
-    for (const [nx, nz] of [
-      [196, -98],
-      [224, -158],
-    ] as Array<[number, number]>) {
-      this.spawnResourceNode('iron', nx, nz, false)
-    }
-    for (const [nx, nz] of [
-      [246, -138],
-      [208, -198],
-    ] as Array<[number, number]>) {
-      this.spawnResourceNode('mythril', nx, nz, false)
-    }
-
-    // Zone 6: Frostpeak Tundra — Frostcrystal (8)
-    const z6Frost: Array<[number, number]> = [
-      [268, -242],
-      [304, -282],
-      [338, -264],
-      [322, -318],
-      [286, -328],
-      [368, -296],
-      [344, -356],
-      [252, -278],
-    ]
-    for (const [nx, nz] of z6Frost) this.spawnResourceNode('frostcrystal', nx, nz, false)
-
-    // Zone 8: Astral Ore resource nodes (Extraction Zone, 6 nodes)
-    const astralSpots: Array<[number, number]> = [
-      [-256, -184],
-      [-284, -216],
-      [-248, -284],
-      [-216, -134],
-      [-298, -172],
-      [-236, -238],
-    ]
-    for (const [ax, az] of astralSpots) {
-      this.spawnResourceNode('astralOre', ax, az, false)
-    }
-
-    // 1b. 9 Biome Waystones (1 per biome, discover within 6u for Atlas Fast Travel)
-    const wsBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 })
-    const wsGemMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
-    })
-    for (const ws of WAYSTONES) {
-      // Zone 0 Sunhaven waystone is built inside buildSunhavenCitadel from
-      // SUNHAVEN_LANDMARKS (single source of truth).
-      // Zone 3 Whispering Ruins waystone obelisk is built inside
-      // buildWhisperingRuins from whisperingRuinsBlueprint (single source).
-      if (ws.zoneId === 0 || ws.zoneId === 3) continue
-      const wy = getTerrainHeight(ws.x, ws.z)
-      const g = new THREE.Group()
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.45, 0.45, 6), wsBaseMat)
-      plinth.position.y = 0.22
-      plinth.receiveShadow = true
-      g.add(plinth)
-      const pillar = this.assets.cloneAsset('pillar', 1.45)
-      if (pillar) {
-        pillar.position.y = 0.4
-        g.add(pillar)
-      }
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), wsGemMat)
-      crystal.position.y = 2.8
-      g.add(crystal)
-      this.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 2.8, phase: ws.zoneId * 0.9 })
-      g.position.set(ws.x, wy, ws.z)
-      this.attachToChunk(g, ws.x, ws.z)
-      this.worldObstacles.push({ x: ws.x, z: ws.z, r: 1.25 })
-      this.obstacleGrid.insert({ x: ws.x, z: ws.z, r: 1.25 })
-      this.registerWorldLabel({
-        kind: 'interact',
-        title: ws.th,
-        action: 'เปิดแผนที่ Waystone [Q]',
-        pos: new THREE.Vector3(ws.x, wy + 3.4, ws.z),
-        radius: 6,
-        softRadius: 14,
-        onInteract: () => this.openModal('atlas'),
-      })
-    }
-
-    // 2. Shrines of Power (Frenzy, Fortune, Aegis) — Kenney open-source stone pillar + glowing arcane shrine
-    const shrineColors = { frenzy: 0xef4444, fortune: 0xfacc15, aegis: 0x38bdf8 } as const
-    const stoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.78 })
-    const stoneRimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.82 })
-    for (const sh of SHRINES_OF_POWER) {
-      const sy = getTerrainHeight(sh.x, sh.z)
-      const col = shrineColors[sh.kind]
-      const g = new THREE.Group()
-
-      // Stepped octagonal stone dais
-      const step1 = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.95, 0.34, 8), stoneRimMat)
-      step1.position.y = 0.17
-      step1.receiveShadow = true
-      g.add(step1)
-      const step2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 0.28, 8), stoneBaseMat)
-      step2.position.y = 0.48
-      step2.receiveShadow = true
-      g.add(step2)
-
-      // Glowing rune ring around pedestal
-      const runeRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.42, 0.06, 8, 24),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85 }),
-      )
-      runeRing.rotation.x = Math.PI / 2
-      runeRing.position.y = 0.38
-      g.add(runeRing)
-
-      // Open-source Kenney pillar.glb centerpiece (fallback to sculpted column if missing)
-      const glbPillar = this.assets.cloneAsset('pillar', 1.75)
-      if (glbPillar) {
-        glbPillar.position.y = 0.55
-        g.add(glbPillar)
-      } else {
-        const fallback = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 2.4, 8), stoneBaseMat)
-        fallback.position.y = 1.75
-        g.add(fallback)
-      }
-
-      // Floating glowing crystal + halo ring
-      const orbGroup = new THREE.Group()
-      const orbMat = new THREE.MeshStandardMaterial({
-        color: col,
-        emissive: col,
-        emissiveIntensity: 1.15,
-        roughness: 0.2,
-        metalness: 0.3,
-      })
-      const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), orbMat)
-      orb.scale.set(0.85, 1.35, 0.85)
-      orbGroup.add(orb)
-      const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.78, 0.045, 8, 24),
-        new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.78 }),
-      )
-      halo.rotation.x = Math.PI / 3
-      orbGroup.add(halo)
-      orbGroup.position.y = 3.55
-      g.add(orbGroup)
-
-      // Subtle vertical aura beam
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.72, 6.2, 10, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.14,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
-      )
-      beam.position.y = 3.2
-      g.add(beam)
-
-      g.position.set(sh.x, sy, sh.z)
-      this.attachToChunk(g, sh.x, sh.z)
-      const shrineOb = { x: sh.x, z: sh.z, r: 1.45 }
-      this.worldObstacles.push(shrineOb)
-      this.obstacleGrid.insert(shrineOb)
-      this.shrineStates.set(sh.id, { cooldown: 0, orbMat, beam, ring: runeRing, color: col })
-      this.animatedProps.push({ mesh: orbGroup, kind: 'float', baseY: 3.55, phase: sh.x * 0.2 })
-      this.registerWorldLabel({
-        kind: 'interact',
-        title: sh.label,
-        action: 'รับบัฟ 90s (CD 3 นาที)',
-        hotkey: 'E',
-        pos: new THREE.Vector3(sh.x, sy + 4.3, sh.z),
-        radius: 5.5,
-        softRadius: 14,
-        hitRoot: g,
-        clickRadius: 8,
-        onInteract: () => this.activateShrine(sh.id, sh.kind, sh.label),
-      })
-    }
-
-    // 3. Zone 5 Extraction Shrines — stepped obsidian dais + 4 Kenney stone pillars + glowing teal beacon
-    const exStoneMat = new THREE.MeshStandardMaterial({ color: 0x3f3856, roughness: 0.78 })
-    const exTrimMat = new THREE.MeshStandardMaterial({ color: 0x2a243b, roughness: 0.82 })
-    for (const ex of EXTRACTION_SHRINES) {
-      const ey = getTerrainHeight(ex.x, ex.z)
-      const g = new THREE.Group()
-
-      // Stepped circular obsidian sanctuary platform
-      const base1 = new THREE.Mesh(new THREE.CylinderGeometry(2.55, 2.9, 0.3, 12), exTrimMat)
-      base1.position.y = 0.15
-      base1.receiveShadow = true
-      g.add(base1)
-      const base2 = new THREE.Mesh(new THREE.CylinderGeometry(1.95, 2.2, 0.24, 12), exStoneMat)
-      base2.position.y = 0.42
-      base2.receiveShadow = true
-      g.add(base2)
-
-      // 4 surrounding Kenney open-source stone pillars angled slightly inward
-      for (let i = 0; i < 4; i++) {
-        const ang = (i * Math.PI) / 2 + Math.PI / 4
-        const px = Math.cos(ang) * 2.15
-        const pz = Math.sin(ang) * 2.15
-        const pil = this.assets.cloneAsset('pillar', 1.45)
-        if (pil) {
-          pil.traverse((o) => {
-            const m = o as THREE.Mesh
-            if (m.isMesh && m.material) {
-              const cm = (Array.isArray(m.material) ? m.material[0] : m.material).clone() as THREE.MeshStandardMaterial
-              if (cm.color) cm.color.setHex(0x53486e)
-              m.material = cm
-            }
-          })
-          pil.position.set(px, 0.3, pz)
-          pil.rotation.y = -ang
-          g.add(pil)
-        }
-      }
-
-      // Glowing teal rune ring + floating extraction crystal
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.72, 0.08, 8, 28),
-        new THREE.MeshStandardMaterial({
-          color: 0x2dd4bf,
-          emissive: 0x14b8a6,
-          emissiveIntensity: 1.15,
-        }),
-      )
-      ring.rotation.x = Math.PI / 2
-      ring.position.y = 0.56
-      g.add(ring)
-
-      const crystal = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.42, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0x5eead4,
-          emissive: 0x14b8a6,
-          emissiveIntensity: 1.25,
-          roughness: 0.2,
-        }),
-      )
-      crystal.scale.set(0.8, 1.4, 0.8)
-      crystal.position.y = 2.45
-      g.add(crystal)
-      this.animatedProps.push({ mesh: crystal, kind: 'float', baseY: 2.45, phase: ex.x * 0.15 })
-
-      // Tall semi-transparent beacon beam visible through Zone 5 fog
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.28, 0.78, 16, 12, 1, true),
-        new THREE.MeshBasicMaterial({
-          color: 0x5eead4,
-          transparent: true,
-          opacity: 0.22,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
-      )
-      beam.position.y = 8.4
-      g.add(beam)
-
-      g.position.set(ex.x, ey, ex.z)
-      this.attachToChunk(g, ex.x, ex.z)
-      this.registerWorldLabel({
-        kind: 'interact',
-        title: ex.label,
-        action: 'ส่งของ Zone 5 เข้าคลังปลอดภัย',
-        hotkey: 'E',
-        pos: new THREE.Vector3(ex.x, ey + 4.1, ex.z),
-        radius: 6.5,
-        softRadius: 18,
-        hitRoot: g,
-        clickRadius: 9,
-        onInteract: () => this.extractZone5Loot(),
-      })
-    }
-
-    // Sunhaven Abyssal Rift Portal & Training Dummy are built inside
-    // buildSunhavenCitadel from SUNHAVEN_LANDMARKS (single source of truth).
+    WorldPoiCtrl.spawnUpgradedWorldPois(this.getWorldPoiHost())
   }
 
-  private activateShrine(shrineId: string, kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
+  protected activateShrine(shrineId: string, kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
     const st = this.shrineStates.get(shrineId)
     if (st && st.cooldown > 0) {
       this.audio.play('hit')
@@ -1425,51 +943,16 @@ export class GameEngine {
   }
 
   public extractZone5Loot(): void {
-    let extracted = 0
-    let astralOreExtracted = 0
-    for (let i = this.state.gridItems.length - 1; i >= 0; i--) {
-      const it = this.state.gridItems[i]
-      if (it.unextractedZone5) {
-        const qty = it.qty || 1
-        extracted += qty
-        if (it.matKey === 'astralOre' || it.templateId === 'mat_astral_ore') {
-          astralOreExtracted += qty
-          this.state.mats.astralOre += qty
-          this.state.gridItems.splice(i, 1)
-        } else {
-          it.unextractedZone5 = false
-        }
-      }
-    }
-    if (extracted <= 0) {
-      this.pushFeed('แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 8 ค้างในกระเป๋า', 'text-[#94a3b8]')
-      return
-    }
-    this.audio.play('levelup')
-    this.combatVfx.spawnShockwave(
-      this.playerGroup.position.x,
-      this.playerGroup.position.z,
-      5.0,
-      0x2dd4bf,
-      0.6,
-    )
-    this.combatVfx.spawnPillar(
-      this.playerGroup.position.x,
-      this.playerGroup.position.z,
-      0x5eead4,
-      1.3,
-      7.0,
-    )
-    this.spawnParticles(this.playerGroup.position.x, this.playerGroup.position.y + 1.6, this.playerGroup.position.z, 0x2dd4bf, 24)
-    this.pushFeed(
-      `Extract สำเร็จ! เก็บไอเทม Zone 8 (${extracted} ชิ้น${astralOreExtracted > 0 ? ` · +${astralOreExtracted} Astral Ore เข้าคลัง` : ''}) ปลอดภัย 100%`,
-      'text-purple-300 font-bold',
-    )
-    if (astralOreExtracted > 0) {
-      recordQuestEvent(this.state, { kind: 'extract_astral', zoneId: 8, amount: astralOreExtracted })
-    }
-    this.persistWalletProfile()
-    this.emit()
+    SnapBuilder.extractZone5Loot({
+      state: this.state,
+      playerGroup: this.playerGroup,
+      audio: this.audio,
+      combatVfx: this.combatVfx,
+      spawnParticles: (x, y, z, c, n) => this.spawnParticles(x, y, z, c, n),
+      pushFeed: (m, c) => this.pushFeed(m, c),
+      persistWalletProfile: () => this.persistWalletProfile(),
+      emit: () => this.emit(),
+    })
   }
 
   public exportSaveJson(): string {
@@ -1505,54 +988,11 @@ export class GameEngine {
   }
 
   private clearRiftArenaVisuals(): void {
-    if (this.riftArenaRing) {
-      this.scene.remove(this.riftArenaRing)
-      this.riftArenaRing.geometry.dispose()
-      ;(this.riftArenaRing.material as THREE.Material).dispose()
-      this.riftArenaRing = null
-    }
-    if (this.savedNormalFogColor !== null && this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.setHex(this.savedNormalFogColor)
-      this.scene.fog.density = this.savedNormalFogDensity ?? 0.0045
-      this.savedNormalFogColor = null
-      this.savedNormalFogDensity = null
-    }
-    // Remove any lingering Rift enemies
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      if (this.enemies[i].isRift) {
-        this.scene.remove(this.enemies[i].mesh)
-        this.enemies.splice(i, 1)
-      }
-    }
+    RiftCtrl.clearRiftArenaVisuals(this.getControllerHost())
   }
 
   private spawnRiftWave(rift: NonNullable<GameState['activeRift']>, count: number): void {
-    const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
-    const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
-    const rad = (rift.arenaRadius ?? RIFT_ARENA_RADIUS) - 6
-    const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
-    const tierPools: EnemyType[][] = [
-      ['goblin', 'goblin_archer', 'forest_wolf', 'chieftain'],
-      ['moss_golem', 'jungle_spider', 'dune_scorpion', 'sunscarred_mummy'],
-      ['stone_golem', 'crystal_stalker', 'frostfang_wolf', 'glacial_yeti'],
-      ['void_wraith', 'ash_templar', 'flame_drake', 'blighted_knight'],
-    ]
-    const pool = tierPools[Math.min(tierPools.length - 1, Math.floor((rift.tier - 1) / 3))]
-    for (let i = 0; i < count; i++) {
-      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.55
-      const dist = 10 + Math.random() * Math.max(6, rad - 12)
-      const rx = cx + Math.cos(ang) * dist
-      const rz = cz + Math.sin(ang) * dist
-      const t = pool[Math.floor(Math.random() * pool.length)]
-      const mob = this.spawnEnemy(t, rx, rz, cx, cz, true, Math.random() < 0.25)
-      mob.isRift = true
-      mob.vision = 48
-      mob.leash = 52
-      mob.maxHp = Math.round(mob.maxHp * mults.hpMult)
-      mob.hp = mob.maxHp
-      mob.def = Math.round(mob.def * mults.defMult)
-      mob.dmg = Math.round(mob.dmg * mults.dmgMult)
-    }
+    RiftCtrl.spawnRiftWave(this.getControllerHost(), rift, count)
   }
 
   public startAbyssalRift(
@@ -1562,121 +1002,13 @@ export class GameEngine {
     pushedDeeper = false,
     carryUnbanked?: { gold: number; dust: number; shards: number; items: ItemInstance[] },
   ): void {
-    if (this.state.level < 10) {
-      this.pushFeed('Abyssal Rift ปลดล็อกที่ Lv.10!', 'text-amber-300 font-bold')
-      return
-    }
-    if (!pushedDeeper && this.state.activeRift && !this.state.activeRift.completed) {
-      this.pushFeed('คุณอยู่ใน Abyssal Rift แล้ว! เคลียร์รอบนี้ให้จบก่อน', 'text-amber-300')
-      return
-    }
-    if (!pushedDeeper) {
-      if (this.state.mats.riftKey < 1) {
-        this.pushFeed('ต้องใช้ 1 Rift Key (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
-        return
-      }
-      if (juiced && (this.state.gold < 120 || this.state.mats.rune < 1)) {
-        this.pushFeed('ต้องใช้ 120 Gold + 1 Runestone สำหรับ Juice Rift', 'text-rose-300')
-        return
-      }
-      this.state.mats.riftKey -= 1
-      if (juiced) {
-        this.state.gold -= 120
-        this.state.mats.rune -= 1
-      }
-    }
-
-    this.clearRiftArenaVisuals()
-    const rift = createAbyssalRift(tier, () => this.adapters.rng.nextFloat(), {
-      mutators,
-      juiced,
-      pushedDeeper,
-    })
-    if (carryUnbanked) {
-      rift.unbankedGold = carryUnbanked.gold
-      rift.unbankedDust = carryUnbanked.dust
-      rift.unbankedShards = carryUnbanked.shards
-      rift.unbankedItems = carryUnbanked.items
-    }
-    this.state.activeRift = rift
-
-    // Isolated Void Arena + distinct violet-crimson FogExp2 override
-    const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
-    const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
-    const rad = rift.arenaRadius ?? RIFT_ARENA_RADIUS
-    const arenaY = getWalkableHeight(cx, cz) + 0.08
-    if (this.scene.fog instanceof THREE.FogExp2 && this.savedNormalFogColor === null) {
-      this.savedNormalFogColor = this.scene.fog.color.getHex()
-      this.savedNormalFogDensity = this.scene.fog.density
-      this.scene.fog.color.setHex(0x1f0a2e)
-      this.scene.fog.density = 0.011
-    }
-    const ringGeo = new THREE.RingGeometry(rad - 0.8, rad + 0.4, 48)
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0xa855f7,
-      transparent: true,
-      opacity: 0.72,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    this.riftArenaRing = new THREE.Mesh(ringGeo, ringMat)
-    this.riftArenaRing.rotation.x = -Math.PI / 2
-    this.riftArenaRing.position.set(cx, arenaY + 0.25, cz)
-    this.scene.add(this.riftArenaRing)
-
-    this.playerGroup.position.set(cx, arenaY, cz)
-    this.snapCamFollow()
-    this.spawnRiftWave(rift, 6)
-    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx, arenaY + 0.5, cz), 0xa855f7)
-    this.audio.play('boss')
-    this.pushFeed(
-      `${pushedDeeper ? 'PUSH DEEPER 2×! ' : ''}เปิด Abyssal Rift Tier ${rift.tier}! Mutators: ${rift.mutators.join(', ')}`,
-      'text-purple-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
+    RiftCtrl.startAbyssalRift(this.getControllerHost(), tier, mutators, juiced, pushedDeeper, carryUnbanked)
   }
 
-  public extractRiftSafe(): void {
-    const rift = this.state.activeRift
-    if (!rift || !rift.portalsSpawned) return
-    const g = rift.unbankedGold ?? 0
-    const d = rift.unbankedDust ?? 0
-    const s = rift.unbankedShards ?? 0
-    const items = rift.unbankedItems ?? []
-    this.state.gold += g
-    this.state.mats.arcaneDust += d
-    this.state.mats.reforgeShards += s
-    for (const it of items) {
-      applyIconUrlToItem(it)
-      this.addItemToPlayerPack(it)
-    }
-    this.clearRiftArenaVisuals()
-    this.state.activeRift = null
-    this.playerGroup.position.set(HUB_SPAWN.x, getWalkableHeight(HUB_SPAWN.x, HUB_SPAWN.z), HUB_SPAWN.z)
-    this.snapCamFollow()
-    this.audio.play('levelup')
-    this.pushFeed(
-      `Extract Rift สำเร็จ! รับ +${g} G, +${d} Dust, +${s} Shards${items.length ? ` และไอเทม ${items.length} ชิ้น` : ''}`,
-      'text-emerald-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
+  public extractRiftSafe(): void { RiftCtrl.extractRiftSafe(this.getControllerHost()) }
+  public pushRiftDeeper(): void { RiftCtrl.pushRiftDeeper(this.getControllerHost()) }
 
-  public pushRiftDeeper(): void {
-    const rift = this.state.activeRift
-    if (!rift || !rift.portalsSpawned) return
-    const carry = {
-      gold: rift.unbankedGold ?? 0,
-      dust: rift.unbankedDust ?? 0,
-      shards: rift.unbankedShards ?? 0,
-      items: rift.unbankedItems ?? [],
-    }
-    this.startAbyssalRift(rift.tier + 1, undefined, rift.juiced, true, carry)
-  }
-
-  private startSkillMotion(opts: {
+  protected startSkillMotion(opts: {
     dirX: number
     dirZ: number
     distance: number
@@ -1711,431 +1043,7 @@ export class GameEngine {
   }
 
   public castSkill(slot: 0 | 1 | 2): void {
-    if (!this.state.started || this.state.dying || this.activeModal) return
-    const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-    if (curZone.id === 0 && !this.devCheats.skillsInTown) {
-      this.pushFeed('🛡️ อยู่ในเมืองปลอดภัย — ออกนอกเมืองเพื่อใช้สกิล', 'text-slate-300')
-      return
-    }
-    const kit = CLASS_KITS[this.state.classId]
-    const spec = kit.skills[slot]
-    if (!spec) return
-    const reqLv = getSkillUnlockLevel(slot)
-    if (this.state.level < reqLv) {
-      this.pushFeed(`🔒 สกิล ${spec.key} (${spec.name}) ปลดล็อกที่ Lv.${reqLv}`, 'text-amber-300')
-      return
-    }
-    if (!this.devCheats.noCooldown && this.state.skillCds[slot] > 0) return
-
-    const computed = computePlayerStats(this.state)
-    const rankInfo = getSkillRankInfo(this.state.level)
-    if (!hasClassWeaponMastery(this.state.classId, this.state.equipment.weapon)) {
-      this.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${this.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
-      return
-    }
-    if (!this.devCheats.noCooldown && this.state.resource < spec.cost) {
-      this.pushFeed(`⚡ ${kit.resourceLabel} ไม่พอ (ต้องการ ${spec.cost})`, 'text-sky-300')
-      return
-    }
-
-    if (!this.devCheats.noCooldown) {
-      this.state.resource = Math.max(0, this.state.resource - spec.cost)
-      const cd = Math.max(1.2, spec.cooldown * rankInfo.cdMult * (1 - computed.cdr))
-      this.state.skillCds[slot] = cd
-      this.state.skillMaxCds[slot] = cd
-    } else {
-      this.state.skillCds[slot] = 0
-    }
-
-    if (this.touchMode) {
-      this.updateTouchFacingAim()
-    }
-
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    const dx = this.aimPoint.x - px
-    const dz = this.aimPoint.z - pz
-    const len = Math.hypot(dx, dz) || 1
-    const dirX = dx / len
-    const dirZ = dz / len
-
-    // Mage passive (unlocked at Lv.5): every 3rd skill is guaranteed 100% Crit
-    let forceCrit = false
-    if (this.state.classId === 'mage' && this.state.level >= 5) {
-      this.state.mageCastCount += 1
-      if (this.state.mageCastCount >= 3) {
-        forceCrit = true
-        this.state.mageCastCount = 0
-        this.pushFeed('✨ Arcane Surge! สกิลนี้ติดคริติคอล 100%', 'text-purple-300 font-bold')
-      }
-    }
-
-    this.audio.play(slot === 2 ? 'boss' : 'crit')
-    this.spawnFloatingText(px, 2.7, pz, `${spec.name}!`, 'text-amber-200 font-bold')
-
-    const hitInRadius = (
-      cx: number,
-      cz: number,
-      radius: number,
-      mul: number,
-      statuses?: Array<{ kind: 'burn' | 'bleed' | 'freeze' | 'slow' | 'stun' | 'armor_break'; dur: number; dps?: number }>,
-      poiseDmg = 28,
-      overrideCrit?: boolean,
-    ) => {
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (Math.hypot(e.x - cx, e.z - cz) <= radius + e.r) {
-          this.applyHitToEnemy(
-            e,
-            mul * rankInfo.dmgMult * (1 + (computed.skillDmgPct ?? 0)),
-            true,
-            overrideCrit ?? forceCrit,
-            poiseDmg * rankInfo.poiseMult,
-          )
-          if (statuses && !e.dead) {
-            for (const st of statuses) {
-              applyStatusToEnemy(e, st.kind, st.dur, { dps: st.dps })
-              this.vfxManager.spawnStatusTick(
-                new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z),
-                st.kind,
-              )
-            }
-          }
-        }
-      }
-    }
-
-    const cls = this.state.classId
-    const aimYaw = Math.atan2(dirX, dirZ)
-    this.playerGroup.rotation.y = aimYaw
-    if (cls === 'knight') {
-      if (slot === 0) {
-        // Shield Bash: smooth forward lunge over 0.18s with blue charge trail, slamming on arrival
-        this.setPlayerAnim('block_bash', { force: true, loop: false, lock: 0.32 })
-        this.startSkillMotion({
-          dirX,
-          dirZ,
-          distance: 3.4,
-          duration: 0.18,
-          jumpHeight: 0.25,
-          trailColor: 0x60a5fa,
-          faceYaw: aimYaw,
-          onArrive: (nx, nz) => {
-            if (this.disposed || this.state.dying) return
-            this.triggerCamShake(0.18)
-            this.vfxManager.spawnShieldBash(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.4)
-            hitInRadius(
-              nx,
-              nz,
-              4.2,
-              1.75,
-              [
-                { kind: 'stun', dur: 1.2 },
-                { kind: 'armor_break', dur: 5 },
-              ],
-              52,
-            )
-          },
-        })
-      } else if (slot === 1) {
-        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.42 })
-        this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
-        this.state.shieldTime = 4.0
-        this.vfxManager.spawnAegisCast(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
-      } else {
-        // Real 6s pulsing holy consecration field (1.0s ticks: +6% MaxHP heal + 0.75x AoE)
-        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.5 })
-        this.vfxManager.spawnHolyZone(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.5, 6.0)
-        this.activeSkillZones.push({
-          kind: 'holy',
-          x: px,
-          z: pz,
-          radius: 6.5,
-          remaining: 6.0,
-          tickAcc: 1.0,
-          interval: 1.0,
-          forceCrit,
-          rankMul: rankInfo.dmgMult,
-          poiseMul: rankInfo.poiseMult,
-        })
-      }
-    } else if (cls === 'barbarian') {
-      if (slot === 0) {
-        // Whirlwind: full 360 spinning cleave animation + slight forward drift
-        this.setPlayerAnim('spin', { force: true, loop: false, lock: 0.42 })
-        this.startSkillMotion({
-          dirX,
-          dirZ,
-          distance: 1.1,
-          duration: 0.36,
-          spinTurns: 1.5,
-          trailColor: 0xf97316,
-          faceYaw: aimYaw,
-        })
-        this.vfxManager.spawnWhirlwindBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.2)
-        hitInRadius(px, pz, 5.2, 1.85, undefined, 34)
-      } else if (slot === 1) {
-        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.44 })
-        this.state.warCryTime = 6.0
-        this.vfxManager.spawnWarCry(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4)
-        hitInRadius(px, pz, 6.0, 0.85, [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.35 }], 26)
-      } else {
-        // Earthshatter: true airborne Leap Slam (2.6u parabolic arc over 0.34s) slamming on landing!
-        this.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.46 })
-        this.startSkillMotion({
-          dirX,
-          dirZ,
-          distance: 4.8,
-          duration: 0.34,
-          jumpHeight: 2.6,
-          trailColor: 0xf97316,
-          faceYaw: aimYaw,
-          onArrive: (nx, nz) => {
-            if (this.disposed || this.state.dying) return
-            this.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.28 })
-            this.triggerCamShake(0.45)
-            this.audio.play('boss')
-            this.vfxManager.spawnEarthshatter(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 6.0)
-            for (const e of this.enemies) {
-              if (e.dead) continue
-              if (Math.hypot(e.x - nx, e.z - nz) <= 6.0 + e.r) {
-                const massivePoise = e.role === 'boss' ? e.maxPoise * 0.6 : e.maxPoise * 1.1
-                this.applyHitToEnemy(e, 3.2 * rankInfo.dmgMult, true, forceCrit, massivePoise)
-                if (!e.dead) applyStatusToEnemy(e, 'stun', 1.4)
-              }
-            }
-          },
-        })
-      }
-    } else if (cls === 'mage') {
-      if (slot === 0) {
-        this.setPlayerAnim('cast_shoot', { force: true, loop: false, lock: 0.34 })
-        // Traveling Fireball orb (28u/s) that explodes in 3.6u AoE + Burn on impact
-        const orb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.38, 10, 10),
-          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-        )
-        const sx = px + dirX * 1.1
-        const sz = pz + dirZ * 1.1
-        const sy = getWalkableHeight(sx, sz) + 1.3
-        orb.position.set(sx, sy, sz)
-        this.scene.add(orb)
-        this.vfxManager.spawnFireballCast(new THREE.Vector3(sx, sy, sz), aimYaw)
-        this.vfxManager.spawnFireballTrail(orb)
-        this.projectiles.push({
-          mesh: orb,
-          vx: dirX * 28,
-          vz: dirZ * 28,
-          life: 0.9,
-          ax: dirX,
-          az: dirZ,
-          owner: 'player',
-          dmg: 2.1 * rankInfo.dmgMult,
-          radius: 0.65,
-          color: 0xf97316,
-          splashRadius: 3.6,
-          inflictStatus: 'burn',
-          poiseDmg: 32 * rankInfo.poiseMult,
-        })
-      } else if (slot === 1) {
-        // Frost Nova + smooth backward Arcane Glide over 0.2s (no instant teleport!)
-        this.setPlayerAnim('dodge_back', { force: true, loop: false, lock: 0.3 })
-        const fromPos = new THREE.Vector3(px, getWalkableHeight(px, pz) + 1.0, pz)
-        this.vfxManager.spawnFrostNova(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.5)
-        hitInRadius(px, pz, 5.5, 1.25, [{ kind: 'freeze', dur: 2.0 }], 30)
-        this.startSkillMotion({
-          dirX: -dirX,
-          dirZ: -dirZ,
-          distance: 4.5,
-          duration: 0.2,
-          jumpHeight: 0.55,
-          trailColor: 0x38bdf8,
-          faceYaw: aimYaw,
-          onArrive: (nx, nz) => {
-            if (this.disposed || this.state.dying) return
-            this.vfxManager.spawnArcaneBlink(fromPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.0, nz))
-          },
-        })
-      } else {
-        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.52 })
-        // 6 staggered meteors plummeting from sky over 4.2s (0.7s intervals)
-        const tx = px + dirX * Math.min(15, len)
-        const tz = pz + dirZ * Math.min(15, len)
-        for (let m = 0; m < 6; m++) {
-          const ang = (m / 6) * Math.PI * 2 + Math.random() * 0.6
-          const rad = m === 0 ? 0 : 1.5 + Math.random() * 4.2
-          const mx = tx + Math.cos(ang) * rad
-          const mz = tz + Math.sin(ang) * rad
-          this.scheduleTimeout(() => {
-            if (this.disposed || this.state.dying) return
-            this.vfxManager.spawnMeteorStrike(
-              new THREE.Vector3(mx, getWalkableHeight(mx, mz), mz),
-              4.2,
-              0.46,
-              () => {
-                if (this.disposed || this.state.dying) return
-                this.triggerCamShake(0.28)
-                this.audio.play('boss')
-                hitInRadius(mx, mz, 4.2, 0.95, [{ kind: 'burn', dur: 4, dps: computed.atk * 0.45 }], 24)
-              },
-            )
-          }, m * 700)
-        }
-      }
-    } else if (cls === 'ranger') {
-      if (slot === 0) {
-        this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
-        // Piercing Volley Fan arrows
-        const w = this.state.equipment.weapon || this.state.equipped
-        const count = 5 + Math.max(0, (w.multishot || 1) - 1)
-        const baseAng = aimYaw
-        this.vfxManager.spawnVolleyMuzzle(
-          new THREE.Vector3(px + dirX * 0.8, getWalkableHeight(px, pz) + 1.25, pz + dirZ * 0.8),
-          baseAng,
-        )
-        for (let i = 0; i < count; i++) {
-          const ang = baseAng + (i - (count - 1) / 2) * 0.14
-          const mesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.08, 0.03, 1.45, 5),
-            new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
-          )
-          mesh.rotation.x = Math.PI / 2
-          mesh.rotation.z = -ang
-          const sx = px + Math.sin(ang)
-          const sz = pz + Math.cos(ang)
-          mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-          this.scene.add(mesh)
-          this.vfxManager.spawnProjectileTrail(mesh, 0x4ade80, 'traceArrow')
-          this.projectiles.push({
-            mesh,
-            vx: Math.sin(ang) * 38,
-            vz: Math.cos(ang) * 38,
-            life: 0.75,
-            ax: Math.sin(ang),
-            az: Math.cos(ang),
-            owner: 'player',
-            dmg: 1.25 * rankInfo.dmgMult,
-            radius: 0.55,
-            color: 0x4ade80,
-            pierceLeft: 6,
-            hitEnemyIds: new Set<string>(),
-            poiseDmg: 16 * rankInfo.poiseMult,
-          })
-        }
-      } else if (slot === 1) {
-        // Caltrop Vault: true airborne backflip (1.8u jump + 360 pitch flip over 0.32s)!
-        this.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.36 })
-        const dropPos = new THREE.Vector3(px, getWalkableHeight(px, pz), pz)
-        this.vfxManager.spawnCaltropBurst(dropPos)
-        hitInRadius(px, pz, 4.8, 0.9, [{ kind: 'slow', dur: 3.5 }], 22)
-        this.startSkillMotion({
-          dirX: -dirX,
-          dirZ: -dirZ,
-          distance: 5.0,
-          duration: 0.32,
-          jumpHeight: 1.8,
-          backflip: true,
-          trailColor: 0x4ade80,
-          faceYaw: aimYaw,
-          onArrive: (nx, nz) => {
-            if (this.disposed || this.state.dying) return
-            this.vfxManager.spawnDashBurst(
-              new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 0.5, nz),
-              new THREE.Vector3(-dirX, 0, -dirZ),
-              false,
-            )
-          },
-        })
-      } else {
-        this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.44 })
-        // 4.0s pulsing arrow rain zone (0.5s ticks, guaranteed crit + Armor Break)
-        const tx = px + dirX * Math.min(16, len)
-        const tz = pz + dirZ * Math.min(16, len)
-        this.vfxManager.spawnArrowRainZone(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 6.5, 4.0)
-        this.activeSkillZones.push({
-          kind: 'arrow_rain',
-          x: tx,
-          z: tz,
-          radius: 6.5,
-          remaining: 4.0,
-          tickAcc: 0.5,
-          interval: 0.5,
-          forceCrit: true,
-          rankMul: rankInfo.dmgMult,
-          poiseMul: rankInfo.poiseMult,
-        })
-      }
-    } else if (cls === 'rogue') {
-      if (slot === 0) {
-        // 3 rapid timed slashes over 0.36s with smooth forward micro-lunge
-        this.state.comboPoints = Math.min(5, this.state.comboPoints + 2)
-        this.startSkillMotion({
-          dirX,
-          dirZ,
-          distance: 1.6,
-          duration: 0.24,
-          trailColor: 0xec4899,
-          faceYaw: aimYaw,
-        })
-        for (let s = 0; s < 3; s++) {
-          this.scheduleTimeout(() => {
-            if (this.disposed || this.state.dying) return
-            this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.45 })
-            const cx = this.playerGroup.position.x + dirX * 1.6
-            const cz = this.playerGroup.position.z + dirZ * 1.6
-            this.vfxManager.spawnShadowStrike(
-              new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 1.15, cz),
-              aimYaw,
-              s,
-            )
-            this.audio.play('swing')
-            hitInRadius(cx, cz, 3.6, 0.68, s === 2 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.4 }] : undefined, 16)
-          }, s * 120)
-        }
-      } else if (slot === 1) {
-        this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
-        this.state.stealthTime = 2.5
-        this.perfectDodgeBuff = Math.max(this.perfectDodgeBuff, 2.5)
-        this.vfxManager.spawnSmokeVeil(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.2)
-      } else {
-        // 7 rapid timed dash-strikes crisscrossing the zone over 1.05s with skill invulnerability
-        this.skillInvulnTimer = Math.max(this.skillInvulnTimer, 1.1)
-        this.state.invuln = Math.max(this.state.invuln, 1.1)
-        const bonus = 1 + this.state.comboPoints * 0.25
-        this.state.comboPoints = 0
-        const anchorX = px
-        const anchorZ = pz
-        for (let s = 0; s < 7; s++) {
-          this.scheduleTimeout(() => {
-            if (this.disposed || this.state.dying) return
-            this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.6 })
-            const ang = (s / 7) * Math.PI * 2
-            const curX = this.playerGroup.position.x
-            const curZ = this.playerGroup.position.z
-            const targetX = s === 6 ? anchorX : anchorX + Math.cos(ang) * 2.4
-            const targetZ = s === 6 ? anchorZ : anchorZ + Math.sin(ang) * 2.4
-            const ddx = targetX - curX
-            const ddz = targetZ - curZ
-            const dLen = Math.hypot(ddx, ddz) || 1
-            const from = new THREE.Vector3(curX, getWalkableHeight(curX, curZ) + 1, curZ)
-            const to = new THREE.Vector3(targetX, getWalkableHeight(targetX, targetZ) + 1, targetZ)
-            this.vfxManager.spawnShadowBlink(from, to)
-            this.startSkillMotion({
-              dirX: ddx / dLen,
-              dirZ: ddz / dLen,
-              distance: Math.min(3.8, dLen),
-              duration: 0.11,
-              trailColor: 0xf43f5e,
-              faceYaw: Math.atan2(ddx, ddz),
-            })
-            this.audio.play('swing')
-            hitInRadius(anchorX, anchorZ, 6.2, 0.45 * bonus, s === 6 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.45 }] : undefined, 14)
-          }, s * 145)
-        }
-      }
-    }
-
-    this.emit()
+    CombatCtrl.castSkill(this.getCombatHost(), slot)
   }
 
   private registerWorldLabel(opts: {
@@ -2214,7 +1122,7 @@ export class GameEngine {
   }
 
   /** Raycasts against 3D building meshes registered with onInteract. */
-  private raycastInteractableBuilding(): WorldLabelEntry | null {
+  protected raycastInteractableBuilding(): WorldLabelEntry | null {
     if (!this.state.started || this.state.paused || this.activeModal) return null
     const targets: THREE.Object3D[] = []
     for (const l of this.worldLabels) {
@@ -2394,7 +1302,7 @@ export class GameEngine {
     if (!this.recallVfx.group.parent) this.scene.add(this.recallVfx.group)
   }
 
-  private refreshPlayerAppearance(): void {
+  protected refreshPlayerAppearance(): void {
     syncEquippedWeaponRef(this.state)
     this.state.maxHp = getPlayerMaxHp(this.state)
     if (this.state.hp > this.state.maxHp) this.state.hp = this.state.maxHp
@@ -2425,7 +1333,7 @@ export class GameEngine {
     this.emit()
   }
 
-  private persistMarketBook(): void {
+  protected persistMarketBook(): void {
     writeSharedMarket(this.state.marketListings, this.state.buyOrders)
   }
 
@@ -2457,6 +1365,8 @@ export class GameEngine {
       questIndex: this.state.questIndex,
       questCounts: { ...this.state.questCounts },
       questSystem: ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat()),
+      relicArchive: (this.state.relicArchive ?? []).slice(),
+      affixEssences: (this.state.affixEssences ?? []).slice(),
       atlasPingPos: this.state.atlasPingPos ?? null,
       playerX: this.playerGroup.position.x,
       playerZ: this.playerGroup.position.z,
@@ -2479,6 +1389,8 @@ export class GameEngine {
             storageItems: payload.storageItems,
             storageLevel: payload.storageLevel,
             vaultGold: payload.vaultGold,
+            relicArchive: payload.relicArchive ?? [],
+            affixEssences: payload.affixEssences ?? [],
           }),
         )
       } catch {
@@ -2499,77 +1411,16 @@ export class GameEngine {
   }
 
   private applyWalletSave(saved: WalletPlayerSave, restoreEquipment = true): void {
-    this.state.playerName = saved.playerName || this.state.playerName
-    this.state.level = saved.level || 1
-    this.state.xp = saved.xp || 0
-    this.state.xpNext = saved.xpNext || 100
-    this.state.statPts = saved.statPts || 0
-    if (saved.stats) {
-      this.state.stats = { ...this.state.stats, ...saved.stats }
-    }
-    this.state.gold = saved.gold
-    this.state.mats = { ...this.state.mats, ...saved.mats }
-    if (restoreEquipment && saved.equipment) {
-      const nextEq = { ...this.state.equipment }
-      for (const [slot, item] of Object.entries(saved.equipment) as Array<
-        [keyof EquipmentState, ItemInstance | null]
-      >) {
-        nextEq[slot] = item ? this.hydrateSavedItem(item) : null
-      }
-      this.state.equipment = nextEq
-      if (nextEq.weapon) {
-        this.state.equipped = nextEq.weapon
-      }
-    }
-    this.state.gridItems = saved.gridItems.map((it) => this.hydrateSavedItem(it))
-    this.state.storageItems = Array.isArray(saved.storageItems)
-      ? saved.storageItems.map((it) => this.hydrateSavedItem(it))
-      : []
-    this.state.storageLevel =
-      typeof saved.storageLevel === 'number'
-        ? Math.max(1, Math.min(STORAGE_TIERS.length, saved.storageLevel))
-        : 1
-    this.state.vaultGold = typeof saved.vaultGold === 'number' ? Math.max(0, saved.vaultGold) : 0
-    // Hydrate Shared Account Vault if present for this wallet
-    if (typeof window !== 'undefined' && this.state.walletAddress) {
-      try {
-        const rawVault = window.localStorage.getItem(`vr:shared-vault:v1:${this.state.walletAddress.toLowerCase()}`)
-        if (rawVault) {
-          const parsed = JSON.parse(rawVault) as {
-            storageItems?: ItemInstance[]
-            storageLevel?: number
-            vaultGold?: number
-          }
-          if (Array.isArray(parsed.storageItems)) {
-            this.state.storageItems = parsed.storageItems.map((it) => this.hydrateSavedItem(it))
-          }
-          if (typeof parsed.storageLevel === 'number') {
-            this.state.storageLevel = Math.max(1, Math.min(STORAGE_TIERS.length, parsed.storageLevel))
-          }
-          if (typeof parsed.vaultGold === 'number') {
-            this.state.vaultGold = Math.max(0, parsed.vaultGold)
-          }
-        }
-      } catch {
-        // ignore malformed shared vault
-      }
-    }
-    if (typeof saved.questIndex === 'number') {
-      this.state.questIndex = saved.questIndex
-    }
-    if (saved.questCounts) {
-      this.state.questCounts = { ...this.state.questCounts, ...saved.questCounts }
-    }
-    if (saved.questSystem) {
-      this.state.questSystem = saved.questSystem
-    }
-    ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    if (Array.isArray(saved.marketHistory)) {
-      this.state.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
-    }
-    this.syncAllItemIconUrls()
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.state.hp = Math.min(this.state.hp, this.state.maxHp) || this.state.maxHp
+    SnapBuilder.applyWalletSaveToState(
+      {
+        state: this.state,
+        adapters: this.adapters,
+        hydrateSavedItem: (it) => this.hydrateSavedItem(it),
+        syncAllItemIconUrls: () => this.syncAllItemIconUrls(),
+      },
+      saved,
+      restoreEquipment,
+    )
   }
 
   private tagOwnershipFlags(): void {
@@ -2803,233 +1654,23 @@ export class GameEngine {
     this.emit()
   }
 
-  public depositItemToStorage(
-    itemUid: string,
-    gx?: number,
-    gy?: number,
-    rotated?: boolean,
-  ): void {
-    if (!this.isNearHome()) {
-      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อฝากของเข้าคลัง!', 'text-[#e5989b]')
-      return
-    }
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const tier = getStorageTier(this.state.storageLevel)
-    const item = this.state.gridItems[idx]
-    const clone: ItemInstance = { ...item }
-    const rot = rotated ?? item.rotated
-    if (
-      gx !== undefined &&
-      gy !== undefined &&
-      canPlace(this.state.storageItems, clone, gx, gy, rot, undefined, tier.cols, tier.rows)
-    ) {
-      clone.gx = gx
-      clone.gy = gy
-      clone.rotated = rot
-      this.state.storageItems.push(clone)
-    } else {
-      const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
-      if (!res.ok) {
-        this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเพิ่มพื้นที่', 'text-[#e5989b]')
-        this.audio.play('hit')
-        return
-      }
-    }
-    this.state.gridItems.splice(idx, 1)
-    this.audio.play('loot')
-    this.persistWalletProfile()
-    this.emit()
+  public depositItemToStorage(itemUid: string, gx?: number, gy?: number, rotated?: boolean): void {
+    StorageCtrl.depositItemToStorage(this.getControllerHost(), itemUid, gx, gy, rotated)
   }
-
-  public withdrawItemFromStorage(
-    itemUid: string,
-    gx?: number,
-    gy?: number,
-    rotated?: boolean,
-  ): void {
-    if (!this.isNearHome()) {
-      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อเบิกของจากคลัง!', 'text-[#e5989b]')
-      return
-    }
-    const idx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const item = this.state.storageItems[idx]
-    const clone: ItemInstance = { ...item }
-    const rot = rotated ?? item.rotated
-    if (
-      gx !== undefined &&
-      gy !== undefined &&
-      canPlace(this.state.gridItems, clone, gx, gy, rot)
-    ) {
-      clone.gx = gx
-      clone.gy = gy
-      clone.rotated = rot
-      this.state.gridItems.push(clone)
-    } else {
-      const res = addItemToGrid(this.state.gridItems, clone)
-      if (!res.ok) {
-        this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
-        this.audio.play('hit')
-        return
-      }
-    }
-    this.state.storageItems.splice(idx, 1)
-    this.audio.play('loot')
-    this.persistWalletProfile()
-    this.emit()
+  public withdrawItemFromStorage(itemUid: string, gx?: number, gy?: number, rotated?: boolean): void {
+    StorageCtrl.withdrawItemFromStorage(this.getControllerHost(), itemUid, gx, gy, rotated)
   }
-
   public moveStorageItem(itemUid: string, gx: number, gy: number, rotated: boolean): void {
-    if (!this.isNearHome()) return
-    const item = this.state.storageItems.find((x) => x.uid === itemUid)
-    if (!item) return
-    const tier = getStorageTier(this.state.storageLevel)
-    if (!canPlace(this.state.storageItems, item, gx, gy, rotated, itemUid, tier.cols, tier.rows)) {
-      return
-    }
-    item.gx = gx
-    item.gy = gy
-    item.rotated = rotated
-    this.persistWalletProfile()
-    this.emit()
+    StorageCtrl.moveStorageItem(this.getControllerHost(), itemUid, gx, gy, rotated)
   }
-
   public depositAllToStorage(keepConsumables = true): void {
-    if (!this.isNearHome()) {
-      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อฝากของเข้าคลัง!', 'text-[#e5989b]')
-      return
-    }
-    const tier = getStorageTier(this.state.storageLevel)
-    const remaining: ItemInstance[] = []
-    let movedCount = 0
-    let blockedCount = 0
-
-    for (const item of this.state.gridItems) {
-      if (keepConsumables && (item.category === 'consumable' || item.healAmount > 0)) {
-        remaining.push(item)
-        continue
-      }
-      const clone: ItemInstance = { ...item }
-      const res = addItemToGrid(this.state.storageItems, clone, tier.cols, tier.rows)
-      if (res.ok) {
-        movedCount += 1
-      } else {
-        remaining.push(item)
-        blockedCount += 1
-      }
-    }
-
-    this.state.gridItems = remaining
-    if (movedCount > 0) {
-      this.audio.play('loot')
-      this.pushFeed(
-        blockedCount > 0
-          ? `📦 ฝากของเข้าคลัง ${movedCount} ชิ้น (เหลือ ${blockedCount} ชิ้นเพราะคลังเต็ม)`
-          : `📦 ฝากของเข้าคลังทั้งหมด ${movedCount} ชิ้นเรียบร้อย`,
-        'text-emerald-300',
-      )
-      this.persistWalletProfile()
-      this.emit()
-    } else if (blockedCount > 0) {
-      this.audio.play('hit')
-      this.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเก็บเพิ่ม', 'text-[#e5989b]')
-    } else {
-      this.pushFeed('ไม่มีไอเทมในกระเป๋าที่ต้องฝาก', 'text-[#c8bba6]')
-    }
+    StorageCtrl.depositAllToStorage(this.getControllerHost(), keepConsumables)
   }
-
-  public autoPackStorage(): void {
-    if (!this.isNearHome()) return
-    const tier = getStorageTier(this.state.storageLevel)
-    autoPackGrid(this.state.storageItems, tier.cols, tier.rows)
-    this.audio.play('loot')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public withdrawAllFromStorage(): void {
-    if (!this.isNearHome()) {
-      this.pushFeed('🏠 ต้องอยู่ที่บ้านเพื่อเบิกของจากคลัง!', 'text-[#e5989b]')
-      return
-    }
-    const remaining: ItemInstance[] = []
-    let movedCount = 0
-    let blockedCount = 0
-
-    for (const item of this.state.storageItems) {
-      const clone: ItemInstance = { ...item }
-      const res = addItemToGrid(this.state.gridItems, clone)
-      if (res.ok) {
-        movedCount += 1
-      } else {
-        remaining.push(item)
-        blockedCount += 1
-      }
-    }
-
-    this.state.storageItems = remaining
-    if (movedCount > 0) {
-      this.audio.play('loot')
-      this.pushFeed(
-        blockedCount > 0
-          ? `🎒 เบิกของใส่กระเป๋า ${movedCount} ชิ้น (เหลือในคลัง ${blockedCount} ชิ้นเพราะกระเป๋าเต็ม)`
-          : `🎒 เบิกของจากคลังทั้งหมด ${movedCount} ชิ้นเรียบร้อย`,
-        'text-sky-300',
-      )
-      this.persistWalletProfile()
-      this.emit()
-    } else if (blockedCount > 0) {
-      this.audio.play('hit')
-      this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
-    }
-  }
-
-  public upgradeStorage(): void {
-    if (!this.isNearHome()) return
-    const cur = getStorageTier(this.state.storageLevel)
-    if (cur.upgradeCost <= 0 || this.state.storageLevel >= STORAGE_TIERS.length) {
-      this.pushFeed('คลังเก็บของอัปเกรดถึงระดับสูงสุดแล้ว!', 'text-[#f2d69b]')
-      return
-    }
-    if (this.state.gold < cur.upgradeCost) {
-      this.pushFeed(`Gold ไม่พอ! ต้องใช้ ${cur.upgradeCost} G เพื่อขยายคลัง`, 'text-[#e5989b]')
-      this.audio.play('hit')
-      return
-    }
-    this.state.gold -= cur.upgradeCost
-    this.state.storageLevel += 1
-    const next = getStorageTier(this.state.storageLevel)
-    this.audio.play('levelup')
-    this.pushFeed(
-      `🏠 ขยายคลังเก็บของเป็น Lv.${next.level} ${next.label} (${next.cells} ช่อง) สำเร็จ!`,
-      'text-[#f3d48c] font-semibold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public depositVaultGold(amount: number): void {
-    if (!this.isNearHome()) return
-    const safe = Math.min(this.state.gold, Math.max(0, Math.floor(amount)))
-    if (safe <= 0) return
-    this.state.gold -= safe
-    this.state.vaultGold += safe
-    this.audio.play('coin')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public withdrawVaultGold(amount: number): void {
-    if (!this.isNearHome()) return
-    const safe = Math.min(this.state.vaultGold, Math.max(0, Math.floor(amount)))
-    if (safe <= 0) return
-    this.state.vaultGold -= safe
-    this.state.gold += safe
-    this.audio.play('coin')
-    this.persistWalletProfile()
-    this.emit()
-  }
+  public autoPackStorage(): void { StorageCtrl.autoPackStorage(this.getControllerHost()) }
+  public withdrawAllFromStorage(): void { StorageCtrl.withdrawAllFromStorage(this.getControllerHost()) }
+  public upgradeStorage(): void { StorageCtrl.upgradeStorage(this.getControllerHost()) }
+  public depositVaultGold(amount: number): void { StorageCtrl.depositVaultGold(this.getControllerHost(), amount) }
+  public withdrawVaultGold(amount: number): void { StorageCtrl.withdrawVaultGold(this.getControllerHost(), amount) }
 
   public closeModal(): void {
     if (this.activeModal === null && !this.state.paused) return
@@ -3141,149 +1782,7 @@ export class GameEngine {
   }
 
   public triggerRmbHeavy(): void {
-    if (!this.state.started || this.state.dying || this.activeModal) return
-    if ((this.state.rmbHeavyCd ?? 0) > 0) return
-    const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-    if (curZone.id === 0) return
-
-    this.state.rmbHeavyCd = this.state.rmbHeavyMaxCd ?? 2.2
-    this.combatIdleTimer = 0
-    if (this.touchMode) this.updateTouchFacingAim()
-
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    const dx = this.aimPoint.x - px
-    const dz = this.aimPoint.z - pz
-    const len = Math.hypot(dx, dz) || 1
-    const dirX = dx / len
-    const dirZ = dz / len
-    const yaw = Math.atan2(dirX, dirZ)
-    this.playerGroup.rotation.y = yaw
-
-    const wModel = this.getEquippedWeaponModel()
-    const combat = this.getWeaponCombatProfile()
-    const isDagger = combat.attack === 'melee_stab'
-    const computed = computePlayerStats(this.state)
-
-    if (wModel === 'bow') {
-      this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
-      this.audio.play('shoot')
-      const mesh = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.04, 1.8, 6),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
-      )
-      mesh.rotation.x = Math.PI / 2
-      mesh.rotation.z = -yaw
-      const sx = px + dirX * 1.0
-      const sz = pz + dirZ * 1.0
-      mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-      this.scene.add(mesh)
-      this.vfxManager.spawnProjectileTrail(mesh, 0xfbbf24)
-      this.projectiles.push({
-        mesh,
-        vx: dirX * 42,
-        vz: dirZ * 42,
-        life: 0.85,
-        ax: dirX,
-        az: dirZ,
-        owner: 'player',
-        dmg: 1.95,
-        radius: 0.55,
-        color: 0xfbbf24,
-        pierceLeft: 4,
-        hitEnemyIds: new Set<string>(),
-        poiseDmg: 36,
-      })
-    } else if (wModel === 'staff') {
-      this.setPlayerAnim('shoot_magic', { force: true, loop: false, lock: 0.38 })
-      this.audio.play('shoot')
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.36, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xc084fc }),
-      )
-      const sx = px + dirX * 1.0
-      const sz = pz + dirZ * 1.0
-      orb.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-      this.scene.add(orb)
-      this.vfxManager.spawnProjectileTrail(orb, 0xc084fc)
-      this.projectiles.push({
-        mesh: orb,
-        vx: dirX * 28,
-        vz: dirZ * 28,
-        life: 0.85,
-        ax: dirX,
-        az: dirZ,
-        owner: 'player',
-        dmg: 1.85,
-        radius: 0.62,
-        color: 0xc084fc,
-        splashRadius: 3.4,
-        inflictStatus: 'burn',
-        poiseDmg: 34,
-      })
-    } else if (wModel === 'axe') {
-      this.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.45 })
-      this.audio.play('crit')
-      this.triggerCamShake(0.26)
-      const tx = px + dirX * 1.5
-      const tz = pz + dirZ * 1.5
-      this.vfxManager.spawnShockwave(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 3.8, 0xf97316, 0.42)
-      this.vfxManager.spawnSlashArc(new THREE.Vector3(px, this.playerGroup.position.y + 1.2, pz), {
-        style: 'finisher',
-        radius: 3.6,
-        yaw,
-        color: 0xf97316,
-      })
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (Math.hypot(e.x - tx, e.z - tz) <= 3.8 + e.r) {
-          this.applyHitToEnemy(e, 2.1, true, false, 58)
-        }
-      }
-    } else if (isDagger) {
-      this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.28 })
-      this.audio.play('swing')
-      const tx = px + dirX * 1.4
-      const tz = pz + dirZ * 1.4
-      this.combatVfx.spawnXSlash(tx, tz, 0xc084fc, 2.5)
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (Math.hypot(e.x - tx, e.z - tz) <= 2.8 + e.r) {
-          const bonusCrit = Math.random() < 0.25
-          this.applyHitToEnemy(e, 0.85, true, bonusCrit, 18)
-          if (!e.dead) {
-            this.applyHitToEnemy(e, 0.85, true, bonusCrit, 18)
-            if (!e.dead) applyStatusToEnemy(e, 'bleed', 4.0, { dps: computed.atk * 0.35 })
-          }
-        }
-      }
-    } else {
-      this.setPlayerAnim('melee_blade', { force: true, loop: false, lock: 0.36 })
-      this.audio.play('crit')
-      this.startSkillMotion({
-        dirX,
-        dirZ,
-        distance: 2.3,
-        duration: 0.16,
-        jumpHeight: 0.2,
-        trailColor: 0x38bdf8,
-        faceYaw: yaw,
-        onArrive: (nx, nz) => {
-          if (this.disposed || this.state.dying) return
-          this.vfxManager.spawnSlashArc(new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.15, nz), {
-            style: 'finisher',
-            radius: 3.3,
-            yaw,
-            color: 0x38bdf8,
-          })
-          const targets = this.enemiesInMeleeArc(3.4, 0.15, 4)
-          for (const e of targets) {
-            this.applyHitToEnemy(e, 1.85, true, false, 46)
-          }
-        },
-      })
-    }
-    this.emit()
+    CombatCtrl.triggerRmbHeavy(this.getCombatHost())
   }
 
   public setVirtualKey(key: string, pressed: boolean): void {
@@ -3525,1181 +2024,49 @@ export class GameEngine {
     this.emit()
   }
 
-  public enhanceWeapon(useProtection = false): void {
-    void this.enhanceSlot('weapon', useProtection)
-  }
+  public enhanceWeapon(useProtection = false): void { void this.enhanceSlot('weapon', useProtection) }
+  public async enhanceSlot(slotId: EquipmentSlotId, useProtection = false): Promise<void> { await ForgeCtrl.enhanceSlot(this.getControllerHost(), slotId, useProtection) }
+  public repairAllEquipped(): void { ForgeCtrl.repairAllEquipped(this.getControllerHost()) }
+  public toggleItemLock(itemUid: string): void { ForgeCtrl.toggleItemLock(this.getControllerHost(), itemUid) }
+  public corruptItem(itemUid: string): void { ForgeCtrl.corruptItem(this.getControllerHost(), itemUid) }
+  public synthesizeSoulCards(cardUids: string[]): void { ForgeCtrl.synthesizeSoulCards(this.getControllerHost(), cardUids) }
+  public reforgeItemAffixes(itemUid: string, lockedAffixIndex?: number): void { ForgeCtrl.reforgeItemAffixes(this.getControllerHost(), itemUid, lockedAffixIndex) }
 
-  public async enhanceSlot(slotId: EquipmentSlotId, useProtection = false): Promise<void> {
-    const item = this.state.equipment[slotId]
-    if (!item) {
-      this.pushFeed(`ไม่มีอุปกรณ์สวมใส่ในช่อง ${slotId}`, 'text-[#e5989b]')
-      return
-    }
-    if (item.corrupted) {
-      this.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถตีบวกต่อได้`, 'text-purple-300 font-bold')
-      return
-    }
-    const rule = getEnhanceRule(item.plus || 0)
-    if (!rule) {
-      this.pushFeed(`${item.name} ตีบวกเต็ม +15 แล้ว!`, 'text-amber-300')
-      return
-    }
-    if (
-      this.state.mats.iron < rule.ironCost ||
-      this.state.gold < rule.goldCost ||
-      this.state.mats.arcaneDust < rule.dustCost
-    ) {
-      this.pushFeed(
-        `วัตถุดิบไม่พอ: Gold ${rule.goldCost} G · Iron ${rule.ironCost}${rule.dustCost ? ` · Dust ${rule.dustCost}` : ''}`,
-        'text-[#e5989b]',
-      )
-      return
-    }
+  public claimSagaQuest(questId: string): void { QuestEngineCtrl.claimSagaQuest(this.getControllerHost(), questId) }
+  public togglePinQuest(questId: string): void { QuestEngineCtrl.togglePinQuest(this.getControllerHost(), questId) }
+  public sealToArchive(itemUid: string): void { ForgeCtrl.sealToArchive(this.getControllerHost(), itemUid) }
+  public extractAffixEssence(itemUid: string, affixIndex: number): void { ForgeCtrl.extractAffixEssence(this.getControllerHost(), itemUid, affixIndex) }
+  public imbueAffixEssence(targetUid: string, essenceId: string, replaceIndex = 0): void { ForgeCtrl.imbueAffixEssence(this.getControllerHost(), targetUid, essenceId, replaceIndex) }
+  public awakenGear(targetUid: string, fodderUid: string): void { ForgeCtrl.awakenGear(this.getControllerHost(), targetUid, fodderUid) }
+  public rerollHuntBoard(): void { QuestEngineCtrl.rerollHuntBoard(this.getControllerHost()) }
+  public activateHuntContract(offerId?: string, juiced = false): void { QuestEngineCtrl.activateHuntContract(this.getControllerHost(), offerId, juiced) }
+  public claimHuntContract(): void { QuestEngineCtrl.claimHuntContract(this.getControllerHost()) }
+  public toggleCompass(): void { QuestEngineCtrl.toggleCompass(this.getControllerHost()) }
+  public pingQuestOnAtlas(questId?: string): void { QuestEngineCtrl.pingQuestOnAtlas(this.getControllerHost(), questId) }
 
-    let canProtect = false
-    if (useProtection && rule.protectionMat) {
-      if (this.state.mats[rule.protectionMat] > 0) {
-        this.state.mats[rule.protectionMat] -= 1
-        canProtect = true
-      } else {
-        this.pushFeed(`ไม่มี ${rule.protectionLabel} ในคลัง`, 'text-[#e5989b]')
-        return
-      }
-    }
+  public extractCardFromEquipped(targetSlot: EquipmentSlotId, cardIdx = 0): void { ForgeCtrl.extractCardFromEquipped(this.getControllerHost(), targetSlot, cardIdx) }
+  public salvageAllJunk(): void { ForgeCtrl.salvageAllJunk(this.getControllerHost()) }
+  public splitGridItemStack(itemUid: string): void { ForgeCtrl.splitGridItemStack(this.getControllerHost(), itemUid) }
+  public socketCardIntoEquipped(cardUid: string, targetSlot: EquipmentSlotId): void { ForgeCtrl.socketCardIntoEquipped(this.getControllerHost(), cardUid, targetSlot) }
+  public craftRecipe(recipeId: string): void { ForgeCtrl.craftRecipe(this.getControllerHost(), recipeId) }
+  public equipFromGrid(itemUid: string, targetSlot?: EquipmentSlotId): void { ForgeCtrl.equipFromGrid(this.getControllerHost(), itemUid, targetSlot) }
+  public unequipToGrid(slotId: EquipmentSlotId, targetGx?: number, targetGy?: number, preferredRot?: boolean): void { ForgeCtrl.unequipToGrid(this.getControllerHost(), slotId, targetGx, targetGy, preferredRot) }
+  public moveGridItem(itemUid: string, gx: number, gy: number, rotated: boolean): void { ForgeCtrl.moveGridItem(this.getControllerHost(), itemUid, gx, gy, rotated) }
+  public autoPackPack(): void { ForgeCtrl.autoPackPack(this.getControllerHost()) }
+  public useItem(itemUid: string): void { ForgeCtrl.consumeItem(this.getControllerHost(), itemUid) }
+  public dropItem(itemUid: string): void { ForgeCtrl.dropItem(this.getControllerHost(), itemUid) }
+  public salvageItemForGold(itemUid: string): void { ForgeCtrl.salvageItemForGold(this.getControllerHost(), itemUid) }
 
-    this.state.mats.iron -= rule.ironCost
-    this.state.gold -= rule.goldCost
-    this.state.mats.arcaneDust -= rule.dustCost
-
-    const { roll } = await this.adapters.rng.rollEnhancement(item.uid, item.plus || 0)
-    const outcome = resolveEnhancement(item, roll, canProtect)
-    this.audio.play(outcome.success ? 'forge' : 'hurt')
-    this.vfxManager.spawnEnhanceResult(
-      this.playerGroup.position.clone(),
-      outcome.destroyed
-        ? 'destroy'
-        : outcome.success
-          ? (item.plus || 0) >= 12
-            ? 'mythic'
-            : 'success'
-          : 'fail',
-    )
-    this.advanceQuest('enhances', 1)
-
-    if (outcome.destroyed) {
-      this.state.equipment[slotId] = null
-      syncEquippedWeaponRef(this.state)
-      this.state.mats.arcaneDust += 12
-      this.pushFeed(
-        `💥 ตีบวกล้มเหลว! ${item.name} แตกสลายกลายเป็น +12 Arcane Dust`,
-        'text-rose-400 font-bold',
-      )
-    } else if (outcome.success) {
-      recordQuestEvent(this.state, { kind: 'enhance_plus', amount: outcome.newPlus })
-      const statLine = slotId === 'weapon' ? `ATK ${getPlayerAtk(this.state)}` : `DEF ${getPlayerDef(this.state)}`
-      this.pushFeed(
-        `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ! (${statLine})${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
-        'text-[#f3d48c] font-semibold',
-      )
-    } else {
-      this.pushFeed(
-        outcome.protectedUsed
-          ? `🛡️ ตีบวกไม่ติด แต่ ${rule.protectionLabel} ป้องกันระดับ +${outcome.newPlus} ไว้ได้!`
-          : `⚠️ ตีบวกไม่ติด — ${item.name} ลดระดับเหลือ +${outcome.newPlus}`,
-        'text-amber-300',
-      )
-    }
-
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.refreshPlayerAppearance()
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public repairAllEquipped(): void {
-    const items = Object.values(this.state.equipment)
-    const req = calcRepairRequirements(items)
-    if (req.gold <= 0) {
-      this.pushFeed('อุปกรณ์ทุกชิ้นสภาพสมบูรณ์ 100%', 'text-slate-300')
-      return
-    }
-    if (
-      this.state.gold < req.gold ||
-      this.state.mats.iron < req.iron ||
-      this.state.mats.rune < req.rune ||
-      this.state.mats.arcaneDust < req.arcaneDust
-    ) {
-      const parts = [`${req.gold} G`]
-      if (req.iron > 0) parts.push(`${req.iron} Iron`)
-      if (req.rune > 0) parts.push(`${req.rune} Rune`)
-      if (req.arcaneDust > 0) parts.push(`${req.arcaneDust} Dust`)
-      this.pushFeed(`วัตถุดิบไม่พอซ่อมแซม (ต้องการ ${parts.join(' + ')})`, 'text-rose-300')
-      return
-    }
-    this.state.gold -= req.gold
-    this.state.mats.iron -= req.iron
-    this.state.mats.rune -= req.rune
-    this.state.mats.arcaneDust -= req.arcaneDust
-    for (const it of items) {
-      if (it && it.slot) it.durability = it.maxDurability ?? 100
-    }
-    this.audio.play('forge')
-    this.pushFeed(
-      `ซ่อมแซมอุปกรณ์ทุกชิ้นเต็ม 100% (-${req.gold} G${req.iron ? `, -${req.iron} Iron` : ''}${req.rune ? `, -${req.rune} Rune` : ''}${req.arcaneDust ? `, -${req.arcaneDust} Dust` : ''})`,
-      'text-emerald-300 font-semibold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public toggleItemLock(itemUid: string): void {
-    const item =
-      this.state.gridItems.find((x) => x.uid === itemUid) ||
-      this.state.storageItems.find((x) => x.uid === itemUid) ||
-      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
-    if (!item) return
-    item.locked = !item.locked
-    this.audio.play('loot')
-    this.pushFeed(
-      item.locked ? `ล็อกไอเทม ${item.name} แล้ว (กันเผลอแยกส่วน/เผา)` : `ปลดล็อกไอเทม ${item.name} แล้ว`,
-      'text-slate-200',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public corruptItem(itemUid: string): void {
-    const item =
-      this.state.gridItems.find((x) => x.uid === itemUid) ||
-      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
-    if (!item || !item.slot) return
-    if (item.locked) {
-      this.pushFeed('ปลดล็อกไอเทมก่อนใช้ Abyssal Corruption!', 'text-amber-300')
-      return
-    }
-    if (item.corrupted) {
-      this.pushFeed(`${item.name} ถูก Corrupt ไปแล้ว ไม่สามารถทำซ้ำได้`, 'text-purple-300')
-      return
-    }
-    const tier = Math.max(1, Math.ceil((item.reqLevel ?? 1) / 12))
-    const goldCost = 250 + tier * 150
-    if ((this.state.mats.corruptionOrb ?? 0) < 1 || this.state.gold < goldCost) {
-      this.pushFeed(`ต้องการ 1 Corruption Orb + ${goldCost} G สำหรับ Abyssal Corruption`, 'text-rose-300')
-      return
-    }
-    this.state.mats.corruptionOrb = Math.max(0, (this.state.mats.corruptionOrb ?? 0) - 1)
-    this.state.gold -= goldCost
-    const res = resolveAbyssalCorruption(item, () => this.adapters.rng.nextFloat())
-    this.audio.play(res.kind === 'brick' ? 'hurt' : 'boss')
-    this.vfxManager.spawnEnhanceResult(
-      new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 1.2, this.playerGroup.position.z),
-      res.kind === 'brick' ? 'destroy' : 'mythic',
-    )
-    this.pushFeed(`${res.headline} ${res.detail}`, res.kind === 'brick' ? 'text-rose-400 font-bold' : 'text-purple-300 font-bold')
-    recordQuestEvent(this.state, { kind: 'corrupt_item', amount: 1 })
-    this.state.maxHp = getPlayerMaxHp(this.state)
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public synthesizeSoulCards(cardUids: string[]): void {
-    const unique = Array.from(new Set(cardUids)).slice(0, 3)
-    if (unique.length < 3) {
-      this.pushFeed('เลือก Monster Soul Card ที่ปลดล็อกแล้ว 3 ใบเพื่อสังเคราะห์', 'text-amber-300')
-      return
-    }
-    const items = unique
-      .map((uid) => this.state.gridItems.find((x) => x.uid === uid && x.cardId && !x.locked))
-      .filter((x): x is ItemInstance => Boolean(x))
-    if (items.length < 3) {
-      this.pushFeed('การ์ดบางใบถูกล็อกหรือไม่อยู่ในกระเป๋า', 'text-rose-300')
-      return
-    }
-    if (this.state.mats.arcaneDust < 10 || this.state.gold < 180) {
-      this.pushFeed('ต้องการ 10 Arcane Dust + 180 G เพื่อสังเคราะห์ Soul Card', 'text-rose-300')
-      return
-    }
-    this.state.mats.arcaneDust -= 10
-    this.state.gold -= 180
-    const burnedIds = items.map((x) => x.cardId!)
-    for (const it of items) {
-      const idx = this.state.gridItems.findIndex((x) => x.uid === it.uid)
-      if (idx >= 0) {
-        if (this.state.gridItems[idx].qty > 1) this.state.gridItems[idx].qty -= 1
-        else this.state.gridItems.splice(idx, 1)
-      }
-    }
-    const newCardId = synthesizeSoulCardResult(burnedIds, () => this.adapters.rng.nextFloat())
-    const newCard = createItemInstance(newCardId, { tradable: true, origin: 'craft' })
-    if (newCard) {
-      applyIconUrlToItem(newCard)
-      this.addItemToPlayerPack(newCard)
-      this.audio.play('levelup')
-      this.pushFeed(`สังเคราะห์ Soul Card สำเร็จ! ได้รับ ${newCard.name}`, 'text-amber-300 font-bold')
-    }
-    recordQuestEvent(this.state, { kind: 'synthesize_card', amount: 1 })
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public reforgeItemAffixes(itemUid: string, lockedAffixIndex?: number): void {
-    const item =
-      this.state.gridItems.find((x) => x.uid === itemUid) ||
-      (Object.values(this.state.equipment).find((x) => x?.uid === itemUid) ?? null)
-    if (!item || !item.slot) return
-    if (item.corrupted) {
-      this.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถรีโรล Affix ได้`, 'text-purple-300 font-bold')
-      return
-    }
-    const isLocked = typeof lockedAffixIndex === 'number' && lockedAffixIndex >= 0
-    const dustNeed = isLocked ? 15 : 5
-    const shardNeed = isLocked ? 3 : 1
-    const runeNeed = isLocked ? 2 : 0
-    const goldNeed = isLocked ? 350 : 120
-    if (
-      this.state.mats.arcaneDust < dustNeed ||
-      this.state.mats.reforgeShards < shardNeed ||
-      this.state.mats.rune < runeNeed ||
-      this.state.gold < goldNeed
-    ) {
-      this.pushFeed(
-        isLocked
-          ? `Locked Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shards + ${runeNeed} Runes + ${goldNeed} G`
-          : `Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shard + ${goldNeed} G`,
-        'text-rose-300',
-      )
-      return
-    }
-    this.state.mats.arcaneDust -= dustNeed
-    this.state.mats.reforgeShards -= shardNeed
-    this.state.mats.rune -= runeNeed
-    this.state.gold -= goldNeed
-    rollAffixesForItem(item, isLocked ? 3 : 2, () => this.adapters.rng.nextFloat(), lockedAffixIndex)
-    this.audio.play('forge')
-    this.vfxManager.spawnEnhanceResult(
-      new THREE.Vector3(this.playerGroup.position.x, this.playerGroup.position.y + 1.2, this.playerGroup.position.z),
-      'success',
-    )
-    this.pushFeed(
-      `${isLocked ? 'Locked ' : ''}รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`,
-      'text-cyan-300 font-semibold',
-    )
-    recordQuestEvent(this.state, { kind: 'reforge_item', amount: 1 })
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public claimSagaQuest(questId: string): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    const def = getQuestDef(questId)
-    const prog = qs.quests[questId]
-    if (!def || !prog || !prog.completed || prog.claimed) return
-    prog.claimed = true
-
-    if (def.rewards.gold) this.state.gold += def.rewards.gold
-    if (def.rewards.xp) this.gainXp(def.rewards.xp)
-    if (def.rewards.statPts) this.state.statPts += def.rewards.statPts
-    if (def.rewards.mats) {
-      for (const [k, v] of Object.entries(def.rewards.mats) as Array<[keyof GameState['mats'], number]>) {
-        if (v) this.state.mats[k] = ((this.state.mats[k] as number) || 0) + v
-      }
-    }
-    if (def.rewards.rareGearRoll) {
-      const rarePool = ['wpn_runeblade', 'wpn_elven_bow', 'wpn_arcane_staff', 'wpn_shadow_fang', 'body_emerald_mail']
-      const inst = this.rollFarmedItem(rarePool[Math.floor(Math.random() * rarePool.length)], 2)
-      if (inst) this.addItemToPlayerPack(inst)
-    }
-
-    if (def.layer === 'main') {
-      const nextAct = getActiveMainAct(qs)
-      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
-      if (nextAct && !qs.pinnedIds.includes(nextAct.id)) {
-        qs.pinnedIds = [nextAct.id, ...qs.pinnedIds].slice(0, 2)
-        qs.lastBanner = {
-          id: `act_${Date.now()}`,
-          badge: `ACT ${nextAct.actNumber} UNLOCKED`,
-          title: nextAct.title,
-          subtitle: nextAct.summary,
-          tone: 'gold',
-        }
-      }
-    } else {
-      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
-    }
-
-    this.audio.play('levelup')
-    this.pushFeed(
-      `รับรางวัลเควส "${def.title}" สำเร็จ!${def.rewards.statPts ? ` (+${def.rewards.statPts} Stat Pts)` : ''}`,
-      'text-amber-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public togglePinQuest(questId: string): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    if (qs.pinnedIds.includes(questId)) {
-      qs.pinnedIds = qs.pinnedIds.filter((id) => id !== questId)
-    } else {
-      qs.pinnedIds = [questId, ...qs.pinnedIds].slice(0, 2)
-    }
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public fulfillRequisition(reqId: string, selectedItemUids: string[] = []): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    const idx = qs.requisitions.findIndex((r) => r.id === reqId)
-    if (idx < 0) return
-    const order = qs.requisitions[idx]
-    if (!canFulfillRequisition(this.state, order, selectedItemUids)) {
-      this.pushFeed('ยังส่งมอบใบสั่งนี้ไม่ได้ — ตรวจสอบวัตถุดิบหรืออุปกรณ์ที่ปลดล็อกแล้ว', 'text-rose-300')
-      return
-    }
-    if (order.matCosts) {
-      for (const [k, need] of Object.entries(order.matCosts) as Array<[keyof GameState['mats'], number]>) {
-        if (need) this.state.mats[k] = Math.max(0, ((this.state.mats[k] as number) || 0) - need)
-      }
-    }
-    const burnCount = order.gearBurn?.count ?? order.cardBurnCount ?? 0
-    if (burnCount > 0) {
-      const eligible = this.state.gridItems.filter((it) => isItemEligibleForRequisition(it, order))
-      const chosen =
-        selectedItemUids.length >= burnCount
-          ? selectedItemUids
-              .map((uid) => eligible.find((it) => it.uid === uid))
-              .filter((x): x is ItemInstance => Boolean(x))
-              .slice(0, burnCount)
-          : eligible.slice(0, burnCount)
-      for (const it of chosen) {
-        const gIdx = this.state.gridItems.findIndex((x) => x.uid === it.uid)
-        if (gIdx >= 0) {
-          if (this.state.gridItems[gIdx].qty > 1) this.state.gridItems[gIdx].qty -= 1
-          else this.state.gridItems.splice(gIdx, 1)
-        }
-      }
-    }
-    this.gainXp(order.rewards.xp)
-    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) + order.rewards.frontierScrip
-    for (const [k, v] of Object.entries(order.rewards.mats) as Array<[keyof GameState['mats'], number]>) {
-      if (v) this.state.mats[k] = ((this.state.mats[k] as number) || 0) + v
-    }
-    qs.requisitionsCompleted += 1
-    qs.requisitions[idx] = buildSingleRequisition(this.state.level, order.kind, () =>
-      this.adapters.rng.nextFloat(),
-    )
-    qs.lastBanner = {
-      id: `req_${Date.now()}`,
-      badge: 'REQUISITION FULFILLED',
-      title: order.title,
-      subtitle: `+${order.rewards.frontierScrip} Frontier Scrip · +${order.rewards.xp} XP`,
-      tone: 'cyan',
-    }
-    this.audio.play('levelup')
-    this.pushFeed(`ส่งมอบ "${order.title}" สำเร็จ! รับ +${order.rewards.frontierScrip} Frontier Scrip`, 'text-cyan-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public rerollRequisitionBoard(): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    const cost = 80 + this.state.level * 10
-    if (this.state.gold < cost) {
-      this.pushFeed(`ต้องใช้ ${cost} G เพื่อรีโรลบอร์ดใบสั่ง`, 'text-rose-300')
-      return
-    }
-    this.state.gold -= cost
-    qs.requisitions = generateRequisitionBoard(this.state.level, () => this.adapters.rng.nextFloat())
-    this.audio.play('coin')
-    this.pushFeed(`รีโรลบอร์ด Frontier Requisitions แล้ว (-${cost} G)`, 'text-cyan-300')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public exchangeFrontierScrip(exchangeId: string): void {
-    const spec = SCRIP_EXCHANGE_ITEMS.find((x) => x.id === exchangeId)
-    if (!spec) return
-    if ((this.state.mats.frontierScrip ?? 0) < spec.scripCost) {
-      this.pushFeed(`Frontier Scrip ไม่พอ (ต้องการ ${spec.scripCost})`, 'text-rose-300')
-      return
-    }
-    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) - spec.scripCost
-    this.state.mats[spec.matKey] = ((this.state.mats[spec.matKey] as number) || 0) + spec.qty
-    this.audio.play('loot')
-    this.pushFeed(`แลก ${spec.label} สำเร็จ (-${spec.scripCost} Scrip)`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public activateHuntContract(): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    if (qs.activeContract && !qs.activeContract.completed) {
-      this.pushFeed('มี Hunt Contract กำลังดำเนินอยู่แล้ว — ปราบเป้าหมายปัจจุบันก่อน!', 'text-amber-300')
-      return
-    }
-    const fee = 150 + this.state.level * 15
-    if ((this.state.mats.huntContract ?? 0) < 1 || this.state.gold < fee) {
-      this.pushFeed(`ต้องการ 1 Hunt Contract Scroll + ${fee} G เพื่อเริ่มสัญญาออกล่า`, 'text-rose-300')
-      return
-    }
-    this.state.mats.huntContract = Math.max(0, (this.state.mats.huntContract ?? 0) - 1)
-    this.state.gold -= fee
-    const { contract, spawnTypes } = createHuntContractForLevel(this.state.level, () =>
-      this.adapters.rng.nextFloat(),
-    )
-    const spawnedIds: string[] = []
-    spawnTypes.forEach((t, i) => {
-      const ang = (i / Math.max(1, spawnTypes.length)) * Math.PI * 2
-      const sx = contract.targetX + Math.cos(ang) * 4.5
-      const sz = contract.targetZ + Math.sin(ang) * 4.5
-      const mob = this.spawnEnemy(t, sx, sz, contract.targetX, contract.targetZ, true, true)
-      mob.name = `[CONTRACT] ${mob.name}`
-      spawnedIds.push(mob.id)
-    })
-    contract.enemyIds = spawnedIds
-    qs.activeContract = contract
-    qs.lastBanner = {
-      id: `hc_${Date.now()}`,
-      badge: `HUNT CONTRACT · Z${contract.zoneId}`,
-      title: contract.title,
-      subtitle: `เป้าหมายปรากฏตัวที่โซน ${contract.zoneId} — ดูหมุดสีทองบนแผนที่!`,
-      tone: 'purple',
-    }
-    this.audio.play('boss')
-    this.pushFeed(`เริ่ม Hunt Contract: ${contract.title} (โซน ${contract.zoneId})!`, 'text-purple-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public claimHuntContract(): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    const c = qs.activeContract
-    if (!c || !c.completed || c.claimed) return
-    c.claimed = true
-    const xpGain = 650 + c.tier * 450
-    const shardsGain = 2 + c.tier
-    const scripGain = 18 + c.tier * 8
-    this.gainXp(xpGain)
-    this.state.mats.reforgeShards += shardsGain
-    this.state.mats.frontierScrip = (this.state.mats.frontierScrip ?? 0) + scripGain
-    if (Math.random() < 0.45) {
-      this.state.mats.corruptionOrb = (this.state.mats.corruptionOrb ?? 0) + 1
-      this.pushFeed('โบนัส Hunt Contract! รับ Abyssal Corruption Orb ×1!', 'text-purple-300 font-bold')
-    }
-    qs.contractsCompleted += 1
-    qs.activeContract = null
-    this.audio.play('levelup')
-    this.pushFeed(
-      `ปิดสัญญา "${c.title}" สำเร็จ! รับ +${xpGain} XP, +${shardsGain} Shards, +${scripGain} Scrip`,
-      'text-amber-300 font-bold',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public toggleCompass(): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    qs.compassEnabled = !qs.compassEnabled
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public pingQuestOnAtlas(questId?: string): void {
-    const qs = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    const target = resolveQuestTargetCoords(qs, questId)
-    if (target) {
-      this.state.atlasPingPos = { x: target.x, z: target.z, label: target.label }
-    }
-    this.openModal('atlas')
-  }
-
-  public extractCardFromEquipped(targetSlot: EquipmentSlotId, cardIdx = 0): void {
-    const target = this.state.equipment[targetSlot]
-    if (!target || !target.socketedCards || target.socketedCards.length <= cardIdx) {
-      this.pushFeed('ไม่มีการ์ดวิญญาณในอุปกรณ์นี้', 'text-rose-300')
-      return
-    }
-    if ((this.state.mats.cardExtractor ?? 0) < 1) {
-      this.pushFeed('ต้องการ Card Extractor ×1 (คราฟต์ได้ที่โรงตีเหล็ก)', 'text-rose-300')
-      return
-    }
-    const cardId = target.socketedCards[cardIdx]
-    const cardInst = createItemInstance(cardId, { tradable: true, origin: 'farm' })
-    if (!cardInst) return
-    applyIconUrlToItem(cardInst)
-    const placed = addItemToGrid(this.state.gridItems, cardInst)
-    if (!placed.ok) {
-      this.pushFeed('กระเป๋าเต็ม! เคลียร์ช่องว่างก่อนถอดการ์ด', 'text-rose-300')
-      return
-    }
-    this.state.mats.cardExtractor = Math.max(0, (this.state.mats.cardExtractor ?? 0) - 1)
-    target.socketedCards = target.socketedCards.filter((_, idx) => idx !== cardIdx)
-    this.audio.play('loot')
-    this.pushFeed(`ถอด ${cardInst.name} ออกจาก ${target.name} สำเร็จ!`, 'text-amber-300 font-bold')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public salvageAllJunk(): void {
-    let count = 0
-    let totalGold = 0
-    let totalDust = 0
-    let totalShards = 0
-    for (let i = this.state.gridItems.length - 1; i >= 0; i--) {
-      const it = this.state.gridItems[i]
-      if (!it.slot) continue
-      if (it.rarity !== 'common' && it.rarity !== 'uncommon') continue
-      if (it.locked || it.plus > 0 || (it.socketedCards && it.socketedCards.length > 0)) continue
-      const yld = getSalvageYield(it.rarity, it.plus)
-      const qty = Math.max(1, it.qty || 1)
-      totalGold += yld.gold * qty
-      totalDust += yld.arcaneDust * qty
-      totalShards += yld.reforgeShards * qty
-      this.state.gridItems.splice(i, 1)
-      count += qty
-    }
-    if (count === 0) {
-      this.pushFeed('ไม่มีอุปกรณ์ Common/Uncommon (+0) ที่แยกส่วนได้ในกระเป๋า', 'text-slate-400')
-      return
-    }
-    this.state.gold += totalGold
-    this.state.mats.arcaneDust += totalDust
-    this.state.mats.reforgeShards += totalShards
-    this.audio.play('salvage')
-    this.pushFeed(
-      `แยกส่วนอุปกรณ์ ${count} ชิ้น รับ +${totalGold} G, +${totalDust} Dust${totalShards > 0 ? `, +${totalShards} Shards` : ''}`,
-      'text-[#f3d48c] font-semibold',
-    )
-    recordQuestEvent(this.state, { kind: 'salvage_item', amount: count })
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public splitGridItemStack(itemUid: string): void {
-    const item = this.state.gridItems.find((x) => x.uid === itemUid)
-    if (!item || !item.stackable || (item.qty || 1) <= 1) return
-    const splitQty = Math.floor(item.qty / 2)
-    if (splitQty < 1) return
-    const clone: ItemInstance = {
-      ...item,
-      uid: makeUid('split'),
-      qty: splitQty,
-    }
-    const spot = findFreeSpot(this.state.gridItems, clone)
-    if (!spot) {
-      this.pushFeed('กระเป๋าเต็ม! ไม่มีช่องว่างสำหรับแยกกองไอเทม', 'text-rose-300')
-      return
-    }
-    item.qty -= splitQty
-    clone.gx = spot.gx
-    clone.gy = spot.gy
-    clone.rotated = spot.rotated
-    this.state.gridItems.push(clone)
-    this.audio.play('loot')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public socketCardIntoEquipped(cardUid: string, targetSlot: EquipmentSlotId): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === cardUid)
-    const target = this.state.equipment[targetSlot]
-    if (idx < 0 || !target || !target.sockets) {
-      this.pushFeed('อุปกรณ์นี้ไม่มีช่อง Socket ว่าง', 'text-rose-300')
-      return
-    }
-    const cardItem = this.state.gridItems[idx]
-    if (!cardItem.cardId || !MONSTER_CARDS[cardItem.cardId]) return
-    const existing = target.socketedCards ?? []
-    if (existing.length >= target.sockets) {
-      this.pushFeed(`ช่อง Socket ของ ${target.name} เต็มแล้ว`, 'text-rose-300')
-      return
-    }
-    target.socketedCards = [...existing, cardItem.cardId]
-    if (cardItem.qty > 1) cardItem.qty -= 1
-    else this.state.gridItems.splice(idx, 1)
-    this.audio.play('levelup')
-    this.pushFeed(`🃏 ใส่ ${cardItem.name} ลงใน ${target.name} สำเร็จ!`, 'text-amber-300 font-bold')
-    recordQuestEvent(this.state, { kind: 'socket_card', amount: 1 })
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public craftRecipe(recipeId: string): void {
-    const r = FORGE_RECIPES.find((x) => x.id === recipeId)
-    if (!r) return
-    const { gold, mats } = this.state
-    const dustNeed = r.cost.arcaneDust ?? 0
-    const herbNeed = r.cost.herb ?? 0
-    const coralNeed = r.cost.coral ?? 0
-    const sunstoneNeed = r.cost.sunstone ?? 0
-    const frostNeed = r.cost.frostcrystal ?? 0
-    const astralNeed = r.cost.astralOre ?? 0
-    const wardShardNeed = r.cost.dragonwardShard ?? 0
-    if (
-      gold < r.cost.gold ||
-      mats.wood < r.cost.wood ||
-      mats.iron < r.cost.iron ||
-      mats.rune < r.cost.rune ||
-      mats.mythril < r.cost.mythril ||
-      mats.core < r.cost.core ||
-      mats.arcaneDust < dustNeed ||
-      (mats.herb ?? 0) < herbNeed ||
-      (mats.coral ?? 0) < coralNeed ||
-      (mats.sunstone ?? 0) < sunstoneNeed ||
-      (mats.frostcrystal ?? 0) < frostNeed ||
-      (mats.astralOre ?? 0) < astralNeed ||
-      (mats.dragonwardShard ?? 0) < wardShardNeed
-    ) {
-      return
-    }
-    this.state.gold -= r.cost.gold
-    this.state.mats.wood -= r.cost.wood
-    this.state.mats.iron -= r.cost.iron
-    this.state.mats.rune -= r.cost.rune
-    this.state.mats.mythril -= r.cost.mythril
-    this.state.mats.core -= r.cost.core
-    this.state.mats.arcaneDust -= dustNeed
-    this.state.mats.herb = Math.max(0, (this.state.mats.herb ?? 0) - herbNeed)
-    this.state.mats.coral = Math.max(0, (this.state.mats.coral ?? 0) - coralNeed)
-    this.state.mats.sunstone = Math.max(0, (this.state.mats.sunstone ?? 0) - sunstoneNeed)
-    this.state.mats.frostcrystal = Math.max(0, (this.state.mats.frostcrystal ?? 0) - frostNeed)
-    this.state.mats.astralOre = Math.max(0, (this.state.mats.astralOre ?? 0) - astralNeed)
-    this.state.mats.dragonwardShard = Math.max(0, (this.state.mats.dragonwardShard ?? 0) - wardShardNeed)
-    recordQuestEvent(this.state, { kind: 'craft_item', amount: 1 })
-    this.audio.play('forge')
-
-    if (r.type === 'seal') {
-      this.state.mats.seal += 1
-      this.pushFeed(
-        'คราฟต์ Boss Summoning Seal สำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ',
-        'text-[#fca5a5]',
-      )
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('vr:reward-popup', {
-            detail: {
-              kind: 'craft',
-              badge: 'Forge Success!',
-              title: r.name,
-              subtitle: 'หลอมตราซัมมอนบอสสำเร็จ — นำไปใช้ที่แท่นบูชาทางเหนือ',
-              rarity: r.rarity,
-              item: { templateId: 'mat_seal', matKey: 'seal', name: r.name, rarity: r.rarity, icon: '🔑' },
-              pills: [
-                { label: 'SEAL', value: `${this.state.mats.seal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.png' },
-              ],
-              buttonLabel: 'เก็บเข้ากระเป๋า!',
-            },
-          }),
-        )
-      }
-    } else if (r.type === 'material' && r.matOutput) {
-      this.state.mats[r.matOutput.key] = (this.state.mats[r.matOutput.key] || 0) + r.matOutput.qty
-      this.pushFeed(`🧪 หลอมสำเร็จ: ${r.name} ×${r.matOutput.qty}`, 'text-cyan-300 font-semibold')
-      this.persistWalletProfile()
-    } else {
-      const tplId = r.templateId
-      const item = tplId
-        ? createItemInstance(tplId, {
-            tradable: r.tradable,
-            origin: r.tradable ? 'craft' : 'soulbound',
-            qty: r.id === 'alch_hp_potion' ? 3 : 1,
-          })
-        : null
-      if (item) {
-        if (item.slot) {
-          rollAffixesForItem(item, r.tier ?? 2, () => this.adapters.rng.nextFloat())
-        }
-        applyIconUrlToItem(item)
-        const res = this.addItemToPlayerPack(item)
-        if (res.ok) {
-          this.persistWalletProfile()
-          this.pushFeed(
-            `หลอมสำเร็จ: ${item.name}${item.quality ? ` (Q${item.quality}%)` : ''} — เก็บเข้ากระเป๋าแล้ว`,
-            'text-[#7ee2b4] font-semibold',
-          )
-          if (typeof window !== 'undefined') {
-            const pills: Array<{ label: string; value: string; colorClass?: string }> = []
-            if (item.baseAtk) pills.push({ label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' })
-            if (item.baseDef) pills.push({ label: 'DEF', value: String(item.baseDef), colorClass: 'text-[#60a5fa]' })
-            if (item.quality) pills.push({ label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' })
-            if (item.multishot > 1) {
-              pills.push({ label: 'SHOTS', value: `×${item.multishot}`, colorClass: 'text-[#ff8aa1]' })
-            }
-            window.dispatchEvent(
-              new CustomEvent('vr:reward-popup', {
-                detail: {
-                  kind: 'craft',
-                  badge: (item.quality ?? 100) >= 110 ? 'Masterwork Forge!' : 'Forge Success!',
-                  title: item.name,
-                  subtitle: item.tradable ? 'หลอมสำเร็จ! สวมใส่หรือขายบนตลาด KUB ได้' : 'หลอมสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
-                  rarity: item.rarity,
-                  item,
-                  pills,
-                  buttonLabel: 'เก็บเข้ากระเป๋า!',
-                },
-              }),
-            )
-          }
-        }
-      }
-    }
-    this.emit()
-  }
-
-  public equipFromGrid(itemUid: string, targetSlot?: EquipmentSlotId): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const item = this.state.gridItems[idx]
-    const slot = targetSlot || item.slot
-    if (!slot || item.slot !== slot) {
-      this.pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]')
-      return
-    }
-    const reqLv = item.reqLevel ?? ITEM_TEMPLATES[item.templateId]?.reqLevel ?? 1
-    if (this.state.level < reqLv) {
-      this.pushFeed(`ต้องการ Lv.${reqLv} เพื่อสวมใส่ ${item.name} (ปัจจุบัน Lv.${this.state.level})`, 'text-rose-400 font-bold')
-      this.audio.play('hit')
-      return
-    }
-    const prev = this.state.equipment[slot]
-    this.state.gridItems.splice(idx, 1)
-    if (prev) {
-      let placed = false
-      if (canPlace(this.state.gridItems, prev, item.gx, item.gy, false)) {
-        prev.gx = item.gx
-        prev.gy = item.gy
-        prev.rotated = false
-        this.state.gridItems.push(prev)
-        placed = true
-      } else {
-        const spot = findFreeSpot(this.state.gridItems, prev)
-        if (spot) {
-          prev.gx = spot.gx
-          prev.gy = spot.gy
-          prev.rotated = spot.rotated
-          this.state.gridItems.push(prev)
-          placed = true
-        }
-      }
-      if (!placed) {
-        this.state.gridItems.splice(idx, 0, item)
-        this.pushFeed('กระเป๋า Tetris ไม่มีพื้นที่ว่างพอสลับอุปกรณ์ชิ้นเดิม!', 'text-[#e5989b]')
-        return
-      }
-    }
-    this.state.equipment[slot] = item
-    this.refreshPlayerAppearance()
-    this.audio.play('loot')
-    this.pushFeed(
-      `สวมใส่ ${item.icon || ''} ${item.name} แล้ว (ATK ${getPlayerAtk(this.state)} · DEF ${getPlayerDef(this.state)})`,
-      'text-[#8ecae6]',
-    )
-    this.emit()
-  }
-
-  public unequipToGrid(
-    slotId: EquipmentSlotId,
-    targetGx?: number,
-    targetGy?: number,
-    preferredRot?: boolean,
-  ): void {
-    const item = this.state.equipment[slotId]
-    if (!item) return
-    let placed = false
-    if (typeof targetGx === 'number' && typeof targetGy === 'number') {
-      const tryRots = preferredRot ? [true, false] : [false, true]
-      for (const rot of tryRots) {
-        if (canPlace(this.state.gridItems, item, targetGx, targetGy, rot)) {
-          item.gx = targetGx
-          item.gy = targetGy
-          item.rotated = rot
-          this.state.gridItems.push(item)
-          placed = true
-          break
-        }
-      }
-    }
-    if (!placed) {
-      const spot = findFreeSpot(this.state.gridItems, item)
-      if (!spot) {
-        this.pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถถอดอุปกรณ์ออกได้', 'text-[#e5989b]')
-        return
-      }
-      item.gx = spot.gx
-      item.gy = spot.gy
-      item.rotated = spot.rotated
-      this.state.gridItems.push(item)
-    }
-    this.state.equipment[slotId] = null
-    this.refreshPlayerAppearance()
-    this.audio.play('hit')
-    this.pushFeed(`ถอด ${item.name} เก็บลงกระเป๋าแล้ว`, 'text-[#c8bba6]')
-    this.emit()
-  }
-
-  public moveGridItem(itemUid: string, gx: number, gy: number, rotated: boolean): void {
-    const item = this.state.gridItems.find((x) => x.uid === itemUid)
-    if (!item) return
-    if (!canPlace(this.state.gridItems, item, gx, gy, rotated, itemUid)) return
-    item.gx = gx
-    item.gy = gy
-    item.rotated = rotated
-    this.emit()
-  }
-
-  public autoPackPack(): void {
-    autoPackGrid(this.state.gridItems)
-    this.audio.play('loot')
-    this.emit()
-  }
-
-  public useItem(itemUid: string): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const item = this.state.gridItems[idx]
-    if (item.category !== 'consumable' && !(item.healAmount > 0)) return
-    const heal = item.healAmount || 60
-    this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
-    if (item.templateId === 'cons_food_atk') {
-      this.state.foodBuffType = 'atk'
-      this.state.foodBuffTime = 900
-      this.pushFeed('ทาน Frontier Feast! ATK +15% เป็นเวลา 15 นาที', 'text-amber-300 font-semibold')
-    } else if (item.templateId === 'cons_food_hp') {
-      this.state.foodBuffType = 'hp'
-      this.state.foodBuffTime = 900
-      this.state.maxHp = getPlayerMaxHp(this.state)
-      this.pushFeed('ทาน Hearty Stew! Max HP +20% เป็นเวลา 15 นาที', 'text-emerald-300 font-semibold')
-    } else if (item.templateId === 'cons_oil_flame') {
-      this.state.oilBuffType = 'flame'
-      this.state.oilBuffTime = 600
-      this.pushFeed('เคลือบอาวุธด้วย Flame Oil! โจมตีติด Burn 10 นาที', 'text-orange-300 font-semibold')
-    } else if (item.templateId === 'cons_oil_bleed') {
-      this.state.oilBuffType = 'bleed'
-      this.state.oilBuffTime = 600
-      this.pushFeed('เคลือบอาวุธด้วย Venom Oil! โจมตีติด Bleed 10 นาที', 'text-rose-300 font-semibold')
-    } else if (item.templateId === 'cons_oil_frost') {
-      this.state.oilBuffType = 'frost'
-      this.state.oilBuffTime = 600
-      this.pushFeed('เคลือบอาวุธด้วย Frost Oil! โจมตีติด Slow 10 นาที', 'text-sky-300 font-semibold')
-    } else {
-      this.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
-    }
-    if (item.qty > 1) item.qty -= 1
-    else this.state.gridItems.splice(idx, 1)
-    this.audio.play('levelup')
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public dropItem(itemUid: string): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const [removed] = this.state.gridItems.splice(idx, 1)
-    this.pushFeed(`ทิ้งไอเทม ${removed.name} ออกจากกระเป๋าแล้ว`, 'text-[#9e9384]')
-    this.emit()
-  }
-
-  public salvageItemForGold(itemUid: string): void {
-    let removed: ItemInstance | undefined
-    const gridIdx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (gridIdx >= 0) {
-      ;[removed] = this.state.gridItems.splice(gridIdx, 1)
-    } else {
-      const storageIdx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
-      if (storageIdx >= 0) {
-        ;[removed] = this.state.storageItems.splice(storageIdx, 1)
-      }
-    }
-    if (!removed) return
-    if (removed.locked) {
-      this.pushFeed('ไอเทมนี้ถูกล็อกอยู่ — ปลดล็อกก่อนแยกส่วน', 'text-amber-300')
-      return
-    }
-    const yld = getSalvageYield(removed.rarity, removed.plus)
-    const qty = Math.max(1, removed.qty || 1)
-    this.state.gold += yld.gold * qty
-    this.state.mats.arcaneDust += yld.arcaneDust * qty
-    this.state.mats.reforgeShards += yld.reforgeShards * qty
-    this.audio.play('salvage')
-    recordQuestEvent(this.state, { kind: 'salvage_item', amount: qty })
-    this.pushFeed(
-      `ขาย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
-      'text-[#f3d48c]',
-    )
-    this.persistWalletProfile()
-    this.emit()
-  }
-
-  public openMarketForItem(itemUid: string): void {
-    const inStorageIdx = this.state.storageItems.findIndex((x) => x.uid === itemUid)
-    if (inStorageIdx >= 0) {
-      const item = this.state.storageItems[inStorageIdx]
-      const res = addItemToGrid(this.state.gridItems, { ...item })
-      if (!res.ok) {
-        this.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนส่งขายตลาด', 'text-[#e5989b]')
-        this.audio.play('hit')
-        return
-      }
-      this.state.storageItems.splice(inStorageIdx, 1)
-      this.persistWalletProfile()
-    }
-    this.state.marketFocusUid = itemUid
-    this.state.marketTab = 'sell'
-    this.openModal('market')
-  }
-
-  public setMarketTab(tab: MarketTab): void {
-    this.state.marketTab = tab
-    if (tab !== 'sell') this.state.marketFocusUid = null
-    this.emit()
-  }
-
-  public setMarketFilter(partial: Partial<MarketFilter>): void {
-    this.state.marketFilter = { ...this.state.marketFilter, ...partial }
-    this.emit()
-  }
-
-  /** Completes a market purchase AFTER the real KUB on-chain tx confirms. */
-  public completeMarketBuyOnChain(
-    listingId: string,
-    kubPaidLabel: string,
-    txHash: string,
-  ): boolean {
-    const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
-    if (idx < 0) return false
-    const listing = this.state.marketListings[idx]
-
-    const copy: ItemInstance = {
-      ...listing.item,
-      uid: makeUid('buy'),
-      tradable: true,
-      origin: 'market',
-    }
-    applyIconUrlToItem(copy)
-    const res = this.addItemToPlayerPack(copy, true)
-    if (!res.ok) {
-      this.pushFeed(
-        `กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`,
-        'text-[#e5989b]',
-      )
-      return false
-    }
-    if (copy.matKey && this.state.mats[copy.matKey] !== undefined) {
-      this.state.mats[copy.matKey] += copy.qty || 1
-    }
-
-    this.state.marketListings.splice(idx, 1)
-    this.persistMarketBook()
-    this.persistWalletProfile()
-    const itemName = listing.item.name
-    const cur = listing.currency || 'KUB'
-    this.state.marketHistory.unshift({
-      id: makeUid('hist'),
-      type: 'BUY',
-      name: itemName,
-      counterparty: listing.seller,
-      amount: -listing.price,
-      currency: cur,
-      time: new Date().toLocaleTimeString(),
-      txHash,
-    })
-    this.audio.play('coin')
-    this.pushFeed(
-      `⛓️ ซื้อ ${itemName} สำเร็จ (-${kubPaidLabel} ${cur}) — สวมใส่หรือขายต่อได้ทันที`,
-      'text-[#7ee2b4] font-semibold',
-    )
-    this.emit()
-    return true
-  }
-
-  /** Pack-space + listing check before sending a real KUB market tx. */
-  public canReceiveMarketBuy(listingId: string): {
-    ok: boolean
-    reason?: string
-    listing?: MarketListing
-  } {
-    const listing = this.state.marketListings.find((x) => x.id === listingId)
-    if (!listing) return { ok: false, reason: 'รายการหมดแล้ว' }
-    if (listing.isMine) return { ok: false, reason: 'ไม่สามารถซื้อรายการของตัวเองได้', listing }
-    const spot = findFreeSpot(this.state.gridItems, listing.item)
-    if (!spot) {
-      return {
-        ok: false,
-        reason: `กระเป๋าเต็ม (${listing.item.w}×${listing.item.h}) — จัด [I] ก่อน`,
-        listing,
-      }
-    }
-    return { ok: true, listing }
-  }
-
-  public listGridItem(
-    itemUid: string,
-    rawPrice: number,
-    currency: MarketCurrency = 'KUB',
-  ): void {
-    if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอนเงินเข้ากระเป๋าคุณได้', 'text-[#e5989b]')
-      return
-    }
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx < 0) return
-    const it = this.state.gridItems[idx]
-
-    if (!it.tradable) {
-      this.pushFeed('ไอเทม Starter / Soulbound ขายบนตลาดไม่ได้ (ย่อยเป็น Gold ได้)', 'text-[#e5989b]')
-      return
-    }
-
-    const [removed] = this.state.gridItems.splice(idx, 1)
-    const suggest = suggestKubPrice(removed.suggestPrice, removed.qty, removed.plus)
-    const price = sanitizeMarketPrice(
-      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : suggest,
-      currency,
-    )
-    const displayName = `${removed.name}${removed.plus ? ` +${removed.plus}` : ''}${removed.qty > 1 ? ` ×${removed.qty}` : ''}`
-    this.state.marketListings.unshift({
-      id: makeUid('mkt'),
-      seller: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
-      sellerAddress: this.state.walletAddress,
-      sellerClass: this.state.classId,
-      item: removed,
-      name: displayName,
-      price,
-      currency,
-      suggest,
-      isMine: true,
-      createdAt: Date.now(),
-    })
-    this.persistMarketBook()
-    this.persistWalletProfile()
-    this.state.marketFocusUid = null
-    this.advanceQuest('marketListed', 1)
-    this.audio.play('coin')
-    this.pushFeed(
-      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price, currency)} ${currency} แล้ว (เงินเข้ากระเป๋า ${shortAddress(this.state.walletAddress)})`,
-      'text-[#7ee2b4]',
-    )
-    this.state.marketTab = 'mine'
-    this.emit()
-  }
-
-  public listPouchMaterial(
-    matKey: MaterialKey,
-    tplId: string,
-    rawQty: number,
-    rawPrice: number,
-    unitSuggest: number,
-    currency: MarketCurrency = 'KUB',
-  ): void {
-    if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอนเงินเข้ากระเป๋าคุณได้', 'text-[#e5989b]')
-      return
-    }
-    const have = this.state.mats[matKey] || 0
-    if (have <= 0) return
-    const qty = Math.max(1, Math.min(have, Math.floor(rawQty) || 1))
-    const fallback = unitSuggest * qty
-    const price = sanitizeMarketPrice(
-      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallback,
-      currency,
-    )
-    this.state.mats[matKey] -= qty
-    const inst = createItemInstance(tplId, { qty, tradable: true, origin: 'farm' })
-    if (!inst) return
-    applyIconUrlToItem(inst)
-    const displayName = `${inst.name}${qty > 1 ? ` ×${qty}` : ''}`
-    this.state.marketListings.unshift({
-      id: makeUid('mkt'),
-      seller: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
-      sellerAddress: this.state.walletAddress,
-      sellerClass: this.state.classId,
-      item: inst,
-      name: displayName,
-      price,
-      currency,
-      suggest: fallback,
-      isMine: true,
-      createdAt: Date.now(),
-    })
-    this.persistMarketBook()
-    this.persistWalletProfile()
-    this.advanceQuest('marketListed', 1)
-    this.audio.play('coin')
-    this.pushFeed(
-      `ตั้งขาย ${displayName} ราคา ${formatKubPrice(price, currency)} ${currency} บนตลาด P2P แล้ว`,
-      'text-[#7ee2b4]',
-    )
-    this.state.marketTab = 'mine'
-    this.emit()
-  }
-
-  /** Remove a grid item or pouch material once it has been minted & escrowed on VerdantMarketplace on-chain. */
-  public consumeGridItemAfterOnChainList(
-    itemUid: string,
-    txLabel: string,
-    matKey?: MaterialKey | null,
-  ): void {
-    const idx = this.state.gridItems.findIndex((x) => x.uid === itemUid)
-    if (idx >= 0) {
-      this.state.gridItems.splice(idx, 1)
-    } else if (matKey && (this.state.mats[matKey] || 0) > 0) {
-      this.state.mats[matKey] -= 1
-    }
-    this.persistWalletProfile()
-    this.audio.play('coin')
-    this.pushFeed(`⛓️ ${txLabel} (ขึ้น Blockchain แล้ว)`, 'text-[#7ee2b4] font-semibold')
-    this.emit()
-  }
-
-  /** Deliver a purchased on-chain ERC-721 relic directly into the player's in-game backpack. */
-  public receiveBoughtOnChainRelic(relic: {
-    name: string
-    rarity: ItemInstance['rarity']
-    atk: number
-    def: number
-    critBps: number
-    multishot: number
-    plusLevel: number
-  }): void {
-    const inst = createItemInstance('wpn_runeblade', {
-      name: relic.name,
-      rarity: relic.rarity,
-      baseAtk: relic.atk || 0,
-      baseDef: relic.def || 0,
-      baseCrit: relic.critBps ? relic.critBps / 10000 : 0,
-      multishot: relic.multishot > 1 ? relic.multishot : 1,
-      plus: relic.plusLevel || 0,
-      tradable: true,
-      origin: 'market',
-    })
-    if (inst) {
-      applyIconUrlToItem(inst)
-      addItemToGrid(this.state.gridItems, inst)
-    }
-    this.persistWalletProfile()
-    this.audio.play('levelup')
-    this.pushFeed(`⛓️ ได้รับ ${relic.name} จาก KUB Blockchain เข้ากระเป๋าแล้ว!`, 'text-[#7ee2b4] font-semibold')
-    this.emit()
-  }
-
-  public cancelListing(listingId: string): void {
-    const idx = this.state.marketListings.findIndex((x) => x.id === listingId)
-    if (idx < 0) return
-    const l = this.state.marketListings[idx]
-    if (l.item.matKey && this.state.mats[l.item.matKey] !== undefined && l.item.category === 'goods') {
-      this.state.mats[l.item.matKey] += l.item.qty || 1
-    } else {
-      const res = this.addItemToPlayerPack({ ...l.item, uid: makeUid('ret') }, true)
-      if (!res.ok) {
-        this.pushFeed('กระเป๋า Tetris เต็ม! ไม่สามารถรับไอเทมคืนได้', 'text-[#e5989b]')
-        return
-      }
-    }
-    this.state.marketListings.splice(idx, 1)
-    this.persistMarketBook()
-    this.persistWalletProfile()
-    this.emit()
-  }
+  public openMarketForItem(itemUid: string): void { MarketCtrl.openMarketForItem(this.getControllerHost(), itemUid) }
+  public setMarketTab(tab: MarketTab): void { MarketCtrl.setMarketTab(this.getControllerHost(), tab) }
+  public setMarketFilter(partial: Partial<MarketFilter>): void { MarketCtrl.setMarketFilter(this.getControllerHost(), partial) }
+  public completeMarketBuyOnChain(listingId: string, kubPaidLabel: string, txHash: string): boolean { return MarketCtrl.completeMarketBuyOnChain(this.getControllerHost(), listingId, kubPaidLabel, txHash) }
+  public canReceiveMarketBuy(listingId: string) { return MarketCtrl.canReceiveMarketBuy(this.getControllerHost(), listingId) }
+  public listGridItem(itemUid: string, rawPrice: number, currency: MarketCurrency = 'KUB'): void { MarketCtrl.listGridItem(this.getControllerHost(), itemUid, rawPrice, currency) }
+  public listPouchMaterial(matKey: MaterialKey, tplId: string, rawQty: number, rawPrice: number, unitSuggest: number, currency: MarketCurrency = 'KUB'): void { MarketCtrl.listPouchMaterial(this.getControllerHost(), matKey, tplId, rawQty, rawPrice, unitSuggest, currency) }
+  public consumeGridItemAfterOnChainList(itemUid: string, txLabel: string, matKey?: MaterialKey | null): void { MarketCtrl.consumeGridItemAfterOnChainList(this.getControllerHost(), itemUid, txLabel, matKey) }
+  public receiveBoughtOnChainRelic(relic: Parameters<typeof MarketCtrl.receiveBoughtOnChainRelic>[1]): void { MarketCtrl.receiveBoughtOnChainRelic(this.getControllerHost(), relic) }
+  public cancelListing(listingId: string): void { MarketCtrl.cancelListing(this.getControllerHost(), listingId) }
 
   /** Post a P2P Buy Order (ตั้งรับซื้อ) for any catalog item at any KUB or USDT micro-price. */
   public postBuyOrder(
@@ -4708,106 +2075,16 @@ export class GameEngine {
     rawPrice: number,
     currency: MarketCurrency = 'KUB',
   ): void {
-    if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนตั้งรับซื้อ เพื่อระบุตัวตนผู้รับซื้อ', 'text-[#e5989b]')
-      return
-    }
-    const tpl = ITEM_TEMPLATES[templateId]
-    if (!tpl) return
-    const qty = Math.max(1, Math.min(99, Math.floor(rawQty) || 1))
-    const priceKub = sanitizeMarketPrice(
-      Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : 0.00001,
-      currency,
-    )
-    const order: BuyOrder = {
-      id: makeUid('bid'),
-      buyer: `${this.state.playerName} (${shortAddress(this.state.walletAddress)})`,
-      buyerAddress: this.state.walletAddress,
-      templateId: tpl.templateId,
-      itemName: tpl.name,
-      rarity: tpl.rarity,
-      qty,
-      priceKub,
-      currency,
-      isMine: true,
-      createdAt: Date.now(),
-    }
-    this.state.buyOrders.unshift(order)
-    this.persistMarketBook()
-    this.audio.play('coin')
-    this.pushFeed(
-      `ตั้งรับซื้อ ${tpl.name}${qty > 1 ? ` ×${qty}` : ''} ราคา ${formatKubPrice(priceKub, currency)} ${currency} แล้ว`,
-      'text-[#7dd3fc]',
-    )
-    this.state.marketTab = 'bids'
-    this.emit()
+    MarketCtrl.postBuyOrder(this.getControllerHost(), templateId, rawQty, rawPrice, currency)
   }
 
   public cancelBuyOrder(orderId: string): void {
-    const idx = this.state.buyOrders.findIndex((x) => x.id === orderId)
-    if (idx < 0) return
-    this.state.buyOrders.splice(idx, 1)
-    this.persistMarketBook()
-    this.emit()
+    MarketCtrl.cancelBuyOrder(this.getControllerHost(), orderId)
   }
 
   /** Fulfill someone else's Buy Order using a matching tradable item from bag or pouch. */
   public fulfillBuyOrder(orderId: string): boolean {
-    if (!this.state.walletAddress) {
-      this.pushFeed('เชื่อม KUB Wallet ก่อนขายให้คำสั่งรับซื้อ', 'text-[#e5989b]')
-      return false
-    }
-    const idx = this.state.buyOrders.findIndex((x) => x.id === orderId)
-    if (idx < 0) return false
-    const order = this.state.buyOrders[idx]
-    if (order.isMine) {
-      this.pushFeed('ไม่สามารถขายให้คำสั่งรับซื้อของตัวเองได้', 'text-[#e5989b]')
-      return false
-    }
-
-    const tpl = ITEM_TEMPLATES[order.templateId]
-    // 1) Check pouch material first if it's a material template
-    if (tpl?.matKey && (this.state.mats[tpl.matKey] || 0) >= order.qty) {
-      this.state.mats[tpl.matKey] -= order.qty
-    } else {
-      // 2) Otherwise look for a matching tradable item in Tetris bag
-      const bagIdx = this.state.gridItems.findIndex(
-        (it) => it.templateId === order.templateId && it.tradable && (it.qty || 1) >= order.qty,
-      )
-      if (bagIdx < 0) {
-        this.pushFeed(
-          `ไม่มี ${order.itemName} (Tradable ×${order.qty}) ในกระเป๋าสำหรับส่งมอบ`,
-          'text-[#e5989b]',
-        )
-        return false
-      }
-      const found = this.state.gridItems[bagIdx]
-      if ((found.qty || 1) > order.qty) {
-        found.qty -= order.qty
-      } else {
-        this.state.gridItems.splice(bagIdx, 1)
-      }
-    }
-
-    this.state.buyOrders.splice(idx, 1)
-    this.persistMarketBook()
-    this.persistWalletProfile()
-    this.state.marketHistory.unshift({
-      id: makeUid('bidfill'),
-      type: 'SELL',
-      name: `${order.itemName}${order.qty > 1 ? ` ×${order.qty}` : ''}`,
-      counterparty: order.buyer,
-      amount: order.priceKub,
-      time: new Date().toLocaleTimeString(),
-    })
-    this.advanceQuest('marketListed', 1)
-    this.audio.play('coin')
-    this.pushFeed(
-      `🤝 ส่งมอบ ${order.itemName} ให้ ${order.buyer} ที่ราคา ${formatKubPrice(order.priceKub)} KUB แล้ว (Escrow on-chain Phase 2)`,
-      'text-[#7ee2b4] font-semibold',
-    )
-    this.emit()
-    return true
+    return MarketCtrl.fulfillBuyOrder(this.getControllerHost(), orderId)
   }
 
   public drawAtlasMap(
@@ -4839,7 +2116,7 @@ export class GameEngine {
   // GAMEPLAY LOGIC (Combat, Loot, Quests, World Events)
   // =========================================================================
 
-  private canFitItemInPack(item: ItemInstance): boolean {
+  protected canFitItemInPack(item: ItemInstance): boolean {
     if (item.stackable) {
       const addQty = Math.max(1, Math.floor(item.qty) || 1)
       let room = 0
@@ -4854,7 +2131,7 @@ export class GameEngine {
     return findFreeSpot(this.state.gridItems, item) !== null
   }
 
-  private addItemToPlayerPack(item: ItemInstance, silent = false) {
+  protected addItemToPlayerPack(item: ItemInstance, silent = false) {
     applyIconUrlToItem(item)
     const res = addItemToGrid(this.state.gridItems, item)
     if (!res.ok && !silent) {
@@ -4979,6 +2256,20 @@ export class GameEngine {
     }
   }
 
+  private getSpawnHost(): SpawnCtrl.SpawnHost {
+    return {
+      scene: this.scene,
+      playerGroup: this.playerGroup,
+      aimPoint: this.aimPoint,
+      aoeWarnings: this.aoeWarnings,
+      projectiles: this.projectiles,
+      worldDrops: this.worldDrops,
+      vfxManager: this.vfxManager,
+      audio: this.audio,
+      rarityBeamColor: (r) => this.rarityBeamColor(r),
+    }
+  }
+
   private spawnGroundRingAoe(opts: {
     x: number
     z: number
@@ -4991,52 +2282,7 @@ export class GameEngine {
     hitLabel?: string
     sourceId?: string
   }): void {
-    const group = new THREE.Group()
-    group.position.set(opts.x, 0.08, opts.z)
-
-    const border = new THREE.Mesh(
-      new THREE.RingGeometry(Math.max(0.2, opts.r - 0.22), opts.r, 32),
-      new THREE.MeshBasicMaterial({
-        color: opts.color,
-        transparent: true,
-        opacity: 0.78,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    border.rotation.x = -Math.PI / 2
-    group.add(border)
-
-    const fill = new THREE.Mesh(
-      new THREE.CircleGeometry(opts.r, 32),
-      new THREE.MeshBasicMaterial({
-        color: opts.color,
-        transparent: true,
-        opacity: 0.26,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    fill.rotation.x = -Math.PI / 2
-    fill.scale.setScalar(0.05)
-    group.add(fill)
-
-    this.scene.add(group)
-    this.aoeWarnings.push({
-      x: opts.x,
-      z: opts.z,
-      r: opts.r,
-      timer: opts.timer,
-      maxTimer: opts.timer,
-      dmg: opts.dmg,
-      mesh: group,
-      fillMesh: fill,
-      kind: 'ring',
-      knockback: opts.knockback,
-      hitLabel: opts.hitLabel,
-      fxColor: opts.fxColor ?? opts.color,
-      sourceId: opts.sourceId,
-    })
+    SpawnCtrl.spawnGroundRingAoe(this.getSpawnHost(), opts)
   }
 
   private spawnEnemyMeleeTelegraph(
@@ -5045,23 +2291,7 @@ export class GameEngine {
     arcAngle: number,
     colorHex: number,
   ): THREE.Mesh {
-    const outerR = Math.max(1.2, range)
-    const innerR = Math.max(0.3, e.r * 0.45)
-    const geo = new THREE.RingGeometry(innerR, outerR, 18, 1, -arcAngle / 2, arcAngle)
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.34,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.position.set(e.x, 0.09, e.z)
-    mesh.rotation.order = 'YXZ'
-    mesh.rotation.y = e.mesh.rotation.y - Math.PI / 2
-    mesh.rotation.x = -Math.PI / 2
-    this.scene.add(mesh)
-    return mesh
+    return SpawnCtrl.spawnEnemyMeleeTelegraph(this.getSpawnHost(), e, range, arcAngle, colorHex)
   }
 
   private spawnEnemyProjectile(
@@ -5073,29 +2303,7 @@ export class GameEngine {
     color: number,
     radius = 0.42,
   ): void {
-    const len = Math.hypot(dirX, dirZ) || 1
-    const nx = dirX / len
-    const nz = dirZ / len
-    const orb = new THREE.Mesh(
-      new THREE.SphereGeometry(radius, 10, 10),
-      new THREE.MeshBasicMaterial({ color }),
-    )
-    const spawnDist = e.r + 0.5
-    orb.position.set(e.x + nx * spawnDist, 1.45, e.z + nz * spawnDist)
-    this.scene.add(orb)
-    this.projectiles.push({
-      mesh: orb,
-      vx: nx * speed,
-      vz: nz * speed,
-      life: 1.85,
-      ax: nx,
-      az: nz,
-      owner: 'enemy',
-      dmg,
-      radius,
-      color,
-    })
-    this.audio.play('shoot')
+    SpawnCtrl.spawnEnemyProjectile(this.getSpawnHost(), e, dirX, dirZ, speed, dmg, color, radius)
   }
 
   private spawnFloatingText(
@@ -5151,7 +2359,7 @@ export class GameEngine {
     return (f.x * dx + f.z * dz) / len
   }
 
-  private enemiesInMeleeArc(reach: number, minDot: number, maxTargets: number): EnemyEntity[] {
+  protected enemiesInMeleeArc(reach: number, minDot: number, maxTargets: number): EnemyEntity[] {
     const hits: Array<{ enemy: EnemyEntity; edgeDist: number }> = []
     for (const e of this.enemies) {
       if (e.dead) continue
@@ -5243,7 +2451,7 @@ export class GameEngine {
     this.emit()
   }
 
-  private flashEnemyMesh(e: EnemyEntity): void {
+  protected flashEnemyMesh(e: EnemyEntity): void {
     e.mesh.traverse((o) => {
       const m = o as THREE.Mesh
       if (!m.isMesh || !m.material) return
@@ -5284,7 +2492,7 @@ export class GameEngine {
     return 0xe2e8f0
   }
 
-  private rarityFeedColor(rarity: Rarity): string {
+  protected rarityFeedColor(rarity: Rarity): string {
     if (rarity === 'mythic') return 'text-orange-300 font-bold'
     if (rarity === 'epic') return 'text-purple-300 font-semibold'
     if (rarity === 'rare') return 'text-sky-300 font-semibold'
@@ -5292,7 +2500,7 @@ export class GameEngine {
     return 'text-[#e6dccb]'
   }
 
-  private spawnWorldDrop(opts: {
+  protected spawnWorldDrop(opts: {
     kind: 'gold' | 'hp_orb' | 'item'
     x: number
     z: number
@@ -5300,113 +2508,10 @@ export class GameEngine {
     item?: ItemInstance
     spread?: number
   }): void {
-    const group = new THREE.Group()
-    const ang = Math.random() * Math.PI * 2
-    const spd = (opts.spread ?? 3.6) * (0.55 + Math.random() * 0.65)
-    const vx = Math.cos(ang) * spd
-    const vz = Math.sin(ang) * spd
-    const vy = opts.kind === 'item' ? 6.2 + Math.random() * 1.8 : 4.8 + Math.random() * 1.6
-
-    if (opts.kind === 'gold') {
-      const coin = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.24, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0xfbbf24,
-          emissive: 0xd97706,
-          emissiveIntensity: 0.75,
-          metalness: 0.7,
-          roughness: 0.2,
-        }),
-      )
-      group.add(coin)
-    } else if (opts.kind === 'hp_orb') {
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 10, 10),
-        new THREE.MeshStandardMaterial({
-          color: 0xf43f5e,
-          emissive: 0xe11d48,
-          emissiveIntensity: 0.9,
-          roughness: 0.2,
-        }),
-      )
-      group.add(orb)
-    } else if (opts.item) {
-      const col = this.rarityBeamColor(opts.item.rarity)
-      const isHigh = opts.item.rarity === 'epic' || opts.item.rarity === 'mythic'
-      const isRare = opts.item.rarity === 'rare' || isHigh
-
-      const gem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(isHigh ? 0.38 : 0.3, 0),
-        new THREE.MeshStandardMaterial({
-          color: col,
-          emissive: col,
-          emissiveIntensity: 0.85,
-          metalness: 0.4,
-          roughness: 0.2,
-        }),
-      )
-      group.add(gem)
-
-      // Ground halo ring
-      const halo = new THREE.Mesh(
-        new THREE.RingGeometry(0.35, isHigh ? 0.85 : 0.6, 20),
-        new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: isHigh ? 0.65 : 0.42,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
-      )
-      halo.rotation.x = -Math.PI / 2
-      halo.position.y = -0.32
-      group.add(halo)
-
-      // Vertical rarity light pillar (taller & brighter for Rare / Epic / Mythic)
-      if (opts.item.rarity !== 'common') {
-        const beamH = opts.item.rarity === 'mythic' ? 7.5 : opts.item.rarity === 'epic' ? 5.5 : isRare ? 3.8 : 2.2
-        const beamR = opts.item.rarity === 'mythic' ? 0.24 : opts.item.rarity === 'epic' ? 0.18 : 0.12
-        const beam = new THREE.Mesh(
-          new THREE.CylinderGeometry(beamR * 0.45, beamR, beamH, 10, 1, true),
-          new THREE.MeshBasicMaterial({
-            color: col,
-            transparent: true,
-            opacity: isHigh ? 0.38 : 0.24,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        )
-        beam.position.y = beamH * 0.5 - 0.3
-        group.add(beam)
-        if (opts.item.rarity === 'rare' || opts.item.rarity === 'epic' || opts.item.rarity === 'mythic') {
-          this.vfxManager.spawnLootBeamParticles(
-            new THREE.Vector3(opts.x, getWalkableHeight(opts.x, opts.z), opts.z),
-            opts.item.rarity,
-          )
-        }
-      }
-    }
-
-    group.position.set(opts.x, 0.8, opts.z)
-    this.scene.add(group)
-    this.worldDrops.push({
-      id: makeUid('drp'),
-      kind: opts.kind,
-      x: opts.x,
-      y: 0.8,
-      z: opts.z,
-      vx,
-      vy,
-      vz,
-      amount: opts.amount,
-      item: opts.item,
-      mesh: group,
-      age: 0,
-      maxAge: opts.kind === 'item' ? 50 : 28,
-    })
+    SpawnCtrl.spawnWorldDrop(this.getSpawnHost(), opts)
   }
 
-  private rollFarmedItem(tplId: string, tier: number): ItemInstance | null {
+  protected rollFarmedItem(tplId: string, tier: number): ItemInstance | null {
     const inst = createItemInstance(tplId, { tradable: true, origin: 'farm' })
     if (!inst) return null
     applyIconUrlToItem(inst)
@@ -5424,61 +2529,9 @@ export class GameEngine {
     return false
   }
 
-  private hasSet4pc(setId: string): boolean {
+  protected hasSet4pc(setId: string): boolean {
     const sets = getActiveSetBonuses(this.state.equipment)
     return sets.some((s) => s.setId === setId && s.count >= 4)
-  }
-
-  private fireDragonFlameWave(originX: number, originZ: number, dirX: number, dirZ: number): void {
-    const yaw = Math.atan2(dirX, dirZ)
-    this.vfxManager.spawnSlashArc(
-      new THREE.Vector3(originX, getWalkableHeight(originX, originZ) + 1.1, originZ),
-      { style: 'finisher', radius: 6.2, arcAngle: Math.PI * 0.55, yaw, roll: 0, flip: false },
-    )
-    for (const e of this.enemies) {
-      if (e.dead) continue
-      const dx = e.x - originX
-      const dz = e.z - originZ
-      const dist = Math.hypot(dx, dz)
-      if (dist <= 6.8 + e.r) {
-        const dot = (dx * dirX + dz * dirZ) / Math.max(0.01, dist)
-        if (dot >= 0.35) {
-          this.applyHitToEnemy(e, 0.72, false, false, 12)
-          if (!e.dead) applyStatusToEnemy(e, 'burn', 3.0, { dps: getPlayerAtk(this.state) * 0.2 })
-        }
-      }
-    }
-  }
-
-  private applyPoiseDamage(e: EnemyEntity, rawPoiseDmg: number): void {
-    if (e.dead || rawPoiseDmg <= 0 || e.poiseBrokenTimer > 0) return
-    const computed = computePlayerStats(this.state)
-    const perkMult = 1 + (this.state.masteryPerks?.poiseBreak ?? 0) * 0.05 + (computed.poiseBreakPct ?? 0)
-    e.poiseCurrent = Math.max(0, e.poiseCurrent - rawPoiseDmg * perkMult)
-    e.poiseRegenDelay = 4.0
-    const pBar = e.mesh.getObjectByName('poiseFill')
-    if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
-
-    if (e.poiseCurrent <= 0) {
-      e.poiseBrokenTimer = 2.5
-      this.clearEnemyPendingAttack(e)
-      if (!e.statuses) e.statuses = []
-      const existingStun = e.statuses.find((s) => s.kind === 'stun')
-      if (existingStun) existingStun.remaining = Math.max(existingStun.remaining, 2.5)
-      else e.statuses.push({ kind: 'stun', remaining: 2.5 })
-
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.05)
-      this.triggerCamShake(0.28)
-      this.vfxManager.spawnPoiseBreak(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z))
-      this.audio.play('crit')
-      this.spawnFloatingText(
-        e.x,
-        e.type === 'wyvern' ? 4.8 : 2.8,
-        e.z,
-        'POISE BREAK!',
-        'text-amber-300 font-extrabold text-sm',
-      )
-    }
   }
 
   private applyHitToEnemy(
@@ -5488,228 +2541,11 @@ export class GameEngine {
     forceCrit = false,
     poiseDmg = 14,
   ): void {
-    this.combatIdleTimer = 0
-    const computed = computePlayerStats(this.state)
-    const critChance = getPlayerCrit(this.state) + (this.perfectDodgeBuff > 0 ? 0.22 : 0)
-    const isStealthCrit = this.state.stealthTime > 0
-    const isCrit = forceCrit || isStealthCrit || Math.random() < Math.min(0.95, critChance)
-    if (isStealthCrit) this.state.stealthTime = 0
-
-    let critDmg = getPlayerCritDmg(this.state)
-    // Rogue passive (Lv.5+): +40% Crit DMG after Perfect Dodge or Stealth
-    if (this.state.classId === 'rogue' && this.state.level >= 5 && (this.perfectDodgeBuff > 0 || isStealthCrit)) {
-      critDmg += 0.4
-    }
-
-    let bonusDmgMult = 1
-    if (e.role === 'boss') bonusDmgMult += computed.bossDmg
-    else bonusDmgMult += computed.normalMobDmg ?? 0
-    // Poise Break bonus: +35% incoming damage during break
-    if (e.poiseBrokenTimer > 0) bonusDmgMult *= 1.35
-    // Ranger passive (Lv.5+): +20% bonus damage beyond 8 units
-    if (this.state.classId === 'ranger' && this.state.level >= 5) {
-      const dist = Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z)
-      if (dist >= 8) bonusDmgMult += 0.2
-    }
-
-    const enemyDef = getEnemyEffectiveDef(e)
-    const baseDmg = calcDamageToEnemy(
-      computed.atk,
-      mul,
-      isCrit,
-      critDmg,
-      enemyDef,
-      computed.armorPen,
-      bonusDmgMult,
-    )
-    const dmg = this.devCheats.oneHitKill ? Math.max(99999, e.hp + 100) : baseDmg
-    e.hp -= dmg
-    this.applyPoiseDamage(e, poiseDmg * (isCrit ? 1.25 : 1.0))
-
-    // Weapon Oil buff proc
-    if ((this.state.oilBuffTime ?? 0) > 0 && this.state.oilBuffType && !e.dead) {
-      if (this.state.oilBuffType === 'flame') {
-        applyStatusToEnemy(e, 'burn', 3.0, { dps: computed.atk * 0.25 })
-      } else if (this.state.oilBuffType === 'bleed') {
-        applyStatusToEnemy(e, 'bleed', 3.5, { dps: computed.atk * 0.25 })
-      } else if (this.state.oilBuffType === 'frost') {
-        applyStatusToEnemy(e, 'slow', 2.5, { magnitude: 0.4 })
-      }
-    }
-
-    // Barbarian Rage gain on hit
-    if (this.state.classId === 'barbarian') {
-      this.state.resource = Math.min(this.state.maxResource, this.state.resource + 6)
-    }
-
-    // Life Leech
-    if (computed.lifeLeech > 0 && dmg > 0) {
-      const heal = Math.max(1, Math.round(dmg * computed.lifeLeech))
-      this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
-    }
-
-    // Elder Wyvern Soul Card burn proc
-    const hasWyvernCard = Object.values(this.state.equipment).some((it) =>
-      it?.socketedCards?.includes('card_elder_wyvern'),
-    )
-    if (hasWyvernCard && !e.dead) {
-      applyStatusToEnemy(e, 'burn', 3.0, { dps: computed.atk * 0.28 })
-    }
-
-    // Mythic Passive #3: Crits have 20% chance to trigger Armor Break (-25% DEF, 4s)
-    if (isCrit && !e.dead && this.hasMythicPassive('armor break') && Math.random() < 0.2) {
-      applyStatusToEnemy(e, 'armor_break', 4.0)
-      this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'armor_break')
-    }
-
-    // Mythic Passive #4 (Every 5th hit) & Dragonforged 4pc (15% on hit): Dragon Flame Wave
-    if (mul >= 0.8) {
-      this.mythicHitCounter += 1
-      const triggerMythicWave = this.hasMythicPassive('5th hit') && this.mythicHitCounter % 5 === 0
-      const triggerSetWave = this.hasSet4pc('dragonforged_sovereign') && Math.random() < 0.15
-      if (triggerMythicWave || triggerSetWave) {
-        const px = this.playerGroup.position.x
-        const pz = this.playerGroup.position.z
-        const dx = e.x - px
-        const dz = e.z - pz
-        const dlen = Math.hypot(dx, dz) || 1
-        this.fireDragonFlameWave(px, pz, dx / dlen, dz / dlen)
-      }
-    }
-
-    this.flashEnemyMesh(e)
-    if (isCrit) {
-      this.triggerCamShake(0.14)
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.032)
-      this.combatVfx.spawnShockwave(e.x, e.z, 0xfbbf24, Math.max(1.8, e.r * 1.4), 0.26)
-    }
-    this.vfxManager.spawnHitImpact(
-      new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 1.25, e.z),
-      { crit: isCrit, heavy: mul >= 1.35, color: isCrit ? 0xfbbf24 : 0xef4444 },
-    )
-    this.spawnFloatingText(
-      e.x,
-      e.type === 'wyvern' ? 4.2 : 2.3,
-      e.z,
-      isCrit ? `💥 ${dmg}!` : `${dmg}`,
-      isCrit ? 'text-amber-300 text-sm font-bold' : 'text-white',
-    )
-    this.audio.play(isCrit ? 'crit' : 'hit')
-
-    const bar = e.mesh.getObjectByName('hpFill')
-    if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
-
-    // Poise-aware hit reaction: bosses & heavy golems cannot be stunlocked out of attacks
-    const eAnim = e.mesh.userData.anim as AnimController | undefined
-    const canFlinch = e.hp > 0 && e.aiState !== 'windup' && Math.random() > e.poise
-    if (eAnim && canFlinch) {
-      eAnim.play('hit', { force: true, loop: false, lock: 0.22 })
-    }
-
-    // Light melee knockback scaled by (1 - poise) so skirmishers don't clip into player
-    if (isMelee && e.hp > 0 && e.poise < 0.95) {
-      const kx = e.x - this.playerGroup.position.x
-      const kz = e.z - this.playerGroup.position.z
-      const klen = Math.hypot(kx, kz) || 1
-      const kbStrength = (isCrit ? 8.5 : 5.5) * (1 - e.poise)
-      e.kbX += (kx / klen) * kbStrength
-      e.kbZ += (kz / klen) * kbStrength
-    }
-
-    if (e.hp <= 0) {
-      this.handleEnemyKill(e)
-      return
-    }
-
-    // Multi-phase Boss transitions (Elder Wyvern 65% & 30% HP)
-    checkBossPhaseTransitions(e, this.createBossControllerContext())
-
-    // Hit pulls aggro (unless enemy is actively evading past its leash) + alerts nearby pack
-    const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
-    const inSafe = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z).id === 0
-    if (!inSafe) {
-      if (e.aiState === 'patrol' || (e.aiState === 'return' && homeDist < e.leash * 0.85)) {
-        e.aiState = 'chase'
-      }
-      this.alertNearbyAllies(e, 9.5)
-    }
-    if (e.role === 'boss') {
-      this.state.bossActive = e
-      this.emit()
-    }
+    CombatCtrl.applyHitToEnemy(this.getCombatHost(), e, mul, isMelee, forceCrit, poiseDmg)
   }
 
   private meleeStrike(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
-    const combat = profile || this.getWeaponCombatProfile()
-    const w = this.state.equipment.weapon || this.state.equipped
-    const slashColor =
-      w?.rarity === 'mythic'
-        ? 0xf59e0b
-        : w?.rarity === 'epic'
-          ? 0x38bdf8
-          : w?.emissiveColor || w?.visualColor || 0xe2e8f0
-
-    // 3-Hit Combo Chain: Step 0 (0.95x), Step 1 (1.08x +15% arc, flipped), Step 2 Finisher (1.45x +25% reach, 2.5x Poise, hit-stop)
-    const step = this.comboStep
-    const stepDmgMul = step === 2 ? 1.45 : step === 1 ? 1.08 : 0.95
-    const stepReach = step === 2 ? combat.range * 1.25 : combat.range
-    const stepArc = step === 1 ? combat.arcAngle * 1.15 : step === 2 ? combat.arcAngle * 1.2 : combat.arcAngle
-    const wModel = this.getEquippedWeaponModel()
-    const basePoise = wModel === 'axe' ? 24 : wModel === 'blade' && combat.attack !== 'melee_stab' ? 18 : 12
-    const stepPoise = step === 2 ? basePoise * 2.5 : basePoise
-
-    this.comboStep = ((step + 1) % 3) as 0 | 1 | 2
-    this.state.comboStep = this.comboStep
-    this.comboResetTimer = 1.1
-
-    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.audio.play(step === 2 ? 'crit' : 'swing')
-    const slashStyle =
-      step === 2
-        ? 'finisher'
-        : wModel === 'axe'
-          ? 'axe'
-          : combat.attack === 'melee_stab'
-            ? 'dagger'
-            : 'sword'
-    this.vfxManager.spawnSlashArc(
-      new THREE.Vector3(
-        this.playerGroup.position.x,
-        this.playerGroup.position.y + 1.15,
-        this.playerGroup.position.z,
-      ),
-      {
-        style: slashStyle,
-        radius: stepReach,
-        arcAngle: stepArc,
-        yaw: this.playerGroup.rotation.y,
-        flip: step === 1,
-        color: step === 2 ? 0xfbbf24 : slashColor,
-      },
-    )
-
-    const targets = this.enemiesInMeleeArc(stepReach, combat.minDot, combat.maxTargets)
-    if (step === 2 && targets.length > 0) {
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.045)
-      this.triggerCamShake(0.2)
-    }
-    for (const e of targets) {
-      this.applyHitToEnemy(e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
-    }
-
-    // Melee weapons can also chop trees / mine ore & rune nodes within reach
-    const nodeReach = combat.range + 0.95
-    for (const n of this.resourceNodes) {
-      if (!n.alive) continue
-      const d = Math.hypot(this.playerGroup.position.x - n.x, this.playerGroup.position.z - n.z)
-      if (d > nodeReach) continue
-      if (d > 1.55 && this.facingDotToward(n.x, n.z) < combat.minDot) continue
-      n.hp -= Math.round(getPlayerAtk(this.state) * combat.dmgMul)
-      this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 5)
-      this.audio.play('hit')
-      if (n.hp <= 0) this.handleNodeHarvest(n)
-      break
-    }
+    CombatCtrl.meleeStrike(this.getCombatHost(), profile)
   }
 
   private spawnWeaponProjectiles(
@@ -5718,63 +2554,7 @@ export class GameEngine {
     maxRange: number,
     dmgMul: number,
   ): void {
-    const dx = this.aimPoint.x - this.playerGroup.position.x
-    const dz = this.aimPoint.z - this.playerGroup.position.z
-    const baseAngle = Math.atan2(dx, dz)
-    const count = w.multishot || 1
-    const spread = count > 1 ? 0.16 : 0
-    const color =
-      w.rarity === 'mythic'
-        ? 0xf59e0b
-        : w.rarity === 'epic'
-          ? 0x38bdf8
-          : w.emissiveColor || pStyle.color || 0xfef08a
-
-    for (let i = 0; i < count; i++) {
-      const ang = baseAngle + (i - (count - 1) / 2) * spread
-      let proj: THREE.Mesh
-      if (pStyle.shape === 'orb') {
-        proj = new THREE.Mesh(
-          new THREE.SphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
-          new THREE.MeshBasicMaterial({ color }),
-        )
-      } else {
-        proj = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
-          new THREE.MeshBasicMaterial({ color }),
-        )
-        proj.rotation.x = Math.PI / 2
-        proj.rotation.z = -ang
-      }
-      const sx = this.playerGroup.position.x + Math.sin(ang) * 0.9
-      const sz = this.playerGroup.position.z + Math.cos(ang) * 0.9
-      const sy = getWalkableHeight(sx, sz) + 1.28
-      proj.position.set(sx, sy, sz)
-      this.scene.add(proj)
-      if (i === 0) {
-        this.vfxManager.spawnMuzzleFlash(
-          new THREE.Vector3(sx, sy, sz),
-          new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang)),
-          color,
-        )
-      }
-      const spd = pStyle.speed || 34
-      const perProjMul = dmgMul * getMultishotPerProjectileMul(count)
-      this.projectiles.push({
-        mesh: proj,
-        vx: Math.sin(ang) * spd,
-        vz: Math.cos(ang) * spd,
-        life: Math.max(0.25, maxRange / spd),
-        ax: Math.sin(ang),
-        az: Math.cos(ang),
-        owner: 'player',
-        dmg: perProjMul,
-        radius: pStyle.shape === 'orb' ? 0.52 : 0.45,
-        color,
-        poiseDmg: 10,
-      })
-    }
-    this.audio.play('shoot')
+    SpawnCtrl.spawnWeaponProjectiles(this.getSpawnHost(), pStyle, w, maxRange, dmgMul)
   }
 
   private fireArrow(profile?: ReturnType<GameEngine['getWeaponCombatProfile']>): void {
@@ -5846,449 +2626,17 @@ export class GameEngine {
     this.emit()
   }
 
-  private advanceQuest(key: keyof QuestCounts, amount = 1): void {
+  protected advanceQuest(key: keyof QuestCounts, amount = 1): void {
     this.state.questCounts[key] = (this.state.questCounts[key] || 0) + amount
     this.emit()
   }
 
-  private tryDropLootFromEnemy(e: EnemyEntity, goldMult = 1): void {
-    // 1) Physical Gold Coin burst (all enemies pop coins onto the ground!)
-    const totalGold = Math.round(e.gold * goldMult)
-    const coinCount =
-      e.type === 'wyvern' ? 6 : e.type === 'chieftain' || e.type === 'stone_golem' ? 3 : 2
-    const perCoin = Math.max(1, Math.round(totalGold / coinCount))
-    for (let i = 0; i < coinCount; i++) {
-      this.spawnWorldDrop({
-        kind: 'gold',
-        x: e.x,
-        z: e.z,
-        amount: i === coinCount - 1 ? Math.max(1, totalGold - perCoin * (coinCount - 1)) : perCoin,
-        spread: e.type === 'wyvern' ? 6.5 : 3.2,
-      })
-    }
-
-    // 2) Health Orbs — keeps combat flow smooth without constant trips back to town
-    const hpRatio = this.state.hp / Math.max(1, this.state.maxHp)
-    if (e.type === 'wyvern') {
-      for (let i = 0; i < 2; i++) {
-        this.spawnWorldDrop({
-          kind: 'hp_orb',
-          x: e.x,
-          z: e.z,
-          amount: Math.round(this.state.maxHp * 0.35),
-          spread: 5.5,
-        })
-      }
-    } else {
-      const orbChance =
-        e.type === 'chieftain' || e.type === 'stone_golem'
-          ? hpRatio < 0.85
-            ? 0.85
-            : 0.45
-          : hpRatio < 0.7
-            ? 0.42
-            : 0.22
-      if (Math.random() < orbChance) {
-        this.spawnWorldDrop({
-          kind: 'hp_orb',
-          x: e.x,
-          z: e.z,
-          amount: Math.round(this.state.maxHp * 0.2),
-          spread: 3.0,
-        })
-      }
-    }
-
-    // 3) Class-inclusive tiered equipment & item drops with LUK scaling (delegated to LootController)
-    const computed = computePlayerStats(this.state)
-    const lukBonus = Math.max(0, this.state.stats.luk - 1) * 0.005 + computed.magicFind * 0.15
-    const table = resolveEnemyLootTable(e)
-    const baseChance =
-      e.type === 'wyvern'
-        ? 1.0
-        : e.role === 'boss'
-          ? 0.85
-          : e.isElite
-            ? 0.9
-            : e.type === 'chieftain'
-              ? 0.45
-              : e.type === 'stone_golem'
-                ? 0.38
-                : e.type === 'moss_golem'
-                  ? 0.32
-                  : 0.24
-
-    // Disciplined Wyvern drops: 1-2 Rare/Epic + 18% Mythic chance (no guaranteed double Mythic)
-    const rolls = e.type === 'wyvern' ? 2 : e.isElite ? 2 : 1
-    for (let r = 0; r < rolls; r++) {
-      if (Math.random() >= Math.min(0.95, baseChance + lukBonus) && e.type !== 'wyvern') continue
-      const rareChance =
-        e.type === 'wyvern'
-          ? Math.min(0.35, 0.18 + computed.magicFind * 0.1)
-          : Math.min(0.4, 0.18 + lukBonus)
-      const pickList = Math.random() < rareChance ? table.rare : table.common
-      const tplId = pickSmartLootTemplateId(pickList, this.state.classId)
-      const inst = this.rollFarmedItem(tplId, table.tier)
-      if (!inst) continue
-      if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
-        inst.unextractedZone5 = true
-      }
-      this.spawnWorldDrop({
-        kind: 'item',
-        x: e.x,
-        z: e.z,
-        item: inst,
-        spread: e.type === 'wyvern' ? 6.0 : 3.4,
-      })
-    }
-
-    // Monster Soul Card drop roll (keeps low-level zones economically valuable forever)
-    const cardId = rollMonsterCardDrop(
-      e.type,
-      computed.magicFind,
-      this.state.activeRift?.tier ?? 0,
-      () => this.adapters.rng.nextFloat(),
-    )
-    if (cardId) {
-      const cardInst = createItemInstance(cardId, { tradable: true, origin: 'farm' })
-      if (cardInst) {
-        applyIconUrlToItem(cardInst)
-        this.spawnWorldDrop({ kind: 'item', x: e.x, z: e.z, item: cardInst, spread: 3.5 })
-        this.audio.play('levelup')
-        this.pushFeed(`🃏 JACKPOT! ดรอปการ์ดวิญญาณหายาก: ${cardInst.name}!`, 'text-amber-300 font-bold')
-      }
-    }
-
-    // Elite, Boss milestone & Rift kill progress
-    if (e.isElite) {
-      this.state.mats.arcaneDust += 4
-    }
-    if (e.role === 'boss' && !this.state.defeatedBosses.includes(e.type)) {
-      this.state.defeatedBosses.push(e.type)
-    }
-    if (e.isRift && this.state.activeRift && !this.state.activeRift.completed) {
-      const rift = this.state.activeRift
-      // Volatile Dead mutator: mobs explode on death after 0.9s red telegraph ring
-      if (rift.mutators.some((m) => m.includes('Volatile Dead'))) {
-        this.spawnGroundRingAoe({
-          x: e.x,
-          z: e.z,
-          r: 3.4,
-          timer: 0.9,
-          dmg: Math.round(e.dmg * 1.1),
-          color: 0xef4444,
-          fxColor: 0xf97316,
-          hitLabel: 'Volatile Dead!',
-          sourceId: e.id,
-        })
-      }
-      if (!rift.guardianSpawned) {
-        rift.kills += e.isElite ? 2 : 1
-        if (rift.kills >= rift.targetKills) {
-          rift.guardianSpawned = true
-          // Clear remaining Rift trash before Guardian arrives
-          for (let i = this.enemies.length - 1; i >= 0; i--) {
-            if (this.enemies[i].isRift && this.enemies[i].id !== e.id) {
-              this.scene.remove(this.enemies[i].mesh)
-              this.enemies.splice(i, 1)
-            }
-          }
-          const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
-          const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
-          const guardianTypes: EnemyType[] = ['colossus', 'frostpeak_sovereign', 'abyssal_stalker']
-          const gType = guardianTypes[(rift.tier - 1) % guardianTypes.length]
-          const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
-          const guardian = this.spawnEnemy(gType, cx, cz - 8, cx, cz, true)
-          guardian.isRift = true
-          guardian.maxHp = Math.round(guardian.maxHp * mults.hpMult * 0.9)
-          guardian.hp = guardian.maxHp
-          guardian.dmg = Math.round(guardian.dmg * mults.dmgMult)
-          guardian.name = `RIFT GUARDIAN (T${rift.tier})`
-          this.state.bossActive = guardian
-          this.triggerCamShake(0.45)
-          this.audio.play('boss')
-          this.pushFeed(
-            `RIFT GUARDIAN ปรากฏตัวแล้ว! ปราบเพื่อรับน้ำพุไอเทม Abyssal Rift Tier ${rift.tier}`,
-            'text-purple-300 font-bold',
-          )
-        }
-      } else if (rift.guardianSpawned && e.role === 'boss') {
-        rift.completed = true
-        rift.portalsSpawned = true
-        const clearSec = Math.round(rift.maxTime - rift.timeLeft)
-        const mults = getRiftEnemyMultipliers(rift.tier, rift.mutators, rift.juiced, rift.pushedDeeper)
-        this.state.riftBestTier = Math.max(this.state.riftBestTier, rift.tier)
-        const bonusGold = Math.round((180 + rift.tier * 65) * mults.goldMult)
-        const bonusDust = Math.round((12 + rift.tier * 4) * mults.dustMult)
-        const bonusShards = Math.round((2 + Math.floor(rift.tier / 2)) * mults.dustMult)
-        const bonusXp = Math.round((450 + rift.tier * 140) * (rift.pushedDeeper ? 1.5 : 1))
-        this.gainXp(bonusXp)
-        rift.unbankedGold = (rift.unbankedGold ?? 0) + bonusGold
-        rift.unbankedDust = (rift.unbankedDust ?? 0) + bonusDust
-        rift.unbankedShards = (rift.unbankedShards ?? 0) + bonusShards
-        // Rift-exclusive drop roll: Dragonward Scroll or Rift Soul Card
-        if (Math.random() < (rift.juiced ? 0.55 : 0.35)) {
-          this.state.mats.dragonwardScroll = (this.state.mats.dragonwardScroll ?? 0) + 1
-          this.pushFeed('Rift Exclusive! รับ Dragonward Scroll +1', 'text-amber-300 font-bold')
-        }
-        const riftGearPool = ['wpn_sunforged_blade', 'wpn_dragon_bow', 'wpn_void_fang', 'wpn_inferno_cleaver', 'wpn_celestial_staff', 'body_dragonscale', 'head_wyvern_crest']
-        const pick = riftGearPool[Math.floor(Math.random() * riftGearPool.length)]
-        const dropItem = this.rollFarmedItem(pick, Math.min(4, 2 + Math.floor(rift.tier / 3)))
-        if (dropItem) {
-          rift.unbankedItems = [...(rift.unbankedItems ?? []), dropItem]
-        }
-        // Spawn Blue & Red portal swirls at arena center
-        const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
-        const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
-        const ay = getWalkableHeight(cx, cz) + 0.5
-        this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx - 4, ay, cz), 0x38bdf8)
-        this.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx + 4, ay, cz), 0xef4444)
-        this.audio.play('levelup')
-        recordQuestEvent(this.state, { kind: 'clear_rift', amount: 1 })
-        if (this.state.walletAddress) {
-          void this.adapters.leaderboard.submitRiftClear({
-            walletAddress: this.state.walletAddress,
-            playerName: this.state.playerName,
-            classId: this.state.classId,
-            highestTier: rift.tier,
-            bestClearSec: clearSec,
-            updatedAt: Date.now(),
-          })
-        }
-        this.pushFeed(
-          `เคลียร์ Rift T${rift.tier} ใน ${clearSec}s! เลือก Blue Portal (เก็บของปลอดภัย) หรือ Red Portal (Push Deeper T${rift.tier + 1} 2×)!`,
-          'text-amber-300 font-bold',
-        )
-      }
-    }
-  }
-
   private handleEnemyKill(e: EnemyEntity): void {
-    if (e.dead) return
-    const wasBurning = hasEnemyStatus(e, 'burn')
-    e.dead = true
-    this.clearEnemyPendingAttack(e)
-    this.restoreEnemyFlash(e)
-    this.enemyFlashTimers.delete(e.id)
-
-    // Mythic Passive #1: Burning enemies explode on death for 40% ATK AoE
-    if (wasBurning && this.hasMythicPassive('explode on death')) {
-      this.vfxManager.spawnFireballExplosion(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 0.5, e.z), 3.6)
-      for (const other of this.enemies) {
-        if (other.dead || other.id === e.id) continue
-        if (Math.hypot(other.x - e.x, other.z - e.z) <= 3.6 + other.r) {
-          this.applyHitToEnemy(other, 0.4, false, false, 8)
-        }
-      }
-    }
-
-    // Shadowstalker 4pc: Kills reset Dash cooldown
-    if (this.hasSet4pc('shadowstalker')) {
-      this.state.dashCd = 0
-    }
-
-    // Cancel any unfinished AoE telegraphs belonging to the slain enemy
-    for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
-      if (this.aoeWarnings[i].sourceId === e.id) {
-        this.disposeObject3D(this.aoeWarnings[i].mesh)
-        this.aoeWarnings.splice(i, 1)
-      }
-    }
-
-    // Kill Streak Momentum (+8% XP & Gold per streak, up to +40% at x5+)
-    this.killStreak = this.killStreakTimer > 0 ? this.killStreak + 1 : 1
-    this.killStreakTimer = 7.5
-    const streakBonus = Math.min(0.4, Math.max(0, this.killStreak - 1) * 0.08)
-    const xpGain = Math.round(e.xp * (1 + streakBonus))
-
-    this.spawnParticles(e.x, 1.2, e.z, 0xef4444, e.type === 'wyvern' ? 32 : 14)
-    if (e.type === 'wyvern') this.triggerCamShake(0.65)
-    else if (e.role === 'bruiser') this.triggerCamShake(0.22)
-
-    this.gainXp(xpGain)
-    const streakTag = this.killStreak >= 2 ? `  🔥×${this.killStreak}` : ''
-    this.spawnFloatingText(
-      e.x,
-      e.type === 'wyvern' ? 4.2 : 2.3,
-      e.z,
-      `+${xpGain} XP${streakTag}`,
-      this.killStreak >= 3 ? 'text-amber-300 font-bold' : 'text-amber-200',
-    )
-    const eAnim = e.mesh.userData.anim as AnimController | undefined
-    if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
-
-    if (this.state.bossActive?.id === e.id) {
-      this.state.bossActive = null
-    }
-    if (e.type === 'goblin' || e.type === 'chieftain') {
-      this.advanceQuest('goblinKills', 1)
-      const woodGain = e.type === 'chieftain' ? 2 : 1
-      this.state.mats.wood += woodGain
-      if (e.type === 'chieftain') {
-        this.state.mats.iron += 1
-        this.pushFeed(
-          `⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron — เดินเก็บของดรอปบนพื้นได้เลย!`,
-          'text-emerald-300',
-        )
-      }
-    } else if (e.type === 'moss_golem') {
-      this.state.mats.rune += 1
-      this.advanceQuest('runesMined', 1)
-      this.pushFeed('🔮 โกเล็มมอสดรอป Runestone +1 (🔒 Soulbound ใช้คราฟต์)', 'text-cyan-300')
-    } else if (e.type === 'stone_golem') {
-      this.state.mats.iron += 2
-      if (Math.random() < 0.35 + Math.max(0, this.state.stats.luk - 1) * 0.008) {
-        this.state.mats.mythril += 1
-        this.advanceQuest('mythrilMined', 1)
-        this.pushFeed(
-          '💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 — ขายในตลาด KUB [B] ได้เลย!',
-          'text-sky-300 font-bold',
-        )
-      }
-    } else if (e.type === 'wyvern') {
-      this.state.bossActive = null
-      this.state.mats.core += 1
-      this.advanceQuest('bossKills', 1)
-      this.audio.play('levelup')
-      this.pushFeed(
-        '🔥 โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) + น้ำพุไอเทม Mythic บนพื้น!',
-        'text-amber-300 font-bold',
-      )
-    }
-
-    const killZone = getZoneAt(e.x, e.z).id
-    recordQuestEvent(this.state, {
-      kind: 'kill_zone_mobs',
-      zoneId: killZone,
-      amount: 1,
-      isElite: e.isElite,
-      isBoss: e.role === 'boss',
-    })
-    recordQuestEvent(this.state, {
-      kind: 'kill_enemy',
-      targetKey: e.type,
-      zoneId: killZone,
-      amount: 1,
-      isElite: e.isElite,
-      isBoss: e.role === 'boss',
-    })
-    const qsNow = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-    if (qsNow.activeContract && !qsNow.activeContract.completed && qsNow.activeContract.enemyIds.includes(e.id)) {
-      qsNow.activeContract.slainTargets += 1
-      if (qsNow.activeContract.slainTargets >= qsNow.activeContract.totalTargets) {
-        qsNow.activeContract.completed = true
-        qsNow.lastBanner = {
-          id: `hc_done_${Date.now()}`,
-          badge: 'HUNT CONTRACT COMPLETE',
-          title: qsNow.activeContract.title,
-          subtitle: 'กดรับรางวัลที่ Quest Tracker ด้านขวา หรือ [J]',
-          tone: 'purple',
-        }
-        this.audio.play('levelup')
-        this.pushFeed(`ปราบเป้าหมาย Hunt Contract ครบแล้ว! กดรับรางวัลได้เลย`, 'text-purple-300 font-bold')
-      }
-    }
-
-    this.tryDropLootFromEnemy(e, 1 + streakBonus)
-    this.persistWalletProfile()
-    e.despawnIn = 0.9
-
-    if (e.type !== 'wyvern' && !e.isEvent) {
-      this.scheduleTimeout(() => {
-        // Per-chunk active cap instead of legacy global alive < 18 cap
-        const targetChunk = worldToChunk(e.homeX, e.homeZ)
-        const sameChunkAlive = this.enemies.filter((x) => {
-          if (x.dead) return false
-          const c = worldToChunk(x.homeX, x.homeZ)
-          return c.cx === targetChunk.cx && c.cz === targetChunk.cz
-        }).length
-        if (sameChunkAlive < 10) {
-          this.spawnEnemy(
-            e.type,
-            e.homeX + (Math.random() - 0.5) * 4,
-            e.homeZ + (Math.random() - 0.5) * 4,
-            e.homeX,
-            e.homeZ,
-          )
-        }
-      }, 12000)
-    }
-    this.emit()
+    LootCtrl.handleEnemyKill(this.getLootHost(), e)
   }
 
-  private handleNodeHarvest(n: ResourceNode): void {
-    n.alive = false
-    n.mesh.visible = false
-    n.respawn = n.isEvent ? 999 : 16
-    this.spawnParticles(
-      n.x,
-      1.0,
-      n.z,
-      n.kind === 'mythril' ? 0x38bdf8 : n.kind === 'rune' ? 0x22d3ee : 0xa16207,
-      12,
-    )
-    this.audio.play('loot')
-
-    if (n.kind === 'wood') {
-      this.state.mats.wood += 2
-      this.gainXp(16)
-      this.spawnFloatingText(n.x, 1.8, n.z, '+2 🪵 Wood', 'text-emerald-300')
-    } else if (n.kind === 'iron') {
-      this.state.mats.iron += 2
-      this.gainXp(24)
-      this.spawnFloatingText(n.x, 1.8, n.z, '+2 🪨 Iron', 'text-stone-200')
-    } else if (n.kind === 'rune') {
-      this.state.mats.rune += 1
-      this.gainXp(30)
-      this.advanceQuest('runesMined', 1)
-      recordQuestEvent(this.state, { kind: 'harvest_mat', targetKey: 'rune', zoneId: 3, amount: 1 })
-      this.spawnFloatingText(n.x, 1.8, n.z, '+1 🔮 Runestone', 'text-cyan-300')
-    } else if (n.kind === 'mythril') {
-      this.state.mats.mythril += 1
-      this.gainXp(45)
-      this.advanceQuest('mythrilMined', 1)
-      recordQuestEvent(this.state, { kind: 'harvest_mat', targetKey: 'mythril', zoneId: 5, amount: 1 })
-      this.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril', 'text-sky-300')
-      this.pushFeed(
-        '💎 ขุดได้ Mythril Ore — เอาไปคราฟต์หรือตั้งขายในตลาด KUB [B] ได้เลย!',
-        'text-sky-300',
-      )
-    } else if (n.kind === 'astralOre') {
-      // Zone 8 Extraction Integrity: NEVER credit permanent mats.astralOre until extracted at a Shrine
-      const oreItem = createItemInstance('mat_astral_ore', {
-        tradable: true,
-        origin: 'farm',
-        unextractedZone5: true,
-      })
-      if (oreItem) {
-        applyIconUrlToItem(oreItem)
-        this.addItemToPlayerPack(oreItem)
-      }
-      this.gainXp(95)
-      this.spawnFloatingText(n.x, 2.1, n.z, '+1 Astral Ore (Unextracted)', 'text-purple-300 font-bold')
-      this.pushFeed(
-        'ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย (ห้ามใช้ [H] วาร์ป)',
-        'text-purple-300 font-semibold',
-      )
-    } else if (n.kind === 'herb') {
-      this.state.mats.herb = (this.state.mats.herb ?? 0) + 2
-      this.gainXp(18)
-      this.spawnFloatingText(n.x, 1.8, n.z, '+2 Wild Herb', 'text-emerald-300')
-    } else if (n.kind === 'coral') {
-      this.state.mats.coral = (this.state.mats.coral ?? 0) + 2
-      this.gainXp(26)
-      this.spawnFloatingText(n.x, 1.8, n.z, '+2 Sea Coral', 'text-rose-300')
-    } else if (n.kind === 'sunstone') {
-      this.state.mats.sunstone = (this.state.mats.sunstone ?? 0) + 1
-      this.gainXp(38)
-      this.spawnFloatingText(n.x, 1.9, n.z, '+1 Sunstone', 'text-amber-300')
-    } else if (n.kind === 'frostcrystal') {
-      this.state.mats.frostcrystal = (this.state.mats.frostcrystal ?? 0) + 1
-      this.gainXp(55)
-      this.spawnFloatingText(n.x, 2.0, n.z, '+1 Frostcrystal', 'text-sky-200')
-    }
-    this.persistWalletProfile()
-    this.emit()
+  protected handleNodeHarvest(n: ResourceNode): void {
+    LootCtrl.handleNodeHarvest(this.getLootHost(), n)
   }
 
   public trySummonBoss(): void {
@@ -6373,360 +2721,53 @@ export class GameEngine {
   }
 
   private damagePlayer(amount: number, knockback?: { fromX: number; fromZ: number; force: number }): void {
-    if (this.devCheats.godMode || this.state.invuln > 0 || this.state.dying) return
-    if (this.state.recallChannelTime > 0) {
-      this.cancelRecallChannel('⚠️ การวาร์ปกลับบ้านถูกขัดจังหวะจากการโจมตี!')
-    }
-    this.combatIdleTimer = 0
-    const def = getPlayerDef(this.state)
-    let rawAmt = amount
-    // Knight passive: equipping a shield reduces incoming damage by 15%
-    if (this.state.classId === 'knight' && this.state.equipment.offhand?.offhandModel === 'shield') {
-      rawAmt *= 0.85
-    }
-    let finalDmg = calcDefenseMitigation(rawAmt, def, 0)
-
-    // Absorb Shield (e.g. Aegis Bulwark)
-    if (this.state.shieldHp > 0 && this.state.shieldTime > 0) {
-      const absorbed = Math.min(this.state.shieldHp, finalDmg)
-      this.state.shieldHp -= absorbed
-      finalDmg -= absorbed
-    }
-
-    // Barbarian builds Rage on taking damage
-    if (this.state.classId === 'barbarian') {
-      this.state.resource = Math.min(this.state.maxResource, this.state.resource + 10)
-    }
-
-    // Slight combat durability wear on equipped armor
-    if (finalDmg > 0 && Math.random() < 0.25) {
-      const body = this.state.equipment.body
-      if (body && body.durability !== undefined && body.durability > 0) {
-        body.durability = Math.max(0, body.durability - 1)
-      }
-    }
-
-    this.state.hp = Math.max(0, this.state.hp - finalDmg)
-    this.hurtInvulnTimer = 0.28
-    this.state.invuln = Math.max(this.state.invuln, 0.28)
-    // Knight passive (Lv.5+): Shield reflects Poise damage to nearby melee attackers
-    if (this.state.classId === 'knight' && this.state.level >= 5 && this.state.equipment.offhand?.offhandModel === 'shield') {
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z) <= e.range + 1.5) {
-          this.applyPoiseDamage(e, 26)
-          break
-        }
-      }
-    }
-    // Ironcrag Sentinel 4pc: Reflect 20% melee damage taken
-    if (finalDmg > 0 && this.hasSet4pc('ironcrag_sentinel')) {
-      const refl = Math.max(4, Math.round(finalDmg * 0.2))
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (Math.hypot(e.x - this.playerGroup.position.x, e.z - this.playerGroup.position.z) <= e.range + 2.0) {
-          e.hp -= refl
-          this.spawnFloatingText(e.x, 2.0, e.z, `-${refl}`, 'text-amber-300 text-xs font-bold')
-          if (e.hp <= 0) this.handleEnemyKill(e)
-          break
-        }
-      }
-    }
-    this.audio.play('hurt')
-    this.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
-    this.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
-
-    if (knockback && knockback.force > 0 && this.state.shieldTime <= 0) {
-      const kbResist = computePlayerStats(this.state).kbResistPct ?? 0
-      const effForce = knockback.force * Math.max(0.1, 1 - kbResist)
-      const kx = this.playerGroup.position.x - knockback.fromX
-      const kz = this.playerGroup.position.z - knockback.fromZ
-      const klen = Math.hypot(kx, kz) || 1
-      this.playerKbX += (kx / klen) * effForce
-      this.playerKbZ += (kz / klen) * effForce
-    }
-
-    const vig = this.domRefs.hurtVignette
-    if (vig) {
-      vig.style.opacity = '1'
-      this.scheduleTimeout(() => {
-        if (this.domRefs.hurtVignette) this.domRefs.hurtVignette.style.opacity = '0'
-      }, 160)
-    }
-    this.spawnFloatingText(
-      this.playerGroup.position.x,
-      2.3,
-      this.playerGroup.position.z,
-      finalDmg > 0 ? `-${finalDmg}` : '🛡️ BLOCK',
-      finalDmg > 0 ? 'text-rose-400' : 'text-sky-300',
-    )
-
-    if (this.state.hp <= 0) {
-      this.state.dying = true
-      if (this.state.activeRift) {
-        const lostLoot = this.state.activeRift.pushedDeeper
-        this.clearRiftArenaVisuals()
-        this.state.activeRift = null
-        this.pushFeed(
-          lostLoot
-            ? 'พ่ายแพ้ขณะ Push Deeper! สูญเสียของรางวัลที่ยังไม่ได้ Extract ใน Rift ทั้งหมด'
-            : 'พ่ายแพ้ใน Abyssal Rift — กลับสู่ Sunhaven Citadel',
-          'text-rose-400 font-bold',
-        )
-      }
-      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-      // Death Penalty: Zones 1-4 (-5% current-level XP, -10% durability, reset streak & food)
-      const xpLost = Math.floor(this.state.xp * 0.05)
-      this.state.xp = Math.max(0, this.state.xp - xpLost)
-      this.killStreak = 0
-      this.killStreakTimer = 0
-      this.state.foodBuffTime = 0
-      this.state.foodBuffType = null
-      for (const it of Object.values(this.state.equipment)) {
-        if (it && it.slot) {
-          it.durability = Math.max(0, (it.durability ?? 100) - 10)
-        }
-      }
-
-      // Zone 8 Extraction risk: drop ONLY unextracted bag items (equipped gear & NFTs 100% safe!)
-      let droppedZ5 = 0
-      if (curZone.id === 8) {
-        const before = this.state.gridItems.length
-        this.state.gridItems = this.state.gridItems.filter((it) => !it.unextractedZone5)
-        droppedZ5 = before - this.state.gridItems.length
-      }
-
-      this.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
-      this.pushFeed(
-        curZone.id === 8
-          ? `💀 พ่ายแพ้ใน Obsidian Frontier! เสียไอเทมที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
-          : `💀 พ่ายแพ้! เสีย ${xpLost} XP (-5%), Durability -10% และบัฟอาหาร (อุปกรณ์สวมใส่ไม่หาย)`,
-        'text-rose-300 font-bold',
-      )
-      this.persistWalletProfile()
-      this.scheduleTimeout(() => {
-        this.state.hp = this.state.maxHp
-        this.state.dying = false
-        this.state.invuln = 1.5
-        this.playerKbX = 0
-        this.playerKbZ = 0
-        this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
-        this.playerGroup.rotation.y = Math.PI
-        this.snapCamFollow()
-        this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
-        this.emit()
-      }, 1300)
-    }
-    this.emit()
+    CombatCtrl.damagePlayer(this.getCombatHost(), amount, knockback)
   }
 
   // =========================================================================
   // INPUT & WINDOW EVENTS
   // =========================================================================
 
-  private readonly onKeyDown = (e: KeyboardEvent): void => {
-    const target = e.target as HTMLElement | null
-    const tag = target?.tagName || ''
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-      if (e.key === 'Escape') this.closeModal()
-      return
-    }
-    const k = e.key.toLowerCase()
-    this.keys[k] = true
-    if (!this.state.started) return
-    if (k === 'escape') {
-      if (this.activeModal) this.closeModal()
-    } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
-      e.preventDefault()
-      this.openModal(this.activeModal === 'dev' ? null : 'dev')
-    } else if (k === ' ') {
-      if (!this.activeModal) {
-        e.preventDefault()
-        this.triggerDash()
-      }
-    } else if (k === '1') {
-      if (!this.activeModal) this.useHotbarSlot(1)
-    } else if (k === '2') {
-      if (!this.activeModal) this.useHotbarSlot(2)
-    } else if (k === '3') {
-      if (!this.activeModal) this.useHotbarSlot(3)
-    } else if (k === 'r') {
-      if (!this.activeModal) this.castSkill(2)
-    } else if (k === 'e') {
-      if (!this.activeModal) {
-        const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-        const nearestPoi = this.worldLabels.find((l) => {
-          if (!l.onInteract) return false
-          const ip = l.interactPos ?? l.pos
-          return (
-            Math.hypot(this.playerGroup.position.x - ip.x, this.playerGroup.position.z - ip.z) <=
-            l.radius
-          )
-        })
-        if (nearestPoi || (curZone.id === 0 && !this.devCheats.skillsInTown)) this.tryInteractNearestPoi()
-        else this.castSkill(1)
-      }
-    } else if (k === 'c') {
-      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-      if (this.activeModal === 'forge') {
-        this.openModal(null)
-      } else if (curZone.id === 0) {
-        this.openModal('forge')
-      } else {
-        this.pushFeed('🔨 ต้องกลับไปที่โรงตีเหล็กในเมือง Sunhaven Citadel [H] เพื่อตีเหล็ก!', 'text-amber-300')
-      }
-    } else if (k === 'i') {
-      this.openModal(this.activeModal === 'inventory' ? null : 'inventory')
-    } else if (k === 'j') {
-      this.openModal(this.activeModal === 'quests' ? null : 'quests')
-    } else if (k === 'b') {
-      this.openModal(this.activeModal === 'market' ? null : 'market')
-    } else if (k === 'q') {
-      const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-      if (!this.activeModal && (curZone.id !== 0 || this.devCheats.skillsInTown)) {
-        this.castSkill(0)
-      } else {
-        this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
-      }
-    } else if (k === 'tab') {
-      e.preventDefault()
-      this.openModal(this.activeModal === 'atlas' ? null : 'atlas')
-    } else if (k === 'v') {
-      this.openModal(this.activeModal === 'storage' ? null : 'storage')
-    } else if (k === 'h') {
-      if (!this.activeModal) this.recallHome()
-    } else if (k === 'm') {
-      this.toggleSound()
-    }
-  }
-
-  private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.keys[e.key.toLowerCase()] = false
-  }
-
-  private readonly onMouseMove = (e: MouseEvent): void => {
-    this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
-    this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
-    const hit = e.target === this.canvas ? this.raycastInteractableBuilding() : null
-    if (hit !== this.hoveredPoi) {
-      if (this.hoveredPoi?.el) this.hoveredPoi.el.classList.remove('world-poi--hovered')
-      this.hoveredPoi = hit
-      if (hit?.el) hit.el.classList.add('world-poi--hovered')
-      this.canvas.style.cursor = hit ? 'pointer' : ''
-    }
-  }
-
-  private readonly onMouseDown = (e: MouseEvent): void => {
-    if (e.button === 2 && e.target === this.canvas) {
-      e.preventDefault()
-      this.audio.init()
-      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
-      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
-      this.triggerRmbHeavy()
-      return
-    }
-    if (e.button !== 0) return
-    if (e.target === this.canvas) {
-      this.audio.init()
-      this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
-      this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
-      const hitBuilding = this.raycastInteractableBuilding()
-      if (hitBuilding?.onInteract) {
-        this.pendingBuildingClick = hitBuilding
-        return
-      }
-      this.pendingBuildingClick = null
-      if (!this.touchMode) {
-        this.mouseDown = true
-      }
-    }
-  }
-
-  private readonly onMouseUp = (e: MouseEvent): void => {
-    if (e.button !== 0) return
-    this.mouseDown = false
-    const pending = this.pendingBuildingClick
-    this.pendingBuildingClick = null
-    if (!pending?.onInteract || this.activeModal || this.state.paused) return
-    this.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
-    this.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
-    const px = this.playerGroup.position.x
-    const pz = this.playerGroup.position.z
-    const clickAnchor = pending.interactPos ?? pending.pos
-    const dist = Math.hypot(clickAnchor.x - px, clickAnchor.z - pz)
-    const maxDist = pending.clickRadius ?? 14
-    if (dist <= maxDist) {
-      // Defer to next macrotask so the current click never light-dismisses <dialog closedby="any">
-      this.scheduleTimeout(() => {
-        if (!this.activeModal && !this.state.paused) {
-          pending.onInteract?.()
-        }
-      }, 0)
-    } else {
-      this.pushFeed(`เดินเข้าไปใกล้ ${pending.title} อีกนิดเพื่อใช้งาน`, 'text-[#f2d69b]')
-      this.spawnFloatingText(
-        pending.pos.x,
-        3.2,
-        pending.pos.z,
-        'เดินเข้าใกล้เพื่อใช้งาน',
-        'text-amber-200',
-      )
-    }
-  }
-
-  private readonly onWheel = (e: WheelEvent): void => {
-    if (this.state.paused) return
-    this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, this.camZoom + e.deltaY * 0.012))
-  }
-
-  private readonly onCanvasTouchStart = (e: TouchEvent): void => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX
-      const dy = e.touches[0].clientY - e.touches[1].clientY
-      this.pinchLastDist = Math.hypot(dx, dy)
-    }
-  }
-
-  private readonly onCanvasTouchMove = (e: TouchEvent): void => {
-    if (this.state.paused || e.touches.length !== 2) return
-    const dx = e.touches[0].clientX - e.touches[1].clientX
-    const dy = e.touches[0].clientY - e.touches[1].clientY
-    const dist = Math.hypot(dx, dy)
-    if (this.pinchLastDist !== null) {
-      const delta = this.pinchLastDist - dist
-      this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, this.camZoom + delta * 0.035))
-    }
-    this.pinchLastDist = dist
-  }
-
-  private readonly onCanvasTouchEnd = (e: TouchEvent): void => {
-    if (e.touches.length < 2) {
-      this.pinchLastDist = null
-    }
-  }
-
-  private readonly onResize = (): void => {
-    this.camera.aspect = window.innerWidth / window.innerHeight
-    this.camera.updateProjectionMatrix()
-    this.renderer.setSize(window.innerWidth, window.innerHeight)
-  }
-
-  private readonly onContextMenu = (e: MouseEvent): void => {
-    if (e.target === this.canvas) e.preventDefault()
-  }
-
   private bindEvents(): void {
-    window.addEventListener('keydown', this.onKeyDown)
-    window.addEventListener('keyup', this.onKeyUp)
-    window.addEventListener('mousemove', this.onMouseMove)
-    window.addEventListener('mousedown', this.onMouseDown)
-    window.addEventListener('mouseup', this.onMouseUp)
-    window.addEventListener('wheel', this.onWheel, { passive: true })
-    window.addEventListener('resize', this.onResize)
-    this.canvas.addEventListener('contextmenu', this.onContextMenu)
-    this.canvas.addEventListener('touchstart', this.onCanvasTouchStart, { passive: true })
-    this.canvas.addEventListener('touchmove', this.onCanvasTouchMove, { passive: true })
-    this.canvas.addEventListener('touchend', this.onCanvasTouchEnd, { passive: true })
+    this.unbindInput = InputCtrl.bindInputEvents(
+      this.bindHost((self) => ({
+        get state() { return self.state },
+        get canvas() { return self.canvas },
+        get camera() { return self.camera },
+        get renderer() { return self.renderer },
+        get playerGroup() { return self.playerGroup },
+        get audio() { return self.audio },
+        get worldLabels() { return self.worldLabels },
+        get devCheats() { return self.devCheats },
+        get keys() { return self.keys },
+        get mouseNDC() { return self.mouseNDC },
+        get activeModal() { return self.activeModal },
+        get touchMode() { return self.touchMode },
+        get mouseDown() { return self.mouseDown },
+        set mouseDown(v) { self.mouseDown = v },
+        get hoveredPoi() { return self.hoveredPoi },
+        set hoveredPoi(v) { self.hoveredPoi = v },
+        get pendingBuildingClick() { return self.pendingBuildingClick },
+        set pendingBuildingClick(v) { self.pendingBuildingClick = v },
+        get camZoom() { return self.camZoom },
+        set camZoom(v) { self.camZoom = v },
+        get pinchLastDist() { return self.pinchLastDist },
+        set pinchLastDist(v) { self.pinchLastDist = v },
+        closeModal: () => self.closeModal(),
+        openModal: (m) => self.openModal(m),
+        triggerDash: () => self.triggerDash(),
+        useHotbarSlot: (s) => self.useHotbarSlot(s),
+        castSkill: (s) => self.castSkill(s),
+        tryInteractNearestPoi: () => self.tryInteractNearestPoi(),
+        recallHome: () => self.recallHome(),
+        toggleSound: () => self.toggleSound(),
+        triggerRmbHeavy: () => self.triggerRmbHeavy(),
+        raycastInteractableBuilding: () => self.raycastInteractableBuilding(),
+        scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+        pushFeed: (m, c) => self.pushFeed(m, c),
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      })),
+    )
   }
 
   // =========================================================================
@@ -6886,153 +2927,38 @@ export class GameEngine {
       if (this.hurtInvulnTimer > 0) this.hurtInvulnTimer = Math.max(0, this.hurtInvulnTimer - dt)
       if (this.skillInvulnTimer > 0) this.skillInvulnTimer = Math.max(0, this.skillInvulnTimer - dt)
 
-      // Tick persistent skill zones (Knight Judgement Holy Field & Ranger Storm of Arrows)
-      for (let zi = this.activeSkillZones.length - 1; zi >= 0; zi--) {
-        const z = this.activeSkillZones[zi]
-        z.remaining -= dt
-        z.tickAcc += dt
-        if (z.tickAcc >= z.interval) {
-          z.tickAcc -= z.interval
-          if (z.kind === 'holy') {
-            this.vfxManager.spawnHolyZoneTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
-            this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.06))
-            for (const e of this.enemies) {
-              if (e.dead) continue
-              if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
-                this.applyHitToEnemy(e, 0.75 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
-                if (!e.dead) applyStatusToEnemy(e, 'armor_break', 4)
-              }
-            }
-          } else {
-            this.vfxManager.spawnArrowRainTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
-            for (const e of this.enemies) {
-              if (e.dead) continue
-              if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
-                this.applyHitToEnemy(e, 0.55 * z.rankMul, false, true, 10 * z.poiseMul)
-                if (!e.dead) applyStatusToEnemy(e, 'armor_break', 5)
-              }
-            }
-          }
-        }
-        if (z.remaining <= 0) {
-          this.activeSkillZones.splice(zi, 1)
-        }
-      }
-      if (this.state.shrineBuffTime > 0) {
-        this.state.shrineBuffTime = Math.max(0, this.state.shrineBuffTime - dt)
-        if (this.state.shrineBuffTime === 0) this.state.shrineBuffType = null
-      }
-      for (const st of this.shrineStates.values()) {
-        if (st.cooldown > 0) {
-          st.cooldown = Math.max(0, st.cooldown - dt)
-          if (st.cooldown === 0) {
-            st.orbMat.color.setHex(st.color)
-            st.orbMat.emissiveIntensity = 1.15
-            st.beam.visible = true
-            st.ring.visible = true
-          }
-        }
-      }
-      if (this.state.activeRift && !this.state.activeRift.completed) {
-        const rift = this.state.activeRift
-        rift.timeLeft = Math.max(0, rift.timeLeft - dt)
-        // Enforce isolated Void Arena boundary (cannot walk out)
-        const cx = rift.arenaX ?? RIFT_ARENA_CENTER.x
-        const cz = rift.arenaZ ?? RIFT_ARENA_CENTER.z
-        const maxR = (rift.arenaRadius ?? RIFT_ARENA_RADIUS) - 1.5
-        const rdx = this.playerGroup.position.x - cx
-        const rdz = this.playerGroup.position.z - cz
-        const rDist = Math.hypot(rdx, rdz)
-        if (rDist > maxR && rDist > 0.01) {
-          this.playerGroup.position.x = cx + (rdx / rDist) * maxR
-          this.playerGroup.position.z = cz + (rdz / rDist) * maxR
-        }
-        // Continuous Wave Spawner (never soft-locks!)
-        if (!rift.guardianSpawned) {
-          rift.waveTimer = Math.max(0, (rift.waveTimer ?? 2.0) - dt)
-          const aliveRiftMobs = this.enemies.filter((e) => !e.dead && e.isRift).length
-          if (rift.waveTimer <= 0 && aliveRiftMobs < 5) {
-            this.spawnRiftWave(rift, 5)
-            rift.waveTimer = 3.5
-          }
-        }
-        // Meteor Hazard mutator: periodic meteor telegraph every 10s
-        if (rift.mutators.some((m) => m.includes('Meteor Hazard'))) {
-          rift.meteorTimer = Math.max(0, (rift.meteorTimer ?? 10.0) - dt)
-          if (rift.meteorTimer <= 0) {
-            rift.meteorTimer = 10.0
-            this.spawnGroundRingAoe({
-              x: this.playerGroup.position.x,
-              z: this.playerGroup.position.z,
-              r: 3.6,
-              timer: 1.15,
-              dmg: Math.round(90 + rift.tier * 22),
-              color: 0xf97316,
-              fxColor: 0xef4444,
-              hitLabel: 'Meteor Hazard!',
-            })
-          }
-        }
-        if (rift.timeLeft === 0) {
-          this.pushFeed('หมดเวลา Abyssal Rift! วาร์ปกลับ Sunhaven Citadel', 'text-rose-300 font-bold')
-          this.clearRiftArenaVisuals()
-          this.state.activeRift = null
-          this.playerGroup.position.set(HUB_SPAWN.x, getWalkableHeight(HUB_SPAWN.x, HUB_SPAWN.z), HUB_SPAWN.z)
-          this.snapCamFollow()
-          this.emit()
-        }
-      }
+      FrameSim.stepActiveSkillZonesAndRift(
+        {
+          state: this.state,
+          playerGroup: this.playerGroup,
+          enemies: this.enemies,
+          activeSkillZones: this.activeSkillZones,
+          shrineStates: this.shrineStates,
+          vfxManager: this.vfxManager,
+          applyHitToEnemy: (e, d, m, f, p) => this.applyHitToEnemy(e, d, m, f, p),
+          spawnRiftWave: (r, c) => this.spawnRiftWave(r, c),
+          spawnGroundRingAoe: (o) => this.spawnGroundRingAoe(o),
+          clearRiftArenaVisuals: () => this.clearRiftArenaVisuals(),
+          snapCamFollow: () => this.snapCamFollow(),
+          pushFeed: (m, c) => this.pushFeed(m, c),
+          emit: () => this.emit(),
+        },
+        dt,
+      )
       if (skillHudDirty && now - this.lastBuffHudTick > 250) {
         this.lastBuffHudTick = now
         this.emit()
       }
 
-      // Tick enemy status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break) + Poise Break/Regen
-      for (const e of this.enemies) {
-        if (e.dead) continue
-        if (e.poiseBrokenTimer > 0) {
-          e.poiseBrokenTimer = Math.max(0, e.poiseBrokenTimer - dt)
-          if (e.poiseBrokenTimer === 0) {
-            e.poiseCurrent = e.maxPoise
-            const pBar = e.mesh.getObjectByName('poiseFill')
-            if (pBar) pBar.scale.x = 1
-          }
-        } else if (e.poiseRegenDelay > 0) {
-          e.poiseRegenDelay = Math.max(0, e.poiseRegenDelay - dt)
-        } else if (e.poiseCurrent < e.maxPoise) {
-          e.poiseCurrent = Math.min(e.maxPoise, e.poiseCurrent + e.maxPoise * 0.2 * dt)
-          const pBar = e.mesh.getObjectByName('poiseFill')
-          if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
-        }
-
-        if (!e.statuses || e.statuses.length === 0) continue
-        const moving = e.aiState === 'chase' || e.aiState === 'patrol'
-        const { dotDamage, burnDamage, bleedDamage } = tickEnemyStatuses(e, dt, moving)
-        if (dotDamage > 0) {
-          e.hp -= dotDamage
-          e.dotBurnAcc = (e.dotBurnAcc ?? 0) + burnDamage
-          e.dotBleedAcc = (e.dotBleedAcc ?? 0) + bleedDamage
-          e.dotFloatAcc = (e.dotFloatAcc ?? 0) + dt
-          if (e.dotFloatAcc >= 0.55) {
-            e.dotFloatAcc = 0
-            if (e.dotBurnAcc >= 1) {
-              const bDmg = Math.round(e.dotBurnAcc)
-              e.dotBurnAcc = 0
-              this.spawnFloatingText(e.x, e.type === 'wyvern' ? 3.9 : 2.1, e.z, `${bDmg}`, 'text-[#fb923c] font-bold')
-              this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'burn')
-            }
-            if (e.dotBleedAcc >= 1) {
-              const blDmg = Math.round(e.dotBleedAcc)
-              e.dotBleedAcc = 0
-              this.spawnFloatingText(e.x + 0.35, e.type === 'wyvern' ? 3.7 : 1.95, e.z, `${blDmg}`, 'text-[#ef4444] font-bold')
-              this.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'bleed')
-            }
-          }
-          const bar = e.mesh.getObjectByName('hpFill')
-          if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
-          if (e.hp <= 0) this.handleEnemyKill(e)
-        }
-      }
+      FrameSim.stepEnemyStatusAndPoise(
+        {
+          enemies: this.enemies,
+          vfxManager: this.vfxManager,
+          spawnFloatingText: (x, y, z, t, c) => this.spawnFloatingText(x, y, z, t, c),
+          handleEnemyKill: (e) => this.handleEnemyKill(e),
+        },
+        dt,
+      )
 
       let mx = this.virtualMoveX
       let mz = this.virtualMoveZ
@@ -7257,135 +3183,26 @@ export class GameEngine {
         this.emit()
       }
 
-      // Zone 7 Lava Hazard: periodic Burn damage while standing inside carved
-      // magma basins (terrain below the shared magma plane at y=-0.55)
-      if (
-        curZone.id === 7 &&
-        !this.state.dying &&
-        Math.hypot(
-          this.playerGroup.position.x - CALDERA_CENTER.x,
-          this.playerGroup.position.z - CALDERA_CENTER.z,
-        ) < 58 &&
-        getTerrainHeight(this.playerGroup.position.x, this.playerGroup.position.z) <
-          CALDERA_LAVA_Y + 0.05
-      ) {
-        this.lavaBurnAcc += dt
-        if (this.lavaBurnAcc >= 0.85) {
-          this.lavaBurnAcc = 0
-          this.damagePlayer(7)
-          this.spawnParticles(
-            this.playerGroup.position.x,
-            this.playerGroup.position.y + 0.5,
-            this.playerGroup.position.z,
-            0xff6a1a,
-            10,
-          )
-        }
-      } else {
-        this.lavaBurnAcc = 0
-      }
+      FrameSim.stepZoneHazardsAndDiscoveries(
+        this.bindHost((self) => ({
+          state: self.state,
+          playerGroup: self.playerGroup,
+          adapters: self.adapters,
+          audio: self.audio,
+          discoveredWaystones: self.discoveredWaystones,
+          get lavaBurnAcc() { return self.lavaBurnAcc },
+          set lavaBurnAcc(v) { self.lavaBurnAcc = v },
+          damagePlayer: (a) => self.damagePlayer(a),
+          spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+          pushFeed: (m, c) => self.pushFeed(m, c),
+          persistWalletProfile: () => self.persistWalletProfile(),
+          emit: () => self.emit(),
+        })),
+        curZone.id,
+        dt,
+      )
 
-      // Boss HUD Bar Boundary Check: auto-clear top boss bar when leaving arena/leash or entering safe zone
-      if (this.state.bossActive) {
-        const b = this.state.bossActive
-        const bDist = Math.hypot(this.playerGroup.position.x - b.x, this.playerGroup.position.z - b.z)
-        const maxRange = Math.max(32, b.leash + 10)
-        if (b.dead || curZone.id === 0 || bDist > maxRange) {
-          this.state.bossActive = null
-          this.emit()
-        }
-      }
-      // Auto-discover Waystones within 6u
-      for (const ws of WAYSTONES) {
-        if (this.discoveredWaystones.has(ws.id)) continue
-        const wd = Math.hypot(
-          this.playerGroup.position.x - ws.x,
-          this.playerGroup.position.z - ws.z,
-        )
-        if (wd <= 6.0) {
-          this.discoveredWaystones.add(ws.id)
-          recordQuestEvent(this.state, { kind: 'discover_waystone', zoneId: ws.zoneId, amount: 1 })
-          this.audio.play('levelup')
-          this.spawnParticles(ws.x, getTerrainHeight(ws.x, ws.z) + 2.2, ws.z, 0x38bdf8, 18)
-          this.pushFeed(`🧭 ค้นพบ Waystone: ${ws.th}! ปลดล็อก Fast Travel ในแผนที่ [Q]`, 'text-sky-300 font-bold')
-          this.emit()
-        }
-      }
-
-      const zoneAtmo: Record<
-        number,
-        {
-          color: number
-          density: number
-          sun: number
-          sky: number
-          ground: number
-          hemi: number
-          particle: number
-          vx: number
-          vy: number
-          vz: number
-        }
-      > = {
-        0: { color: 0x8bc6e8, density: 0.0040, sun: 0xfff3d4, sky: 0xdff4ff, ground: 0x567844, hemi: 1.45, particle: 0xfef08a, vx: 0.5, vy: 0.25, vz: 0.3 }, // Sunhaven sunlit pollen
-        1: { color: 0x7fbda8, density: 0.0050, sun: 0xfef2cc, sky: 0xd1fae5, ground: 0x3b6334, hemi: 1.45, particle: 0x86efac, vx: 1.1, vy: -0.65, vz: 0.6 }, // Emerald Deepwood leaves
-        2: { color: 0x8ad4ee, density: 0.0044, sun: 0xfff7dc, sky: 0xe0f2fe, ground: 0x789860, hemi: 1.45, particle: 0xbae6fd, vx: 2.2, vy: 0.15, vz: -1.4 }, // Sunlit Coast sea spray
-        3: { color: 0x1d3b38, density: 0.0058, sun: 0xd8f0d8, sky: 0xbfe8d8, ground: 0x2d4f32, hemi: 1.42, particle: 0x2ee8d6, vx: 0.25, vy: 0.5, vz: -0.2 }, // Whispering Ruins misty jungle teal + cyan spirit spores
-        4: { color: 0xd9a878, density: 0.0056, sun: 0xffd8a8, sky: 0xfef3c7, ground: 0x8c5a32, hemi: 1.45, particle: 0xfdba74, vx: 3.6, vy: -0.25, vz: 1.4 }, // Badlands desert sand
-        5: { color: 0x8ea2b8, density: 0.0058, sun: 0xe2ecff, sky: 0xcbd5e1, ground: 0x475569, hemi: 1.45, particle: 0xcbd5e1, vx: 1.6, vy: -0.4, vz: 0.8 }, // Ironcrag mountain dust
-        6: { color: 0xcce2f2, density: 0.0066, sun: 0xe8f4ff, sky: 0xf0f9ff, ground: 0x94a3b8, hemi: 1.45, particle: 0xf8fafc, vx: 1.4, vy: -2.4, vz: 0.9 }, // Frostpeak falling snow
-        7: { color: 0x55303a, density: 0.0064, sun: 0xffd2a1, sky: 0x9a7ba6, ground: 0xe06a24, hemi: 1.42, particle: 0xffa050, vx: 0.8, vy: 2.2, vz: 0.6 }, // Caldera smoky violet + warm volcanic under-bounce
-        8: { color: 0x1c1629, density: 0.0108, sun: 0xb794f4, sky: 0x3b1e66, ground: 0x1b122b, hemi: 1.1, particle: 0xc084fc, vx: -0.6, vy: 0.85, vz: 0.5 }, // Obsidian void ash
-      }
-      const atmo = zoneAtmo[curZone.id] || zoneAtmo[0]
-      const lerpAmt = Math.min(1, dt * 1.8)
-      this.targetFogColor.setHex(atmo.color)
-      this.targetSunColor.setHex(atmo.sun)
-      this.targetHemiSky.setHex(atmo.sky)
-      this.targetHemiGround.setHex(atmo.ground)
-      this.targetAmbientParticleColor.setHex(atmo.particle)
-      if (this.scene.fog instanceof THREE.FogExp2) {
-        this.scene.fog.color.lerp(this.targetFogColor, lerpAmt)
-        this.scene.fog.density += (atmo.density - this.scene.fog.density) * lerpAmt
-      }
-      if (this.scene.background instanceof THREE.Color) {
-        this.scene.background.lerp(this.targetFogColor, lerpAmt)
-      }
-      this.sunLight.color.lerp(this.targetSunColor, lerpAmt)
-      this.hemiLight.color.lerp(this.targetHemiSky, lerpAmt)
-      this.hemiLight.groundColor.lerp(this.targetHemiGround, lerpAmt)
-      this.hemiLight.intensity += (atmo.hemi - this.hemiLight.intensity) * lerpAmt
-
-      // Update 250-particle ambient atmosphere around player
-      const ambMat = this.ambientPoints.material as THREE.PointsMaterial
-      ambMat.color.lerp(this.targetAmbientParticleColor, lerpAmt)
-      const pxAmb = this.playerGroup.position.x
-      const pyAmb = this.playerGroup.position.y
-      const pzAmb = this.playerGroup.position.z
-      const posAttr = this.ambientPoints.geometry.attributes.position as THREE.BufferAttribute
-      for (let i = 0; i < 250; i++) {
-        const i3 = i * 3
-        const ph = this.ambientSeeds[i3]
-        const sp = this.ambientSeeds[i3 + 1]
-        let ax = this.ambientPositions[i3] + (atmo.vx + Math.sin(tSec * 1.2 + ph) * 0.45) * sp * dt
-        let ay = this.ambientPositions[i3 + 1] + atmo.vy * sp * dt
-        let az = this.ambientPositions[i3 + 2] + (atmo.vz + Math.cos(tSec * 1.1 + ph) * 0.45) * sp * dt
-
-        if (ax - pxAmb > 24) ax -= 48
-        else if (ax - pxAmb < -24) ax += 48
-        if (az - pzAmb > 24) az -= 48
-        else if (az - pzAmb < -24) az += 48
-        if (ay > pyAmb + 14) ay = pyAmb + 0.5
-        else if (ay < pyAmb + 0.2) ay = pyAmb + 13.5
-
-        this.ambientPositions[i3] = ax
-        this.ambientPositions[i3 + 1] = ay
-        this.ambientPositions[i3 + 2] = az
-      }
-      posAttr.needsUpdate = true
-      if (this.domRefs.coordsEl) {
-        this.domRefs.coordsEl.textContent = `${Math.round(this.playerGroup.position.x)}, ${Math.round(this.playerGroup.position.z)}`
-      }
+      FrameSim.stepAmbientAtmosphere(this.getFrameSimHost(), curZone.id, dt, tSec)
 
       if (curZone.id === 0 && this.state.hp < this.state.maxHp) {
         this.state.hp = Math.min(this.state.maxHp, this.state.hp + 18 * dt)
@@ -7417,192 +3234,9 @@ export class GameEngine {
         this.state.fireCd = Math.max(0.14, 1 / aps)
       }
 
-      // Treasure Chests
-      for (const c of this.treasureChests) {
-        if (!c.opened) {
-          const d = Math.hypot(
-            this.playerGroup.position.x - c.x,
-            this.playerGroup.position.z - c.z,
-          )
-          if (d < 2.2) {
-            c.opened = true
-            c.respawn = c.isEvent ? 999 : 35
-            c.lid.rotation.x = -1.1
-            this.gainXp(25)
-            this.audio.play('coin')
-            this.spawnParticles(c.x, 1.0, c.z, 0xfbbf24, 16)
-
-            // Pop gold coins out of the chest
-            const coins = c.isEvent ? 4 : 3
-            const per = Math.max(1, Math.round(c.gold / coins))
-            for (let ci = 0; ci < coins; ci++) {
-              this.spawnWorldDrop({
-                kind: 'gold',
-                x: c.x,
-                z: c.z,
-                amount: ci === coins - 1 ? Math.max(1, c.gold - per * (coins - 1)) : per,
-                spread: 3.4,
-              })
-            }
-
-            // Treasure chests also drop real tradable gear/consumables onto the ground!
-            const dropChance = c.isEvent ? 1.0 : 0.52
-            if (Math.random() < dropChance) {
-              const chestPool = c.isEvent
-                ? [
-                    'wpn_mythril_bow',
-                    'wpn_runeblade',
-                    'wpn_titan_cleaver',
-                    'wpn_astral_staff',
-                    'body_mythril_plate',
-                    'cloak_astral_mantle',
-                    'acc_kub_signet',
-                  ]
-                : [
-                    'cons_hp_potion',
-                    'cons_elixir',
-                    'acc_lucky_charm',
-                    'acc_ruby_ring',
-                    'wpn_elven_bow',
-                    'wpn_knight_sword',
-                    'wpn_shadow_fang',
-                    'off_wind_quiver',
-                    'good_silk',
-                    'good_gem',
-                  ]
-              const tplId = chestPool[Math.floor(Math.random() * chestPool.length)]
-              const inst = this.rollFarmedItem(tplId, c.isEvent ? 3 : 2)
-              if (inst) {
-                this.spawnWorldDrop({ kind: 'item', x: c.x, z: c.z, item: inst, spread: 3.0 })
-              }
-            }
-
-            this.pushFeed('🎁 เปิดหีบสมบัติ! ทองและของรางวัลกระเด็นออกมาบนพื้นแล้ว', 'text-amber-300')
-            this.emit()
-          }
-        } else {
-          c.respawn -= dt
-          if (c.respawn <= 0) {
-            c.opened = false
-            c.lid.rotation.x = 0
-          }
-        }
-      }
-
-      // Resource Node Respawn
-      for (const n of this.resourceNodes) {
-        if (!n.alive) {
-          n.respawn -= dt
-          if (n.respawn <= 0) {
-            n.alive = true
-            n.hp = n.maxHp
-            n.mesh.visible = true
-          }
-        }
-      }
-
-      // Projectiles (player arrows/orbs + enemy rune bolts) — terrain-hugging + swept segment collision (zero tunneling!)
-      for (let i = this.projectiles.length - 1; i >= 0; i--) {
-        const p = this.projectiles[i]
-        const prevX = p.mesh.position.x
-        const prevZ = p.mesh.position.z
-        const nextX = prevX + p.vx * dt
-        const nextZ = prevZ + p.vz * dt
-        p.mesh.position.x = nextX
-        p.mesh.position.z = nextZ
-        p.mesh.position.y = getWalkableHeight(nextX, nextZ) + 1.25
-        p.life -= dt
-        let hit = false
-
-        if (p.owner === 'player') {
-          const segX = nextX - prevX
-          const segZ = nextZ - prevZ
-          const segLen2 = segX * segX + segZ * segZ
-          for (let j = this.enemies.length - 1; j >= 0; j--) {
-            const e = this.enemies[j]
-            if (e.dead) continue
-            let tSeg = 0
-            if (segLen2 > 0.0001) {
-              tSeg = Math.max(0, Math.min(1, ((e.x - prevX) * segX + (e.z - prevZ) * segZ) / segLen2))
-            }
-            const cx = prevX + segX * tSeg
-            const cz = prevZ + segZ * tSeg
-            const d = Math.hypot(cx - e.x, cz - e.z)
-            if (d < e.r + p.radius + 0.35) {
-              if (p.hitEnemyIds?.has(e.id)) continue
-              p.hitEnemyIds?.add(e.id)
-              this.applyHitToEnemy(e, p.dmg || 1, false, false, p.poiseDmg ?? 10)
-              if (p.inflictStatus && !e.dead) {
-                const cAtk = computePlayerStats(this.state).atk
-                applyStatusToEnemy(e, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })
-              }
-              if (p.splashRadius && p.splashRadius > 0) {
-                this.vfxManager.spawnFireballExplosion(
-                  new THREE.Vector3(cx, getWalkableHeight(cx, cz), cz),
-                  p.splashRadius,
-                )
-                const cAtk = computePlayerStats(this.state).atk
-                for (const other of this.enemies) {
-                  if (other.dead || other.id === e.id) continue
-                  if (Math.hypot(other.x - cx, other.z - cz) <= p.splashRadius + other.r) {
-                    this.applyHitToEnemy(other, (p.dmg || 1) * 0.75, false, false, (p.poiseDmg ?? 16) * 0.7)
-                    if (p.inflictStatus && !other.dead) {
-                      applyStatusToEnemy(other, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })
-                    }
-                  }
-                }
-                hit = true
-                break
-              }
-              if (p.pierceLeft && p.pierceLeft > 0) {
-                p.pierceLeft -= 1
-              } else {
-                hit = true
-                break
-              }
-            }
-          }
-
-          if (!hit) {
-            for (const n of this.resourceNodes) {
-              if (!n.alive) continue
-              if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
-                n.hp -= getPlayerAtk(this.state)
-                this.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4)
-                this.audio.play('hit')
-                if (n.hp <= 0) this.handleNodeHarvest(n)
-                hit = true
-                break
-              }
-            }
-          }
-        } else {
-          // Enemy projectile: blocked by Safe Zone, hits player if not dashing/invuln
-          const pZone = getZoneAt(p.mesh.position.x, p.mesh.position.z)
-          if (pZone.id === 0) {
-            hit = true
-          } else {
-            const pd = Math.hypot(
-              p.mesh.position.x - this.playerGroup.position.x,
-              p.mesh.position.z - this.playerGroup.position.z,
-            )
-            if (pd < PLAYER_RADIUS + p.radius) {
-              this.spawnParticles(p.mesh.position.x, 1.2, p.mesh.position.z, p.color ?? 0x22d3ee, 8)
-              if (this.state.invuln > 0) {
-                this.triggerPerfectDodge('⚡ หลบเวทย์ได้!')
-              } else {
-                this.damagePlayer(p.dmg)
-              }
-              hit = true
-            }
-          }
-        }
-
-        if (hit || p.life <= 0) {
-          this.disposeObject3D(p.mesh)
-          this.projectiles.splice(i, 1)
-        }
-      }
+      const frameHost = this.getFrameSimHost()
+      FrameSim.stepChestsAndNodes(frameHost, dt)
+      FrameSim.stepProjectiles(frameHost, dt)
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position
@@ -7667,270 +3301,9 @@ export class GameEngine {
 
       // Zone 7 Lava Hazard for ground enemies: melt damage + shove out of the
       // basin (flying enemies like the Elder Wyvern hover safely overhead)
-      for (const e of visibleEnemies) {
-        if (e.dead || e.flying) continue
-        if (
-          Math.hypot(e.x - CALDERA_CENTER.x, e.z - CALDERA_CENTER.z) > 58 ||
-          getTerrainHeight(e.x, e.z) > CALDERA_LAVA_Y - 0.02
-        ) {
-          continue
-        }
-        e.hp -= 16 * dt
-        const repel = getCalderaLavaRepel(e.x, e.z)
-        if (repel) {
-          e.x += repel.x * 3.4 * dt
-          e.z += repel.z * 3.4 * dt
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-        }
-        const eBar = e.mesh.getObjectByName('hpFill')
-        if (eBar) eBar.scale.x = Math.max(0.01, e.hp / e.maxHp)
-        if (e.hp <= 0) this.handleEnemyKill(e)
-      }
-
-      // Pairwise enemy-to-enemy soft separation + player-enemy body separation + HP bar billboard (visible enemies ONLY!)
-      for (let i = 0; i < visibleEnemies.length; i++) {
-        const a = visibleEnemies[i]
-        if (a.dead) continue
-        // Cached HP bar group ref (zero recursive getObjectByName per frame)
-        const barGroup =
-          (a.mesh.userData.hpBarGroup as THREE.Object3D | undefined) ??
-          a.mesh.getObjectByName('hpBarGroup')
-        if (barGroup) {
-          const distToP = Math.hypot(pPos.x - a.x, pPos.z - a.z)
-          const maxBarDist = a.role === 'boss' ? 32 : 24
-          const showBar =
-            distToP <= maxBarDist && (a.hp < a.maxHp || distToP <= 15 || a.role === 'boss')
-          barGroup.visible = showBar
-          if (showBar) {
-            barGroup.quaternion.copy(a.mesh.quaternion).invert().multiply(this.camera.quaternion)
-          }
-        }
-
-        if (!a.flying) {
-          for (let j = i + 1; j < visibleEnemies.length; j++) {
-            const b = visibleEnemies[j]
-            if (b.dead || b.flying) continue
-            const sdx = b.x - a.x
-            const sdz = b.z - a.z
-            const minD = a.r + b.r + 0.15
-            const d2 = sdx * sdx + sdz * sdz
-            if (d2 < minD * minD && d2 > 0.0001) {
-              const d = Math.sqrt(d2)
-              const push = (minD - d) * 0.5
-              const nx = sdx / d
-              const nz = sdz / d
-              a.x -= nx * push
-              a.z -= nz * push
-              b.x += nx * push
-              b.z += nz * push
-              a.mesh.position.set(a.x, getWalkableHeight(a.x, a.z) + 0.08, a.z)
-              b.mesh.position.set(b.x, getWalkableHeight(b.x, b.z) + 0.08, b.z)
-            }
-          }
-        }
-
-        // Universal per-frame ground clamp: guarantees NO monster can EVER sink underground
-        const safeGroundY = getWalkableHeight(a.x, a.z)
-        a.mesh.position.set(a.x, a.flying ? safeGroundY + 1.15 : safeGroundY + 0.08, a.z)
-
-        // Prevent player & enemy from overlapping (skip while player is dashing through)
-        if (!dashing && !this.state.dying) {
-          const pdx = pPos.x - a.x
-          const pdz = pPos.z - a.z
-          const minPD = a.r + PLAYER_RADIUS
-          const pd2 = pdx * pdx + pdz * pdz
-          if (pd2 < minPD * minPD && pd2 > 0.0001) {
-            const pd = Math.sqrt(pd2)
-            const overlap = minPD - pd
-            const nx = pdx / pd
-            const nz = pdz / pd
-            const enemyShare = a.poise >= 0.9 ? 0 : 0.35
-            const playerShare = 1 - enemyShare
-            pPos.x += nx * overlap * playerShare
-            pPos.z += nz * overlap * playerShare
-            if (enemyShare > 0) {
-              a.x -= nx * overlap * enemyShare
-              a.z -= nz * overlap * enemyShare
-              a.mesh.position.set(a.x, 0, a.z)
-            }
-            resolveCollisions(pPos, PLAYER_RADIUS, this.river, this.worldObstacles)
-          }
-        }
-      }
-
-      // Boss & Monster AoE Resolution (ground rings + fire breath cone)
-      for (let i = this.aoeWarnings.length - 1; i >= 0; i--) {
-        const a = this.aoeWarnings[i]
-        a.timer -= dt
-        const pct = Math.min(1, Math.max(0, 1 - a.timer / Math.max(0.01, a.maxTimer)))
-
-        if (a.kind === 'breath' && a.dirX != null && a.dirZ != null) {
-          a.emitAcc = (a.emitAcc || 0) + dt
-          if (a.emitAcc >= 0.065) {
-            a.emitAcc = 0
-            const mouthX = a.fromX ?? a.x
-            const mouthZ = a.fromZ ?? a.z
-            const mouthY = a.fromY ?? 2.5
-            this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 6, 18)
-          }
-          const mat = (a.mesh as THREE.Mesh).material as THREE.MeshBasicMaterial
-          if (mat?.opacity != null) mat.opacity = 0.2 + pct * 0.42
-        } else if (a.fillMesh) {
-          a.fillMesh.scale.setScalar(Math.max(0.05, pct))
-          const mat = a.fillMesh.material as THREE.MeshBasicMaterial
-          if (mat?.opacity != null) mat.opacity = 0.18 + pct * 0.38
-        } else {
-          a.mesh.scale.setScalar(0.6 + pct * 0.4)
-        }
-
-        if (a.timer <= 0) {
-          if (a.kind === 'breath' && a.dirX != null && a.dirZ != null && a.length) {
-            const mouthX = a.fromX ?? a.x
-            const mouthZ = a.fromZ ?? a.z
-            const mouthY = a.fromY ?? 2.5
-            this.spawnFireStream(mouthX, mouthY, mouthZ, a.dirX, a.dirZ, 28, 22)
-            this.spawnParticles(a.x, 1.2, a.z, 0xef4444, 22)
-            const pdx = pPos.x - mouthX
-            const pdz = pPos.z - mouthZ
-            const along = pdx * a.dirX + pdz * a.dirZ
-            const lat = Math.hypot(pdx - a.dirX * along, pdz - a.dirZ * along)
-            const halfWidth = 0.85 + (Math.max(0, along) / a.length) * 2.85
-            if (along >= -0.4 && along <= a.length + 0.4 && lat <= halfWidth + PLAYER_RADIUS * 0.5) {
-              if (this.state.invuln > 0) {
-                this.triggerPerfectDodge('⚡ หลบไฟได้!')
-              } else {
-                this.damagePlayer(a.dmg)
-                if (a.hitLabel) {
-                  this.spawnFloatingText(pPos.x, 2.5, pPos.z, a.hitLabel, 'text-orange-400')
-                }
-              }
-            }
-          } else {
-            this.spawnParticles(a.x, 0.7, a.z, a.fxColor ?? 0xf97316, 18)
-            if (a.r >= 3.5) this.triggerCamShake(0.26)
-            if (Math.hypot(pPos.x - a.x, pPos.z - a.z) < a.r + PLAYER_RADIUS * 0.35) {
-              if (this.state.invuln > 0) {
-                this.triggerPerfectDodge('⚡ หลบได้!')
-              } else {
-                this.damagePlayer(
-                  a.dmg,
-                  a.knockback ? { fromX: a.x, fromZ: a.z, force: a.knockback } : undefined,
-                )
-                if (a.hitLabel) {
-                  this.spawnFloatingText(pPos.x, 2.5, pPos.z, a.hitLabel, 'text-amber-300')
-                }
-              }
-            }
-          }
-          this.disposeObject3D(a.mesh)
-          this.aoeWarnings.splice(i, 1)
-        }
-      }
-
-      // Physical World Drops: bounce physics, hover/spin, magnetic pickup & full-bag persistence
-      for (let i = this.worldDrops.length - 1; i >= 0; i--) {
-        const d = this.worldDrops[i]
-        d.age += dt
-
-        // Arc bounce until settled on ground
-        if (d.y > 0.48 || d.vy > 0) {
-          d.x += d.vx * dt
-          d.z += d.vz * dt
-          d.y += d.vy * dt
-          d.vy -= 18 * dt
-          if (d.y <= 0.48) {
-            d.y = 0.48
-            if (Math.abs(d.vy) > 1.8) {
-              d.vy = -d.vy * 0.35
-              d.vx *= 0.5
-              d.vz *= 0.5
-            } else {
-              d.vy = 0
-              d.vx = 0
-              d.vz = 0
-            }
-          }
-        }
-
-        const dx = pPos.x - d.x
-        const dz = pPos.z - d.z
-        const dist = Math.hypot(dx, dz)
-
-        // Magnetic pull for gold & HP orbs, and for items ONLY when they actually fit in the bag!
-        const itemFits = d.kind !== 'item' || (!!d.item && this.canFitItemInPack(d.item))
-        const magnetR = d.kind === 'item' ? 2.8 : 4.8
-        const pickupR = d.kind === 'item' ? 1.35 : 1.25
-        if (!this.state.dying && d.age > 0.25 && itemFits && dist < magnetR && dist > 0.01) {
-          const pullSpd = d.kind === 'item' ? 11 : 16
-          d.x += (dx / dist) * pullSpd * dt
-          d.z += (dz / dist) * pullSpd * dt
-        }
-        // Reset per-drop warn flag only after player walks away from it
-        if (d.kind === 'item' && d.nextWarnAt && dist > 3.2) {
-          d.nextWarnAt = 0
-        }
-
-        const groundY = getTerrainHeight(d.x, d.z)
-        const hoverY = groundY + d.y + (d.vy === 0 ? Math.sin(tSec * 4.2 + i) * 0.14 : 0)
-        d.mesh.position.set(d.x, hoverY, d.z)
-        d.mesh.rotation.y += dt * (d.kind === 'item' ? 1.8 : 2.8)
-
-        let collected = false
-        if (!this.state.dying && d.age > 0.22 && dist < pickupR) {
-          if (d.kind === 'gold') {
-            const gain = d.amount || 5
-            this.state.gold += gain
-            this.audio.play('coin')
-            this.spawnFloatingText(d.x, 1.7, d.z, `+${gain} G`, 'text-amber-300')
-            this.emit()
-            collected = true
-          } else if (d.kind === 'hp_orb') {
-            const heal = d.amount || 25
-            this.state.hp = Math.min(this.state.maxHp, this.state.hp + heal)
-            this.audio.play('loot')
-            this.spawnParticles(pPos.x, 1.2, pPos.z, 0xf43f5e, 8)
-            this.spawnFloatingText(pPos.x, 2.2, pPos.z, `+${heal} HP`, 'text-rose-300 font-bold')
-            this.emit()
-            collected = true
-          } else if (d.kind === 'item' && d.item) {
-            if (itemFits) {
-              const res = this.addItemToPlayerPack(d.item, true)
-              if (res.ok) {
-                this.persistWalletProfile()
-                this.audio.play(
-                  d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot',
-                )
-                this.spawnParticles(d.x, 1.1, d.z, this.rarityBeamColor(d.item.rarity), 12)
-                this.spawnFloatingText(
-                  pPos.x,
-                  2.5,
-                  pPos.z,
-                  `${d.item.icon || '🎒'} ${d.item.name}`,
-                  this.rarityFeedColor(d.item.rarity),
-                )
-                this.pushFeed(
-                  `🎒 เก็บได้ ${d.item.icon || ''} ${d.item.name} — สวมใส่ [I] หรือตั้งขาย KUB [B] ได้เลย!`,
-                  this.rarityFeedColor(d.item.rarity),
-                )
-                this.emit()
-                collected = true
-              }
-            } else if (!d.nextWarnAt && now >= this.lastBagFullWarnAt) {
-              d.nextWarnAt = 1
-              this.lastBagFullWarnAt = now + 10000
-              this.pushFeed(
-                `กระเป๋าเต็ม! ${d.item.name} ยังวางอยู่บนพื้น — กด [H] กลับบ้านไปฝากคลัง หรือกด [I] เคลียร์ช่อง`,
-                'text-[#e5989b]',
-              )
-            }
-          }
-        }
-
-        if (collected || d.age >= d.maxAge) {
-          this.disposeObject3D(d.mesh)
-          this.worldDrops.splice(i, 1)
-        }
-      }
+      FrameSim.stepEnemySeparationAndLava(frameHost, visibleEnemies, dt, dashing)
+      FrameSim.stepAoeWarnings(frameHost, dt)
+      FrameSim.stepWorldDrops(frameHost, dt, tSec, now)
 
       // Tick enemy hit-flash timers
       if (this.enemyFlashTimers.size > 0) {
@@ -7964,237 +3337,38 @@ export class GameEngine {
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
     this.playerMixer?.update(dt)
-    for (let i = this.enemies.length - 1; i >= 0; i--) {
-      const e = this.enemies[i]
-      if (!e.dead && !e.mesh.visible) continue
-      const eAnim = e.mesh.userData.anim as AnimController | undefined
-      const eMixer = e.mesh.userData.mixer as THREE.AnimationMixer | undefined
-      if (e.dead) {
-        e.despawnIn = (e.despawnIn || 0) - dt
-        eAnim?.tick(dt)
-        eMixer?.update(dt)
-        if (e.despawnIn <= 0) {
-          e.mesh.parent?.remove(e.mesh)
-          this.enemies.splice(i, 1)
-        }
-        continue
-      }
-      eAnim?.tick(dt)
-      eMixer?.update(dt)
-    }
-
-    // Particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i]
-      p.mesh.position.x += p.vx * dt
-      p.mesh.position.y += p.vy * dt
-      p.mesh.position.z += p.vz * dt
-      p.vy -= 14 * dt
-      p.life -= dt
-      p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.5))
-      if (p.life <= 0) {
-        this.scene.remove(p.mesh)
-        this.particles.splice(i, 1)
-      }
-    }
-
-    // Stationary Melee Slash Arcs (fade out right where the swing occurred)
-    for (let i = this.slashArcs.length - 1; i >= 0; i--) {
-      const s = this.slashArcs[i]
-      s.life -= dt
-      const t = Math.max(0, s.life / s.maxLife)
-      const mat = s.mesh.material as THREE.MeshBasicMaterial
-      mat.opacity = t * 0.62
-      s.mesh.scale.setScalar(1 + (1 - t) * 0.14)
-      if (s.life <= 0) {
-        this.scene.remove(s.mesh)
-        s.mesh.geometry.dispose()
-        mat.dispose()
-        this.slashArcs.splice(i, 1)
-      }
-    }
-
-    this.vfxManager.update(dt)
-
-    // Smooth Zoom-Aware Follow Camera
-    const zoomT = Math.max(
-      0,
-      Math.min(1, (this.camZoom - CAM_ZOOM_MIN) / (CAM_ZOOM_MAX - CAM_ZOOM_MIN)),
+    FrameSim.stepVfxAndCamera(
+      this.bindHost((self) => ({
+        scene: self.scene,
+        camera: self.camera,
+        playerGroup: self.playerGroup,
+        enemies: self.enemies,
+        particles: self.particles,
+        slashArcs: self.slashArcs,
+        vfxManager: self.vfxManager,
+        camZoom: self.camZoom,
+        camZoomMin: CAM_ZOOM_MIN,
+        camZoomMax: CAM_ZOOM_MAX,
+        camFollow: self.camFollow,
+        get camFollowReady() { return self.camFollowReady },
+        set camFollowReady(v) { self.camFollowReady = v },
+        get camShake() { return self.camShake },
+        set camShake(v) { self.camShake = v },
+      })),
+      dt,
     )
-    const heightMul = 0.28 + zoomT * 0.64
-    const backMul = 1.12 - zoomT * 0.34
-    const lookY = 1.55 * (1 - zoomT)
-    if (!this.camFollowReady) {
-      this.camFollow.copy(this.playerGroup.position)
-      this.camFollowReady = true
-    } else {
-      const k = 1 - Math.exp(-14 * dt)
-      this.camFollow.x += (this.playerGroup.position.x - this.camFollow.x) * k
-      this.camFollow.y += (this.playerGroup.position.y - this.camFollow.y) * k
-      this.camFollow.z += (this.playerGroup.position.z - this.camFollow.z) * k
-    }
-    let shakeX = 0
-    let shakeY = 0
-    if (this.camShake > 0.005) {
-      shakeX = (Math.random() - 0.5) * this.camShake
-      shakeY = (Math.random() - 0.5) * this.camShake * 0.7
-      this.camShake *= Math.exp(-16 * dt)
-    } else {
-      this.camShake = 0
-    }
-    this.camera.position.set(
-      this.camFollow.x + shakeX,
-      this.camFollow.y + Math.max(1.8, this.camZoom * heightMul) + shakeY,
-      this.camFollow.z + this.camZoom * backMul,
-    )
-    this.camera.lookAt(this.camFollow.x, this.camFollow.y + lookY, this.camFollow.z)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
     const px = this.playerGroup.position.x
     const pz = this.playerGroup.position.z
-    let nearestInteract: WorldLabelEntry | null = null
-    let nearestInteractD = Infinity
-    for (const l of this.worldLabels) {
-      if (l.kind !== 'interact') continue
-      const ip = l.interactPos ?? l.pos
-      const d = Math.hypot(ip.x - px, ip.z - pz)
-      if (d <= l.radius && d < nearestInteractD) {
-        nearestInteract = l
-        nearestInteractD = d
-      }
-    }
-
-    for (const l of this.worldLabels) {
-      if (!l.el) continue
-      const ip = l.interactPos ?? l.pos
-      const d = Math.hypot(ip.x - px, ip.z - pz)
-      const leavePad = 1.4
-      let want: 0 | 1 | 2 = 0
-      if (l.kind === 'landmark') {
-        if (d <= l.softRadius) want = 2
-        else if ((l.showLevel || 0) > 0 && d <= l.softRadius + leavePad) want = 2
-      } else {
-        if (d <= l.radius) want = nearestInteract === l ? 2 : 1
-        else if (d <= l.softRadius) want = 1
-        else if ((l.showLevel || 0) > 0 && d <= l.softRadius + leavePad) want = 1
-      }
-
-      const v = l.pos.clone().project(this.camera)
-      const onScreen =
-        this.state.started &&
-        !this.state.paused &&
-        !this.activeModal &&
-        want > 0 &&
-        v.z < 1 &&
-        Math.abs(v.x) < 1.15 &&
-        Math.abs(v.y) < 1.15
-
-      if (!onScreen) {
-        if (l.showLevel !== 0) {
-          l.showLevel = 0
-          l.el.style.display = 'none'
-        }
-        continue
-      }
-
-      if (l.showLevel !== want) {
-        l.showLevel = want
-        const isPrompt = want === 2
-        const isMarker = want === 1
-        const clickable = !!l.onInteract
-        l.el.className = `world-poi world-poi--${l.kind}${isMarker ? ' world-poi--marker' : ''}${
-          isPrompt ? ' world-poi--prompt' : ''
-        }${clickable ? ' world-poi--clickable' : ''}`
-        if (l.kind === 'landmark') {
-          l.el.replaceChildren()
-          const title = document.createElement('span')
-          title.className = 'world-poi__title'
-          title.textContent = l.title
-          l.el.appendChild(title)
-        } else if (isMarker) {
-          l.el.replaceChildren()
-          const dot = document.createElement('span')
-          dot.className = 'world-poi__dot'
-          dot.setAttribute('aria-hidden', 'true')
-          l.el.appendChild(dot)
-        } else {
-          l.el.replaceChildren()
-          const key = document.createElement('span')
-          key.className = 'world-poi__key'
-          key.textContent = l.hotkey
-          const copy = document.createElement('span')
-          copy.className = 'world-poi__copy'
-          const title = document.createElement('span')
-          title.className = 'world-poi__title'
-          title.textContent = l.title
-          const action = document.createElement('span')
-          action.className = 'world-poi__action'
-          action.textContent = l.action
-          copy.append(title, action)
-          l.el.append(key, copy)
-        }
-        l.el.style.display = 'flex'
-        l.el.style.opacity = isMarker ? '0.72' : '1'
-      }
-
-      l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`
-      l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
-    }
-
-    // 3D Foot Compass Chevron (r = 1.6u orbiting feet) & Soft Golden Vertical Beacon (< 65u)
-    if (this.state.started) {
-      const qsComp = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-      const compTarget = qsComp.compassEnabled ? resolveQuestTargetCoords(qsComp) : null
-      if (compTarget) {
-        if (!this.footCompassMesh) {
-          const geo = new THREE.ConeGeometry(0.28, 0.72, 3)
-          geo.rotateX(Math.PI / 2)
-          this.footCompassMesh = new THREE.Mesh(
-            geo,
-            new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.85, depthWrite: false }),
-          )
-          this.scene.add(this.footCompassMesh)
-        }
-        const dx = compTarget.x - this.playerGroup.position.x
-        const dz = compTarget.z - this.playerGroup.position.z
-        const dist = Math.hypot(dx, dz)
-        if (dist > 3.5) {
-          const ang = Math.atan2(dx, dz)
-          this.footCompassMesh.visible = true
-          this.footCompassMesh.position.set(
-            this.playerGroup.position.x + Math.sin(ang) * 1.6,
-            this.playerGroup.position.y + 0.32,
-            this.playerGroup.position.z + Math.cos(ang) * 1.6,
-          )
-          this.footCompassMesh.rotation.y = ang
-        } else {
-          this.footCompassMesh.visible = false
-        }
-        if (dist < 65 && dist > 3.0) {
-          if (!this.questBeaconMesh) {
-            this.questBeaconMesh = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.22, 0.55, 22, 10, 1, true),
-              new THREE.MeshBasicMaterial({
-                color: 0xfbbf24,
-                transparent: true,
-                opacity: 0.22,
-                side: THREE.DoubleSide,
-                depthWrite: false,
-                blending: THREE.AdditiveBlending,
-              }),
-            )
-            this.scene.add(this.questBeaconMesh)
-          }
-          this.questBeaconMesh.visible = true
-          this.questBeaconMesh.position.set(compTarget.x, getWalkableHeight(compTarget.x, compTarget.z) + 11, compTarget.z)
-        } else if (this.questBeaconMesh) {
-          this.questBeaconMesh.visible = false
-        }
-      } else {
-        if (this.footCompassMesh) this.footCompassMesh.visible = false
-        if (this.questBeaconMesh) this.questBeaconMesh.visible = false
-      }
-    }
+    WorldPoiCtrl.updateWorldPoiLabels(
+      this.worldLabels,
+      px,
+      pz,
+      this.camera,
+      this.state.started && !this.state.paused && !this.activeModal,
+    )
+    FrameSim.stepCompassAndBeacon(this.getFrameSimHost())
 
     // Throttle minimap redraws to ~12 Hz (every 85ms) instead of 60 Hz
     if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 85) {
@@ -8233,17 +3407,8 @@ export class GameEngine {
 
     window.removeEventListener('beforeunload', this.onBeforeUnload)
     window.removeEventListener('storage', this.onStorageSync)
-    window.removeEventListener('keydown', this.onKeyDown)
-    window.removeEventListener('keyup', this.onKeyUp)
-    window.removeEventListener('mousemove', this.onMouseMove)
-    window.removeEventListener('mousedown', this.onMouseDown)
-    window.removeEventListener('mouseup', this.onMouseUp)
-    window.removeEventListener('wheel', this.onWheel)
-    window.removeEventListener('resize', this.onResize)
-    this.canvas.removeEventListener('contextmenu', this.onContextMenu)
-    this.canvas.removeEventListener('touchstart', this.onCanvasTouchStart)
-    this.canvas.removeEventListener('touchmove', this.onCanvasTouchMove)
-    this.canvas.removeEventListener('touchend', this.onCanvasTouchEnd)
+    this.unbindInput?.()
+    this.unbindInput = null
 
     for (const d of this.worldDrops) this.disposeObject3D(d.mesh)
     this.worldDrops.length = 0

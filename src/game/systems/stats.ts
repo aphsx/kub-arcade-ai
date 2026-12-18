@@ -6,6 +6,7 @@ import {
 } from '@/game/combat/DamageFormula'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
+import { computeArchiveBonuses, getAwakeningMultiplier } from '@/game/economy/ItemUtilitySystem'
 import type {
   ArmorSetId,
   ComputedStats,
@@ -89,8 +90,9 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     if (!it) continue
     const qualMult = (it.quality ?? 100) / 100
     const durMult = getDurabilityMultiplier(it.durability)
+    const awakenMult = getAwakeningMultiplier(it.awakeningStars || 0)
     const weaponMasteryMult = s === 'weapon' && mastery ? 1.25 : 1.0
-    const mult = qualMult * durMult * weaponMasteryMult
+    const mult = qualMult * durMult * awakenMult * weaponMasteryMult
     const plus = it.plus || 0
 
     if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * 3.5 : 0)) * mult
@@ -216,6 +218,18 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
       }
     }
   }
+
+  // Apply Permanent Account-Wide Relic Archive Bonuses
+  const archive = computeArchiveBonuses(state.relicArchive)
+  out.atkPct += archive.atkPct
+  out.crit += archive.critPct
+  out.moveSpdPct += archive.moveSpdPct
+  out.armorPenPct += archive.armorPenPct
+  out.hp += archive.maxHpFlat
+  out.cdrPct += archive.cdrPct
+  out.aspdPct += archive.aspdPct
+  out.bossDmgPct += archive.bossDmgPct
+  out.magicFindPct += archive.magicFindPct
 
   return out
 }

@@ -41,7 +41,6 @@ export type MaterialKey =
   | 'frostcrystal'
   | 'cardExtractor'
   | 'corruptionOrb'
-  | 'frontierScrip'
   | 'huntContract'
   | 'dragonwardShard'
 export type ResourceKind =
@@ -187,6 +186,10 @@ export interface QuestObjective {
     | 'reforge_item'
     | 'synthesize_card'
     | 'corrupt_item'
+    | 'seal_archive'
+    | 'extract_essence'
+    | 'awaken_gear'
+    | 'discover_location'
   targetKey?: string
   zoneId?: number
   target: number
@@ -203,7 +206,7 @@ export interface SagaQuestReward {
 
 export interface SagaQuestDef {
   id: string
-  layer: 'main' | 'mastery'
+  layer: 'main' | 'mastery' | 'discovery'
   actNumber?: number
   title: string
   summary: string
@@ -221,34 +224,26 @@ export interface ActiveQuestProgress {
   claimed: boolean
 }
 
-export type RequisitionDemandKind = 'material_burn' | 'gear_burn' | 'card_dust_burn' | 'hybrid_trophy'
+export interface AffixEssence {
+  id: string
+  affix: ItemAffix
+  sourceName: string
+  createdAt: number
+}
 
-export interface RequisitionOrder {
+export interface HuntContractOffer {
   id: string
   title: string
-  tier: 1 | 2 | 3
-  kind: RequisitionDemandKind
   zoneId: number
-  matCosts?: Partial<Record<MaterialKey, number>>
-  gearBurn?: {
-    count: number
-    minRarity: Rarity
-    minPlus?: number
-  }
-  cardBurnCount?: number
-  killTarget?: {
-    enemyType?: EnemyType
-    zoneId?: number
-    eliteOnly?: boolean
-    label: string
-    target: number
-    progress: number
-  }
-  rewards: {
-    xp: number
-    frontierScrip: number
-    mats: Partial<Record<MaterialKey, number>>
-  }
+  recLevel: number
+  tier: number
+  spawnTypes: EnemyType[]
+  targetNames: string
+  goldFee: number
+  juiceMat: MaterialKey
+  juiceQty: number
+  juiceLabel: string
+  rewardsPreview: string
 }
 
 export interface ActiveHuntContract {
@@ -264,6 +259,7 @@ export interface ActiveHuntContract {
   completed: boolean
   claimed: boolean
   tier: number
+  juiced?: boolean
 }
 
 export interface QuestBannerEvent {
@@ -277,10 +273,10 @@ export interface QuestBannerEvent {
 export interface QuestSystemState {
   quests: Record<string, ActiveQuestProgress>
   pinnedIds: string[]
-  requisitions: RequisitionOrder[]
+  contractBoard: HuntContractOffer[]
   activeContract: ActiveHuntContract | null
-  requisitionsCompleted: number
   contractsCompleted: number
+  discoveredLocations?: string[]
   compassEnabled: boolean
   lastBanner: QuestBannerEvent | null
 }
@@ -375,8 +371,10 @@ export interface ItemInstance extends ItemTemplate {
   unextractedZone5?: boolean
   /** Itemization 2.0: Card ID when this item is a Monster Soul Card */
   cardId?: MonsterCardId
-  /** Itemization 2.0: Prevents accidental Salvage-All, Requisition burn, or Corruption */
+  /** Itemization 2.0: Prevents accidental Salvage-All, Essence Extraction, Archive Sealing, Awakening, or Corruption */
   locked?: boolean
+  /** Itemization 2.0: Duplicate Awakening tier (0..3 -> +6% / +12% / +18% base ATK/DEF/HP) */
+  awakeningStars?: number
   /** Itemization 2.0: Permanently corrupted via Abyssal Corruption Orb */
   corrupted?: boolean
   /** Itemization 2.0: Cracked/bricked from failed Abyssal Corruption */
@@ -574,7 +572,6 @@ export interface PlayerMaterials {
   frostcrystal?: number
   cardExtractor?: number
   corruptionOrb?: number
-  frontierScrip?: number
   huntContract?: number
   dragonwardShard?: number
 }
@@ -768,11 +765,12 @@ export interface EnemyEntity {
   archetypeCd?: number
   /** Smooth animated dash/charge/burrow motion (replaces instant teleports) */
   motion?: {
-    kind: 'charge' | 'lunge' | 'burrow' | 'blink_dash'
+    kind: 'charge' | 'pounce' | 'flank' | 'burrow' | 'phase_glide'
     startX: number
     startZ: number
     targetX: number
     targetZ: number
+    windupLeft: number
     elapsed: number
     duration: number
     jumpHeight: number
@@ -979,6 +977,10 @@ export interface GameState {
   questIndex: number
   questCounts: QuestCounts
   questSystem?: QuestSystemState
+  /** Itemization 2.0: Permanent account-wide Relic Archive sealed entry IDs (templateId / cardId) */
+  relicArchive?: string[]
+  /** Itemization 2.0: Extracted T3 Affix Essences ready to imbue onto gear */
+  affixEssences?: AffixEssence[]
   atlasPingPos?: { x: number; z: number; label: string } | null
   dashCd: number
   dashMaxCd: number
@@ -1061,6 +1063,10 @@ export interface GameUISnapshot {
   questIndex: number
   questCounts: QuestCounts
   questSystem?: QuestSystemState
+  /** Itemization 2.0: Permanent account-wide Relic Archive sealed entry IDs (templateId / cardId) */
+  relicArchive?: string[]
+  /** Itemization 2.0: Extracted T3 Affix Essences ready to imbue onto gear */
+  affixEssences?: AffixEssence[]
   atlasPingPos?: { x: number; z: number; label: string } | null
   playerX?: number
   playerZ?: number

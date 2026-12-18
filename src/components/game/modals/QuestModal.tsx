@@ -1,6 +1,10 @@
 'use client'
 
+import { useState } from 'react'
 import {
+  Archive,
+  Award,
+  Check,
   CheckCircle2,
   Compass,
   Crosshair,
@@ -13,14 +17,19 @@ import {
   Sparkles,
   Swords,
 } from 'lucide-react'
-import { useState } from 'react'
-import { MAIN_SAGA_QUESTS, MASTERY_QUESTS, SCRIP_EXCHANGE_ITEMS } from '@/game/data/quests'
+import { ItemIcon } from '@/components/game/ItemIcon'
+import { ITEM_TEMPLATES } from '@/game/data/catalog'
+import { DISCOVERY_QUESTS, MAIN_SAGA_QUESTS, MASTERY_QUESTS } from '@/game/data/quests'
+import { ZONES } from '@/game/data/zones'
+import { MONSTER_CARDS } from '@/game/economy/AffixGenerator'
 import {
-  canFulfillRequisition,
-  isItemEligibleForRequisition,
-  isQuestUnlocked,
-} from '@/game/systems/QuestManager'
-import type { GameUISnapshot, MaterialKey } from '@/game/types'
+  canSealToArchive,
+  computeArchiveBonuses,
+  getArchiveEntryId,
+  RELIC_ARCHIVE_SHELVES,
+} from '@/game/economy/ItemUtilitySystem'
+import { isQuestUnlocked } from '@/game/systems/QuestManager'
+import type { GameUISnapshot, ItemInstance, MaterialKey, SagaQuestDef } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
 
 interface QuestModalProps {
@@ -30,37 +39,51 @@ interface QuestModalProps {
   onClaimQuest: (questId: string) => void
   onTogglePinQuest: (questId: string) => void
   onPingQuestOnAtlas: (questId?: string) => void
-  onFulfillRequisition: (reqId: string, selectedUids: string[]) => void
-  onRerollRequisitions: () => void
-  onExchangeScrip: (exchangeId: string) => void
-  onActivateHuntContract: () => void
+  onRerollHuntBoard: () => void
+  onActivateHuntContract: (offerId: string, juiced: boolean) => void
   onClaimHuntContract: () => void
+  onSealToArchive: (itemUid: string) => void
 }
 
-type QuestTab = 'main' | 'requisitions' | 'contracts'
+type QuestTab = 'main' | 'contracts' | 'archive'
+type ArchiveSubTab = 'shelves' | 'milestones'
 
 const MAT_LABELS: Partial<Record<MaterialKey, string>> = {
-  wood: 'Timber',
+  wood: 'Wood',
   iron: 'Iron',
-  rune: 'Rune',
+  rune: 'Runestone',
   mythril: 'Mythril',
-  core: 'Core',
-  arcaneDust: 'Dust',
-  reforgeShards: 'Shards',
-  stabilizer: 'Stabilizer',
-  blessedStabilizer: 'Blessed Stab.',
-  dragonwardScroll: 'Dragonward',
-  dragonwardShard: 'Ward Shard',
-  riftKey: 'Rift Key',
-  astralOre: 'Astral Ore',
   herb: 'Herb',
   coral: 'Coral',
   sunstone: 'Sunstone',
-  frostcrystal: 'Frost',
-  cardExtractor: 'Card Ext.',
-  corruptionOrb: 'Corrupt Orb',
-  frontierScrip: 'Scrip',
-  huntContract: 'Hunt Scroll',
+  frostcrystal: 'Frostcrystal',
+  astralOre: 'Astral Ore',
+  arcaneDust: 'Arcane Dust',
+  reforgeShards: 'Reforge Shard',
+  stabilizer: 'Stabilizer',
+  blessedStabilizer: 'Blessed Stab.',
+  dragonwardScroll: 'Dragonward',
+  dragonwardShard: 'Dragonward Shard',
+  riftKey: 'Rift Key',
+  cardExtractor: 'Card Extractor',
+  corruptionOrb: 'Corruption Orb',
+}
+
+function resolveArchivePreviewItem(entryId: string): Partial<ItemInstance> {
+  if (entryId in MONSTER_CARDS) {
+    const card = MONSTER_CARDS[entryId as keyof typeof MONSTER_CARDS]
+    return {
+      templateId: entryId,
+      cardId: card.id,
+      name: card.name,
+      rarity: 'rare',
+      category: 'goods',
+      icon: '🃏',
+    }
+  }
+  const tpl = ITEM_TEMPLATES[entryId]
+  if (tpl) return tpl
+  return { templateId: entryId, name: entryId, rarity: 'common', icon: '📦' }
 }
 
 export function QuestModal({
@@ -70,169 +93,237 @@ export function QuestModal({
   onClaimQuest,
   onTogglePinQuest,
   onPingQuestOnAtlas,
-  onFulfillRequisition,
-  onRerollRequisitions,
-  onExchangeScrip,
+  onRerollHuntBoard,
   onActivateHuntContract,
   onClaimHuntContract,
+  onSealToArchive,
 }: QuestModalProps) {
   const [tab, setTab] = useState<QuestTab>('main')
-  const [selectedMainId, setSelectedMainId] = useState<string>(MAIN_SAGA_QUESTS[0].id)
-  const [reqSelections, setReqSelections] = useState<Record<string, string[]>>({})
+  const [archiveSubTab, setArchiveSubTab] = useState<ArchiveSubTab>('shelves')
+  const [selectedMainId, setSelectedMainId] = useState<string>('main_act1_warlord')
+  const [juicedMap, setJuicedMap] = useState<Record<string, boolean>>({})
 
   const qs = snapshot.questSystem
   if (!qs) return null
 
-  const activeMain = MAIN_SAGA_QUESTS.find((q) => q.id === selectedMainId) || MAIN_SAGA_QUESTS[0]
-  const activeMainProg = qs.quests[activeMain.id]
-  const activeMainUnlocked = isQuestUnlocked(qs, activeMain)
-  const rerollCost = 80 + snapshot.level * 10
-  const huntFee = 150 + snapshot.level * 15
-  const scrip = snapshot.mats.frontierScrip ?? 0
+  const sealedIds = snapshot.relicArchive ?? []
+  const sealedSet = new Set(sealedIds)
+  const archiveBonuses = computeArchiveBonuses(sealedIds)
 
-  const toggleReqItem = (reqId: string, uid: string, maxPick: number) => {
-    setReqSelections((prev) => {
-      const cur = prev[reqId] ?? []
-      if (cur.includes(uid)) {
-        return { ...prev, [reqId]: cur.filter((x) => x !== uid) }
-      }
-      if (cur.length >= maxPick) {
-        return { ...prev, [reqId]: [...cur.slice(1), uid] }
-      }
-      return { ...prev, [reqId]: [...cur, uid] }
-    })
-  }
+  const activeMainDef: SagaQuestDef =
+    MAIN_SAGA_QUESTS.find((q) => q.id === selectedMainId) ?? MAIN_SAGA_QUESTS[0]
+  const activeMainProg = qs.quests[activeMainDef.id]
+  const activeMainUnlocked = isQuestUnlocked(qs, activeMainDef)
+  const activeMainPinned = qs.pinnedIds.includes(activeMainDef.id)
+
+  const claimableMain = MAIN_SAGA_QUESTS.filter(
+    (q) => qs.quests[q.id]?.completed && !qs.quests[q.id]?.claimed,
+  ).length
+  const claimableMilestones = [...MASTERY_QUESTS, ...DISCOVERY_QUESTS].filter(
+    (q) => qs.quests[q.id]?.completed && !qs.quests[q.id]?.claimed,
+  ).length
+  const sealableBagItems = snapshot.gridItems.filter((it) => canSealToArchive(it, sealedIds))
+  const tab3BadgeCount = claimableMilestones + sealableBagItems.length
+
+  const rerollCost = 80 + snapshot.level * 10
+  const activeContract = qs.activeContract
+  const contractBoard = qs.contractBoard ?? []
+
+  const activeBonusChips: string[] = []
+  if (archiveBonuses.atkPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.atkPct * 100)}% ATK`)
+  if (archiveBonuses.bossDmgPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.bossDmgPct * 100)}% Boss DMG`)
+  if (archiveBonuses.maxHpFlat > 0) activeBonusChips.push(`+${archiveBonuses.maxHpFlat} Max HP`)
+  if (archiveBonuses.critPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.critPct * 100)}% Crit`)
+  if (archiveBonuses.cdrPct > 0) activeBonusChips.push(`-${Math.round(archiveBonuses.cdrPct * 100)}% CDR`)
+  if (archiveBonuses.moveSpdPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.moveSpdPct * 100)}% Move`)
+  if (archiveBonuses.aspdPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.aspdPct * 100)}% ASPD`)
+  if (archiveBonuses.armorPenPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.armorPenPct * 100)}% Armor Pen`)
+  if (archiveBonuses.magicFindPct > 0) activeBonusChips.push(`+${Math.round(archiveBonuses.magicFindPct * 100)}% Magic Find`)
 
   return (
     <ModalFrame
       open={open}
+      icon={<ScrollText className="w-5 h-5 text-[#ffd624] drop-shadow-[0_2px_0_#161820]" />}
+      title="บันทึกนักผจญภัย · สัญญาออกล่า · คลังสะสม"
+      subtitle={`ปิดสัญญาออกล่า ${qs.contractsCompleted} ครั้ง · คลังสะสม ${archiveBonuses.completedShelfIds.length}/${RELIC_ARCHIVE_SHELVES.length} ชั้น`}
+      maxWidthClass="max-w-5xl"
       onClose={onClose}
-      icon={<ScrollText className="h-5 w-5 text-[#ffd624] drop-shadow-[0_2px_0_#161820]" />}
-      title="Frontier Quests & Contracts [J]"
-      subtitle="เนื้อเรื่องหลัก 8 บท · ใบสั่งเผาของลดเงินเฟ้อ · สัญญาออกล่า Elite ไม่จำกัดรอบ"
-      maxWidthClass="max-w-4xl"
-      heightClass="h-[min(86vh,calc(100dvh-1.5rem))]"
     >
-      <div className="flex flex-col flex-1 min-h-0 bg-[#252a36]">
-        {/* Top Tabs */}
-        <div className="px-4 py-2.5 border-b-[3px] border-[#161820] bg-[#1e222d] flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                ['main', 'เนื้อเรื่องหลัก (8 Acts)', ScrollText],
-                ['requisitions', 'ใบสั่งเผาของ / Requisitions', Flame],
-                ['contracts', 'สัญญาออกล่า & เสริม', Crosshair],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`stud-btn px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
-                  tab === id ? 'stud-btn-gold' : 'stud-btn-slate'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
+      {/* Stud UI Top Tabs Strip */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#202430] border-b-[3px] border-[#161820]">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('main')}
+            className={`stud-btn px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+              tab === 'main' ? 'stud-btn-gold' : 'stud-btn-slate'
+            }`}
+          >
+            <ScrollText className="w-3.5 h-3.5" />
+            <span>เนื้อเรื่องหลัก</span>
+            {claimableMain > 0 && (
+              <span className="px-1.5 rounded-full bg-[#ef4444] border border-[#161820] text-white text-[9.5px] font-black">
+                {claimableMain}
+              </span>
+            )}
+          </button>
 
-          <div className="flex items-center gap-2 font-mono-code text-[10.5px]">
-            <span className="px-2 py-1 rounded-[6px] bg-[#2a2f3d] border-2 border-[#161820] text-[#38bdf8] font-extrabold">
-              Scrip: {scrip}
-            </span>
-            <span className="px-2 py-1 rounded-[6px] bg-[#2a2f3d] border-2 border-[#161820] text-[#c084fc] font-extrabold">
-              Hunt Scrolls: {snapshot.mats.huntContract ?? 0}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setTab('contracts')}
+            className={`stud-btn px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+              tab === 'contracts' ? 'stud-btn-pink' : 'stud-btn-slate'
+            }`}
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>สัญญาออกล่า</span>
+            {activeContract?.completed && !activeContract.claimed && (
+              <span className="px-1.5 rounded-full bg-[#ffd624] border border-[#161820] text-[#161820] text-[9.5px] font-black">
+                !
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTab('archive')}
+            className={`stud-btn px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+              tab === 'archive' ? 'stud-btn-blue' : 'stud-btn-slate'
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>คลังสะสม &amp; เป้าหมาย</span>
+            {tab3BadgeCount > 0 && (
+              <span className="px-1.5 rounded-full bg-[#4ade80] border border-[#161820] text-[#161820] text-[9.5px] font-black">
+                {tab3BadgeCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        {/* TAB 1: MAIN SAGA ACTS (2-Column) */}
-        {tab === 'main' && (
-          <div className="grid grid-cols-1 md:grid-cols-12 flex-1 min-h-0 overflow-hidden">
-            <div className="md:col-span-5 border-b md:border-b-0 md:border-r-2 border-[#161820] p-3 space-y-1.5 overflow-y-auto">
-              {MAIN_SAGA_QUESTS.map((act) => {
-                const prog = qs.quests[act.id]
-                const unlocked = isQuestUnlocked(qs, act)
-                const isSel = activeMain.id === act.id
-                const pinned = qs.pinnedIds.includes(act.id)
-                return (
-                  <button
-                    key={act.id}
-                    type="button"
-                    onClick={() => setSelectedMainId(act.id)}
-                    className={`w-full text-left rpg-slot px-3 py-2 flex items-center justify-between gap-2 transition ${
-                      isSel ? 'ring-2 ring-[#ffd624] bg-[#2c3345]' : 'hover:bg-[#2a3040]'
-                    } ${!unlocked ? 'opacity-60' : ''}`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-[#161820] text-[#ffd624]">
-                          Z{act.zoneId} · Lv.{act.recLevel}
-                        </span>
-                        {pinned && <Pin className="h-3 w-3 text-[#38bdf8] shrink-0" />}
-                      </div>
-                      <div className="font-display text-xs font-extrabold truncate text-white stud-text-stroke-sm mt-0.5">
-                        {act.title}
-                      </div>
-                    </div>
-                    <div className="shrink-0">
-                      {prog?.claimed ? (
-                        <CheckCircle2 className="h-4 w-4 text-[#4ade80]" />
-                      ) : prog?.completed ? (
-                        <span className="px-1.5 py-0.5 rounded bg-[#eab308] text-[#161820] font-mono-code text-[9px] font-black">
-                          CLAIM
-                        </span>
-                      ) : !unlocked ? (
-                        <Lock className="h-3.5 w-3.5 text-[#94a3b8]" />
-                      ) : null}
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
+        <div className="flex items-center gap-2 text-[10.5px] font-mono-code">
+          <span className="rounded-[7px] bg-[#1c202a] border-2 border-[#161820] shadow-[0_2px_0_#161820] px-2.5 py-1 text-[#ffd624] font-extrabold">
+            {snapshot.gold.toLocaleString()} G
+          </span>
+          <span className="rounded-[7px] bg-[#1c202a] border-2 border-[#161820] shadow-[0_2px_0_#161820] px-2.5 py-1 text-[#38bdf8] font-extrabold">
+            Archive {archiveBonuses.completedShelfIds.length}/{RELIC_ARCHIVE_SHELVES.length}
+          </span>
+        </div>
+      </div>
 
-            <div className="md:col-span-7 p-4 overflow-y-auto space-y-3 bg-[#2a303e]/80">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="font-mono-code text-[10px] font-bold text-[#ffd624] uppercase">
-                    Main Frontier Saga · Zone {activeMain.zoneId} · Rec. Lv.{activeMain.recLevel}
+      {/* TAB 1: MAIN FRONTIER SAGA */}
+      {tab === 'main' && (
+        <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-3 p-4 bg-[#262b37] overflow-hidden">
+          <div className="md:col-span-5 min-h-0 overflow-y-auto space-y-2 pr-1">
+            {MAIN_SAGA_QUESTS.map((q) => {
+              const prog = qs.quests[q.id]
+              const unlocked = isQuestUnlocked(qs, q)
+              const selected = q.id === activeMainDef.id
+              const isClaimed = Boolean(prog?.claimed)
+              const isReady = Boolean(prog?.completed && !isClaimed)
+              const doneSteps = (prog?.objectives ?? []).filter((o) => o.progress >= o.target).length
+              const totalSteps = q.objectives.length
+
+              return (
+                <button
+                  key={q.id}
+                  type="button"
+                  onClick={() => setSelectedMainId(q.id)}
+                  className={`w-full text-left rounded-[10px] p-2.5 border-2 transition ${
+                    selected
+                      ? 'bg-[#333b4d] border-[#ffd624] shadow-[0_3px_0_#161820]'
+                      : 'bg-[#1c202a] border-[#161820] shadow-[0_2px_0_#161820] hover:bg-[#242a38]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display text-[12px] font-extrabold text-white stud-text-stroke-sm truncate">
+                      {q.title}
+                    </span>
+                    {isClaimed ? (
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[#166534] border border-[#161820] text-[#4ade80] text-[9px] font-extrabold shrink-0">
+                        DONE
+                      </span>
+                    ) : isReady ? (
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[#ffd624] border border-[#161820] text-[#161820] text-[9px] font-black shrink-0">
+                        รับรางวัล!
+                      </span>
+                    ) : !unlocked ? (
+                      <Lock className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded-[5px] bg-[#141720] border border-[#161820] font-mono-code text-[9.5px] font-bold text-[#38bdf8] shrink-0">
+                        Z{q.zoneId} · Lv.{q.recLevel}+
+                      </span>
+                    )}
                   </div>
-                  <h3 className="font-display text-base font-extrabold text-white stud-text-stroke-sm">
-                    {activeMain.title}
+                  <div className="mt-1.5 flex items-center justify-between text-[10px]">
+                    <span className="text-[#9aa5bd] font-semibold">
+                      {ZONES[q.zoneId]?.name || `Zone ${q.zoneId}`} ({doneSteps}/{totalSteps})
+                    </span>
+                    {q.rewards.statPts ? (
+                      <span className="font-mono-code text-[#ffd624] font-extrabold">
+                        +{q.rewards.statPts} Stat Pts
+                      </span>
+                    ) : null}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="md:col-span-7 min-h-0 overflow-y-auto rpg-slot p-4 flex flex-col justify-between gap-4 border-[3px] border-[#161820] shadow-[0_3px_0_#161820]">
+            <div className="space-y-3.5">
+              <div className="rounded-[9px] bg-[#1c202a] border-2 border-[#161820] p-3 flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-mono-code font-bold uppercase tracking-wider text-[#ffd624]">
+                    ACT {activeMainDef.actNumber} · ZONE {activeMainDef.zoneId} · REC. LV.{activeMainDef.recLevel}+
+                  </div>
+                  <h3 className="font-display text-lg font-extrabold text-white stud-text-stroke-sm mt-0.5">
+                    {activeMainDef.title}
                   </h3>
+                  <p className="text-[11.5px] text-[#cfd7e8] mt-1 leading-relaxed">
+                    {activeMainDef.summary}
+                  </p>
                 </div>
                 {activeMainProg?.claimed && (
-                  <span className="px-2 py-0.5 rounded-[5px] bg-[#16a34a] border-2 border-[#161820] font-display text-[10px] font-extrabold text-white">
-                    COMPLETED
+                  <span className="px-2 py-1 rounded-[6px] bg-[#166534] border-2 border-[#161820] text-[#4ade80] text-[10px] font-extrabold shrink-0">
+                    สำเร็จแล้ว
                   </span>
                 )}
               </div>
 
-              <p className="text-xs text-[#cbd5e1] leading-relaxed">{activeMain.summary}</p>
-
-              {/* Objectives */}
-              <div className="rpg-slot p-3 space-y-2">
-                <div className="font-display text-[11px] font-extrabold uppercase text-[#93c5fd] stud-text-stroke-sm">
-                  ภารกิจย่อย
+              <div className="space-y-1.5">
+                <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#9aa5bd]">
+                  เป้าหมายภารกิจ
                 </div>
-                {activeMainProg?.objectives.map((obj) => {
+                {(activeMainProg?.objectives ?? []).map((obj) => {
                   const done = obj.progress >= obj.target
+                  const pct = Math.min(100, Math.round((obj.progress / Math.max(1, obj.target)) * 100))
                   return (
-                    <div key={obj.id} className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className={done ? 'text-[#4ade80] font-bold line-through' : 'text-white font-semibold'}>
+                    <div
+                      key={obj.id}
+                      className={`rounded-[8px] px-3 py-2 border-2 border-[#161820] shadow-[0_2px_0_#161820] ${
+                        done ? 'bg-[#1b3329]' : 'bg-[#1c202a]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-bold text-white flex items-center gap-2">
+                          <CheckCircle2
+                            className={`w-4 h-4 shrink-0 ${done ? 'text-[#4ade80]' : 'text-[#475569]'}`}
+                          />
                           {obj.label}
                         </span>
-                        <span className="font-mono-code text-[10.5px] font-extrabold text-[#ffd624]">
+                        <span
+                          className={`font-mono-code text-[11px] font-extrabold ${
+                            done ? 'text-[#4ade80]' : 'text-[#ffd624]'
+                          }`}
+                        >
                           {obj.progress}/{obj.target}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded bg-[#161820] overflow-hidden">
+                      <div className="mt-1.5 h-1.5 rounded-full bg-[#12151c] border border-[#161820] overflow-hidden">
                         <div
-                          className={`h-full ${done ? 'bg-[#4ade80]' : 'bg-[#38bdf8]'}`}
-                          style={{ width: `${Math.min(100, (obj.progress / Math.max(1, obj.target)) * 100)}%` }}
+                          className={`h-full transition-all ${done ? 'bg-[#4ade80]' : 'bg-[#38bdf8]'}`}
+                          style={{ width: `${pct}%` }}
                         />
                       </div>
                     </div>
@@ -240,389 +331,482 @@ export function QuestModal({
                 })}
               </div>
 
-              {/* Rewards */}
-              <div className="rpg-slot p-3 space-y-2">
-                <div className="font-display text-[11px] font-extrabold uppercase text-[#ffd624] stud-text-stroke-sm">
-                  ของรางวัล
+              <div className="space-y-1.5">
+                <div className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#9aa5bd]">
+                  รางวัลเมื่อสำเร็จ
                 </div>
-                <div className="flex flex-wrap gap-1.5 font-mono-code text-[10.5px]">
-                  {activeMain.rewards.statPts && (
-                    <span className="px-2 py-0.5 rounded bg-[#422006] border-2 border-[#f59e0b] text-[#ffd624] font-extrabold">
-                      +{activeMain.rewards.statPts} Stat Pts
+                <div className="flex flex-wrap gap-1.5 text-[10.5px] font-mono-code font-extrabold">
+                  {activeMainDef.rewards.xp ? (
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#1e3a5f] border-2 border-[#161820] shadow-[0_2px_0_#161820] text-[#7dd3fc]">
+                      +{activeMainDef.rewards.xp.toLocaleString()} XP
                     </span>
-                  )}
-                  {activeMain.rewards.gold && (
-                    <span className="px-2 py-0.5 rounded bg-[#1e222d] border border-[#161820] text-[#fde68a] font-bold">
-                      +{activeMain.rewards.gold} G
+                  ) : null}
+                  {activeMainDef.rewards.gold ? (
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#453112] border-2 border-[#161820] shadow-[0_2px_0_#161820] text-[#ffd624]">
+                      +{activeMainDef.rewards.gold.toLocaleString()} G
                     </span>
-                  )}
-                  {activeMain.rewards.xp && (
-                    <span className="px-2 py-0.5 rounded bg-[#1e222d] border border-[#161820] text-[#7dd3fc] font-bold">
-                      +{activeMain.rewards.xp.toLocaleString()} XP
+                  ) : null}
+                  {activeMainDef.rewards.statPts ? (
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#164e32] border-2 border-[#161820] shadow-[0_2px_0_#161820] text-[#4ade80]">
+                      +{activeMainDef.rewards.statPts} Stat Pts ถาวร
                     </span>
-                  )}
-                  {activeMain.rewards.rareGearRoll && (
-                    <span className="px-2 py-0.5 rounded bg-[#1e222d] border border-[#161820] text-[#38bdf8] font-bold">
-                      Rare Gear Roll
+                  ) : null}
+                  {activeMainDef.rewards.rareGearRoll ? (
+                    <span className="px-2.5 py-1 rounded-[6px] bg-[#312e81] border-2 border-[#161820] shadow-[0_2px_0_#161820] text-[#c7d2fe]">
+                      สุ่มอุปกรณ์ Rare+ ×1
                     </span>
-                  )}
-                  {activeMain.rewards.mats &&
-                    Object.entries(activeMain.rewards.mats).map(([k, v]) => (
+                  ) : null}
+                  {activeMainDef.rewards.mats &&
+                    Object.entries(activeMainDef.rewards.mats).map(([k, v]) => (
                       <span
                         key={k}
-                        className="px-2 py-0.5 rounded bg-[#1e222d] border border-[#161820] text-[#c084fc] font-bold"
+                        className="px-2.5 py-1 rounded-[6px] bg-[#3b1f54] border-2 border-[#161820] shadow-[0_2px_0_#161820] text-[#e9d5ff]"
                       >
-                        +{v} {MAT_LABELS[k as MaterialKey] || k}
+                        {MAT_LABELS[k as MaterialKey] || k} ×{v}
                       </span>
                     ))}
                 </div>
               </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onPingQuestOnAtlas(activeMain.id)}
-                  className="stud-btn stud-btn-blue px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  <span>ดูตำแหน่งบนแผนที่</span>
-                </button>
-                {activeMainUnlocked && !activeMainProg?.claimed && (
-                  <button
-                    type="button"
-                    onClick={() => onTogglePinQuest(activeMain.id)}
-                    className="stud-btn stud-btn-slate px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
-                  >
-                    <Pin className="h-3.5 w-3.5" />
-                    <span>{qs.pinnedIds.includes(activeMain.id) ? 'เลิกปักหมุด' : 'ปักหมุด'}</span>
-                  </button>
-                )}
-                {activeMainProg?.completed && !activeMainProg.claimed && (
-                  <button
-                    type="button"
-                    onClick={() => onClaimQuest(activeMain.id)}
-                    className="stud-btn stud-btn-gold px-4 py-1.5 text-xs font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>รับรางวัล</span>
-                  </button>
-                )}
-              </div>
             </div>
-          </div>
-        )}
 
-        {/* TAB 2: ENDLESS ANTI-INFLATION REQUISITIONS + SCRIP EXCHANGE */}
-        {tab === 'requisitions' && (
-          <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-[#cbd5e1]">
-                เผาแร่/อุปกรณ์/การ์ดที่ไม่ใช้เพื่อรับ <strong className="text-[#38bdf8]">Frontier Scrip</strong>, Keys และ Orbs (ไม่จำกัดรอบ · เสร็จแล้วสุ่มใบใหม่ทันที · ข้ามไอเทมที่ล็อกไว้เสมอ)
-              </div>
+            <div className="flex flex-wrap items-center gap-2 pt-3 border-t-2 border-[#161820]">
               <button
                 type="button"
-                disabled={snapshot.gold < rerollCost}
-                onClick={onRerollRequisitions}
-                className={`stud-btn px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
-                  snapshot.gold >= rerollCost ? 'stud-btn-blue' : 'stud-btn-slate opacity-60'
+                onClick={() => onPingQuestOnAtlas(activeMainDef.id)}
+                className="stud-btn stud-btn-blue px-3.5 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>ดูตำแหน่งบนแผนที่</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!activeMainUnlocked || Boolean(activeMainProg?.claimed)}
+                onClick={() => onTogglePinQuest(activeMainDef.id)}
+                className={`stud-btn px-3.5 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 disabled:opacity-45 ${
+                  activeMainPinned ? 'stud-btn-green' : 'stud-btn-slate'
                 }`}
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Reroll Board ({rerollCost} G)</span>
+                <Pin className="w-3.5 h-3.5" />
+                <span>{activeMainPinned ? 'ปักหมุดแล้ว' : 'ปักหมุด Tracker'}</span>
               </button>
-            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {qs.requisitions.map((order) => {
-                const pickedUids = reqSelections[order.id] ?? []
-                const burnCount = order.gearBurn?.count ?? order.cardBurnCount ?? 0
-                const eligibleItems =
-                  burnCount > 0
-                    ? snapshot.gridItems.filter((it) => isItemEligibleForRequisition(it, order))
-                    : []
-                const ready = canFulfillRequisition(
-                  { ...snapshot, mats: snapshot.mats, gridItems: snapshot.gridItems } as never,
-                  order,
-                  pickedUids,
-                )
-                return (
-                  <div key={order.id} className="rpg-slot p-3 flex flex-col justify-between gap-2">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-extrabold text-white stud-text-stroke-sm">
-                          {order.title}
-                        </span>
-                        <span className="font-mono-code text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-[#161820] text-[#38bdf8]">
-                          T{order.tier}
-                        </span>
-                      </div>
-
-                      {/* Burn Requirements */}
-                      <div className="flex flex-wrap gap-1 font-mono-code text-[10px]">
-                        {order.killTarget && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded border border-[#161820] ${
-                              order.killTarget.progress >= order.killTarget.target
-                                ? 'bg-[#14532d] text-[#4ade80]'
-                                : 'bg-[#1e222d] text-[#fda4af]'
-                            }`}
-                          >
-                            {order.killTarget.label}: {order.killTarget.progress}/{order.killTarget.target}
-                          </span>
-                        )}
-                        {order.matCosts &&
-                          Object.entries(order.matCosts).map(([k, need]) => {
-                            const have = snapshot.mats[k as MaterialKey] ?? 0
-                            const ok = have >= (need ?? 0)
-                            return (
-                              <span
-                                key={k}
-                                className={`px-1.5 py-0.5 rounded border border-[#161820] ${
-                                  ok ? 'bg-[#1e222d] text-[#cbd5e1]' : 'bg-[#3a1620] text-[#ff8aa1]'
-                                }`}
-                              >
-                                {MAT_LABELS[k as MaterialKey] || k} {have}/{need}
-                              </span>
-                            )
-                          })}
-                        {order.gearBurn && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#2e1065] border border-[#161820] text-[#e9d5ff]">
-                            เผาอุปกรณ์ {order.gearBurn.minRarity.toUpperCase()}+
-                            {order.gearBurn.minPlus ? ` (+${order.gearBurn.minPlus}+)` : ''} ×{order.gearBurn.count}
-                          </span>
-                        )}
-                        {order.cardBurnCount && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#2e1065] border border-[#161820] text-[#fde68a]">
-                            เผา Soul Card ×{order.cardBurnCount}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Inline Unlocked Item Picker */}
-                      {burnCount > 0 && (
-                        <div className="pt-1">
-                          {eligibleItems.length === 0 ? (
-                            <div className="text-[10px] text-[#94a3b8]">
-                              ไม่มีไอเทมที่ปลดล็อกและตรงเงื่อนไขในกระเป๋า
-                            </div>
-                          ) : (
-                            <div className="flex flex-wrap gap-1 max-h-[56px] overflow-y-auto">
-                              {eligibleItems.slice(0, 8).map((it) => {
-                                const picked = pickedUids.includes(it.uid)
-                                return (
-                                  <button
-                                    key={it.uid}
-                                    type="button"
-                                    onClick={() => toggleReqItem(order.id, it.uid, burnCount)}
-                                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border transition ${
-                                      picked
-                                        ? 'bg-[#eab308] text-[#161820] border-[#161820]'
-                                        : 'bg-[#1e222d] text-[#cbd5e1] border-[#334155]'
-                                    }`}
-                                  >
-                                    {it.name}
-                                    {it.plus > 0 ? ` +${it.plus}` : ''}
-                                  </button>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Rewards */}
-                      <div className="flex flex-wrap gap-1 pt-1 border-t border-[#161820]/60 font-mono-code text-[10px]">
-                        <span className="text-[#38bdf8] font-bold">+{order.rewards.frontierScrip} Scrip</span>
-                        <span className="text-[#93c5fd]">· +{order.rewards.xp} XP</span>
-                        {Object.entries(order.rewards.mats).map(([k, v]) => (
-                          <span key={k} className="text-[#ffd624] font-bold">
-                            · +{v} {MAT_LABELS[k as MaterialKey] || k}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={!ready}
-                      onClick={() => {
-                        onFulfillRequisition(order.id, pickedUids)
-                        setReqSelections((prev) => ({ ...prev, [order.id]: [] }))
-                      }}
-                      className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm ${
-                        ready ? 'stud-btn-green' : 'stud-btn-slate opacity-55'
-                      }`}
-                    >
-                      {ready ? 'ส่งมอบ & รับรางวัล' : 'วัตถุดิบ/เงื่อนไขไม่ครบ'}
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Frontier Scrip Exchange */}
-            <div className="rpg-frame p-3 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                  Frontier Scrip Exchange (Utility Only — Zero Gold Print)
-                </span>
-                <span className="font-mono-code text-xs font-extrabold text-[#38bdf8]">
-                  มีอยู่: {scrip} Scrip
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                {SCRIP_EXCHANGE_ITEMS.map((ex) => {
-                  const can = scrip >= ex.scripCost
-                  return (
-                    <button
-                      key={ex.id}
-                      type="button"
-                      disabled={!can}
-                      onClick={() => onExchangeScrip(ex.id)}
-                      title={ex.desc}
-                      className={`stud-btn p-2 text-center flex flex-col items-center gap-0.5 ${
-                        can ? 'stud-btn-blue' : 'stud-btn-slate opacity-55'
-                      }`}
-                    >
-                      <span className="font-display text-[10.5px] font-extrabold stud-text-stroke-sm">
-                        {ex.label}
-                      </span>
-                      <span className="font-mono-code text-[9.5px] text-[#ffd624] font-extrabold">
-                        {ex.scripCost} Scrip
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: HUNT CONTRACTS & 6 MASTERY QUESTS */}
-        {tab === 'contracts' && (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {/* Layer 3: Hunt Contract Card */}
-            <div className="rpg-frame p-3.5 space-y-2.5 bg-[#241b35]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Swords className="h-4 w-4 text-[#c084fc]" />
-                  <div>
-                    <div className="font-display text-sm font-extrabold text-white stud-text-stroke-sm">
-                      Hunt Contracts (สัญญาออกล่า Elite ไม่จำกัดรอบ)
-                    </div>
-                    <div className="text-[10.5px] text-[#cbd5e1]">
-                      เรียกฝูง Elite / Mini-Boss พิเศษในโซนตามเลเวลของคุณ — ดรอป Shards, การ์ด และโอกาสรับ Corruption Orb
-                    </div>
-                  </div>
-                </div>
-                <span className="font-mono-code text-[10.5px] text-[#e9d5ff] font-bold">
-                  สำเร็จแล้ว: {qs.contractsCompleted}
-                </span>
-              </div>
-
-              {qs.activeContract ? (
-                <div className="rpg-slot p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="font-display text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                      {qs.activeContract.title} (Zone {qs.activeContract.zoneId})
-                    </div>
-                    <div className="font-mono-code text-[10.5px] text-[#cbd5e1]">
-                      {qs.activeContract.targetNames}: {qs.activeContract.slainTargets}/
-                      {qs.activeContract.totalTargets}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onPingQuestOnAtlas(qs.activeContract!.id)}
-                      className="stud-btn stud-btn-blue px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
-                    >
-                      <Compass className="h-3.5 w-3.5" />
-                      <span>ดูบนแผนที่</span>
-                    </button>
-                    {qs.activeContract.completed && !qs.activeContract.claimed && (
-                      <button
-                        type="button"
-                        onClick={onClaimHuntContract}
-                        className="stud-btn stud-btn-gold px-3.5 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm"
-                      >
-                        รับรางวัลสัญญา
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : (
+              {activeMainProg?.completed && !activeMainProg.claimed && (
                 <button
                   type="button"
-                  disabled={(snapshot.mats.huntContract ?? 0) < 1 || snapshot.gold < huntFee}
-                  onClick={onActivateHuntContract}
-                  className={`stud-btn px-4 py-2 text-xs font-extrabold stud-text-stroke-sm ${
-                    (snapshot.mats.huntContract ?? 0) >= 1 && snapshot.gold >= huntFee
-                      ? 'stud-btn-pink'
-                      : 'stud-btn-slate opacity-60'
-                  }`}
+                  onClick={() => onClaimQuest(activeMainDef.id)}
+                  className="stud-btn stud-btn-gold px-4 py-1.5 text-[11.5px] font-extrabold stud-text-stroke-sm ml-auto inline-flex items-center gap-1.5"
                 >
-                  เปิดสัญญาออกล่า (1 Hunt Scroll + {huntFee} G)
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>รับรางวัลทันที</span>
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
 
-            {/* Layer 1B: 6 Mastery Quests */}
-            <div className="space-y-2">
-              <div className="font-display text-xs font-extrabold uppercase tracking-wider text-[#38bdf8] stud-text-stroke-sm">
-                Mastery & Economy Quests (ครั้งเดียว — รางวัล Catalyst/Keys)
+      {/* TAB 2: ENDLESS HUNT CONTRACTS */}
+      {tab === 'contracts' && (
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 bg-[#262b37] space-y-3">
+          <div className="rpg-slot px-3.5 py-2.5 border-2 border-[#161820] shadow-[0_2px_0_#161820] flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] text-[#cfd7e8] font-semibold">
+              เลือกล่าฝูง <b className="text-[#c084fc]">Elite / Apex Mini-Boss</b> ได้ไม่จำกัดรอบ — ติ๊ก{' '}
+              <b className="text-[#ffd624]">Apex Juice</b> เพื่ออัปเกรดรางวัล +65% การันตี Rift Key และลุ้น Corruption Orb
+            </div>
+            <button
+              type="button"
+              disabled={snapshot.gold < rerollCost}
+              onClick={onRerollHuntBoard}
+              className="stud-btn stud-btn-blue px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>รีกระดาน ({rerollCost} G)</span>
+            </button>
+          </div>
+
+          {activeContract && (
+            <div className="rounded-[10px] border-[3px] border-[#c084fc] bg-[#2e1e42] p-3.5 flex flex-wrap items-center justify-between gap-3 shadow-[0_3px_0_#161820]">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-[5px] bg-[#a855f7] border border-[#161820] text-white text-[9.5px] font-black uppercase">
+                    {activeContract.juiced ? 'APEX JUICED ACTIVE' : 'ACTIVE CONTRACT'}
+                  </span>
+                  <span className="text-[11px] font-mono-code font-bold text-[#e9d5ff]">
+                    Zone {activeContract.zoneId} · ({activeContract.targetX}, {activeContract.targetZ})
+                  </span>
+                </div>
+                <div className="font-display text-sm font-extrabold text-white stud-text-stroke-sm">
+                  {activeContract.title}
+                </div>
+                <div className="text-[11px] text-[#e9d5ff] font-semibold">
+                  {activeContract.targetNames} — กำจัดแล้ว{' '}
+                  <b className="text-[#ffd624] font-mono-code">
+                    {activeContract.slainTargets}/{activeContract.totalTargets}
+                  </b>
+                </div>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                {MASTERY_QUESTS.map((mq) => {
-                  const prog = qs.quests[mq.id]
-                  const pinned = qs.pinnedIds.includes(mq.id)
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onPingQuestOnAtlas('hunt_contract')}
+                  className="stud-btn stud-btn-blue px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  <span>ดูหมุดเป้าหมาย</span>
+                </button>
+                {activeContract.completed && !activeContract.claimed && (
+                  <button
+                    type="button"
+                    onClick={onClaimHuntContract}
+                    className="stud-btn stud-btn-gold px-4 py-1.5 text-[11.5px] font-extrabold stud-text-stroke-sm"
+                  >
+                    รับรางวัลสัญญา
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {contractBoard.map((offer) => {
+              const juiced = Boolean(juicedMap[offer.id])
+              const ownedJuiceMat = (snapshot.mats[offer.juiceMat] as number) || 0
+              const canAffordGold = snapshot.gold >= offer.goldFee
+              const canAffordJuice = !juiced || ownedJuiceMat >= offer.juiceQty
+              const busy = Boolean(activeContract && !activeContract.completed)
+              return (
+                <div
+                  key={offer.id}
+                  className="rpg-slot p-3.5 flex flex-col justify-between gap-2.5 border-[3px] border-[#161820] shadow-[0_3px_0_#161820]"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-[13px] font-extrabold text-white stud-text-stroke-sm">
+                        {offer.title}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-[6px] bg-[#1c202a] border-2 border-[#161820] text-[#38bdf8] text-[9.5px] font-mono-code font-extrabold shrink-0">
+                        Z{offer.zoneId} · Lv.{offer.recLevel}+
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#cfd7e8] font-semibold flex items-center gap-1.5">
+                      <Swords className="w-3.5 h-3.5 text-[#fda4af] shrink-0" />
+                      <span>{offer.targetNames}</span>
+                    </div>
+                    <div className="text-[10.5px] text-[#ffd624] font-bold">
+                      รางวัล: {offer.rewardsPreview}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t-2 border-[#161820]">
+                    <label className="flex items-center justify-between gap-2 text-[10.5px] cursor-pointer select-none bg-[#1c202a] px-2.5 py-1.5 rounded-[7px] border-2 border-[#161820]">
+                      <span className="flex items-center gap-1.5 text-[#fde68a] font-bold">
+                        <input
+                          type="checkbox"
+                          checked={juiced}
+                          onChange={(e) =>
+                            setJuicedMap((prev) => ({ ...prev, [offer.id]: e.target.checked }))
+                          }
+                          className="accent-[#ffd624]"
+                        />
+                        <Flame className="w-3.5 h-3.5 text-[#ffa629]" />
+                        <span>Apex Juice (+65% รางวัล · การันตี Rift Key)</span>
+                      </span>
+                      <span
+                        className={`font-mono-code text-[10px] font-extrabold ${
+                          ownedJuiceMat >= offer.juiceQty ? 'text-[#4ade80]' : 'text-[#fca5a5]'
+                        }`}
+                      >
+                        {offer.juiceLabel} ({ownedJuiceMat})
+                      </span>
+                    </label>
+
+                    <button
+                      type="button"
+                      disabled={busy || !canAffordGold || !canAffordJuice}
+                      onClick={() => onActivateHuntContract(offer.id, juiced)}
+                      className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm disabled:opacity-45 ${
+                        juiced ? 'stud-btn-orange' : 'stud-btn-pink'
+                      }`}
+                    >
+                      {busy
+                        ? 'กำลังดำเนินสัญญาอื่นอยู่'
+                        : juiced
+                          ? `เปิด Apex Hunt (${offer.goldFee} G + ${offer.juiceLabel})`
+                          : `รับสัญญาออกล่า (${offer.goldFee} G)`}
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: RELIC ARCHIVE + PROGRESSION MILESTONES (STUD UI MATCHED) */}
+      {tab === 'archive' && (
+        <div className="flex-1 min-h-0 flex flex-col bg-[#262b37] overflow-hidden">
+          {/* Sub-header: Account Bonuses + Clean Pill Switcher */}
+          <div className="shrink-0 px-4 pt-3 pb-2.5 border-b-2 border-[#161820] flex flex-wrap items-center justify-between gap-2 bg-[#232834]">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setArchiveSubTab('shelves')}
+                className={`stud-btn px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+                  archiveSubTab === 'shelves' ? 'stud-btn-gold' : 'stud-btn-slate'
+                }`}
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>คลังสะสม ({archiveBonuses.completedShelfIds.length}/{RELIC_ARCHIVE_SHELVES.length})</span>
+                {sealableBagItems.length > 0 && (
+                  <span className="px-1.5 rounded-full bg-[#4ade80] border border-[#161820] text-[#161820] text-[9px] font-black">
+                    +{sealableBagItems.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setArchiveSubTab('milestones')}
+                className={`stud-btn px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+                  archiveSubTab === 'milestones' ? 'stud-btn-green' : 'stud-btn-slate'
+                }`}
+              >
+                <Award className="w-3.5 h-3.5" />
+                <span>เป้าหมายเสริม ({MASTERY_QUESTS.filter((q) => qs.quests[q.id]?.claimed).length}/{MASTERY_QUESTS.length})</span>
+                {claimableMilestones > 0 && (
+                  <span className="px-1.5 rounded-full bg-[#ffd624] border border-[#161820] text-[#161820] text-[9px] font-black">
+                    {claimableMilestones}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeBonusChips.length > 0 ? (
+                activeBonusChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="px-2 py-0.5 rounded-[6px] bg-[#164e32] border-2 border-[#161820] text-[#4ade80] text-[10px] font-mono-code font-extrabold"
+                  >
+                    {chip}
+                  </span>
+                ))
+              ) : (
+                <span className="text-[10.5px] text-[#9aa5bd] font-semibold">
+                  สะสมครบแต่ละชั้นเพื่อปลดพลังถาวรทั้งไอดี
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Sub-tab A: Visual Relic Archive Trophy Shelves */}
+          {archiveSubTab === 'shelves' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {RELIC_ARCHIVE_SHELVES.map((shelf) => {
+                  const count = shelf.entryIds.filter((id) => sealedSet.has(id)).length
+                  const complete = count >= shelf.entryIds.length
                   return (
-                    <div key={mq.id} className="rpg-slot p-3 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-extrabold text-white stud-text-stroke-sm">
-                          {mq.title}
-                        </span>
-                        {prog?.claimed ? (
-                          <CheckCircle2 className="h-4 w-4 text-[#4ade80] shrink-0" />
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onTogglePinQuest(mq.id)}
-                            className="text-[10px] font-bold text-[#38bdf8] hover:underline"
-                          >
-                            {pinned ? 'เลิกปักหมุด' : 'ปักหมุด'}
-                          </button>
-                        )}
-                      </div>
-                      <div className="text-[10.5px] text-[#cbd5e1]">{mq.summary}</div>
-                      <div className="space-y-0.5 font-mono-code text-[10px]">
-                        {prog?.objectives.map((o) => (
-                          <div key={o.id} className="flex justify-between text-[#94a3b8]">
-                            <span>{o.label}</span>
-                            <span className={o.progress >= o.target ? 'text-[#4ade80] font-bold' : 'text-[#ffd624]'}>
-                              {o.progress}/{o.target}
-                            </span>
+                    <div
+                      key={shelf.id}
+                      className={`rpg-slot p-3 border-[3px] shadow-[0_3px_0_#161820] flex flex-col gap-2.5 ${
+                        complete ? 'border-[#ffd624]' : 'border-[#161820]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-display text-[12.5px] font-extrabold text-white stud-text-stroke-sm">
+                            {shelf.title}
                           </div>
-                        ))}
-                      </div>
-                      {prog?.completed && !prog.claimed && (
-                        <button
-                          type="button"
-                          onClick={() => onClaimQuest(mq.id)}
-                          className="stud-btn stud-btn-gold w-full py-1 text-[11px] font-extrabold stud-text-stroke-sm"
+                          <div
+                            className={`text-[10.5px] font-extrabold ${
+                              complete ? 'text-[#ffd624]' : 'text-[#4ade80]'
+                            }`}
+                          >
+                            {complete ? '✓ เปิดใช้งานแล้ว: ' : 'โบนัสถาวร: '}
+                            {shelf.bonusLabel}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] font-mono-code text-[10px] font-extrabold border-2 border-[#161820] shrink-0 ${
+                            complete
+                              ? 'bg-[#ffd624] text-[#161820]'
+                              : 'bg-[#1c202a] text-[#cfd7e8]'
+                          }`}
                         >
-                          รับรางวัล
-                        </button>
-                      )}
+                          {count}/{shelf.entryIds.length}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-2">
+                        {shelf.entryIds.map((entryId) => {
+                          const preview = resolveArchivePreviewItem(entryId)
+                          const hasSealed = sealedSet.has(entryId)
+                          const bagMatch = !hasSealed
+                            ? sealableBagItems.find((it) => getArchiveEntryId(it) === entryId)
+                            : undefined
+
+                          return (
+                            <button
+                              key={entryId}
+                              type="button"
+                              disabled={!bagMatch}
+                              onClick={() => bagMatch && onSealToArchive(bagMatch.uid)}
+                              title={
+                                hasSealed
+                                  ? `${preview.name} (ผนึกแล้ว)`
+                                  : bagMatch
+                                    ? `คลิกเพื่อผนึก ${bagMatch.name} เข้าคลังสะสม`
+                                    : `${preview.name} (ยังไม่ได้สะสม)`
+                              }
+                              className={`relative rounded-[9px] p-2 border-2 flex flex-col items-center justify-center gap-1 text-center transition ${
+                                hasSealed
+                                  ? 'bg-[#1d352a] border-[#4ade80] shadow-[0_2px_0_#161820]'
+                                  : bagMatch
+                                    ? 'bg-[#1e3d2f] border-[#ffd624] shadow-[0_2px_0_#161820] hover:brightness-110 cursor-pointer'
+                                    : 'bg-[#181c25] border-[#161820] opacity-60'
+                              }`}
+                            >
+                              {hasSealed && (
+                                <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#4ade80] border border-[#161820] text-[#161820] flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                              )}
+                              {bagMatch && (
+                                <span className="absolute -top-1.5 right-1 px-1.5 rounded bg-[#ffd624] text-[#161820] text-[8.5px] font-black border border-[#161820]">
+                                  ผนึก!
+                                </span>
+                              )}
+                              <div className={hasSealed || bagMatch ? '' : 'grayscale opacity-75'}>
+                                <ItemIcon
+                                  item={bagMatch ?? preview}
+                                  imgClassName="w-9 h-9 object-contain pointer-events-none"
+                                  emojiClassName="text-2xl leading-none pointer-events-none"
+                                />
+                              </div>
+                              <span className="text-[9px] font-bold text-[#e2e8f0] leading-tight line-clamp-2">
+                                {preview.name}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
                   )
                 })}
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {/* Sub-tab B: 6 Progression Milestones (Stud UI Cards) */}
+          {archiveSubTab === 'milestones' && (
+            <div className="flex-1 min-h-0 overflow-y-auto p-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {[...MASTERY_QUESTS, ...DISCOVERY_QUESTS.filter((dq) => isQuestUnlocked(qs, dq))].map((q) => {
+                  const prog = qs.quests[q.id]
+                  const claimed = Boolean(prog?.claimed)
+                  const ready = Boolean(prog?.completed && !claimed)
+                  const pinned = qs.pinnedIds.includes(q.id)
+                  return (
+                    <div
+                      key={q.id}
+                      className={`rpg-slot p-3.5 border-[3px] shadow-[0_3px_0_#161820] flex flex-col justify-between gap-2.5 ${
+                        ready
+                          ? 'border-[#ffd624]'
+                          : claimed
+                            ? 'border-[#4ade80]/60 opacity-80'
+                            : 'border-[#161820]'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-display text-[13px] font-extrabold text-white stud-text-stroke-sm">
+                            {q.title}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {claimed ? (
+                              <span className="px-2 py-0.5 rounded-[5px] bg-[#166534] border border-[#161820] text-[#4ade80] text-[9px] font-extrabold">
+                                DONE
+                              </span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => onTogglePinQuest(q.id)}
+                                  className={`px-2 py-0.5 rounded-[5px] border border-[#161820] text-[9.5px] font-extrabold transition ${
+                                    pinned
+                                      ? 'bg-[#166534] text-[#4ade80]'
+                                      : 'bg-[#1c202a] text-[#38bdf8] hover:brightness-110'
+                                  }`}
+                                >
+                                  {pinned ? 'ปักหมุดแล้ว' : 'ปักหมุด'}
+                                </button>
+                                <span className="px-2 py-0.5 rounded-[5px] bg-[#1c202a] border border-[#161820] font-mono-code text-[9.5px] font-bold text-[#9aa5bd]">
+                                  Lv.{q.recLevel}+
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-[#cfd7e8]">{q.summary}</p>
+                        <div className="space-y-1.5">
+                          {(prog?.objectives ?? []).map((o) => {
+                            const done = o.progress >= o.target
+                            return (
+                              <div
+                                key={o.id}
+                                className="flex items-center justify-between px-2.5 py-1.5 rounded-[7px] bg-[#1c202a] border-2 border-[#161820] text-[10.5px]"
+                              >
+                                <span className="font-bold text-white">{o.label}</span>
+                                <span
+                                  className={`font-mono-code font-extrabold ${
+                                    done ? 'text-[#4ade80]' : 'text-[#ffd624]'
+                                  }`}
+                                >
+                                  {o.progress}/{o.target}
+                                </span>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t-2 border-[#161820]">
+                        <div className="flex flex-wrap gap-1 text-[9.5px] font-mono-code font-extrabold">
+                          {q.rewards.xp ? (
+                            <span className="px-2 py-0.5 rounded-[5px] bg-[#1e3a5f] border border-[#161820] text-[#7dd3fc]">
+                              +{q.rewards.xp} XP
+                            </span>
+                          ) : null}
+                          {q.rewards.mats &&
+                            Object.entries(q.rewards.mats).map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="px-2 py-0.5 rounded-[5px] bg-[#3b1f54] border border-[#161820] text-[#e9d5ff]"
+                              >
+                                {MAT_LABELS[k as MaterialKey] || k} ×{v}
+                              </span>
+                            ))}
+                        </div>
+                        {ready && (
+                          <button
+                            type="button"
+                            onClick={() => onClaimQuest(q.id)}
+                            className="stud-btn stud-btn-gold px-3.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm shrink-0"
+                          >
+                            รับรางวัล
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </ModalFrame>
   )
 }

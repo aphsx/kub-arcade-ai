@@ -8,6 +8,7 @@ import { ItemIcon } from '@/components/game/ItemIcon'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
+import { canSealToArchive } from '@/game/economy/ItemUtilitySystem'
 import { getActiveSetBonuses } from '@/game/systems/stats'
 import {
   CLASS_LABELS,
@@ -53,6 +54,7 @@ interface InventoryModalProps {
   onExtractCard?: (slotId: EquipmentSlotId, cardIdx: number) => void
   onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
   onCorruptItem?: (itemUid: string) => void
+  onSealToArchive?: (itemUid: string) => void
   onToggleLockItem?: (itemUid: string) => void
   onSplitStack?: (itemUid: string) => void
   onSellItem: (itemUid: string) => void
@@ -140,6 +142,7 @@ export function InventoryModal({
   onExtractCard,
   onReforgeItem,
   onCorruptItem,
+  onSealToArchive,
   onToggleLockItem,
   onSplitStack,
   onSellItem,
@@ -1019,6 +1022,11 @@ export function InventoryModal({
                           </strong>
                         </span>
                       )}
+                      {(selItem.awakeningStars || 0) > 0 && (
+                        <span className="font-bold text-[#fbbf24]">
+                          ★{selItem.awakeningStars} (+{(selItem.awakeningStars || 0) * 6}%)
+                        </span>
+                      )}
                       {selItem.quality !== undefined && selItem.slot && (
                         <span
                           className={`font-bold ${
@@ -1247,6 +1255,18 @@ export function InventoryModal({
                     </button>
                   ))
                 })()}
+                {onSealToArchive &&
+                  resolvedSelection?.source === 'grid' &&
+                  canSealToArchive(selItem, snapshot.relicArchive) && (
+                    <button
+                      type="button"
+                      onClick={() => onSealToArchive(selItem.uid)}
+                      className="stud-btn stud-btn-green px-2.5 py-1 text-[10.5px] stud-text-stroke-sm"
+                      title="ผนึกเข้าคลังโบราณ (Relic Archive) เพื่อสะสมโบนัสถาวรทั้งไอดี"
+                    >
+                      ผนึกเข้าคลัง
+                    </button>
+                  )}
                 {onToggleLockItem && (
                   <button
                     type="button"

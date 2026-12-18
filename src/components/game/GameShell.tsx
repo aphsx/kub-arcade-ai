@@ -296,11 +296,12 @@ export function GameShell() {
             onClaimQuest={(id) => engineRef.current?.claimSagaQuest(id)}
             onTogglePinQuest={(id) => engineRef.current?.togglePinQuest(id)}
             onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
-            onFulfillRequisition={(id, uids) => engineRef.current?.fulfillRequisition(id, uids)}
-            onRerollRequisitions={() => engineRef.current?.rerollRequisitionBoard()}
-            onExchangeScrip={(id) => engineRef.current?.exchangeFrontierScrip(id)}
-            onActivateHuntContract={() => engineRef.current?.activateHuntContract()}
+            onRerollHuntBoard={() => engineRef.current?.rerollHuntBoard()}
+            onActivateHuntContract={(offerId, juiced) =>
+              engineRef.current?.activateHuntContract(offerId, juiced)
+            }
             onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
+            onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
           />
 
           <SettingsModal
@@ -347,6 +348,13 @@ export function GameShell() {
             onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
             onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
             onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
+            onAwakenGear={(targetUid, fodderUid) => engineRef.current?.awakenGear(targetUid, fodderUid)}
+            onExtractEssence={(itemUid, affixIdx) =>
+              engineRef.current?.extractAffixEssence(itemUid, affixIdx)
+            }
+            onImbueEssence={(targetUid, essenceId, replaceIdx) =>
+              engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
+            }
             onCraft={(id) => engineRef.current?.craftRecipe(id)}
           />
 
@@ -371,6 +379,7 @@ export function GameShell() {
             onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
             onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
             onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
+            onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
             onToggleLockItem={(uid) => engineRef.current?.toggleItemLock(uid)}
             onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}

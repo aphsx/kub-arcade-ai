@@ -23,7 +23,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
     tradable: true,
     tier: 4,
     cost: { gold: 120, wood: 0, iron: 0, rune: 0, mythril: 0, core: 0, dragonwardShard: 5 },
-    desc: 'รวม Dragonward Shard ×5 จากใบสั่ง Requisition เป็น Dragonward Scroll ×1',
+    desc: 'รวม Dragonward Shard ×5 จาก Hunt Contract หรือบอส เป็น Dragonward Scroll ×1',
   },
   {
     id: 'craft_rift_key',

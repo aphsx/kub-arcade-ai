@@ -6,32 +6,159 @@ import type {
   ActiveQuestProgress,
   EnemyType,
   GameState,
-  ItemInstance,
+  HuntContractOffer,
   MaterialKey,
   QuestBannerEvent,
   QuestObjective,
   QuestSystemState,
-  Rarity,
-  RequisitionOrder,
   SagaQuestDef,
 } from '@/game/types'
 
-const RARITY_RANK: Record<Rarity, number> = {
-  common: 0,
-  uncommon: 1,
-  rare: 2,
-  epic: 3,
-  mythic: 4,
-}
-
-let reqSeq = 1
-function nextReqId(): string {
-  reqSeq += 1
-  return `req_${Date.now().toString(36)}_${reqSeq}`
+let offerSeq = 1
+function nextOfferId(): string {
+  offerSeq += 1
+  return `hco_${Date.now().toString(36)}_${offerSeq}`
 }
 
 export function getQuestDef(id: string): SagaQuestDef | undefined {
   return ALL_SAGA_QUESTS.find((q) => q.id === id)
+}
+
+interface HuntTemplate {
+  minLv: number
+  zoneId: number
+  title: string
+  spawnTypes: EnemyType[]
+  targetNames: string
+  juiceMat: MaterialKey
+  juiceQty: number
+  juiceLabel: string
+  rewardsPreview: string
+}
+
+const HUNT_TEMPLATES: HuntTemplate[] = [
+  {
+    minLv: 1,
+    zoneId: 1,
+    title: 'ล่าฝูงขุนพลป่า Emerald Deepwood',
+    spawnTypes: ['chieftain', 'forest_wolf', 'goblin_archer'],
+    targetNames: 'Empowered Chieftain & Pack',
+    juiceMat: 'wood',
+    juiceQty: 4,
+    juiceLabel: 'Wood ×4',
+    rewardsPreview: 'Reforge Shards · Stabilizer · โอกาสการ์ด Z1',
+  },
+  {
+    minLv: 8,
+    zoneId: 2,
+    title: 'ซุ่มโจมตีโจรสลัด Blood-Tide (Z2)',
+    spawnTypes: ['smuggler_marauder', 'smuggler_marauder', 'tideclaw_crab'],
+    targetNames: 'Blood-Tide Raiders (Elite)',
+    juiceMat: 'iron',
+    juiceQty: 4,
+    juiceLabel: 'Iron ×4',
+    rewardsPreview: 'Reforge Shards · Rift Key · อุปกรณ์ Rare+',
+  },
+  {
+    minLv: 12,
+    zoneId: 3,
+    title: 'ปราบผู้พิทักษ์วิหารจมน้ำ (Z3)',
+    spawnTypes: ['moss_golem', 'jungle_spider', 'jungle_spider'],
+    targetNames: 'Corrupted Moss Golem & Brood',
+    juiceMat: 'rune',
+    juiceQty: 3,
+    juiceLabel: 'Runestone ×3',
+    rewardsPreview: 'Reforge Shards · Rift Key · โอกาสการ์ด Z3',
+  },
+  {
+    minLv: 18,
+    zoneId: 4,
+    title: 'ล่าฝูงมัมมี่คำสาปผาแดง (Z4)',
+    spawnTypes: ['sunscarred_mummy', 'dune_scorpion', 'dune_scorpion'],
+    targetNames: 'Twin Corrupted Badlands Elites',
+    juiceMat: 'sunstone',
+    juiceQty: 3,
+    juiceLabel: 'Sunstone ×3',
+    rewardsPreview: 'Reforge Shards · Blessed Stabilizer · อุปกรณ์ Rare–Epic',
+  },
+  {
+    minLv: 24,
+    zoneId: 5,
+    title: 'สกัดฝูงยักษ์ศิลาเหมืองมิธริล (Z5)',
+    spawnTypes: ['stone_golem', 'crystal_stalker', 'crystal_stalker'],
+    targetNames: 'Rampaging Ironcrag Elites',
+    juiceMat: 'mythril',
+    juiceQty: 3,
+    juiceLabel: 'Mythril ×3',
+    rewardsPreview: 'Reforge Shards · Dragonward Shard · โอกาส Corruption Orb',
+  },
+  {
+    minLv: 32,
+    zoneId: 6,
+    title: 'ล่าราชันย์หิมะ Frostpeak (Z6)',
+    spawnTypes: ['glacial_yeti', 'frostfang_wolf', 'frostfang_wolf'],
+    targetNames: 'Glacial Apex Yeti & Pack',
+    juiceMat: 'frostcrystal',
+    juiceQty: 3,
+    juiceLabel: 'Frostcrystal ×3',
+    rewardsPreview: 'Reforge Shards · Dragonward Shard · อุปกรณ์ Epic T3',
+  },
+  {
+    minLv: 40,
+    zoneId: 7,
+    title: 'ล่าอัศวินเถ้าถ่าน Caldera (Z7)',
+    spawnTypes: ['ash_templar', 'flame_drake', 'flame_drake'],
+    targetNames: 'Ashen Templar & Flame Drakes',
+    juiceMat: 'arcaneDust',
+    juiceQty: 8,
+    juiceLabel: 'Arcane Dust ×8',
+    rewardsPreview: 'Dragonward Shards · Corruption Orb · โอกาสการ์ดบอส',
+  },
+  {
+    minLv: 46,
+    zoneId: 8,
+    title: 'ล่าอัศวินห้วงออบซิเดียน (Z8)',
+    spawnTypes: ['blighted_knight', 'void_wraith', 'void_wraith'],
+    targetNames: 'Blighted Knight & Void Wraiths',
+    juiceMat: 'arcaneDust',
+    juiceQty: 12,
+    juiceLabel: 'Arcane Dust ×12',
+    rewardsPreview: 'Dragonward Shards · Corruption Orb · อุปกรณ์ Epic–Mythic',
+  },
+]
+
+/**
+ * Generates 4 on-demand Hunt Contract offers scaled to the player's level across Z1-Z8.
+ * Zero daily timers, zero item-burning chores: players hunt real Elite packs and optionally Juice with zone mats.
+ */
+export function generateHuntContractBoard(
+  level: number,
+  rng: () => number = Math.random,
+): HuntContractOffer[] {
+  const eligible = HUNT_TEMPLATES.filter((t) => level >= t.minLv)
+  const pool = eligible.length >= 4 ? eligible.slice(-5) : HUNT_TEMPLATES.slice(0, 4)
+  const shuffled = [...pool].sort(() => rng() - 0.5)
+  const picked = shuffled.slice(0, 4)
+  while (picked.length < 4) {
+    picked.push(HUNT_TEMPLATES[picked.length % HUNT_TEMPLATES.length])
+  }
+  return picked.map((tpl) => {
+    const tier = Math.max(1, Math.ceil(tpl.zoneId / 2))
+    return {
+      id: nextOfferId(),
+      title: tpl.title,
+      zoneId: tpl.zoneId,
+      recLevel: tpl.minLv,
+      tier,
+      spawnTypes: [...tpl.spawnTypes],
+      targetNames: tpl.targetNames,
+      goldFee: 60 + tpl.zoneId * 25,
+      juiceMat: tpl.juiceMat,
+      juiceQty: tpl.juiceQty,
+      juiceLabel: tpl.juiceLabel,
+      rewardsPreview: tpl.rewardsPreview,
+    }
+  })
 }
 
 export function createInitialQuestSystem(playerLevel = 1, rng: () => number = Math.random): QuestSystemState {
@@ -44,21 +171,19 @@ export function createInitialQuestSystem(playerLevel = 1, rng: () => number = Ma
       claimed: false,
     }
   }
-  const state: QuestSystemState = {
+  return {
     quests,
     pinnedIds: ['main_act1_warlord', 'side_first_forge'],
-    requisitions: [],
+    contractBoard: generateHuntContractBoard(playerLevel, rng),
     activeContract: null,
-    requisitionsCompleted: 0,
     contractsCompleted: 0,
+    discoveredLocations: [],
     compassEnabled: true,
     lastBanner: null,
   }
-  state.requisitions = generateRequisitionBoard(playerLevel, rng)
-  return state
 }
 
-/** Safely hydrates legacy saves lacking questSystem or newly added quests. */
+/** Safely hydrates legacy saves lacking questSystem or migrating off older quest schemas. */
 export function ensureQuestSystem(state: GameState, rng: () => number = Math.random): QuestSystemState {
   if (!state.questSystem) {
     state.questSystem = createInitialQuestSystem(state.level || 1, rng)
@@ -76,17 +201,23 @@ export function ensureQuestSystem(state: GameState, rng: () => number = Math.ran
       }
     }
   }
-  if (!Array.isArray(qs.requisitions) || qs.requisitions.length < 4) {
-    qs.requisitions = generateRequisitionBoard(state.level || 1, rng)
+  if (!Array.isArray(qs.contractBoard) || qs.contractBoard.length < 4) {
+    qs.contractBoard = generateHuntContractBoard(state.level || 1, rng)
   }
   if (!Array.isArray(qs.pinnedIds)) {
     qs.pinnedIds = ['main_act1_warlord']
   }
   if (typeof qs.compassEnabled !== 'boolean') qs.compassEnabled = true
+  if (!Array.isArray(qs.discoveredLocations)) qs.discoveredLocations = []
   return qs
 }
 
 export function isQuestUnlocked(qs: QuestSystemState, def: SagaQuestDef): boolean {
+  if (def.layer === 'discovery') {
+    const locObj = def.objectives.find((o) => o.kind === 'discover_location')
+    if (!locObj?.targetKey) return true
+    return Boolean(qs.discoveredLocations?.includes(locObj.targetKey))
+  }
   if (!def.prerequisiteId) return true
   return Boolean(qs.quests[def.prerequisiteId]?.claimed)
 }
@@ -96,205 +227,6 @@ export function getActiveMainAct(qs: QuestSystemState): SagaQuestDef | null {
     if (!qs.quests[act.id]?.claimed) return act
   }
   return null
-}
-
-/** Generates 4 on-demand anti-inflation Frontier Requisitions scaled to player level bracket. */
-export function generateRequisitionBoard(
-  level: number,
-  rng: () => number = Math.random,
-): RequisitionOrder[] {
-  const orders: RequisitionOrder[] = []
-  orders.push(buildSingleRequisition(level, 'material_burn', rng))
-  orders.push(buildSingleRequisition(level, 'gear_burn', rng))
-  orders.push(buildSingleRequisition(level, 'card_dust_burn', rng))
-  orders.push(buildSingleRequisition(level, 'hybrid_trophy', rng))
-  return orders
-}
-
-export function buildSingleRequisition(
-  level: number,
-  kind: RequisitionOrder['kind'],
-  rng: () => number = Math.random,
-): RequisitionOrder {
-  const tier: 1 | 2 | 3 = level >= 33 ? 3 : level >= 16 ? 2 : 1
-
-  if (kind === 'material_burn') {
-    if (tier === 1) {
-      return {
-        id: nextReqId(),
-        title: 'ส่งเสบียงป่าและสมุนไพร',
-        tier,
-        kind,
-        zoneId: 1,
-        matCosts: { wood: 12, herb: 6 },
-        rewards: { xp: 420, frontierScrip: 14, mats: { riftKey: 1, stabilizer: 1 } },
-      }
-    }
-    if (tier === 2) {
-      const alt = rng() < 0.5
-      return {
-        id: nextReqId(),
-        title: alt ? 'ส่งผลึกรูนโบราณ' : 'ส่งแร่เหล็กและมิธริล',
-        tier,
-        kind,
-        zoneId: alt ? 3 : 5,
-        matCosts: alt ? { rune: 8 } : { iron: 10, mythril: 4 },
-        rewards: { xp: 1450, frontierScrip: 24, mats: { reforgeShards: 3, blessedStabilizer: 1 } },
-      }
-    }
-    return {
-      id: nextReqId(),
-      title: 'ส่งแร่ Astral Ore จาก Zone 8',
-      tier,
-      kind,
-      zoneId: 8,
-      matCosts: { astralOre: 3, frostcrystal: 3 },
-      rewards: { xp: 4200, frontierScrip: 42, mats: { corruptionOrb: 1, dragonwardShard: 2 } },
-    }
-  }
-
-  if (kind === 'gear_burn') {
-    if (tier === 1) {
-      return {
-        id: nextReqId(),
-        title: 'เผาอุปกรณ์ Rare+ เข้าคลังกองทัพ',
-        tier,
-        kind,
-        zoneId: 0,
-        gearBurn: { count: 2, minRarity: 'rare' },
-        rewards: { xp: 520, frontierScrip: 18, mats: { reforgeShards: 2, huntContract: 1 } },
-      }
-    }
-    if (tier === 2) {
-      return {
-        id: nextReqId(),
-        title: 'ส่งมอบอุปกรณ์ Epic (ปลดล็อกแล้ว)',
-        tier,
-        kind,
-        zoneId: 0,
-        gearBurn: { count: 1, minRarity: 'epic' },
-        rewards: { xp: 1750, frontierScrip: 28, mats: { blessedStabilizer: 1, riftKey: 1, dragonwardShard: 1 } },
-      }
-    }
-    return {
-      id: nextReqId(),
-      title: 'ส่งมอบอาวุธ/เกราะตีบวก +5 ขึ้นไป',
-      tier,
-      kind,
-      zoneId: 0,
-      gearBurn: { count: 1, minRarity: 'rare', minPlus: 5 },
-      rewards: { xp: 4800, frontierScrip: 48, mats: { corruptionOrb: 1, dragonwardShard: 2, cardExtractor: 1 } },
-    }
-  }
-
-  if (kind === 'card_dust_burn') {
-    return {
-      id: nextReqId(),
-      title: 'ส่งมอบการ์ดวิญญาณ + Arcane Dust',
-      tier,
-      kind,
-      zoneId: 0,
-      cardBurnCount: 1,
-      matCosts: { arcaneDust: tier === 3 ? 20 : tier === 2 ? 15 : 12 },
-      rewards: {
-        xp: tier === 3 ? 4000 : tier === 2 ? 1600 : 600,
-        frontierScrip: tier === 3 ? 40 : tier === 2 ? 26 : 16,
-        mats:
-          tier === 3
-            ? { corruptionOrb: 1, riftKey: 1 }
-            : tier === 2
-              ? { cardExtractor: 1, reforgeShards: 3 }
-              : { huntContract: 1, reforgeShards: 2 },
-      },
-    }
-  }
-
-  // hybrid_trophy
-  if (tier === 1) {
-    return {
-      id: nextReqId(),
-      title: 'ล่ามอนสเตอร์ป่า + ส่งแร่เหล็ก',
-      tier,
-      kind,
-      zoneId: 1,
-      matCosts: { iron: 4 },
-      killTarget: { zoneId: 1, label: 'กำจัดมอนสเตอร์โซน 1–2', target: 6, progress: 0 },
-      rewards: { xp: 680, frontierScrip: 20, mats: { huntContract: 1, stabilizer: 1 } },
-    }
-  }
-  if (tier === 2) {
-    return {
-      id: nextReqId(),
-      title: 'ล่า Elite / บอส + ส่งผลึกรูน',
-      tier,
-      kind,
-      zoneId: 4,
-      matCosts: { rune: 4 },
-      killTarget: { eliteOnly: true, label: 'กำจัด Elite ใดก็ได้', target: 2, progress: 0 },
-      rewards: { xp: 2100, frontierScrip: 32, mats: { huntContract: 1, dragonwardShard: 1, reforgeShards: 3 } },
-    }
-  }
-  return {
-    id: nextReqId(),
-    title: 'ปราบบอสระดับสูง + ส่งหินภูเขาไฟ/น้ำแข็ง',
-    tier,
-    kind,
-    zoneId: 6,
-    matCosts: { frostcrystal: 4 },
-    killTarget: { eliteOnly: true, label: 'กำจัด Elite/Boss โซน 6–8', target: 3, progress: 0 },
-    rewards: { xp: 5600, frontierScrip: 52, mats: { corruptionOrb: 1, dragonwardShard: 2, huntContract: 1 } },
-  }
-}
-
-export function isItemEligibleForRequisition(
-  item: ItemInstance,
-  order: RequisitionOrder,
-): boolean {
-  if (item.locked || item.unextractedZone5) return false
-  if (order.gearBurn) {
-    if (!item.slot) return false
-    if ((RARITY_RANK[item.rarity] ?? 0) < (RARITY_RANK[order.gearBurn.minRarity] ?? 0)) return false
-    if (order.gearBurn.minPlus && (item.plus || 0) < order.gearBurn.minPlus) return false
-    return true
-  }
-  if (order.cardBurnCount && order.cardBurnCount > 0) {
-    return Boolean(item.cardId)
-  }
-  return false
-}
-
-export function canFulfillRequisition(
-  state: GameState,
-  order: RequisitionOrder,
-  selectedItemUids: string[] = [],
-): boolean {
-  if (order.killTarget && order.killTarget.progress < order.killTarget.target) return false
-  if (order.matCosts) {
-    for (const [k, need] of Object.entries(order.matCosts) as Array<[MaterialKey, number]>) {
-      if ((state.mats[k] ?? 0) < need) return false
-    }
-  }
-  if (order.gearBurn) {
-    const eligible = state.gridItems.filter((it) => isItemEligibleForRequisition(it, order))
-    if (selectedItemUids.length > 0) {
-      const picked = selectedItemUids
-        .map((uid) => eligible.find((it) => it.uid === uid))
-        .filter(Boolean)
-      return picked.length >= order.gearBurn.count
-    }
-    return eligible.length >= order.gearBurn.count
-  }
-  if (order.cardBurnCount && order.cardBurnCount > 0) {
-    const eligible = state.gridItems.filter((it) => isItemEligibleForRequisition(it, order))
-    if (selectedItemUids.length > 0) {
-      const picked = selectedItemUids
-        .map((uid) => eligible.find((it) => it.uid === uid))
-        .filter(Boolean)
-      return picked.length >= order.cardBurnCount
-    }
-    return eligible.length >= order.cardBurnCount
-  }
-  return true
 }
 
 /** Progress hook called from GameEngine whenever a gameplay event occurs. Returns newly completed quest titles. */
@@ -314,8 +246,13 @@ export function recordQuestEvent(
   const completedTitles: string[] = []
   let banner: QuestBannerEvent | null = null
 
-  // 1) Update unlocked Layer 1 quests (Main Acts & Mastery)
   for (const def of ALL_SAGA_QUESTS) {
+    if (evt.kind === 'discover_location' && evt.targetKey) {
+      if (!qs.discoveredLocations) qs.discoveredLocations = []
+      if (!qs.discoveredLocations.includes(evt.targetKey)) {
+        qs.discoveredLocations.push(evt.targetKey)
+      }
+    }
     if (!isQuestUnlocked(qs, def)) continue
     const prog = qs.quests[def.id]
     if (!prog || prog.claimed) continue
@@ -348,137 +285,59 @@ export function recordQuestEvent(
       completedTitles.push(def.title)
       banner = {
         id: `bn_${Date.now()}`,
-        badge: def.layer === 'main' ? `ACT ${def.actNumber} COMPLETE` : 'MASTERY COMPLETE',
+        badge:
+          def.layer === 'main'
+            ? `ACT ${def.actNumber} COMPLETE`
+            : def.layer === 'discovery'
+              ? 'DISCOVERY COMPLETE'
+              : 'MASTERY COMPLETE',
         title: def.title,
         subtitle: 'กด [J] หรือปุ่มรับรางวัลที่ Tracker ด้านขวา',
-        tone: def.layer === 'main' ? 'gold' : 'cyan',
+        tone: def.layer === 'main' ? 'gold' : def.layer === 'discovery' ? 'purple' : 'cyan',
       }
       qs.lastBanner = banner
-    }
-  }
-
-  // 2) Update hybrid_trophy Requisition kill targets
-  if (evt.kind === 'kill_zone_mobs' || evt.kind === 'kill_enemy') {
-    for (const req of qs.requisitions) {
-      if (!req.killTarget || req.killTarget.progress >= req.killTarget.target) continue
-      const kt = req.killTarget
-      if (kt.eliteOnly && !evt.isElite && !evt.isBoss) continue
-      if (kt.enemyType && kt.enemyType !== evt.targetKey) continue
-      if (kt.zoneId !== undefined && evt.zoneId !== undefined && Math.abs(evt.zoneId - kt.zoneId) > 1) continue
-      kt.progress = Math.min(kt.target, kt.progress + amt)
     }
   }
 
   return { completedTitles, banner }
 }
 
-/** Builds a dynamic Hunt Contract targeting an off-road coordinate in a zone matching player level. */
-export function createHuntContractForLevel(
-  level: number,
+/** Builds an ActiveHuntContract from a board offer (or auto-picked for player level). */
+export function createHuntContractFromOffer(
+  offer: HuntContractOffer,
+  juiced = false,
   rng: () => number = Math.random,
 ): {
   contract: ActiveHuntContract
   spawnTypes: EnemyType[]
 } {
-  const templates: Array<{
-    minLv: number
-    zoneId: number
-    title: string
-    spawnTypes: EnemyType[]
-    targetNames: string
-  }> = [
-    {
-      minLv: 1,
-      zoneId: 1,
-      title: 'Deepwood Alpha Pack Hunt',
-      spawnTypes: ['chieftain', 'forest_wolf', 'goblin_archer'],
-      targetNames: 'Empowered Chieftain & Pack',
-    },
-    {
-      minLv: 8,
-      zoneId: 2,
-      title: 'Blood-Tide Ambush in Z2',
-      spawnTypes: ['smuggler_marauder', 'smuggler_marauder', 'tideclaw_crab'],
-      targetNames: 'Blood-Tide Raiders (Elite)',
-    },
-    {
-      minLv: 14,
-      zoneId: 3,
-      title: 'Overgrown Sentinel Hunt in Z3',
-      spawnTypes: ['moss_golem', 'jungle_spider', 'jungle_spider'],
-      targetNames: 'Corrupted Moss Golem & Brood',
-    },
-    {
-      minLv: 20,
-      zoneId: 4,
-      title: 'Twin Corrupted Elites in Z4',
-      spawnTypes: ['sunscarred_mummy', 'dune_scorpion', 'dune_scorpion'],
-      targetNames: 'Twin Corrupted Badlands Elites',
-    },
-    {
-      minLv: 26,
-      zoneId: 5,
-      title: 'Obsidian Rampage in Z5',
-      spawnTypes: ['stone_golem', 'crystal_stalker', 'crystal_stalker'],
-      targetNames: 'Rampaging Ironcrag Elites',
-    },
-    {
-      minLv: 34,
-      zoneId: 6,
-      title: 'Glacial Apex Hunt in Z6',
-      spawnTypes: ['glacial_yeti', 'frostfang_wolf', 'frostfang_wolf'],
-      targetNames: 'Glacial Apex Yeti & Pack',
-    },
-    {
-      minLv: 42,
-      zoneId: 7,
-      title: 'Caldera Apex Hunt in Z7',
-      spawnTypes: ['ash_templar', 'flame_drake', 'flame_drake'],
-      targetNames: 'Ashen Templar & Flame Drakes',
-    },
-    {
-      minLv: 48,
-      zoneId: 8,
-      title: 'Void Sovereign Hunt in Z8',
-      spawnTypes: ['blighted_knight', 'void_wraith', 'void_wraith'],
-      targetNames: 'Blighted Knight & Void Wraiths',
-    },
-  ]
-
-  const eligible = templates.filter((t) => level >= t.minLv)
-  const pick =
-    eligible.length >= 2
-      ? eligible[eligible.length - 1 - (rng() < 0.35 ? 1 : 0)]
-      : eligible[0] || templates[0]
-
-  // Dynamic off-road coordinate resolved from ZONES + FRONTIER_ENEMY_SPAWNS (works at any WORLD_HALF)
-  const zoneSpawns = FRONTIER_ENEMY_SPAWNS.filter((s) =>
-    pick.spawnTypes.includes(s.type),
-  )
+  const zoneSpawns = FRONTIER_ENEMY_SPAWNS.filter((s) => offer.spawnTypes.includes(s.type))
   const base =
     zoneSpawns.length > 0
       ? zoneSpawns[Math.floor(rng() * zoneSpawns.length)]
-      : ZONES[pick.zoneId]?.spawn || { x: 118, z: 128 }
+      : ZONES[offer.zoneId]?.spawn || { x: 118, z: 128 }
   const ang = rng() * Math.PI * 2
   const targetX = Math.round(base.x + Math.cos(ang) * 8)
   const targetZ = Math.round(base.z + Math.sin(ang) * 8)
+  const spawnTypes = juiced ? [...offer.spawnTypes, offer.spawnTypes[0]] : [...offer.spawnTypes]
 
   return {
     contract: {
       id: `hc_${Date.now().toString(36)}`,
-      title: pick.title,
-      zoneId: pick.zoneId,
+      title: juiced ? `${offer.title} [APEX JUICED]` : offer.title,
+      zoneId: offer.zoneId,
       targetX,
       targetZ,
-      targetNames: pick.targetNames,
-      totalTargets: pick.spawnTypes.length,
+      targetNames: juiced ? `${offer.targetNames} + Apex Reinforcement` : offer.targetNames,
+      totalTargets: spawnTypes.length,
       slainTargets: 0,
       enemyIds: [],
       completed: false,
       claimed: false,
-      tier: Math.max(1, Math.ceil(pick.zoneId / 2)),
+      tier: offer.tier,
+      juiced,
     },
-    spawnTypes: pick.spawnTypes,
+    spawnTypes,
   }
 }
 
@@ -490,7 +349,6 @@ export function resolveQuestTargetCoords(
   qs: QuestSystemState,
   targetId?: string,
 ): { x: number; z: number; zoneId: number; label: string } | null {
-  // Active Hunt Contract takes priority if targeted or if no specific quest given
   if (
     qs.activeContract &&
     !qs.activeContract.completed &&

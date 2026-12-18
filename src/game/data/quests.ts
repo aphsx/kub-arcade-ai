@@ -1,8 +1,8 @@
-import type { MaterialKey, QuestDefinition, SagaQuestDef } from '@/game/types'
+import type { QuestDefinition, SagaQuestDef } from '@/game/types'
 
 /**
  * Legacy 6-step quest list kept for backward-compatibility with old save fields.
- * Live gameplay runs on the 3-Layer Frontier Saga, Mastery, Requisition & Hunt Contract system below.
+ * Live gameplay runs on the Frontier Saga, Mastery, Relic Archive & Endless Hunt Contract system below.
  */
 export const QUEST_CHAIN: QuestDefinition[] = [
   {
@@ -148,7 +148,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
   },
 ]
 
-/** Layer 1B: 6 One-Time Mastery / Economy-Sink Quests (reward utility mats/keys, NOT inflationary Gold) */
+/** Layer 1B: 6 One-Time Mastery Quests teaching core natural item systems (NO artificial item-burn chores) */
 export const MASTERY_QUESTS: SagaQuestDef[] = [
   {
     id: 'side_first_forge',
@@ -161,7 +161,7 @@ export const MASTERY_QUESTS: SagaQuestDef[] = [
       { id: 'cr1', label: 'หลอมไอเทมที่โรงตีเหล็ก', kind: 'craft_item', target: 1 },
       { id: 'sv1', label: 'แยกส่วนอุปกรณ์ (Salvage)', kind: 'salvage_item', target: 1 },
     ],
-    rewards: { xp: 250, mats: { arcaneDust: 10, reforgeShards: 2, frontierScrip: 15 } },
+    rewards: { xp: 280, mats: { arcaneDust: 10, reforgeShards: 2, stabilizer: 1 } },
   },
   {
     id: 'side_enhance_5',
@@ -173,7 +173,7 @@ export const MASTERY_QUESTS: SagaQuestDef[] = [
     objectives: [
       { id: 'enh5', label: 'ตีบวกอุปกรณ์ถึง +5', kind: 'enhance_plus', target: 5 },
     ],
-    rewards: { xp: 750, mats: { stabilizer: 2, blessedStabilizer: 1, frontierScrip: 25 } },
+    rewards: { xp: 850, mats: { stabilizer: 2, blessedStabilizer: 1, riftKey: 1 } },
   },
   {
     id: 'side_soul_weaver',
@@ -185,60 +185,153 @@ export const MASTERY_QUESTS: SagaQuestDef[] = [
     objectives: [
       { id: 'sock1', label: 'ใส่ Monster Soul Card ลง Socket', kind: 'socket_card', target: 1 },
     ],
-    rewards: { xp: 1200, mats: { cardExtractor: 1, riftKey: 1, frontierScrip: 30 } },
+    rewards: { xp: 1300, mats: { cardExtractor: 1, riftKey: 1, arcaneDust: 12 } },
   },
   {
-    id: 'side_reforger',
+    id: 'side_relic_archive',
     layer: 'mastery',
-    title: 'นักหลอมชะตา (Reforger)',
-    summary: 'ใช้ Arcane Dust และ Reforge Shard รีโรล Affix ของอุปกรณ์',
+    title: 'ผู้พิทักษ์คลังโบราณ (Relic Archive)',
+    summary: 'ผนึกอาวุธ เกราะ หรือการ์ดวิญญาณที่ปลดล็อกแล้วเข้าคลังสะสม [J] เพื่อปลดโบนัสถาวรทั้งไอดี',
     zoneId: 0,
-    recLevel: 14,
+    recLevel: 12,
     objectives: [
-      { id: 'ref1', label: 'รีโรล Affix อุปกรณ์ 1 ครั้ง', kind: 'reforge_item', target: 1 },
+      { id: 'arc1', label: 'ผนึกไอเทมเข้า Relic Archive', kind: 'seal_archive', target: 1 },
     ],
-    rewards: { xp: 1800, mats: { reforgeShards: 4, arcaneDust: 15, frontierScrip: 35 } },
+    rewards: { xp: 1800, mats: { reforgeShards: 4, arcaneDust: 15, stabilizer: 1 } },
   },
   {
-    id: 'side_card_synth',
+    id: 'side_affix_essence',
     layer: 'mastery',
-    title: 'แปรธาตุการ์ดวิญญาณ (3→1)',
-    summary: 'หลอมรวม Monster Soul Card 3 ใบที่โรงตีเหล็กเพื่อสุ่มการ์ดระดับสูงกว่า',
+    title: 'สกัดแก่นพลังออฟทอง (Affix Essence)',
+    summary: 'สกัด T3 Gold Affix ออกจากอุปกรณ์ที่ไม่ใช้ แล้วนำไปถ่ายทอดใส่ของชิ้นหลักที่โรงตีเหล็ก',
     zoneId: 0,
-    recLevel: 20,
+    recLevel: 18,
     objectives: [
-      { id: 'syn1', label: 'สังเคราะห์ Soul Card 3→1', kind: 'synthesize_card', target: 1 },
+      { id: 'ess1', label: 'สกัดหรือถ่ายทอด Affix Essence 1 ครั้ง', kind: 'extract_essence', target: 1 },
     ],
-    rewards: { xp: 3500, mats: { corruptionOrb: 1, huntContract: 2, frontierScrip: 50 } },
+    rewards: { xp: 3200, mats: { reforgeShards: 5, arcaneDust: 20, corruptionOrb: 1 } },
   },
   {
-    id: 'side_corruptor',
+    id: 'side_awaken_synth',
     layer: 'mastery',
-    title: 'เดิมพันแห่งห้วงออบซิเดียน',
-    summary: 'ใช้ Abyssal Corruption Orb กลืนกินอุปกรณ์เพื่อปลุก Abyssal Implicit หรือ Overcharge',
+    title: 'ปลุกพลังซ้ำและสังเคราะห์การ์ด',
+    summary: 'ปลุกพลังอุปกรณ์ด้วยของซ้ำ (Awaken ★1–★3) ที่โรงตีเหล็ก Sunhaven',
     zoneId: 0,
-    recLevel: 25,
+    recLevel: 24,
     objectives: [
-      { id: 'cor1', label: 'ใช้ Abyssal Corruption บนอุปกรณ์ 1 ชิ้น', kind: 'corrupt_item', target: 1 },
+      { id: 'awk1', label: 'Awaken อุปกรณ์ 1 ครั้ง', kind: 'awaken_gear', target: 1 },
     ],
-    rewards: { xp: 6000, mats: { corruptionOrb: 1, dragonwardShard: 2, frontierScrip: 65 } },
+    rewards: { xp: 5500, mats: { corruptionOrb: 1, dragonwardShard: 2, blessedStabilizer: 2 } },
   },
 ]
 
-export const ALL_SAGA_QUESTS: SagaQuestDef[] = [...MAIN_SAGA_QUESTS, ...MASTERY_QUESTS]
+export interface DiscoverySpotDef {
+  questId: string
+  locationKey: string
+  zoneId: number
+  x: number
+  z: number
+  radius: number
+  title: string
+}
 
-/** Frontier Scrip Exchange — strictly utility catalysts/keys/contracts (ZERO raw Gold conversion) */
-export const SCRIP_EXCHANGE_ITEMS: Array<{
-  id: string
-  label: string
-  matKey: MaterialKey
-  qty: number
-  scripCost: number
-  desc: string
-}> = [
-  { id: 'ex_rift', label: 'Rift Key ×1', matKey: 'riftKey', qty: 1, scripCost: 25, desc: 'เปิด Abyssal Rift Tier 1–50' },
-  { id: 'ex_hunt', label: 'Hunt Contract ×1', matKey: 'huntContract', qty: 1, scripCost: 20, desc: 'เริ่มสัญญาออกล่า Elite / Mini-Boss' },
-  { id: 'ex_ext', label: 'Card Extractor ×1', matKey: 'cardExtractor', qty: 1, scripCost: 30, desc: 'ถอด Soul Card ออกจากอุปกรณ์' },
-  { id: 'ex_orb', label: 'Corruption Orb ×1', matKey: 'corruptionOrb', qty: 1, scripCost: 45, desc: 'เดิมพัน Abyssal Corruption' },
-  { id: 'ex_ward', label: 'Dragonward Scroll ×1', matKey: 'dragonwardScroll', qty: 1, scripCost: 65, desc: 'ป้องกันของแตกเมื่อตีบวก +11..+15' },
+export const DISCOVERY_SPOTS: DiscoverySpotDef[] = [
+  {
+    questId: 'disc_z2_shipwreck',
+    locationKey: 'z2_shipwreck',
+    zoneId: 2,
+    x: -10,
+    z: 348,
+    radius: 20,
+    title: "ท่าเรือลับ Smuggler's Cove",
+  },
+  {
+    questId: 'disc_z3_ruins',
+    locationKey: 'z3_ruins',
+    zoneId: 3,
+    x: -175,
+    z: 100,
+    radius: 22,
+    title: 'วิหารจมน้ำ Whispering Ruins',
+  },
+  {
+    questId: 'disc_z4_pyramid',
+    locationKey: 'z4_pyramid',
+    zoneId: 4,
+    x: 320,
+    z: 178,
+    radius: 22,
+    title: 'มหาพีระมิดผาแดง',
+  },
+  {
+    questId: 'disc_z6_watchtower',
+    locationKey: 'z6_watchtower',
+    zoneId: 6,
+    x: 316,
+    z: -302,
+    radius: 22,
+    title: 'ป้อมปราการน้ำแข็ง Frostpeak',
+  },
+]
+
+/** Layer 1C: 4 Hidden Discovery Hunts (auto-unlocked when exploring landmark spots) */
+export const DISCOVERY_QUESTS: SagaQuestDef[] = [
+  {
+    id: 'disc_z2_shipwreck',
+    layer: 'discovery',
+    title: 'ลับแลอ่าวโจรสลัด (Z2 Discovery)',
+    summary: 'ค้นพบท่าเรือลับ Smuggler Cove และกำจัดโจรสลัดรอบชายฝั่ง',
+    zoneId: 2,
+    recLevel: 8,
+    objectives: [
+      { id: 'loc2', label: 'ค้นพบท่าเรือลับ Smuggler Cove', kind: 'discover_location', targetKey: 'z2_shipwreck', zoneId: 2, target: 1 },
+      { id: 'k2', label: 'กำจัดศัตรูใน Sunlit Coast', kind: 'kill_zone_mobs', zoneId: 2, target: 6 },
+    ],
+    rewards: { xp: 950, gold: 320, mats: { coral: 3, stabilizer: 1 } },
+  },
+  {
+    id: 'disc_z3_ruins',
+    layer: 'discovery',
+    title: 'ปริศนาวิหารจมน้ำ (Z3 Discovery)',
+    summary: 'สำรวจเกาะวิหารจมน้ำ Whispering Ruins และเก็บเกี่ยวมณีรูน',
+    zoneId: 3,
+    recLevel: 12,
+    objectives: [
+      { id: 'loc3', label: 'สำรวจวิหารจมน้ำ Whispering Ruins', kind: 'discover_location', targetKey: 'z3_ruins', zoneId: 3, target: 1 },
+      { id: 'k3', label: 'กำจัดศัตรูใน Whispering Jungle', kind: 'kill_zone_mobs', zoneId: 3, target: 8 },
+    ],
+    rewards: { xp: 1850, gold: 480, mats: { rune: 4, riftKey: 1 } },
+  },
+  {
+    id: 'disc_z4_pyramid',
+    layer: 'discovery',
+    title: 'สมบัติมหาพีระมิดผาแดง (Z4 Discovery)',
+    summary: 'ก้าวสู่ฐานพีระมิดแห่งทะเลทราย Sunscarred Badlands และปราบผู้เฝ้าสุสาน',
+    zoneId: 4,
+    recLevel: 20,
+    objectives: [
+      { id: 'loc4', label: 'ค้นพบมหาพีระมิดผาแดง', kind: 'discover_location', targetKey: 'z4_pyramid', zoneId: 4, target: 1 },
+      { id: 'k4', label: 'กำจัดศัตรูใน Sunscarred Badlands', kind: 'kill_zone_mobs', zoneId: 4, target: 10 },
+    ],
+    rewards: { xp: 4200, gold: 850, mats: { sunstone: 4, reforgeShards: 3 } },
+  },
+  {
+    id: 'disc_z6_watchtower',
+    layer: 'discovery',
+    title: 'หอสังเกตการณ์ยอดเขาหิมะ (Z6 Discovery)',
+    summary: 'ฝ่าพายุหิมะเข้าสู่ป้อมปราการน้ำแข็ง Frostpeak และสยบฝูงอสูรเหมันต์',
+    zoneId: 6,
+    recLevel: 35,
+    objectives: [
+      { id: 'loc6', label: 'ค้นพบป้อมปราการน้ำแข็ง Frostpeak', kind: 'discover_location', targetKey: 'z6_watchtower', zoneId: 6, target: 1 },
+      { id: 'k6', label: 'กำจัดศัตรูใน Frostpeak Tundra', kind: 'kill_zone_mobs', zoneId: 6, target: 10 },
+    ],
+    rewards: { xp: 12000, gold: 1600, mats: { frostcrystal: 4, dragonwardShard: 2 } },
+  },
+]
+
+export const ALL_SAGA_QUESTS: SagaQuestDef[] = [
+  ...MAIN_SAGA_QUESTS,
+  ...MASTERY_QUESTS,
+  ...DISCOVERY_QUESTS,
 ]

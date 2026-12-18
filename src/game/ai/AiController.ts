@@ -116,12 +116,35 @@ export function updateEnemiesAi(
       obstacleGrid: ctx.obstacleGrid,
     }
 
-    // Active smooth motion (charge, shadow dash, burrow tunnel) — prevents instant teleporting
+    // Active smooth motion (charge, pounce, flank, burrow, phase_glide) — natural windup + bounded travel
     if (e.motion) {
       const m = e.motion
+      const mdx = m.targetX - m.startX
+      const mdz = m.targetZ - m.startZ
+      if (mdx * mdx + mdz * mdz > 0.01) {
+        e.mesh.rotation.y = Math.atan2(mdx, mdz)
+      }
+
+      // Windup telegraph phase before moving (gives player clear visual cue)
+      if (m.windupLeft > 0) {
+        m.windupLeft -= dt
+        m.trailAcc += dt
+        if (m.trailAcc >= 0.12) {
+          m.trailAcc = 0
+          ctx.spawnParticles(e.x, 0.9, e.z, m.trailColor, 3)
+          if (m.kind === 'phase_glide') {
+            ctx.spawnParticles(m.targetX, 0.8, m.targetZ, m.trailColor, 3)
+          }
+        }
+        if (eAnim && !eAnim.locked()) {
+          eAnim.play('idle')
+        }
+        continue
+      }
+
       m.elapsed += dt
-      const rawT = Math.min(1, m.elapsed / Math.max(0.05, m.duration))
-      const easeT = m.kind === 'burrow' ? rawT : 1 - Math.pow(1 - rawT, 2.1)
+      const rawT = Math.min(1, m.elapsed / Math.max(0.08, m.duration))
+      const easeT = m.kind === 'burrow' || m.kind === 'pounce' ? rawT : 1 - Math.pow(1 - rawT, 2.0)
       const nextX = m.startX + (m.targetX - m.startX) * easeT
       const nextZ = m.startZ + (m.targetZ - m.startZ) * easeT
       ctx.enemyPosScratch.set(nextX, 0, nextZ)
@@ -134,29 +157,24 @@ export function updateEnemiesAi(
       const groundY = getWalkableHeight(e.x, e.z)
       e.mesh.position.set(e.x, groundY + 0.05 + arcY + burrowY, e.z)
 
-      const mdx = m.targetX - m.startX
-      const mdz = m.targetZ - m.startZ
-      if (mdx * mdx + mdz * mdz > 0.01) {
-        e.mesh.rotation.y = Math.atan2(mdx, mdz)
-      }
       if (eAnim && !eAnim.locked()) {
-        eAnim.play('sprint', { speed: m.kind === 'blink_dash' ? 1.85 : 1.55 })
+        eAnim.play('sprint', { speed: m.kind === 'phase_glide' ? 1.55 : 1.45 })
       }
       m.trailAcc += dt
-      if (m.trailAcc >= 0.045) {
+      if (m.trailAcc >= 0.05) {
         m.trailAcc = 0
         ctx.spawnParticles(
           e.x,
-          m.kind === 'burrow' ? 0.35 : 1.0 + arcY,
+          m.kind === 'burrow' ? 0.35 : 0.95 + arcY,
           e.z,
           m.trailColor,
-          m.kind === 'burrow' ? 5 : 4,
+          m.kind === 'burrow' ? 5 : 3,
         )
       }
       if (rawT >= 1) {
         e.motion = null
         e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-        ctx.spawnParticles(e.x, 1.0, e.z, m.trailColor, 8)
+        ctx.spawnParticles(e.x, 0.9, e.z, m.trailColor, 7)
       }
       continue
     }
@@ -389,19 +407,22 @@ export function updateEnemiesAi(
             hitLabel: 'วงไฟ Elite!',
             sourceId: e.id,
           })
-        } else if (affix === 'teleporter' && dist > 3.5) {
-          e.eliteAffixCd = 7.0
+        } else if (affix === 'teleporter' && dist >= 4.5 && dist <= 9.0) {
+          // Natural spectral phase-glide with 0.48s telegraph & fair standoff distance
+          e.eliteAffixCd = 9.5
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
-          ctx.spawnParticles(e.x, 1.2, e.z, 0xa855f7, 10)
+          const stepDist = Math.min(5.5, Math.max(2.0, dist - 2.8))
+          ctx.spawnParticles(e.x, 1.2, e.z, 0xa855f7, 8)
           e.motion = {
-            kind: 'blink_dash',
+            kind: 'phase_glide',
             startX: e.x,
             startZ: e.z,
-            targetX: pPos.x + dirX * 2.4,
-            targetZ: pPos.z + dirZ * 2.4,
+            targetX: e.x + dirX * stepDist,
+            targetZ: e.z + dirZ * stepDist,
+            windupLeft: 0.48,
             elapsed: 0,
-            duration: 0.24,
+            duration: 0.42,
             jumpHeight: 0.45,
             burrowDepth: 0,
             trailColor: 0xc084fc,
@@ -427,23 +448,24 @@ export function updateEnemiesAi(
       // 16 AI Archetype Signature Behaviors
       const arch = getEnemyDef(e.type).archetype
       if ((e.archetypeCd ?? 0) <= 0 && e.role !== 'boss') {
-        if (arch === 'charger' && dist >= 4.2 && dist <= 11.5) {
-          e.archetypeCd = 5.2
+        if (arch === 'charger' && dist >= 3.8 && dist <= 8.5) {
+          // Forest Wolf / Frostfang Wolf: crouch windup (0.38s) -> bounded forward lunge
+          e.archetypeCd = 6.2
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
           e.mesh.rotation.y = Math.atan2(dirX, dirZ)
-          const chargeDist = Math.min(4.6, dist * 0.65)
+          const chargeDist = Math.min(4.8, Math.max(2.2, dist - 1.4))
           const targetX = e.x + dirX * chargeDist
           const targetZ = e.z + dirZ * chargeDist
           ctx.spawnGroundRingAoe({
-            x: pPos.x,
-            z: pPos.z,
-            r: 2.4,
-            timer: 0.72,
-            dmg: Math.round(e.dmg * 1.35),
+            x: targetX,
+            z: targetZ,
+            r: 2.3,
+            timer: 0.8,
+            dmg: Math.round(e.dmg * 1.3),
             color: 0xef4444,
             fxColor: 0xf97316,
-            knockback: 10,
+            knockback: 9,
             hitLabel: 'พุ่งชน!',
             sourceId: e.id,
           })
@@ -453,44 +475,99 @@ export function updateEnemiesAi(
             startZ: e.z,
             targetX,
             targetZ,
+            windupLeft: 0.38,
             elapsed: 0,
-            duration: 0.36,
-            jumpHeight: 0.55,
+            duration: 0.42,
+            jumpHeight: 0.65,
             burrowDepth: 0,
             trailColor: 0xf97316,
             trailAcc: 0,
           }
           continue
-        } else if ((arch === 'ambusher' || arch === 'assassin' || arch === 'teleporter') && dist >= 4.5 && dist <= 12) {
-          e.archetypeCd = 6.2
+        } else if (arch === 'ambusher' && dist >= 3.5 && dist <= 7.5) {
+          // Jungle Stalker Spider: natural arched spider pounce (never warps behind player!)
+          e.archetypeCd = 6.8
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
-          ctx.spawnParticles(e.x, 1.1, e.z, 0x94a3b8, 8)
+          const pounceDist = Math.min(5.0, Math.max(2.0, dist - 1.6))
+          ctx.spawnParticles(e.x, 0.8, e.z, 0x4ade80, 6)
           e.motion = {
-            kind: 'blink_dash',
+            kind: 'pounce',
             startX: e.x,
             startZ: e.z,
-            targetX: pPos.x + dirX * 2.1,
-            targetZ: pPos.z + dirZ * 2.1,
+            targetX: e.x + dirX * pounceDist,
+            targetZ: e.z + dirZ * pounceDist,
+            windupLeft: 0.36,
             elapsed: 0,
-            duration: 0.24,
-            jumpHeight: 0.35,
+            duration: 0.45,
+            jumpHeight: 1.85,
+            burrowDepth: 0,
+            trailColor: 0x4ade80,
+            trailAcc: 0,
+          }
+          continue
+        } else if (arch === 'assassin' && dist >= 3.5 && dist <= 7.5) {
+          // Crystal Stalker: telegraphed flank lunge stopping at melee range
+          e.archetypeCd = 7.0
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          const side = Math.random() < 0.5 ? 1 : -1
+          const flankDist = Math.min(5.0, Math.max(2.0, dist - 1.7))
+          const targetX = e.x + dirX * flankDist - dirZ * side * 1.4
+          const targetZ = e.z + dirZ * flankDist + dirX * side * 1.4
+          ctx.spawnParticles(e.x, 1.0, e.z, 0x38bdf8, 8)
+          e.motion = {
+            kind: 'flank',
+            startX: e.x,
+            startZ: e.z,
+            targetX,
+            targetZ,
+            windupLeft: 0.35,
+            elapsed: 0,
+            duration: 0.38,
+            jumpHeight: 0.45,
+            burrowDepth: 0,
+            trailColor: 0x38bdf8,
+            trailAcc: 0,
+          }
+          continue
+        } else if (arch === 'teleporter' && dist >= 4.5 && dist <= 9.0) {
+          // Void Wraith: 0.5s purple telegraph -> smooth spectral glide to fair standoff distance
+          e.archetypeCd = 9.0
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          const glideDist = Math.min(6.0, Math.max(2.2, dist - 2.8))
+          ctx.spawnParticles(e.x, 1.1, e.z, 0xa855f7, 8)
+          e.motion = {
+            kind: 'phase_glide',
+            startX: e.x,
+            startZ: e.z,
+            targetX: e.x + dirX * glideDist,
+            targetZ: e.z + dirZ * glideDist,
+            windupLeft: 0.5,
+            elapsed: 0,
+            duration: 0.45,
+            jumpHeight: 0.5,
             burrowDepth: 0,
             trailColor: 0xc084fc,
             trailAcc: 0,
           }
           continue
-        } else if (arch === 'burrower' && dist >= 4.0 && dist <= 12) {
-          e.archetypeCd = 6.8
-          const targetX = pPos.x + (Math.random() - 0.5) * 2.5
-          const targetZ = pPos.z + (Math.random() - 0.5) * 2.5
-          ctx.spawnParticles(e.x, 0.5, e.z, 0xa16207, 12)
+        } else if (arch === 'burrower' && dist >= 4.0 && dist <= 8.5) {
+          // Dune Scorpion: sinks underground & tunnels at realistic speed toward target ring
+          e.archetypeCd = 7.8
+          const dirX = dx / (dist || 1)
+          const dirZ = dz / (dist || 1)
+          const tunnelDist = Math.min(5.8, Math.max(2.2, dist - 1.5))
+          const targetX = e.x + dirX * tunnelDist
+          const targetZ = e.z + dirZ * tunnelDist
+          ctx.spawnParticles(e.x, 0.5, e.z, 0xa16207, 10)
           ctx.spawnGroundRingAoe({
             x: targetX,
             z: targetZ,
-            r: 3.1,
-            timer: 0.75,
-            dmg: Math.round(e.dmg * 1.3),
+            r: 3.0,
+            timer: 1.05,
+            dmg: Math.round(e.dmg * 1.25),
             color: 0xd97706,
             fxColor: 0xa16207,
             hitLabel: 'โผล่จากใต้ดิน!',
@@ -502,8 +579,9 @@ export function updateEnemiesAi(
             startZ: e.z,
             targetX,
             targetZ,
+            windupLeft: 0.3,
             elapsed: 0,
-            duration: 0.55,
+            duration: 0.75,
             jumpHeight: 0,
             burrowDepth: -2.2,
             trailColor: 0xa16207,
