@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/models/:path*', headers: IMMUTABLE_CACHE_HEADER },
+      {
+        source: '/models/:path*.json',
+        headers: [{ key: 'Cache-Control', value: 'no-cache, must-revalidate' }],
+      },
       { source: '/vfx/:path*', headers: IMMUTABLE_CACHE_HEADER },
       { source: '/audio/:path*', headers: IMMUTABLE_CACHE_HEADER },
       { source: '/stud-ui/:path*', headers: IMMUTABLE_CACHE_HEADER },

@@ -1585,7 +1585,7 @@ export class GameEngine {
     const parent = !isEvent
       ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
       : this.scene
-    const chest = createTreasureChestEntity(parent, x, z, goldAmount, isEvent)
+    const chest = createTreasureChestEntity(parent, x, z, goldAmount, isEvent, this.assets)
     this.treasureChests.push(chest)
     return chest
   }

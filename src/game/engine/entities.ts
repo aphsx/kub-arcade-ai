@@ -246,29 +246,53 @@ export function createTreasureChestEntity(
   z: number,
   goldAmount: number,
   isEvent = false,
+  assets?: AssetLibrary,
 ): TreasureChest {
   const g = new THREE.Group()
-  const box = new THREE.Mesh(
-    new THREE.BoxGeometry(1.3, 0.75, 0.9),
-    new THREE.MeshStandardMaterial({ color: isEvent ? 0xd97706 : 0x78350f, roughness: 0.7 }),
-  )
-  box.position.y = 0.38
-  box.castShadow = true
-  g.add(box)
+  let lid: THREE.Object3D | null = null
 
-  const trim = new THREE.Mesh(
-    new THREE.BoxGeometry(1.36, 0.16, 0.94),
-    new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7 }),
-  )
-  trim.position.y = 0.68
-  g.add(trim)
+  const chestKey = isEvent || goldAmount >= 80 ? 'kk_chest_gold' : 'kk_chest'
+  const glbChest = assets?.clonePropOrTownV2(chestKey, 0.92)
+  if (glbChest) {
+    glbChest.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        o.castShadow = true
+        o.receiveShadow = true
+      }
+      if (!lid && o.name.toLowerCase().includes('lid')) {
+        lid = o
+      }
+    })
+    g.add(glbChest)
+    if (!lid) {
+      const dummyLid = new THREE.Object3D()
+      g.add(dummyLid)
+      lid = dummyLid
+    }
+  } else {
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.75, 0.9),
+      new THREE.MeshStandardMaterial({ color: isEvent ? 0xd97706 : 0x78350f, roughness: 0.7 }),
+    )
+    box.position.y = 0.38
+    box.castShadow = true
+    g.add(box)
 
-  const lid = new THREE.Mesh(
-    new THREE.BoxGeometry(1.3, 0.32, 0.9),
-    new THREE.MeshStandardMaterial({ color: isEvent ? 0xf59e0b : 0x92400e }),
-  )
-  lid.position.y = 0.92
-  g.add(lid)
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(1.36, 0.16, 0.94),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.7 }),
+    )
+    trim.position.y = 0.68
+    g.add(trim)
+
+    const fallbackLid = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.32, 0.9),
+      new THREE.MeshStandardMaterial({ color: isEvent ? 0xf59e0b : 0x92400e }),
+    )
+    fallbackLid.position.y = 0.92
+    g.add(fallbackLid)
+    lid = fallbackLid
+  }
 
   g.position.set(x, getTerrainHeight(x, z), z)
   parent.add(g)

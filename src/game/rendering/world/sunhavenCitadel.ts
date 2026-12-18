@@ -1035,16 +1035,31 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
   chest.position.set(-1.1 * P, 0.02, sD * 0.5 + 0.55)
   storageG.add(chest)
 
-  const keg = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32 * P, 0.34 * P, 0.72 * P, 10),
-    mat.wood,
-  )
-  keg.position.set(1.25 * P, 0.36 * P, sD * 0.5 + 0.48)
-  keg.castShadow = true
+  const keg = buildTownV2OrPrototype(ctx, 'kk_keg_decorated', 0.85 * P, 0.9 * P, 0.85 * P, () => {
+    const fallbackKeg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32 * P, 0.34 * P, 0.72 * P, 10),
+      mat.wood,
+    )
+    fallbackKeg.position.y = 0.36 * P
+    fallbackKeg.castShadow = true
+    return fallbackKeg
+  })
+  keg.position.set(1.25 * P, 0.02, sD * 0.5 + 0.52)
   storageG.add(keg)
 
-  const sBanner = new THREE.Mesh(new THREE.PlaneGeometry(0.65 * P, 1.35 * P), mat.bannerRed)
-  sBanner.position.set(-1.35 * P, 1.75 * P, sD * 0.5 + 0.08)
+  const coinStack = ctx.loadTownModel?.('kk_coin_stack')
+  if (coinStack) {
+    fitToBounds(coinStack, 0.55 * P, 0.45 * P, 0.55 * P)
+    coinStack.position.set(-0.4 * P, 0.02, sD * 0.5 + 0.58)
+    storageG.add(coinStack)
+  }
+
+  const sBanner = buildTownV2OrPrototype(ctx, 'kk_banner_shield_red', 0.8 * P, 1.55 * P, 0.35 * P, () => {
+    const fb = new THREE.Mesh(new THREE.PlaneGeometry(0.65 * P, 1.35 * P), mat.bannerRed)
+    fb.position.y = 0.68 * P
+    return fb
+  })
+  sBanner.position.set(-1.35 * P, 1.08 * P, sD * 0.5 + 0.1)
   storageG.add(sBanner)
 
   storageG.add(createTorch(1.35 * P, 1.4 * P, sD * 0.5 + 0.15, 0.95))
@@ -1114,9 +1129,9 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     forgeG.add(wheel)
   }
 
-  const glbBarrel = ctx.loadTownModel?.('ks_barrel')
+  const glbBarrel = ctx.loadTownModel?.('kk_barrel_large') ?? ctx.loadTownModel?.('ks_barrel')
   if (glbBarrel) {
-    fitToBounds(glbBarrel, 0.75 * P, 0.9 * P, 0.75 * P)
+    fitToBounds(glbBarrel, 0.85 * P, 0.95 * P, 0.85 * P)
     glbBarrel.position.set(-0.2 * P, 0.18, 1.05 * P)
     forgeG.add(glbBarrel)
   } else {
@@ -1128,7 +1143,22 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     forgeG.add(barrel)
   }
 
-  forgeG.add(townBox(1.1 * P, 1.2 * P, 0.16 * P, mat.woodDark, 1.3 * P, 0.75 * P, -1.25 * P))
+  const glbForgeCrates = ctx.loadTownModel?.('kk_crates_stacked')
+  if (glbForgeCrates) {
+    fitToBounds(glbForgeCrates, 1.15 * P, 1.05 * P, 1.05 * P)
+    glbForgeCrates.position.set(1.35 * P, 0.18, -1.15 * P)
+    glbForgeCrates.rotation.y = -0.3
+    forgeG.add(glbForgeCrates)
+  } else {
+    forgeG.add(townBox(1.1 * P, 1.2 * P, 0.16 * P, mat.woodDark, 1.3 * P, 0.75 * P, -1.25 * P))
+  }
+  const glbSwordShield = ctx.loadTownModel?.('kk_sword_shield')
+  if (glbSwordShield) {
+    fitToBounds(glbSwordShield, 0.95 * P, 1.15 * P, 0.4 * P)
+    glbSwordShield.position.set(2.05 * P, 1.25 * P, 0.65 * P)
+    glbSwordShield.rotation.y = -Math.PI / 2
+    forgeG.add(glbSwordShield)
+  }
 
   // Chimney smoke puffs
   const smokeMat = new THREE.MeshStandardMaterial({
@@ -1224,22 +1254,37 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
   }
   mktG.add(cart)
 
-  // Stacked crates (town_v2 GLB with procedural fallback)
-  const glbCrateLg = ctx.loadTownModel?.('ks_box_large')
-  const glbCrateSm = ctx.loadTownModel?.('ks_box')
-  if (glbCrateLg && glbCrateSm) {
-    fitToBounds(glbCrateLg, 0.85 * P, 0.8 * P, 0.85 * P)
-    glbCrateLg.position.set(0.3 * P, 0, -0.2 * P)
-    mktG.add(glbCrateLg)
-    fitToBounds(glbCrateSm, 0.62 * P, 0.62 * P, 0.62 * P)
-    glbCrateSm.position.set(0.35 * P, 0.78 * P, -0.15 * P)
-    glbCrateSm.rotation.y = 0.4
-    mktG.add(glbCrateSm)
+  // Stacked crates & barrels (KayKit Dungeon Pack with Kenney/procedural fallback)
+  const glbMarketCrates = ctx.loadTownModel?.('kk_crates_stacked')
+  const glbMarketBarrels = ctx.loadTownModel?.('kk_barrel_small_stack')
+  if (glbMarketCrates) {
+    fitToBounds(glbMarketCrates, 1.25 * P, 1.15 * P, 1.15 * P)
+    glbMarketCrates.position.set(0.35 * P, 0, -0.2 * P)
+    glbMarketCrates.rotation.y = 0.28
+    mktG.add(glbMarketCrates)
+    if (glbMarketBarrels) {
+      fitToBounds(glbMarketBarrels, 1.0 * P, 0.95 * P, 0.95 * P)
+      glbMarketBarrels.position.set(1.35 * P, 0, -0.75 * P)
+      glbMarketBarrels.rotation.y = -0.45
+      mktG.add(glbMarketBarrels)
+    }
   } else {
-    mktG.add(townBox(0.75 * P, 0.75 * P, 0.75 * P, mat.wood, 0.3 * P, 0.375 * P, -0.2 * P))
-    mktG.add(
-      townBox(0.6 * P, 0.6 * P, 0.6 * P, mat.woodDark, 0.35 * P, 1.05 * P, -0.15 * P, { rotY: 0.4 }),
-    )
+    const glbCrateLg = ctx.loadTownModel?.('ks_box_large')
+    const glbCrateSm = ctx.loadTownModel?.('ks_box')
+    if (glbCrateLg && glbCrateSm) {
+      fitToBounds(glbCrateLg, 0.85 * P, 0.8 * P, 0.85 * P)
+      glbCrateLg.position.set(0.3 * P, 0, -0.2 * P)
+      mktG.add(glbCrateLg)
+      fitToBounds(glbCrateSm, 0.62 * P, 0.62 * P, 0.62 * P)
+      glbCrateSm.position.set(0.35 * P, 0.78 * P, -0.15 * P)
+      glbCrateSm.rotation.y = 0.4
+      mktG.add(glbCrateSm)
+    } else {
+      mktG.add(townBox(0.75 * P, 0.75 * P, 0.75 * P, mat.wood, 0.3 * P, 0.375 * P, -0.2 * P))
+      mktG.add(
+        townBox(0.6 * P, 0.6 * P, 0.6 * P, mat.woodDark, 0.35 * P, 1.05 * P, -0.15 * P, { rotY: 0.4 }),
+      )
+    }
   }
 
   // PointLight #3 of 5 (Market)
@@ -1364,6 +1409,19 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       mat,
     ),
   )
+  // Guild tavern outdoor table, stools & keg from KayKit Dungeon Pack
+  const guildTable = ctx.loadTownModel?.('kk_table_medium_decorated')
+  if (guildTable) {
+    fitToBounds(guildTable, 1.75 * P, 0.92 * P, 1.05 * P)
+    guildTable.position.set(-1.45 * P, 0.02, 2.65 * P)
+    guildG.add(guildTable)
+  }
+  const guildKeg = ctx.loadTownModel?.('kk_barrel_large_decorated')
+  if (guildKeg) {
+    fitToBounds(guildKeg, 0.9 * P, 1.0 * P, 0.9 * P)
+    guildKeg.position.set(1.95 * P, 0.02, 2.35 * P)
+    guildG.add(guildKeg)
+  }
   guildG.position.set(guildLocal.x, 0, guildLocal.z)
   guildG.rotation.y = guildLm.rotY
   ctx.scene.add(guildG)
@@ -1387,19 +1445,43 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     ),
   )
 
-  // Alchemy potion table
+  // Alchemy potion table (KayKit Dungeon Pack with procedural fallback)
   const tbl = new THREE.Group()
   tbl.position.set(2.45 * P, 0, 1.15 * P)
-  tbl.add(townBox(1.4 * P, 0.12, 0.8 * P, mat.wood, 0, 0.88, 0))
-  tbl.add(townBox(1.2 * P, 0.85, 0.65 * P, mat.woodDark, 0, 0.42, 0))
-  ;[0xef4444, 0x22c55e, 0x3b82f6].forEach((col, i) => {
-    const b = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.12, 0.34, 8),
-      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65 }),
-    )
-    b.position.set(-0.38 + i * 0.38, 1.1, 0)
-    tbl.add(b)
-  })
+  const glbAlchTable = ctx.loadTownModel?.('kk_table_small_decorated') ?? ctx.loadTownModel?.('kk_table_medium')
+  if (glbAlchTable) {
+    fitToBounds(glbAlchTable, 1.55 * P, 0.92 * P, 1.05 * P)
+    tbl.add(glbAlchTable)
+    const botG = ctx.loadTownModel?.('kk_bottle_a_green')
+    if (botG) {
+      fitToBounds(botG, 0.34, 0.45, 0.34)
+      botG.position.set(-0.32, 0.84, 0.12)
+      tbl.add(botG)
+    }
+    const botB = ctx.loadTownModel?.('kk_bottle_a_brown')
+    if (botB) {
+      fitToBounds(botB, 0.34, 0.45, 0.34)
+      botB.position.set(0.28, 0.84, -0.08)
+      tbl.add(botB)
+    }
+    const candle = ctx.loadTownModel?.('kk_candle_triple')
+    if (candle) {
+      fitToBounds(candle, 0.38, 0.42, 0.38)
+      candle.position.set(0.02, 0.84, 0.04)
+      tbl.add(candle)
+    }
+  } else {
+    tbl.add(townBox(1.4 * P, 0.12, 0.8 * P, mat.wood, 0, 0.88, 0))
+    tbl.add(townBox(1.2 * P, 0.85, 0.65 * P, mat.woodDark, 0, 0.42, 0))
+    ;[0xef4444, 0x22c55e, 0x3b82f6].forEach((col, i) => {
+      const b = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.12, 0.34, 8),
+        new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.65 }),
+      )
+      b.position.set(-0.38 + i * 0.38, 1.1, 0)
+      tbl.add(b)
+    })
+  }
   alchemyG.add(tbl)
 
   const alchRing = createInteractRing(1.25, '#4ade80')
@@ -1484,14 +1566,14 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     ctx.scene.add(hMesh)
   }
 
-  // Ceremonial banners flanking Guild House & Storage House
-  const bannerSpots: ReadonlyArray<{ x: number; z: number; rotY: number }> = [
-    { x: 10.2, z: -9.8, rotY: -0.55 },
-    { x: 16.4, z: -13.1, rotY: -0.55 },
-    { x: -15.8, z: -10.8, rotY: 0.45 },
+  // Ceremonial KayKit Shield Banners flanking Guild House & Storage House
+  const bannerSpots: ReadonlyArray<{ x: number; z: number; rotY: number; key: 'kk_banner_shield_blue' | 'kk_banner_shield_red' }> = [
+    { x: 10.2, z: -9.8, rotY: -0.55, key: 'kk_banner_shield_blue' },
+    { x: 16.4, z: -13.1, rotY: -0.55, key: 'kk_banner_shield_blue' },
+    { x: -15.8, z: -10.8, rotY: 0.45, key: 'kk_banner_shield_red' },
   ]
   for (const bs of bannerSpots) {
-    const bMesh = ctx.cloneAsset('banner', 1)
+    const bMesh = ctx.loadTownModel?.(bs.key) ?? ctx.cloneAsset('banner', 1)
     if (!bMesh) continue
     fitToBounds(bMesh, 1.0, 2.7, 0.7)
     bMesh.position.set(cx + bs.x, 0, cz + bs.z)

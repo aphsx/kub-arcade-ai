@@ -366,7 +366,7 @@ export class AssetLibrary {
       await Promise.all(
         ['/models/town_v2/index.json', '/models/cc0/index.json'].map(async (indexUrl) => {
           try {
-            const res = await fetch(indexUrl)
+            const res = await fetch(`${indexUrl}?v=kaykit-dungeon-1`, { cache: 'no-store' })
             if (!res.ok) return
             const data = (await res.json()) as { files?: string[] }
             for (const f of Array.isArray(data.files) ? data.files : []) available.add(f)

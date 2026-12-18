@@ -196,6 +196,34 @@ export const TOWN_V2_ASSETS = {
     url: '/models/town_v2/kaykit_dungeon/keg.glb',
     pack: 'kaykit_dungeon',
   },
+  kk_keg_decorated: {
+    url: '/models/town_v2/kaykit_dungeon/keg_decorated.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_barrel_large: {
+    url: '/models/town_v2/kaykit_dungeon/barrel_large.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_barrel_large_decorated: {
+    url: '/models/town_v2/kaykit_dungeon/barrel_large_decorated.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_barrel_small_stack: {
+    url: '/models/town_v2/kaykit_dungeon/barrel_small_stack.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_box_large: {
+    url: '/models/town_v2/kaykit_dungeon/box_large.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_box_small: {
+    url: '/models/town_v2/kaykit_dungeon/box_small.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_box_stacked: {
+    url: '/models/town_v2/kaykit_dungeon/box_stacked.glb',
+    pack: 'kaykit_dungeon',
+  },
   kk_coin_stack: {
     url: '/models/town_v2/kaykit_dungeon/coin_stack.glb',
     pack: 'kaykit_dungeon',
@@ -204,12 +232,28 @@ export const TOWN_V2_ASSETS = {
     url: '/models/town_v2/kaykit_dungeon/rack_weapons.glb',
     pack: 'kaykit_dungeon',
   },
+  kk_sword_shield: {
+    url: '/models/town_v2/kaykit_dungeon/sword_shield.glb',
+    pack: 'kaykit_dungeon',
+  },
   kk_crates_stacked: {
     url: '/models/town_v2/kaykit_dungeon/crates_stacked.glb',
     pack: 'kaykit_dungeon',
   },
   kk_table_medium: {
     url: '/models/town_v2/kaykit_dungeon/table_medium.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_table_medium_decorated: {
+    url: '/models/town_v2/kaykit_dungeon/table_medium_decorated.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_table_small_decorated: {
+    url: '/models/town_v2/kaykit_dungeon/table_small_decorated.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_stool: {
+    url: '/models/town_v2/kaykit_dungeon/stool.glb',
     pack: 'kaykit_dungeon',
   },
   kk_bench: {
@@ -231,8 +275,22 @@ export const TOWN_V2_ASSETS = {
     pack: 'kaykit_dungeon',
     fallbackKey: 'banner',
   },
+  kk_banner_shield_red: {
+    url: '/models/town_v2/kaykit_dungeon/banner_shield_red.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'banner',
+  },
+  kk_banner_shield_blue: {
+    url: '/models/town_v2/kaykit_dungeon/banner_shield_blue.glb',
+    pack: 'kaykit_dungeon',
+    fallbackKey: 'banner',
+  },
   kk_bottle_a_brown: {
     url: '/models/town_v2/kaykit_dungeon/bottle_A_brown.glb',
+    pack: 'kaykit_dungeon',
+  },
+  kk_bottle_a_green: {
+    url: '/models/town_v2/kaykit_dungeon/bottle_A_green.glb',
     pack: 'kaykit_dungeon',
   },
   kk_candle_triple: {

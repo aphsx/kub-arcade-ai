@@ -676,7 +676,7 @@ export interface TreasureChest {
   x: number
   z: number
   mesh: THREE.Group
-  lid: THREE.Mesh
+  lid: THREE.Object3D
   opened: boolean
   respawn: number
   gold: number

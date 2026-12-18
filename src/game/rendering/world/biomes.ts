@@ -588,6 +588,28 @@ function buildGoblinCamp(
     ctx.scene.add(lantern)
   }
 
+  // KayKit Dungeon Pack barrels & stacked crates for authentic camp supplies
+  const crateX = cx - rx * 3.4 - fx * 1.8
+  const crateZ = cz - rz * 3.4 - fz * 1.8
+  const campCrates = ctx.loadTownModel?.('kk_crates_stacked')
+  if (campCrates) {
+    campCrates.scale.setScalar(1.05)
+    campCrates.position.set(crateX, getTerrainHeight(crateX, crateZ), crateZ)
+    campCrates.rotation.y = back + 0.4
+    ctx.scene.add(campCrates)
+    ctx.addObstacle(crateX, crateZ, 1.15)
+  }
+  const barrelX = cx + rx * 2.8 - fx * 3.2
+  const barrelZ = cz + rz * 2.8 - fz * 3.2
+  const campBarrels = ctx.loadTownModel?.('kk_barrel_small_stack') ?? ctx.loadTownModel?.('kk_barrel_large')
+  if (campBarrels) {
+    campBarrels.scale.setScalar(1.05)
+    campBarrels.position.set(barrelX, getTerrainHeight(barrelX, barrelZ), barrelZ)
+    campBarrels.rotation.y = back - 0.5
+    ctx.scene.add(campBarrels)
+    ctx.addObstacle(barrelX, barrelZ, 1.0)
+  }
+
   // Rock + bush ring framing the larger camp perimeter
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.2
@@ -1444,13 +1466,18 @@ function buildExplorerCamp(
     rotY: 2.4,
     tint: null,
   })
-  placeTown('ks_box_large', c.x + 2.4, ground(c.x + 2.4, c.z - 2.2), c.z - 2.2, {
-    scale: 1.4,
+  placeTown('kk_crates_stacked', c.x + 2.4, ground(c.x + 2.4, c.z - 2.2), c.z - 2.2, {
+    scale: 1.05,
     rotY: 0.3,
     tint: null,
   })
-  const chest = placeTown('ks_chest', c.x - 4.6, ground(c.x - 4.6, c.z - 1.4), c.z - 1.4, {
-    scale: 1.3,
+  placeTown('kk_barrel_large_decorated', c.x + 3.4, ground(c.x + 3.4, c.z - 1.3), c.z - 1.3, {
+    scale: 1.0,
+    rotY: -0.5,
+    tint: null,
+  })
+  const chest = placeTown('kk_chest', c.x - 4.6, ground(c.x - 4.6, c.z - 1.4), c.z - 1.4, {
+    scale: 0.95,
     rotY: -0.8,
     tint: null,
   })
