@@ -20,6 +20,7 @@ export function useBakedIcon(
   const [loading, setLoading] = useState(false)
 
   const mode = options?.mode ?? 'stylized-icon'
+  const outlineStyle = options?.outlineStyle ?? (mode === 'faithful' ? 'none' : 'ink')
   const passDepth = options?.passDepth ?? 2
   const size = options?.size ?? 128
   const cacheVersion = options?.cacheVersion ?? 1
@@ -49,7 +50,7 @@ export function useBakedIcon(
     }
     // Depend on primitive option keys so inline option objects never cause infinite re-bakes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sourceObject, mode, passDepth, size, cacheVersion, variantKey, bgTop, bgBot, border])
+  }, [id, sourceObject, mode, outlineStyle, passDepth, size, cacheVersion, variantKey, bgTop, bgBot, border])
 
   return { url, loading }
 }

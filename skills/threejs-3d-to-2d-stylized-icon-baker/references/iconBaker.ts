@@ -8,12 +8,17 @@
  */
 import * as THREE from 'three'
 
-export type IconStyleMode = 'faithful' | 'stylized-icon'
+/** Lighting, color grading, and shading look (independent of outline/border). */
+export type IconStyleMode = 'faithful' | 'stylized-icon' | 'glossy-toy'
+/** Silhouette outline & drop-shadow preset (composable with any IconStyleMode). */
+export type IconOutlineStyle = 'none' | 'ink' | 'sticker'
 export type IconPassDepth = 1 | 2 | 3
 
 export interface BakeIconOptions {
-  /** Visual preset: neutral 3D render vs. punchy cartoon-ink game icon. */
+  /** Lighting & color look: faithful 3D, punchy RPG, or glossy toy-arcade. */
   mode?: IconStyleMode
+  /** Silhouette outline & shadow style: none, medium ink, or thick die-cut sticker. */
+  outlineStyle?: IconOutlineStyle
   /** Compositing depth: 1 = cutout, 2 = outline/shadow, 3 = full icon card. */
   passDepth?: IconPassDepth
   /** Output square size in pixels. Default: 128. */
@@ -28,9 +33,11 @@ export interface BakeIconOptions {
   outlineRadius?: number
   shadowOffsetX?: number
   shadowOffsetY?: number
+  shadowBlur?: number
   shadowColor?: string
   saturationBoost?: number
   contrastBoost?: number
+  brightnessBoost?: number
 
   // Pass 3: Icon Card Background & Frame
   bgGradient?: [string, string]
@@ -87,6 +94,7 @@ export const RARITY_PRESETS: Record<
 
 const DEFAULTS = {
   mode: 'stylized-icon' as IconStyleMode,
+  outlineStyle: 'ink' as IconOutlineStyle,
   passDepth: 2 as IconPassDepth,
   size: 128,
   fillRatio: 0.82,
@@ -255,6 +263,21 @@ function buildLightingRig(scene: THREE.Scene, mode: IconStyleMode): void {
     scene.add(rim)
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.85))
+  } else if (mode === 'glossy-toy') {
+    // Glossy, bright, warm toy-arcade lighting (smooth specular highlights, zero dark mud)
+    const key = new THREE.DirectionalLight(0xfffdf0, 3.0)
+    key.position.set(-2.0, 3.8, 3.2)
+    scene.add(key)
+
+    const fill = new THREE.DirectionalLight(0xffe8b8, 1.55)
+    fill.position.set(2.5, 1.2, 2.0)
+    scene.add(fill)
+
+    const rim = new THREE.DirectionalLight(0xffffff, 2.0)
+    rim.position.set(-1.8, 2.6, -2.4)
+    scene.add(rim)
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xffb347, 1.35))
   } else {
     const key = new THREE.DirectionalLight(0xffffff, 2.7)
     key.position.set(2.2, 3.6, 3.0)
@@ -378,21 +401,42 @@ export function compositeMultiPassIcon(
   opts: BakeIconOptions = {},
 ): string | null {
   const mode = opts.mode ?? DEFAULTS.mode
+  const outlineStyle =
+    opts.outlineStyle ?? (mode === 'faithful' ? 'none' : DEFAULTS.outlineStyle)
   const passDepth = opts.passDepth ?? DEFAULTS.passDepth
   const size = opts.size ?? DEFAULTS.size
   const fillRatio = opts.fillRatio ?? DEFAULTS.fillRatio
   const alphaThreshold = opts.alphaThreshold ?? DEFAULTS.alphaThreshold
   const isStylized = mode === 'stylized-icon'
+  const isGlossyToy = mode === 'glossy-toy'
 
-  const outlineRadius =
-    passDepth >= 2 ? (opts.outlineRadius ?? (isStylized ? DEFAULTS.outlineRadius : 0)) : 0
-  const outlineColor = opts.outlineColor ?? DEFAULTS.outlineColor
+  // Outline & shadow are driven strictly by `outlineStyle` (independent of lighting `mode`)
+  const defaultOutlineR =
+    outlineStyle === 'sticker'
+      ? Math.max(7, Math.round(size * 0.082))
+      : outlineStyle === 'ink'
+        ? DEFAULTS.outlineRadius
+        : 0
+  const outlineRadius = passDepth >= 2 ? (opts.outlineRadius ?? defaultOutlineR) : 0
+  const outlineColor =
+    opts.outlineColor ?? (outlineStyle === 'sticker' ? '#16102b' : DEFAULTS.outlineColor)
   const shadowOffsetX = opts.shadowOffsetX ?? DEFAULTS.shadowOffsetX
   const shadowOffsetY =
-    passDepth >= 2 ? (opts.shadowOffsetY ?? (isStylized ? DEFAULTS.shadowOffsetY : 0)) : 0
-  const shadowColor = opts.shadowColor ?? DEFAULTS.shadowColor
-  const sat = opts.saturationBoost ?? (isStylized ? DEFAULTS.saturationBoost : 1.0)
-  const con = opts.contrastBoost ?? (isStylized ? DEFAULTS.contrastBoost : 1.0)
+    passDepth >= 2
+      ? (opts.shadowOffsetY ??
+        (outlineStyle === 'sticker' ? 4 : outlineStyle === 'ink' ? DEFAULTS.shadowOffsetY : 0))
+      : 0
+  const shadowBlur = opts.shadowBlur ?? (outlineStyle === 'sticker' ? 8 : 0)
+  const shadowColor =
+    opts.shadowColor ??
+    (outlineStyle === 'sticker' ? 'rgba(22, 16, 43, 0.42)' : DEFAULTS.shadowColor)
+
+  // Color grading & specular brightness are driven strictly by `mode`
+  const sat =
+    opts.saturationBoost ?? (isGlossyToy ? 1.5 : isStylized ? DEFAULTS.saturationBoost : 1.0)
+  const con =
+    opts.contrastBoost ?? (isGlossyToy ? 1.12 : isStylized ? DEFAULTS.contrastBoost : 1.0)
+  const bri = opts.brightnessBoost ?? (isGlossyToy ? 1.1 : 1.0)
 
   const srcW = pass1Canvas.width
   const srcH = pass1Canvas.height
@@ -419,7 +463,11 @@ export function compositeMultiPassIcon(
 
   const borderPad = passDepth === 3 ? (opts.cardBorderWidth ?? DEFAULTS.cardBorderWidth) : 0
   const extraPad = Math.ceil(
-    outlineRadius + Math.max(Math.abs(shadowOffsetX), Math.abs(shadowOffsetY)) * 0.5 + borderPad + 2,
+    outlineRadius +
+      shadowBlur * 0.6 +
+      Math.max(Math.abs(shadowOffsetX), Math.abs(shadowOffsetY)) * 0.5 +
+      borderPad +
+      2,
   )
   const avail = Math.max(8, (size - extraPad * 2) * fillRatio)
   const cropW = maxX - minX + 1
@@ -444,7 +492,9 @@ export function compositeMultiPassIcon(
 
   sCtx.imageSmoothingEnabled = true
   sCtx.imageSmoothingQuality = 'high'
-  if (sat !== 1 || con !== 1) sCtx.filter = `saturate(${sat}) contrast(${con})`
+  if (sat !== 1 || con !== 1 || bri !== 1) {
+    sCtx.filter = `saturate(${sat}) contrast(${con}) brightness(${bri})`
+  }
   sCtx.drawImage(pass1Canvas, minX, minY, cropW, cropH, dx, dy, drawW, drawH)
   sCtx.filter = 'none'
 
@@ -487,9 +537,66 @@ export function compositeMultiPassIcon(
     oCtx.restore()
   }
 
-  // Layer 1 & 2 (Pass 2): Offset Drop Shadow + 16-Step Radial Silhouette Outline
+  // Layer 1 & 2 (Pass 2): Offset Drop Shadow + Radial Silhouette Outline
   if (passDepth >= 2 && (outlineRadius > 0 || shadowOffsetX !== 0 || shadowOffsetY !== 0)) {
-    if (shadowOffsetX !== 0 || shadowOffsetY !== 0) {
+    if (outlineRadius > 0) {
+      // Build solid silhouette mask
+      mCtx.clearRect(0, 0, size, size)
+      mCtx.drawImage(spriteCanvas, 0, 0)
+      mCtx.globalCompositeOperation = 'source-in'
+      mCtx.fillStyle = outlineColor
+      mCtx.fillRect(0, 0, size, size)
+      mCtx.globalCompositeOperation = 'source-over'
+
+      // Concentric rings ensure ultra-thick sticker outlines have zero scalloped gaps
+      const rings =
+        outlineRadius > 6
+          ? [
+              { r: outlineRadius, steps: 24 },
+              { r: outlineRadius * 0.62, steps: 16 },
+              { r: outlineRadius * 0.3, steps: 10 },
+            ]
+          : [{ r: outlineRadius, steps: 16 }]
+
+      // Layer 1: Drop shadow (soft blur around outer sticker for toy-sticker, or hard offset)
+      if (shadowOffsetX !== 0 || shadowOffsetY !== 0 || shadowBlur > 0) {
+        oCtx.save()
+        if (shadowBlur > 0) {
+          oCtx.shadowColor = shadowColor
+          oCtx.shadowBlur = shadowBlur
+          oCtx.shadowOffsetX = shadowOffsetX
+          oCtx.shadowOffsetY = shadowOffsetY
+          for (const ring of rings) {
+            for (let i = 0; i < ring.steps; i++) {
+              const ang = (i / ring.steps) * Math.PI * 2
+              oCtx.drawImage(maskCanvas, Math.cos(ang) * ring.r, Math.sin(ang) * ring.r)
+            }
+          }
+        } else {
+          // Hard offset silhouette shadow
+          const sMask = document.createElement('canvas')
+          sMask.width = size
+          sMask.height = size
+          const smCtx = sMask.getContext('2d')
+          if (smCtx) {
+            smCtx.drawImage(spriteCanvas, 0, 0)
+            smCtx.globalCompositeOperation = 'source-in'
+            smCtx.fillStyle = shadowColor
+            smCtx.fillRect(0, 0, size, size)
+            oCtx.drawImage(sMask, shadowOffsetX, shadowOffsetY)
+          }
+        }
+        oCtx.restore()
+      }
+
+      // Layer 2: Solid outer ink / die-cut sticker border
+      for (const ring of rings) {
+        for (let i = 0; i < ring.steps; i++) {
+          const ang = (i / ring.steps) * Math.PI * 2
+          oCtx.drawImage(maskCanvas, Math.cos(ang) * ring.r, Math.sin(ang) * ring.r)
+        }
+      }
+    } else if (shadowOffsetX !== 0 || shadowOffsetY !== 0) {
       mCtx.clearRect(0, 0, size, size)
       mCtx.drawImage(spriteCanvas, 0, 0)
       mCtx.globalCompositeOperation = 'source-in'
@@ -498,23 +605,15 @@ export function compositeMultiPassIcon(
       mCtx.globalCompositeOperation = 'source-over'
       oCtx.drawImage(maskCanvas, shadowOffsetX, shadowOffsetY)
     }
-
-    if (outlineRadius > 0) {
-      mCtx.clearRect(0, 0, size, size)
-      mCtx.drawImage(spriteCanvas, 0, 0)
-      mCtx.globalCompositeOperation = 'source-in'
-      mCtx.fillStyle = outlineColor
-      mCtx.fillRect(0, 0, size, size)
-      mCtx.globalCompositeOperation = 'source-over'
-      for (let i = 0; i < 16; i++) {
-        const ang = (i / 16) * Math.PI * 2
-        oCtx.drawImage(maskCanvas, Math.cos(ang) * outlineRadius, Math.sin(ang) * outlineRadius)
-      }
-    }
   }
 
   // Layer 3: Cropped 3D Subject
   oCtx.drawImage(spriteCanvas, 0, 0)
+
+  // Glossy specular rim glint on top-left corner of the subject (opt-in via addSparkle or glossy-toy mode)
+  if (passDepth >= 2 && (opts.addSparkle === true || (isGlossyToy && opts.addSparkle !== false))) {
+    drawFourPointSparkle(oCtx, dx + drawW * 0.22, dy + drawH * 0.14, Math.max(7, size * 0.075))
+  }
 
   // Layer 4 (Pass 3): Sparkle + Card Border
   if (passDepth === 3) {

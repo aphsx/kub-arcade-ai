@@ -18,17 +18,22 @@ Load only what you need for the user's project:
 
 ## Step 0: Mandatory Pre-Flight Questions (Ask Before Coding)
 
-**STOP — before writing or modifying any code, ask the user these two brief questions:**
+**STOP — before writing or modifying any code, ask the user these three brief, independent design choices:**
 
-1. **Visual Style Mode:**
-   - **Option 1 — Faithful 3D Mode (`'faithful'`):** Neutral studio lighting, original colors/textures, minimal or no outline, transparent background.
-   - **Option 2 — Stylized Game Icon Mode (`'stylized-icon'`):** Punchy 3-point lighting, boosted saturation/contrast, bold `#161820` ink outline, hard offset drop shadow, optional rounded card background with sunburst rays, rarity border, and top-left sparkle.
-2. **Output Pass Depth:**
+1. **Lighting & Color Look (`mode`):**
+   - **`'faithful'`** — Neutral studio lighting, original colors/textures (closest to the real 3D model).
+   - **`'stylized-icon'`** — Punchy 3-point RPG lighting with boosted saturation & contrast.
+   - **`'glossy-toy'`** — Bright, hyper-vibrant, candy-glossy toy/arcade lighting & shading (high saturation + warm rim glow, zero dark mud).
+2. **Outline & Shadow Style (`outlineStyle` — independent of lighting):**
+   - **`'none'`** — No outline (clean cutout).
+   - **`'ink'`** — Medium cartoon ink outline (`~4.5px`, `#161820`) + hard offset drop shadow.
+   - **`'sticker'`** — Ultra-thick die-cut vinyl sticker outline (`~8.2%` of size, `#16102b`, 3 concentric rings) + soft blurred outer drop shadow.
+3. **Output Pass Depth (`passDepth`):**
    - **Pass 1:** Transparent auto-framed 3D cutout only.
-   - **Pass 2:** Tight-cropped cutout with ink outline + drop shadow (transparent background — best for inventory/UI slots).
-   - **Pass 3:** Full composited icon card (gradient background, sunburst rays, border frame, sparkle — best for NFT metadata, tooltips, or share cards).
+   - **Pass 2:** Cutout + chosen `outlineStyle` & shadow (transparent background — best for inventory/UI slots).
+   - **Pass 3:** Full composited icon card (gradient background, optional sunburst rays, card border, top-left sparkle — best for NFT metadata, tooltips, or share cards).
 
-Proceed only after the user confirms both choices (or asks for defaults).
+Proceed only after the user confirms their choices (or asks for defaults).
 
 ---
 
