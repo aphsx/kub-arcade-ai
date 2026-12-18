@@ -428,10 +428,10 @@ const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'captain_dreadtide', x: -78, z: 326, homeX: -78, homeZ: 326 },
   { type: 'smuggler_marauder', x: -70, z: 322, homeX: -78, homeZ: 326 },
   { type: 'tideclaw_crab', x: -84, z: 324, homeX: -78, homeZ: 326 },
-  // Zone 3: Whispering Jungle Ruins — Rootwoken Crypt Warden Boss + Cryptlings outside moat
-  { type: 'rootwoken_warden', x: -172, z: 92, homeX: -172, homeZ: 92 },
-  { type: 'rootwoken_skeleton', x: -166, z: 96, homeX: -172, homeZ: 92 },
-  { type: 'rootwoken_skeleton', x: -178, z: 96, homeX: -172, homeZ: 92 },
+  // Zone 3: Whispering Jungle Ruins — Rootwoken Crypt Warden Boss + Cryptlings on dry outer clearing (24u north of moat)
+  { type: 'rootwoken_warden', x: -175, z: 76, homeX: -175, homeZ: 76 },
+  { type: 'rootwoken_skeleton', x: -169, z: 79, homeX: -175, homeZ: 76 },
+  { type: 'rootwoken_skeleton', x: -181, z: 79, homeX: -175, homeZ: 76 },
   { type: 'moss_golem', x: -161, z: 88, homeX: -161, homeZ: 88 },
   { type: 'jungle_spider', x: -183, z: 84, homeX: -183, homeZ: 84 },
   // Zone 4: Sunscarred Badlands — Pharaoh's Colossus Lair (deep mesa off road)
