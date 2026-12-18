@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { TOWN_CENTER, WORLD_HALF } from '@/game/data/zones'
 
 export const FOG_GRID_SIZE = 128
@@ -15,7 +16,10 @@ export class FogOfWar {
   private readonly cells = new Uint8Array(TOTAL_CELLS)
   private canvas: HTMLCanvasElement | null = null
   private imageData: ImageData | null = null
+  private threeTex: THREE.DataTexture | null = null
+  private threeTexData: Uint8Array | null = null
   private canvasDirty = true
+  private texDirty = true
   private storageDirty = false
   private exploredCount = 0
   private lastSaveAt = 0
@@ -29,6 +33,7 @@ export class FogOfWar {
     this.cells.fill(0)
     this.exploredCount = 0
     this.canvasDirty = true
+    this.texDirty = true
     this.storageDirty = false
     // Sunhaven Citadel starts revealed so the safe town is always visible
     this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 76, false)
@@ -67,6 +72,7 @@ export class FogOfWar {
       // Ensure town is always revealed
       this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 76, false)
       this.canvasDirty = true
+      this.texDirty = true
       this.storageDirty = false
     } catch {
       // Ignore malformed storage data
@@ -99,7 +105,7 @@ export class FogOfWar {
   }
 
   /** Reveals a soft-edged circular region around world position (wx, wz). */
-  public reveal(wx: number, wz: number, radius = 58, markStorageDirty = true): boolean {
+  public reveal(wx: number, wz: number, radius = 44, markStorageDirty = true): boolean {
     const cx = ((wx + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE
     const cy = ((wz + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE
     const cellRadius = (radius / WORLD_SPAN) * FOG_GRID_SIZE
@@ -137,6 +143,7 @@ export class FogOfWar {
 
     if (changed) {
       this.canvasDirty = true
+      this.texDirty = true
       if (markStorageDirty) this.storageDirty = true
     }
     return changed
@@ -186,5 +193,50 @@ export class FogOfWar {
     ctx.putImageData(this.imageData, 0, 0)
     this.canvasDirty = false
     return this.canvas
+  }
+
+  /**
+   * Returns a GPU-smoothed 128x128 RGBA DataTexture (R = visibility 0..1)
+   * shared by the 3D terrain shader and floating 3D mist veil.
+   */
+  public getThreeTexture(): THREE.DataTexture {
+    if (!this.threeTex) {
+      const buf = new Uint8Array(TOTAL_CELLS * 4)
+      const tex = new THREE.DataTexture(buf, FOG_GRID_SIZE, FOG_GRID_SIZE, THREE.RGBAFormat)
+      tex.magFilter = THREE.LinearFilter
+      tex.minFilter = THREE.LinearFilter
+      tex.wrapS = THREE.ClampToEdgeWrapping
+      tex.wrapT = THREE.ClampToEdgeWrapping
+      tex.flipY = false
+      tex.generateMipmaps = false
+      this.threeTexData = buf
+      this.threeTex = tex
+      this.texDirty = true
+    }
+    this.syncThreeTexture()
+    return this.threeTex
+  }
+
+  public syncThreeTexture(): void {
+    if (!this.texDirty || !this.threeTex || !this.threeTexData) return
+    const buf = this.threeTexData
+    for (let i = 0; i < TOTAL_CELLS; i++) {
+      const v = this.cells[i]
+      const p = i * 4
+      buf[p] = v
+      buf[p + 1] = v
+      buf[p + 2] = v
+      buf[p + 3] = 255
+    }
+    this.threeTex.needsUpdate = true
+    this.texDirty = false
+  }
+
+  public dispose(): void {
+    if (this.threeTex) {
+      this.threeTex.dispose()
+      this.threeTex = null
+      this.threeTexData = null
+    }
   }
 }

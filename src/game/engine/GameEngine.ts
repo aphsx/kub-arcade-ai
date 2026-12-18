@@ -33,6 +33,7 @@ import {
   HOME_SPAWN,
   HUB_SPAWN,
   WAYSTONES,
+  WORLD_HALF,
   getZoneAt,
   ZONES,
 } from '@/game/data/zones'
@@ -223,6 +224,7 @@ export class GameEngine {
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
+  private fogMistMesh: THREE.Mesh | null = null
   private lastFogX = Number.NaN
   private lastFogZ = Number.NaN
   private readonly devCheats: DevCheatFlags = {
@@ -951,6 +953,7 @@ export class GameEngine {
 
     const builderCtx = this.createWorldBuilderContext()
     buildTerrainBase(builderCtx, cachedSplats)
+    this.initFogMistOverlay()
     this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
     this.snapCamFollow()
     window.addEventListener('storage', this.onStorageSync)
@@ -1050,6 +1053,70 @@ export class GameEngine {
     this.state.marketListings.forEach((l) => applyIconUrlToItem(l.item))
   }
 
+  private initFogMistOverlay(): void {
+    if (this.fogMistMesh) return
+    const geo = new THREE.PlaneGeometry(170, 170, 1, 1)
+    geo.rotateX(-Math.PI / 2)
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uFogMap: { value: this.fogOfWar.getThreeTexture() },
+        uTime: this.propInstancer.uniforms.uTime,
+        uWorldHalf: { value: WORLD_HALF },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uFogMap;
+        uniform float uTime;
+        uniform float uWorldHalf;
+        varying vec3 vWorldPos;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        void main() {
+          vec2 uv = clamp((vWorldPos.xz + uWorldHalf) / (uWorldHalf * 2.0), 0.0, 1.0);
+          float vis = texture2D(uFogMap, uv).r;
+          if (vis > 0.96) discard;
+          float n1 = vnoise(vWorldPos.xz * 0.06 + vec2(uTime * 0.05, -uTime * 0.03));
+          float n2 = vnoise(vWorldPos.xz * 0.13 + vec2(-uTime * 0.04, uTime * 0.045));
+          float wisp = n1 * 0.65 + n2 * 0.35;
+          float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.22);
+          float alpha = shroud * (0.46 + wisp * 0.18);
+          if (alpha < 0.01) discard;
+          vec3 col = mix(vec3(0.035, 0.045, 0.08), vec3(0.09, 0.11, 0.17), wisp);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      fog: false,
+    })
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.renderOrder = 15
+    mesh.frustumCulled = false
+    mesh.position.set(HUB_SPAWN.x, 2.4, HUB_SPAWN.z)
+    this.scene.add(mesh)
+    this.fogMistMesh = mesh
+  }
+
   private createWorldBuilderContext(): WorldBuilderContext {
     const noise = createSeededNoise(SCATTER_SEED)
     return {
@@ -1062,6 +1129,7 @@ export class GameEngine {
       noise,
       instancer: this.propInstancer,
       chunkManager: this.chunkManager,
+      fogTexture: this.fogOfWar.getThreeTexture(),
       worldObstacles: this.worldObstacles,
       animatedProps: this.animatedProps,
       cloneAsset: this.assets.cloneAsset,
@@ -3639,8 +3707,11 @@ export class GameEngine {
         if (e.dead) continue
         const ex = pPos.x - e.x
         const ez = pPos.z - e.z
+        const distSq = ex * ex + ez * ez
         const maxVis = e.role === 'boss' || e.isRift ? 92 : 66
-        const isVis = ex * ex + ez * ez <= maxVis * maxVis
+        const inRange = distSq <= maxVis * maxVis
+        const inFog = distSq > 28 * 28 && !this.fogOfWar.isExplored(e.x, e.z, 48)
+        const isVis = inRange && !inFog
         if (e.mesh.visible !== isVis) e.mesh.visible = isVis
         if (isVis) visibleEnemies.push(e)
       }
@@ -3725,15 +3796,19 @@ export class GameEngine {
     )
     FrameSim.stepCompassAndBeacon(this.cachedFrameSimHost)
 
-    // POE-style Fog of War progressive exploration reveal
+    // POE-style Fog of War progressive exploration reveal (2D maps + 3D terrain & mist veil)
     if (this.state.started) {
       if (
         Number.isNaN(this.lastFogX) ||
-        Math.hypot(px - this.lastFogX, pz - this.lastFogZ) >= 3.5
+        Math.hypot(px - this.lastFogX, pz - this.lastFogZ) >= 2.5
       ) {
         this.lastFogX = px
         this.lastFogZ = pz
-        this.fogOfWar.reveal(px, pz, 58)
+        this.fogOfWar.reveal(px, pz, 44)
+      }
+      this.fogOfWar.syncThreeTexture()
+      if (this.fogMistMesh) {
+        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 2.4, pz)
       }
       this.fogOfWar.saveToStorage(false)
     }
@@ -3781,6 +3856,13 @@ export class GameEngine {
   public dispose(): void {
     if (this.disposed) return
     this.fogOfWar.saveToStorage(true)
+    this.fogOfWar.dispose()
+    if (this.fogMistMesh) {
+      this.scene.remove(this.fogMistMesh)
+      this.fogMistMesh.geometry.dispose()
+      ;(this.fogMistMesh.material as THREE.Material).dispose()
+      this.fogMistMesh = null
+    }
     this.persistence.dispose()
     this.snapshotStore.dispose()
     this.disposed = true

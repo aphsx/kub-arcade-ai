@@ -65,6 +65,7 @@ export function buildChunkedTerrainSplatMeshes(
   chunkManager?: ChunkManager,
   uTime?: { value: number },
   preloadedSplats?: CachedTerrainSplats | null,
+  fogTexture?: THREE.DataTexture | null,
 ): THREE.Mesh[] {
   const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
@@ -284,6 +285,9 @@ export function buildChunkedTerrainSplatMeshes(
     shader.uniforms.uStone = { value: textures.stone }
     shader.uniforms.uSpan = { value: span }
     shader.uniforms.uTime = uTime ?? { value: 0 }
+    shader.uniforms.uFogMap = { value: fogTexture ?? null }
+    shader.uniforms.uHasFogMap = { value: fogTexture ? 1.0 : 0.0 }
+    shader.uniforms.uFogWorldHalf = { value: WORLD_HALF }
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -308,6 +312,9 @@ export function buildChunkedTerrainSplatMeshes(
       uniform sampler2D uStone;
       uniform float uSpan;
       uniform float uTime;
+      uniform sampler2D uFogMap;
+      uniform float uHasFogMap;
+      uniform float uFogWorldHalf;
       varying vec3 vTerrainWorld;
       varying vec3 vTerrainNormal;
       float vrCrackGlow = 0.0;
@@ -501,6 +508,16 @@ export function buildChunkedTerrainSplatMeshes(
           blended = mix(blended, vec3(0.92, 0.97, 1.0), surfLine * 0.82);
         }
 
+        // --- 3D Fog of War (POE-style soft dark shroud on unexplored ground) ---
+        if (uHasFogMap > 0.5) {
+          vec2 fogUv = clamp((vTerrainWorld.xz + uFogWorldHalf) / (uFogWorldHalf * 2.0), 0.0, 1.0);
+          float fogVis = texture2D(uFogMap, fogUv).r;
+          float fogNoise = vrVNoise(vTerrainWorld.xz * 0.085 + vec2(uTime * 0.035, -uTime * 0.025));
+          float softVis = smoothstep(0.06, 0.92, fogVis + (fogNoise - 0.5) * 0.16 * (1.0 - fogVis));
+          vec3 darkShroud = blended * vec3(0.16, 0.19, 0.27) + vec3(0.015, 0.02, 0.038);
+          blended = mix(darkShroud, blended, softVis);
+        }
+
         diffuseColor *= vec4(blended, 1.0);
       #endif`,
     )
@@ -519,7 +536,7 @@ export function buildChunkedTerrainSplatMeshes(
       totalEmissiveRadiance += vec3(1.0, 0.32, 0.05) * (vrCrackGlow + vrShoreGlow * 0.8);`,
     )
   }
-  mat.customProgramCacheKey = () => 'vr_splat_terrain_960_v4'
+  mat.customProgramCacheKey = () => 'vr_splat_terrain_960_v5'
 
   const meshes: THREE.Mesh[] = []
   const SEG = 36

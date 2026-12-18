@@ -76,6 +76,7 @@ export interface WorldBuilderContext {
   noise: SeededNoise
   instancer: PropInstancer
   chunkManager?: ChunkManager
+  fogTexture?: THREE.DataTexture
   worldObstacles: WorldObstacle[]
   animatedProps: AnimatedProp[]
   cloneAsset: (key: PropAssetKey, scale?: number) => THREE.Object3D | null
@@ -316,6 +317,7 @@ export function buildTerrainBase(
     ctx.chunkManager,
     ctx.instancer.uniforms.uTime,
     preloadedSplats,
+    ctx.fogTexture,
   )
 
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
