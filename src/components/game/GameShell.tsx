@@ -355,6 +355,8 @@ export function GameShell() {
             snapshotStore={snapshotStore}
             previewHelpers={previewHelpers}
             onChainWallet={{
+              isConnected: kubWallet.isConnected,
+              shortAddress: kubWallet.shortAddress,
               isOnActiveChain: kubWallet.isOnActiveChain,
               isMainnet: kubWallet.isMainnet,
               kubBalanceFormatted: kubWallet.kubBalanceFormatted,

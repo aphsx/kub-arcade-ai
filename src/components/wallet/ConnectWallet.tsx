@@ -21,7 +21,7 @@ const emptySubscribe = () => () => {}
 
 const QUICK_SWAP_AMOUNTS = ['0.1', '0.5', '1'] as const
 
-export function ConnectWallet() {
+export function ConnectWallet({ hideBar = false }: { hideBar?: boolean } = {}) {
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -61,6 +61,7 @@ export function ConnectWallet() {
       : null
 
   if (!mounted || wallet.isReconnecting) {
+    if (hideBar) return null
     return (
       <div className="wallet-bar">
         <span className="ok">{wallet.chain.name}</span>
@@ -71,7 +72,7 @@ export function ConnectWallet() {
   return (
     <>
       {/* Compact Top-Center Stud Wallet Dock */}
-      <div className="wallet-bar">
+      {!hideBar && <div className="wallet-bar">
         {!wallet.isConnected ? (
           <>
             <span className="inline-flex items-center gap-1.5 ok">
@@ -172,7 +173,7 @@ export function ConnectWallet() {
             </button>
           </>
         )}
-      </div>
+      </div>}
 
       {/* RPG Wallet Picker & KUB Chain Hub Modal */}
       <ModalFrame

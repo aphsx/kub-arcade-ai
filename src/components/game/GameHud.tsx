@@ -34,6 +34,7 @@ import {
   Utensils,
   Volume2,
   VolumeX,
+  Wallet,
   Warehouse,
   Wind,
   Zap,
@@ -140,6 +141,8 @@ const SKILL_THEMES: Record<ClassId, [SkillVisualTheme, SkillVisualTheme, SkillVi
 }
 
 interface HudOnChainWallet {
+  isConnected?: boolean
+  shortAddress?: string | null
   isOnActiveChain: boolean
   isMainnet: boolean
   kubBalanceFormatted: string
@@ -189,6 +192,7 @@ export function GameHud({
   snapshot: uiSnapshot,
   snapshotStore,
   previewHelpers,
+  onChainWallet,
   minimapRef,
   coordsRef,
   dashFillRef,
@@ -531,9 +535,9 @@ export function GameHud({
         )}
       </div>
 
-      {/* TOP-CENTER: Priority Combat & Event Slot (max 1 primary banner — Boss > Rift > Event > Toast) */}
-      <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
-        {snapshot.bossInfo ? (
+      {/* TOP-CENTER: 100% Pure Combat & World Event Stack (no wallet overlap) */}
+      <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-28rem))] min-w-[210px] flex flex-col items-center gap-2">
+        {snapshot.bossInfo && (
           <div className="w-full rpg-frame px-2.5 py-1.5 bg-[#1a1618]/92">
             <div className="flex items-end justify-between px-0.5 mb-1">
               <span className="font-display text-[10.5px] font-bold tracking-[0.14em] text-[#f2d69b] uppercase drop-shadow truncate">
@@ -569,7 +573,9 @@ export function GameHud({
               </span>
             </div>
           </div>
-        ) : snapshot.activeRift ? (
+        )}
+
+        {snapshot.activeRift && (
           <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
             <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
@@ -615,7 +621,9 @@ export function GameHud({
               </div>
             )}
           </div>
-        ) : snapshot.activeEvent ? (
+        )}
+
+        {snapshot.activeEvent && (
           <button
             type="button"
             onClick={() => onOpenModal('atlas')}
@@ -632,7 +640,9 @@ export function GameHud({
               {Math.max(0, Math.ceil(snapshot.activeEvent.timeLeft))}s
             </span>
           </button>
-        ) : latestBanner && visibleBannerId === latestBanner.id ? (
+        )}
+
+        {latestBanner && visibleBannerId === latestBanner.id && !snapshot.bossInfo && (
           <div
             className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${
               latestBanner.tone === 'purple'
@@ -652,62 +662,111 @@ export function GameHud({
               <div className="text-[10px] opacity-90">{latestBanner.subtitle}</div>
             )}
           </div>
-        ) : null}
+        )}
       </div>
 
-      {/* TOP-RIGHT: Compact Gold + Utility Icons + Circular Minimap */}
+      {/* TOP-RIGHT: Economy + KUB Wallet + Utility Icons + Circular Minimap */}
       <div className="pointer-events-auto absolute top-3 right-3 flex items-start gap-2">
-        <div className="flex items-center gap-1.5 pt-0.5">
-          {/* In-game Gold pill */}
-          <div className="rpg-frame px-2.5 py-1 flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
-            <img
-              src="/stud-ui/icons_ink/gold_coin.svg"
-              alt="Gold"
-              draggable={false}
-              className="w-4 h-4 object-contain shrink-0 pointer-events-none"
-            />
-            <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
-              {snapshot.gold.toLocaleString()} G
-            </span>
-          </div>
+        <div className="flex flex-col items-end gap-1.5 pt-0.5">
+          {/* Row 1: Gold + Compact Utility Icons */}
+          <div className="flex items-center gap-1.5">
+            <div className="rpg-frame px-2.5 py-1 flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
+              <img
+                src="/stud-ui/icons_ink/gold_coin.svg"
+                alt="Gold"
+                draggable={false}
+                className="w-4 h-4 object-contain shrink-0 pointer-events-none"
+              />
+              <span className="font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                {snapshot.gold.toLocaleString()} G
+              </span>
+            </div>
 
-          {IS_DEV_CHEATS_ENABLED && (
+            {IS_DEV_CHEATS_ENABLED && (
+              <button
+                type="button"
+                onPointerEnter={() => onPrefetchModal?.('dev')}
+                onClick={() => onOpenModal('dev')}
+                title="Dev Sandbox & Cheats (` หรือ F9)"
+                aria-label="Open Dev Sandbox"
+                className="stud-btn stud-btn-orange p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
+              >
+                <Terminal className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              </button>
+            )}
             <button
               type="button"
-              onPointerEnter={() => onPrefetchModal?.('dev')}
-              onClick={() => onOpenModal('dev')}
-              title="Dev Sandbox & Cheats (` หรือ F9)"
-              aria-label="Open Dev Sandbox"
-              className="stud-btn stud-btn-orange p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
+              onPointerEnter={() => onPrefetchModal?.('settings')}
+              onClick={() => onOpenModal('settings')}
+              title="ตั้งค่าเกม (จอยสติก / เสียง / กล้อง)"
+              aria-label="Open Settings"
+              className="stud-btn stud-btn-slate p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
             >
-              <Terminal className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleSound}
+              title="เปิด/ปิดเสียง [M]"
+              aria-label="Toggle Sound"
+              className={`stud-btn p-1.5 stud-text-stroke-sm inline-flex items-center justify-center ${
+                snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
+              }`}
+            >
+              {snapshot.soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+
+          {/* Row 2: Compact KUB Wallet Pill (lives with economy/system, never blocks Top-Center combat) */}
+          {onChainWallet && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('vr:open-wallet'))}
+              title={
+                onChainWallet.isConnected
+                  ? 'เปิด KUB Chain Hub (ยอดคงเหลือ / Swap / Check-In)'
+                  : 'เชื่อมต่อกระเป๋า KUB Mainnet'
+              }
+              className={`stud-btn px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+                onChainWallet.isConnected
+                  ? onChainWallet.isOnActiveChain
+                    ? 'stud-btn-slate'
+                    : 'stud-btn-orange'
+                  : 'stud-btn-green'
+              }`}
+            >
+              <img
+                src="/stud-ui/icons_ink/kub_coin.svg"
+                alt="KUB"
+                draggable={false}
+                className="h-3.5 w-3.5 object-contain shrink-0 pointer-events-none"
+              />
+              {onChainWallet.isConnected ? (
+                <>
+                  <span
+                    className={`h-2 w-2 rounded-full border border-[#161820] ${
+                      onChainWallet.isOnActiveChain ? 'bg-[#3be826]' : 'bg-[#ffd624]'
+                    }`}
+                  />
+                  <span className="font-mono-code text-[#ffd624]">
+                    {onChainWallet.shortAddress || 'Wallet'}
+                  </span>
+                  <span className="hidden sm:inline font-mono-code text-[#4ade80]">
+                    · {onChainWallet.kubBalanceFormatted} {onChainWallet.nativeSymbol}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Wallet className="h-3 w-3 shrink-0" />
+                  <span>Connect KUB</span>
+                </>
+              )}
             </button>
           )}
-          <button
-            type="button"
-            onPointerEnter={() => onPrefetchModal?.('settings')}
-            onClick={() => onOpenModal('settings')}
-            title="ตั้งค่าเกม (จอยสติก / เสียง / กล้อง)"
-            aria-label="Open Settings"
-            className="stud-btn stud-btn-slate p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
-          >
-            <Settings className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleSound}
-            title="เปิด/ปิดเสียง [M]"
-            aria-label="Toggle Sound"
-            className={`stud-btn p-1.5 stud-text-stroke-sm inline-flex items-center justify-center ${
-              snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
-            }`}
-          >
-            {snapshot.soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5" />
-            )}
-          </button>
         </div>
 
         {/* Circular Stud Minimap (scales down cleanly on tablet) */}
