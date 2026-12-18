@@ -108,6 +108,7 @@ interface TouchControlsProps {
   snapshot: GameUISnapshot
   scale?: number
   onVirtualMove: (dx: number, dz: number) => void
+  onVirtualAim?: (dx: number, dz: number) => void
   onVirtualAttack: (pressed: boolean) => void
   onDash: () => void
   onCastSkill: (slot: 0 | 1 | 2) => void
@@ -118,17 +119,20 @@ export function TouchControls({
   snapshot,
   scale = 1,
   onVirtualMove,
+  onVirtualAim,
   onVirtualAttack,
   onDash,
   onCastSkill,
   onInteract,
 }: TouchControlsProps) {
   const padRef = useRef<HTMLDivElement | null>(null)
+  const attackBtnRef = useRef<HTMLButtonElement | null>(null)
   const stickPointerId = useRef<number | null>(null)
   const attackPointerId = useRef<number | null>(null)
 
   const [knob, setKnob] = useState({ x: 0, y: 0, sprinting: false, active: false })
   const [attackHeld, setAttackHeld] = useState(false)
+  const [aimStick, setAimStick] = useState({ x: 0, y: 0, active: false })
 
   const maxRadius = 46
 
@@ -158,10 +162,45 @@ export function TouchControls({
     onVirtualMove(0, 0)
   }
 
+  const updateAimStick = (clientX: number, clientY: number) => {
+    const el = attackBtnRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    const rawX = clientX - cx
+    const rawY = clientY - cy
+    const dist = Math.hypot(rawX, rawY)
+    const aimMax = 38
+    if (dist < 12) {
+      setAimStick({ x: 0, y: 0, active: false })
+      onVirtualAim?.(0, 0)
+      return
+    }
+    const clamped = Math.min(aimMax, dist)
+    const nx = rawX / dist
+    const ny = rawY / dist
+    setAimStick({ x: nx * clamped, y: ny * clamped, active: true })
+    onVirtualAim?.(nx, ny)
+  }
+
+  const resetAttackStick = () => {
+    attackPointerId.current = null
+    setAttackHeld(false)
+    setAimStick({ x: 0, y: 0, active: false })
+    onVirtualAim?.(0, 0)
+    onVirtualAttack(false)
+  }
+
   const kit = CLASS_KITS[snapshot.classId]
   const themes = TOUCH_SKILL_THEMES[snapshot.classId]
   const skillsLocked = !snapshot.computedStats.hasWeaponMastery
-  const isRanged = snapshot.classId === 'ranger' || snapshot.classId === 'mage'
+  const wModel = snapshot.equipment.weapon?.weaponModel
+  const isRanged =
+    wModel === 'bow' ||
+    wModel === 'staff' ||
+    wModel === 'wand' ||
+    (!wModel && (snapshot.classId === 'ranger' || snapshot.classId === 'mage'))
   const inSafeTown = snapshot.currentZone.id === 0
 
   return (
@@ -335,48 +374,62 @@ export function TouchControls({
           </span>
         </button>
 
-        {/* Primary Hold-to-Attack Button (Auto-Aim nearest enemy) */}
+        {/* Primary Hold-to-Attack + Twin-Stick Drag-to-Aim Button */}
         <button
+          ref={attackBtnRef}
           type="button"
           onPointerDown={(e) => {
+            if (attackPointerId.current !== null) return
             e.preventDefault()
             e.stopPropagation()
             attackPointerId.current = e.pointerId
             e.currentTarget.setPointerCapture(e.pointerId)
             setAttackHeld(true)
             onVirtualAttack(true)
+            updateAimStick(e.clientX, e.clientY)
+          }}
+          onPointerMove={(e) => {
+            if (attackPointerId.current !== e.pointerId) return
+            e.preventDefault()
+            updateAimStick(e.clientX, e.clientY)
           }}
           onPointerUp={(e) => {
             if (attackPointerId.current !== e.pointerId) return
             e.preventDefault()
-            attackPointerId.current = null
-            setAttackHeld(false)
-            onVirtualAttack(false)
+            resetAttackStick()
           }}
           onPointerCancel={(e) => {
             if (attackPointerId.current !== e.pointerId) return
-            attackPointerId.current = null
-            setAttackHeld(false)
-            onVirtualAttack(false)
+            resetAttackStick()
           }}
           aria-label="Attack"
-          className={`pointer-events-auto absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
-            attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/80 brightness-110' : ''
+          className={`pointer-events-auto absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-visible flex flex-col items-center justify-center transition ${
+            attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/85 brightness-110' : ''
           }`}
           style={{
-            background: attackHeld
-              ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
-              : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
+            background: aimStick.active
+              ? 'linear-gradient(180deg, #fb923c 0%, #ea580c 100%)'
+              : attackHeld
+                ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
+                : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
           }}
         >
-          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 rounded-full opacity-25 overflow-hidden" />
+          {aimStick.active && (
+            <div
+              className="pointer-events-none absolute w-7 h-7 rounded-full bg-[#ffd624] border-2 border-[#161820] shadow-[0_2px_0_#161820] z-20"
+              style={{
+                transform: `translate3d(${aimStick.x}px, ${aimStick.y}px, 0)`,
+              }}
+            />
+          )}
           {isRanged ? (
             <Crosshair className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           ) : (
             <Swords className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           )}
-          <span className="relative z-10 font-display text-[11px] font-extrabold stud-text-stroke-sm leading-none mt-1">
-            {isRanged ? 'ยิง' : 'โจมตี'}
+          <span className="relative z-10 font-display text-[10px] font-extrabold stud-text-stroke-sm leading-none mt-1">
+            {aimStick.active ? 'เล็ง 360°' : isRanged ? 'ยิง' : 'โจมตี'}
           </span>
         </button>
       </div>

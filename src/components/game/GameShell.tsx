@@ -227,6 +227,10 @@ export function GameShell() {
     (dx: number, dz: number) => engineRef.current?.setVirtualMove(dx, dz),
     [],
   )
+  const handleVirtualAim = useCallback(
+    (dx: number, dz: number) => engineRef.current?.setVirtualAim(dx, dz),
+    [],
+  )
   const handleVirtualAttack = useCallback(
     (pressed: boolean) => engineRef.current?.setVirtualAttack(pressed),
     [],
@@ -356,6 +360,7 @@ export function GameShell() {
             onRecallHome={handleRecallHome}
             onVirtualKey={handleVirtualKey}
             onVirtualMove={handleVirtualMove}
+            onVirtualAim={handleVirtualAim}
             onVirtualAttack={handleVirtualAttack}
             onInteractPoi={handleInteractPoi}
             touchMode={effectiveTouchMode}

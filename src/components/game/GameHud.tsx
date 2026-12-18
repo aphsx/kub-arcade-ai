@@ -169,6 +169,7 @@ interface GameHudProps {
   onRecallHome: () => void
   onVirtualKey: (key: string, pressed: boolean) => void
   onVirtualMove?: (dx: number, dz: number) => void
+  onVirtualAim?: (dx: number, dz: number) => void
   onVirtualAttack?: (pressed: boolean) => void
   onInteractPoi?: () => void
   touchMode?: boolean
@@ -201,6 +202,7 @@ export function GameHud({
   onRecallHome,
   onVirtualKey,
   onVirtualMove,
+  onVirtualAim,
   onVirtualAttack,
   onInteractPoi,
   touchMode = false,
@@ -1527,6 +1529,7 @@ export function GameHud({
           snapshot={snapshot}
           scale={touchScale}
           onVirtualMove={(dx, dz) => onVirtualMove?.(dx, dz)}
+          onVirtualAim={(dx, dz) => onVirtualAim?.(dx, dz)}
           onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
           onDash={onDash}
           onCastSkill={(slot) => onCastSkill?.(slot)}

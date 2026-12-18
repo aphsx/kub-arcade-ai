@@ -338,9 +338,13 @@ export class GameEngine {
   private mouseDown = false
   private virtualMoveX = 0
   private virtualMoveZ = 0
+  private virtualAimX = 0
+  private virtualAimZ = 0
   private virtualSprint = false
   private virtualAttack = false
   private touchMode = false
+  private touchAimIndicator: THREE.Group | null = null
+  private touchAimArrowMat: THREE.MeshBasicMaterial | null = null
   protected pinchLastDist: number | null = null
   private activeModal: ModalId = null
   private previewReady = false
@@ -1596,6 +1600,8 @@ export class GameEngine {
     this.virtualAttack = false
     this.virtualMoveX = 0
     this.virtualMoveZ = 0
+    this.virtualAimX = 0
+    this.virtualAimZ = 0
     this.virtualSprint = false
     if (this.hoveredPoi?.el) {
       this.hoveredPoi.el.classList.remove('world-poi--hovered')
@@ -1874,9 +1880,24 @@ export class GameEngine {
     this.virtualSprint = clamped >= 0.82
   }
 
+  public setVirtualAim(dx: number, dz: number): void {
+    const mag = Math.hypot(dx, dz)
+    if (mag < 0.15) {
+      this.virtualAimX = 0
+      this.virtualAimZ = 0
+      return
+    }
+    this.virtualAimX = dx / mag
+    this.virtualAimZ = dz / mag
+  }
+
   public setVirtualAttack(pressed: boolean): void {
     if (pressed) this.audio.init()
     this.virtualAttack = pressed
+    if (!pressed) {
+      this.virtualAimX = 0
+      this.virtualAimZ = 0
+    }
   }
 
   public setTouchMode(enabled: boolean): void {
@@ -1884,8 +1905,11 @@ export class GameEngine {
     if (!enabled) {
       this.virtualMoveX = 0
       this.virtualMoveZ = 0
+      this.virtualAimX = 0
+      this.virtualAimZ = 0
       this.virtualSprint = false
       this.virtualAttack = false
+      if (this.touchAimIndicator) this.touchAimIndicator.visible = false
     }
   }
 
@@ -1902,21 +1926,119 @@ export class GameEngine {
     return this.tryInteractNearestPoi()
   }
 
+  private ensureTouchAimIndicator(): THREE.Group {
+    if (this.touchAimIndicator) return this.touchAimIndicator
+    const group = new THREE.Group()
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.04, 24), ringMat)
+    ring.rotation.x = -Math.PI / 2
+    group.add(ring)
+
+    const arrowShape = new THREE.Shape()
+    arrowShape.moveTo(0, 1.55)
+    arrowShape.lineTo(0.26, 1.12)
+    arrowShape.lineTo(-0.26, 1.12)
+    arrowShape.closePath()
+    const arrowGeo = new THREE.ShapeGeometry(arrowShape)
+    arrowGeo.rotateX(Math.PI / 2)
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const arrow = new THREE.Mesh(arrowGeo, arrowMat)
+    group.add(arrow)
+    group.visible = false
+    this.scene.add(group)
+    this.touchAimIndicator = group
+    this.touchAimArrowMat = arrowMat
+    return group
+  }
+
   private updateTouchFacingAim(): void {
     const px = this.playerGroup.position.x
     const py = this.playerGroup.position.y
     const pz = this.playerGroup.position.z
+
+    // Priority 1: Twin-stick right-button drag aim (allows 360° kite-and-shoot)
+    // Priority 2: Left joystick movement direction
+    // Priority 3: Current character facing yaw
+    const aimMag = Math.hypot(this.virtualAimX, this.virtualAimZ)
     const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
-    if (moveMag > 0.1) {
-      this.aimPoint.set(
-        px + (this.virtualMoveX / moveMag) * 10,
-        py,
-        pz + (this.virtualMoveZ / moveMag) * 10,
-      )
-      return
+    let dirX: number
+    let dirZ: number
+    let usingRightStick = false
+
+    if (aimMag > 0.15) {
+      dirX = this.virtualAimX / aimMag
+      dirZ = this.virtualAimZ / aimMag
+      usingRightStick = true
+    } else if (moveMag > 0.1) {
+      dirX = this.virtualMoveX / moveMag
+      dirZ = this.virtualMoveZ / moveMag
+    } else {
+      const yaw = this.playerGroup.rotation.y
+      dirX = Math.sin(yaw)
+      dirZ = Math.cos(yaw)
     }
-    const yaw = this.playerGroup.rotation.y
-    this.aimPoint.set(px + Math.sin(yaw) * 10, py, pz + Math.cos(yaw) * 10)
+
+    // Smart Front-Cone Soft-Aim Assist: snaps gently onto an enemy inside the
+    // facing cone (±18° when twin-stick aiming, ±32° when facing-aiming) so touch
+    // shots never whiff by a few degrees while still strictly respecting facing direction.
+    const combat = this.getWeaponCombatProfile()
+    const maxAssistRange = Math.max(combat.range + 2.5, 6.5)
+    const minCos = usingRightStick ? Math.cos((18 * Math.PI) / 180) : Math.cos((32 * Math.PI) / 180)
+    let bestEnemy: EnemyEntity | null = null
+    let bestScore = Infinity
+
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i]
+      if (e.dead) continue
+      const ex = e.x - px
+      const ez = e.z - pz
+      const dist = Math.hypot(ex, ez)
+      if (dist < 0.1 || dist > maxAssistRange) continue
+      const dot = (ex * dirX + ez * dirZ) / dist
+      if (dot < minCos) continue
+      // Prefer targets closely aligned with aim ray and nearer to player
+      const score = dist * (1.35 - dot)
+      if (score < bestScore) {
+        bestScore = score
+        bestEnemy = e
+      }
+    }
+
+    if (bestEnemy) {
+      this.aimPoint.set(
+        bestEnemy.x,
+        getWalkableHeight(bestEnemy.x, bestEnemy.z) + 1.1,
+        bestEnemy.z,
+      )
+    } else {
+      this.aimPoint.set(px + dirX * 12, py, pz + dirZ * 12)
+    }
+
+    // Update subtle ground aim indicator in Touch Mode
+    if (this.touchMode && this.state.started && !this.state.dying) {
+      const ind = this.ensureTouchAimIndicator()
+      ind.visible = true
+      ind.position.set(px, py + 0.08, pz)
+      const aimYaw = Math.atan2(this.aimPoint.x - px, this.aimPoint.z - pz)
+      ind.rotation.y = aimYaw
+      if (this.touchAimArrowMat) {
+        this.touchAimArrowMat.color.setHex(bestEnemy ? 0xffd624 : usingRightStick ? 0xf97316 : 0x38bdf8)
+      }
+    } else if (this.touchAimIndicator) {
+      this.touchAimIndicator.visible = false
+    }
   }
 
   public teleportToZone(zoneId: number): void {
@@ -3234,11 +3356,12 @@ export class GameEngine {
       } else {
         this.updateCursorAimPoint()
       }
+      const rightStickAiming = this.touchMode && Math.hypot(this.virtualAimX, this.virtualAimZ) > 0.15
       if (!this.state.dying && this.activeSkillMotion) {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
-      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking && !rightStickAiming) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
