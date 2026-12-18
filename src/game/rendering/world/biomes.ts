@@ -549,22 +549,22 @@ function buildGoblinCamp(
     ctx.animatedProps.push({ mesh: fire, kind: 'flame', phase: opts.phase })
   }
 
-  // Seat logs in a front arc (hero-sized)
-  for (let i = -2; i <= 2; i++) {
-    const ang = back + Math.PI + i * 0.4
-    const lx = cx + Math.sin(ang) * 4.4
-    const lz = cz + Math.cos(ang) * 4.4
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 2.4, 6), ctx.trunkMat)
+  // Seat logs in a tidy front arc (3 logs so they never look like a wall)
+  for (let i = -1; i <= 1; i++) {
+    const ang = back + Math.PI + i * 0.55
+    const lx = cx + Math.sin(ang) * 4.0
+    const lz = cz + Math.cos(ang) * 4.0
+    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 2.0, 6), ctx.trunkMat)
     log.rotation.z = Math.PI / 2
     log.rotation.y = ang
-    log.position.set(lx, getTerrainHeight(lx, lz) + 0.28, lz)
+    log.position.set(lx, getTerrainHeight(lx, lz) + 0.24, lz)
     ctx.scene.add(log)
   }
   ctx.addObstacle(cx, cz, 1.3)
 
-  // Supply cart + banner + lantern on flanks (properly proportioned)
-  const cartX = cx + rx * 5.4 - fx * 0.6
-  const cartZ = cz + rz * 5.4 - fz * 0.6
+  // Supply cart + KayKit banner + torch on flanks (clear of front seat logs)
+  const cartX = cx + rx * 5.6 - fx * 0.4
+  const cartZ = cz + rz * 5.6 - fz * 0.4
   const cart = ctx.cloneAsset('cart', 2.85)
   if (cart) {
     cart.position.set(cartX, getTerrainHeight(cartX, cartZ), cartZ)
@@ -572,35 +572,37 @@ function buildGoblinCamp(
     ctx.scene.add(cart)
     ctx.addObstacle(cartX, cartZ, 1.8)
   }
-  const flagX = cx + rx * 4.2 + fx * 3.8
-  const flagZ = cz + rz * 4.2 + fz * 3.8
-  const flag = ctx.cloneAsset('cflag_banner', 3.0)
+  const flagX = cx + rx * 3.8 + fx * 4.8
+  const flagZ = cz + rz * 3.8 + fz * 4.8
+  const flag = ctx.loadTownModel?.('kk_banner_shield_red') ?? ctx.cloneAsset('banner', 2.4)
   if (flag) {
-    flag.position.set(flagX, getTerrainHeight(flagX, flagZ), flagZ)
-    flag.rotation.y = back
+    flag.scale.setScalar(1.35)
+    flag.position.set(flagX, getTerrainHeight(flagX, flagZ) + 1.15, flagZ)
+    flag.rotation.y = back + Math.PI
     ctx.scene.add(flag)
   }
-  const lanX = cx - rx * 4.2 + fx * 1.6
-  const lanZ = cz - rz * 4.2 + fz * 1.6
-  const lantern = ctx.cloneAsset('lantern', 2.5)
+  const lanX = cx - rx * 3.8 + fx * 1.4
+  const lanZ = cz - rz * 3.8 + fz * 1.4
+  const lantern = ctx.loadTownModel?.('kk_torch_lit') ?? ctx.cloneAsset('lantern', 2.5)
   if (lantern) {
+    lantern.scale.setScalar(1.35)
     lantern.position.set(lanX, getTerrainHeight(lanX, lanZ), lanZ)
     ctx.scene.add(lantern)
   }
 
-  // KayKit Dungeon Pack barrels & stacked crates for authentic camp supplies
-  const crateX = cx - rx * 3.4 - fx * 1.8
-  const crateZ = cz - rz * 3.4 - fz * 1.8
+  // KayKit Dungeon Pack barrels & stacked crates tucked beside tent & cart (zero log overlap)
+  const crateX = cx - rx * 4.4 + fx * 3.9
+  const crateZ = cz - rz * 4.4 + fz * 3.9
   const campCrates = ctx.loadTownModel?.('kk_crates_stacked')
   if (campCrates) {
     campCrates.scale.setScalar(1.05)
     campCrates.position.set(crateX, getTerrainHeight(crateX, crateZ), crateZ)
-    campCrates.rotation.y = back + 0.4
+    campCrates.rotation.y = back + 0.45
     ctx.scene.add(campCrates)
     ctx.addObstacle(crateX, crateZ, 1.15)
   }
-  const barrelX = cx + rx * 2.8 - fx * 3.2
-  const barrelZ = cz + rz * 2.8 - fz * 3.2
+  const barrelX = cx + rx * 5.6 + fx * 2.4
+  const barrelZ = cz + rz * 5.6 + fz * 2.4
   const campBarrels = ctx.loadTownModel?.('kk_barrel_small_stack') ?? ctx.loadTownModel?.('kk_barrel_large')
   if (campBarrels) {
     campBarrels.scale.setScalar(1.05)
