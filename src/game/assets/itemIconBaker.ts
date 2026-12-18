@@ -317,7 +317,6 @@ const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
   acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.webp',
   acc_kub_signet: '/stud-ui/icons_ink/key_ink.webp',
   acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.webp',
-  wpn_rogue_dagger: '/stud-ui/icons_ink/dagger_ink.webp',
 }
 
 // gem_ink.png does not exist in icons_ink; map mat_mythril to gear_ink or orb_ink
