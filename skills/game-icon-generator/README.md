@@ -2,16 +2,18 @@
 
 Just name the item you want (e.g., *"Fantasy Dagger"*, *"Health Potion"*, *"Golden Trophy"*) and let your AI coding agent handle style selection, consistent 45°/isometric framing, generation, highlight-safe transparent background extraction, tight cropping, and `.webp`/`.png` export.
 
-![Game Icon Generator Showcase](assets/showcase-sheet.png)
+![Art & Lighting Styles](assets/showcase-styles.png)
+
+![Icon Output Options](assets/showcase-sheet.png)
 
 ## 4 Built-In Art & Lighting Styles (Pure Borderless Examples)
 
 Outlines (`none` / `ink` / `sticker`) and rarity cards are **completely independent** from the art style below:
 
-| 1. `glossy-toy` | 2. `stylized-rpg` | 3. `realistic-3d` | 4. `flat-vector` |
+| 1. `flat-vector` | 2. `glossy-toy` | 3. `stylized-rpg` | 4. `realistic-3d` |
 | :---: | :---: | :---: | :---: |
-| ![glossy-toy](assets/style-1-glossy-toy.png) | ![stylized-rpg](assets/style-2-stylized-rpg.png) | ![realistic-3d](assets/style-3-realistic-3d.png) | ![flat-vector](assets/style-4-flat-vector.png) |
-| Candy-glossy 3D toy sheen (Brawl Stars / Roblox) | Hand-painted 3D fantasy (WoW / Hearthstone) | Studio PBR realism (Diablo / Elden Ring) | Clean 2D geometric vector (Duolingo / UI) |
+| ![flat-vector](assets/style-4-flat-vector.png) | ![glossy-toy](assets/style-1-glossy-toy.png) | ![stylized-rpg](assets/style-2-stylized-rpg.png) | ![realistic-3d](assets/style-3-realistic-3d.png) |
+| Clean 2D geometric vector (Duolingo / UI) | Candy-glossy 3D toy sheen (Brawl Stars / Roblox) | Hand-painted 3D fantasy (WoW / Hearthstone) | Studio PBR realism (Diablo / Elden Ring) |
 
 ### Optional Outline & Card Add-Ons (Independent Axis)
 - `transparent-clean` — Pure borderless cutout (shown above)

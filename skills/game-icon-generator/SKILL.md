@@ -18,10 +18,10 @@ Turn a single item name or brief (e.g., *"ค้อน"*, *"Royal Knight Sword"*
 **STOP — before generating any image**, use `ask_question` (multiple-choice) to ask only the options the user hasn't already specified. **Never ask vague/abstract labels** — always include concrete visual references and examples in every choice:
 
 1. **Lighting & Art Style (`look`):**
+   - **`flat-vector`** — *Example: Duolingo / modern mobile UI badges.* Clean 2D cel-shaded shapes, crisp color blocks, minimal gradients, instant readability at small sizes.
    - **`glossy-toy`** — *Example: Brawl Stars / Roblox Simulator / Candy Crush items.* Chunky rounded proportions, hyper-vibrant candy colors, smooth plastic/gold specular sheen, warm bright highlights, zero gritty texture.
    - **`stylized-rpg`** — *Example: World of Warcraft / Hearthstone / Hades inventory icons.* Hand-painted 3D fantasy look, sculpted metal/leather/gem details, punchy 3-point lighting, rich contrast.
    - **`realistic-3d`** — *Example: Diablo / Elden Ring / e-commerce 3D product thumbnails.* Neutral studio PBR lighting, realistic brushed metal & leather textures, accurate proportions.
-   - **`flat-vector`** — *Example: Duolingo / modern mobile UI badges.* Clean 2D cel-shaded shapes, crisp color blocks, minimal gradients, instant readability at small sizes.
 2. **Outline & Background (`frame`) — Strict Output Fidelity:**
    - **`transparent-clean`** — *Example: floating 3D render with ZERO outline and ZERO background.* Clean transparent cutout only (no ink border, no sticker rim, no drop shadow).
    - **`transparent-ink`** — *Example: classic RPG inventory sprite.* Transparent background + crisp medium `#161820` cartoon ink outline (`~4–5px`) + hard bottom drop shadow. Best when placed inside your own CSS rarity slots.
