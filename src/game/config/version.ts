@@ -12,14 +12,14 @@
 
 export const VERSION_MAJOR = 0
 export const VERSION_MINOR = 0
-export const VERSION_PATCH = 2
+export const VERSION_PATCH = 3
 export const VERSION_CODENAME = 'Frontier 2.0'
 
 /**
  * Floor fallback for BUILD when running in shallow git clones (e.g. Vercel depth=10)
  * or environments without `.git`. Bump occasionally at major checkpoints.
  */
-export const VERSION_BUILD_FLOOR = 148
+export const VERSION_BUILD_FLOOR = 171
 
 function resolveBuildNumber(): number {
   const raw = process.env.NEXT_PUBLIC_APP_BUILD_PATCH
