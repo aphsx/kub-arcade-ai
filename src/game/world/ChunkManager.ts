@@ -31,16 +31,33 @@ export function worldToChunk(x: number, z: number): { cx: number; cz: number } {
   }
 }
 
+export interface CullableLandmark {
+  group: THREE.Object3D
+  centerX: number
+  centerZ: number
+  cullRadiusSq: number
+}
+
+export type LazyTerrainChunkBuilder = (cx: number, cz: number) => THREE.Mesh | null
+
 /**
  * 12x12 spatial chunk manager (80x80 units per chunk = 960x960 world).
- * Enforces strict 3x3 active rendered chunks at default zoom (widens to 5x5 only if cameraZoom > 34)
+ * Enforces strict 3x3 active rendered chunks at default zoom (widens to 5x5 only if cameraZoom > 34),
+ * lazy on-demand terrain chunk mesh construction, coarse landmark distance culling,
  * and chunk-based enemy sleep/wake gating.
  */
 export class ChunkManager {
   private readonly chunks = new Map<string, ChunkRecord>()
+  private readonly builtTerrainChunks = new Set<string>()
+  private readonly pendingTerrainQueue: Array<{ cx: number; cz: number }> = []
+  private readonly cullableLandmarks: CullableLandmark[] = []
+  private terrainScene: THREE.Scene | null = null
+  private lazyTerrainBuilder: LazyTerrainChunkBuilder | null = null
   private lastPlayerCx = Number.NaN
   private lastPlayerCz = Number.NaN
   private lastRadius = -1
+  private lastCullX = Number.NaN
+  private lastCullZ = Number.NaN
 
   constructor() {
     for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
@@ -97,11 +114,102 @@ export class ChunkManager {
     return this.chunks.values()
   }
 
+  public registerLazyTerrainBuilder(
+    scene: THREE.Scene,
+    builder: LazyTerrainChunkBuilder,
+    alreadyBuiltKeys?: Iterable<string>,
+  ): void {
+    this.terrainScene = scene
+    this.lazyTerrainBuilder = builder
+    this.builtTerrainChunks.clear()
+    this.pendingTerrainQueue.length = 0
+    if (alreadyBuiltKeys) {
+      for (const k of alreadyBuiltKeys) this.builtTerrainChunks.add(k)
+    }
+    // Sort remaining chunks nearest-to-origin first for smooth background trickle
+    const remaining: Array<{ cx: number; cz: number; distSq: number }> = []
+    for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
+      for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
+        const k = chunkKey(cx, cz)
+        if (!this.builtTerrainChunks.has(k)) {
+          remaining.push({ cx, cz, distSq: cx * cx + cz * cz })
+        }
+      }
+    }
+    remaining.sort((a, b) => a.distSq - b.distSq)
+    for (const item of remaining) {
+      this.pendingTerrainQueue.push({ cx: item.cx, cz: item.cz })
+    }
+  }
+
+  public ensureChunkTerrain(cx: number, cz: number): void {
+    if (!this.lazyTerrainBuilder || !this.terrainScene) return
+    const key = chunkKey(cx, cz)
+    if (this.builtTerrainChunks.has(key)) return
+    this.builtTerrainChunks.add(key)
+    const mesh = this.lazyTerrainBuilder(cx, cz)
+    if (!mesh) return
+    const g = this.getOrCreateChunkGroup(this.terrainScene, cx, cz)
+    if (g) g.add(mesh)
+    else this.terrainScene.add(mesh)
+  }
+
+  /** Builds up to `maxCount` unbuilt terrain chunks during idle frames. Returns remaining count. */
+  public trickleBuildPendingTerrain(maxCount = 2): number {
+    if (!this.lazyTerrainBuilder || !this.terrainScene) return 0
+    let built = 0
+    while (built < maxCount && this.pendingTerrainQueue.length > 0) {
+      const next = this.pendingTerrainQueue.shift()!
+      const key = chunkKey(next.cx, next.cz)
+      if (this.builtTerrainChunks.has(key)) continue
+      this.ensureChunkTerrain(next.cx, next.cz)
+      built += 1
+    }
+    return this.pendingTerrainQueue.length
+  }
+
+  public getBuiltTerrainChunkCount(): number {
+    return this.builtTerrainChunks.size
+  }
+
+  public registerCullableGroup(
+    group: THREE.Object3D,
+    centerX: number,
+    centerZ: number,
+    cullRadius: number,
+  ): void {
+    this.cullableLandmarks.push({
+      group,
+      centerX,
+      centerZ,
+      cullRadiusSq: cullRadius * cullRadius,
+    })
+  }
+
+  public getCullableGroupCount(): number {
+    return this.cullableLandmarks.length
+  }
+
   /**
-   * Updates active flags and group visibility around the player.
+   * Updates active flags, lazy chunk terrain, coarse landmark culling, and group visibility around the player.
    * Returns true if the active chunk set changed this frame.
    */
   public updateActiveChunks(playerX: number, playerZ: number, cameraZoom = 26): boolean {
+    // Update coarse landmark culling whenever player moves > 6u
+    if (
+      this.cullableLandmarks.length > 0 &&
+      (Number.isNaN(this.lastCullX) ||
+        (playerX - this.lastCullX) ** 2 + (playerZ - this.lastCullZ) ** 2 > 36)
+    ) {
+      this.lastCullX = playerX
+      this.lastCullZ = playerZ
+      for (const lm of this.cullableLandmarks) {
+        const dx = playerX - lm.centerX
+        const dz = playerZ - lm.centerZ
+        lm.group.visible = dx * dx + dz * dz <= lm.cullRadiusSq
+      }
+    }
+
     const { cx, cz } = worldToChunk(playerX, playerZ)
     const radius = cameraZoom > 34 ? 2 : 1 // Strict 3x3 at default zoom; 5x5 only when zoomed out > 34
     if (cx === this.lastPlayerCx && cz === this.lastPlayerCz && radius === this.lastRadius) {
@@ -113,6 +221,9 @@ export class ChunkManager {
 
     for (const rec of this.chunks.values()) {
       const active = Math.abs(rec.cx - cx) <= radius && Math.abs(rec.cz - cz) <= radius
+      if (active) {
+        this.ensureChunkTerrain(rec.cx, rec.cz)
+      }
       rec.active = active
       if (rec.group) {
         rec.group.visible = active

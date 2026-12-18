@@ -6,6 +6,7 @@ import {
   disposeObjectResources,
   type CloneModelFn,
 } from '@/game/rendering/equipmentVisuals'
+import { enqueueOffscreenRender } from '@/game/rendering/SharedOffscreenRenderer'
 import type { ItemInstance, ItemTemplate } from '@/game/types'
 
 const RENDER_SIZE = 160
@@ -14,22 +15,16 @@ const INK_COLOR = '#161820'
 const OUTLINE_RADIUS = 5.5
 
 const iconCache: Record<string, string> = Object.create(null)
-let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
-let glCanvas: HTMLCanvasElement | null = null
 let readCanvas: HTMLCanvasElement | null = null
 let spriteCanvas: HTMLCanvasElement | null = null
 let maskCanvas: HTMLCanvasElement | null = null
 let outCanvas: HTMLCanvasElement | null = null
 
-function ensureRenderer(): boolean {
-  if (renderer && scene && camera) return true
+function ensureBakeStage(): boolean {
+  if (scene && camera && readCanvas && spriteCanvas && maskCanvas && outCanvas) return true
   if (typeof document === 'undefined') return false
-
-  glCanvas = document.createElement('canvas')
-  glCanvas.width = RENDER_SIZE
-  glCanvas.height = RENDER_SIZE
 
   readCanvas = document.createElement('canvas')
   readCanvas.width = RENDER_SIZE
@@ -46,20 +41,6 @@ function ensureRenderer(): boolean {
   outCanvas = document.createElement('canvas')
   outCanvas.width = OUT_SIZE
   outCanvas.height = OUT_SIZE
-
-  renderer = new THREE.WebGLRenderer({
-    canvas: glCanvas,
-    antialias: true,
-    alpha: true,
-    preserveDrawingBuffer: true,
-    powerPreference: 'low-power',
-  })
-  renderer.setSize(RENDER_SIZE, RENDER_SIZE, false)
-  renderer.setPixelRatio(1)
-  renderer.setClearColor(0x000000, 0)
-  renderer.outputColorSpace = THREE.SRGBColorSpace
-  renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.22
 
   scene = new THREE.Scene()
   camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40)
@@ -110,8 +91,8 @@ function frameObject(root: THREE.Object3D): void {
  * boosts saturation/contrast, and draws a bold #161820 cartoon ink outline + hard shadow
  * so 3D items match the 2D Stud-ink icon style seamlessly.
  */
-function stylizeBakedIcon(): string | null {
-  if (!glCanvas || !readCanvas || !spriteCanvas || !maskCanvas || !outCanvas) return null
+function stylizeBakedIcon(sourceCanvas: HTMLCanvasElement): string | null {
+  if (!readCanvas || !spriteCanvas || !maskCanvas || !outCanvas) return null
   const rCtx = readCanvas.getContext('2d', { willReadFrequently: true })
   const sCtx = spriteCanvas.getContext('2d')
   const mCtx = maskCanvas.getContext('2d')
@@ -119,7 +100,7 @@ function stylizeBakedIcon(): string | null {
   if (!rCtx || !sCtx || !mCtx || !oCtx) return null
 
   rCtx.clearRect(0, 0, RENDER_SIZE, RENDER_SIZE)
-  rCtx.drawImage(glCanvas, 0, 0)
+  rCtx.drawImage(sourceCanvas, 0, 0, RENDER_SIZE, RENDER_SIZE)
 
   const img = rCtx.getImageData(0, 0, RENDER_SIZE, RENDER_SIZE)
   const data = img.data
@@ -202,49 +183,51 @@ function stylizeBakedIcon(): string | null {
   }
 }
 
-function bakeMesh(root: THREE.Object3D): string | null {
-  if (!ensureRenderer() || !renderer || !scene || !camera) return null
+function bakeMeshWithRenderer(
+  root: THREE.Object3D,
+  sharedRenderer: THREE.WebGLRenderer,
+  sourceCanvas: HTMLCanvasElement,
+): string | null {
+  if (!ensureBakeStage() || !scene || !camera) return null
   scene.add(root)
   frameObject(root)
-  renderer.render(scene, camera)
-  const url = stylizeBakedIcon()
+  sharedRenderer.setClearColor(0x000000, 0)
+  sharedRenderer.render(scene, camera)
+  const url = stylizeBakedIcon(sourceCanvas)
   scene.remove(root)
   disposeObjectResources(root)
   return url
 }
 
-export function bakeItemIcon(
+export async function bakeItemIconAsync(
   item: ItemTemplate | ItemInstance,
   cloneModelFn?: CloneModelFn,
-): string | null {
+): Promise<string | null> {
   if (!item?.templateId) return null
   if (iconCache[item.templateId]) return iconCache[item.templateId]
-  if (!ensureRenderer()) return null
+  if (!ensureBakeStage()) return null
 
-  const mesh = buildItemIconMesh(item, cloneModelFn)
-  const url = bakeMesh(mesh)
+  const url = await enqueueOffscreenRender<string | null>(
+    RENDER_SIZE,
+    RENDER_SIZE,
+    (sharedRenderer, sourceCanvas) => {
+      const mesh = buildItemIconMesh(item, cloneModelFn)
+      return bakeMeshWithRenderer(mesh, sharedRenderer, sourceCanvas)
+    },
+  )
   if (url) {
     iconCache[item.templateId] = url
     if (ITEM_TEMPLATES[item.templateId]) {
       ITEM_TEMPLATES[item.templateId].iconUrl = url
     }
+    void setCached(`${ICON_CACHE_VER}:${item.templateId}`, url)
   }
   return url
 }
 
-export function bakeAllTemplateIcons(cloneModelFn?: CloneModelFn): Record<string, string> {
-  if (!ensureRenderer()) return iconCache
-  for (const tpl of Object.values(ITEM_TEMPLATES)) {
-    if (getStudIconUrl(tpl)) continue
-    const url = bakeItemIcon(tpl, cloneModelFn)
-    if (url) void setCached(`${ICON_CACHE_VER}:${tpl.templateId}`, url)
-  }
-  return iconCache
-}
-
 /**
  * Non-blocking background icon baker: hydrates cached 3D icons from IndexedDB first
- * and only GPU-bakes uncached templates in small per-frame slices.
+ * and only GPU-bakes uncached templates via the single SharedOffscreenRenderer.
  */
 export function bakeTemplateIconsDeferred(
   cloneModelFn?: CloneModelFn,
@@ -283,22 +266,34 @@ export function bakeTemplateIconsDeferred(
     if (hydratedAny) {
       onBatchComplete?.()
     }
-    if (!ensureRenderer()) return
+    if (!ensureBakeStage()) return
 
     let idx = 0
     const runSlice = () => {
       if (isCancelled?.()) return
-      const end = Math.min(idx + batchSize, queue.length)
-      for (; idx < end; idx++) {
-        const tpl = queue[idx]
-        const url = bakeItemIcon(tpl, cloneModelFn)
-        if (url) void setCached(`${ICON_CACHE_VER}:${tpl.templateId}`, url)
-      }
-      if (idx < queue.length) {
-        window.setTimeout(runSlice, 0)
-      } else {
-        onBatchComplete?.()
-      }
+      const slice = queue.slice(idx, idx + batchSize)
+      idx += slice.length
+      void enqueueOffscreenRender<void>(RENDER_SIZE, RENDER_SIZE, (sharedRenderer, sourceCanvas) => {
+        for (const tpl of slice) {
+          if (isCancelled?.()) return
+          const mesh = buildItemIconMesh(tpl, cloneModelFn)
+          const url = bakeMeshWithRenderer(mesh, sharedRenderer, sourceCanvas)
+          if (url) {
+            iconCache[tpl.templateId] = url
+            if (ITEM_TEMPLATES[tpl.templateId]) {
+              ITEM_TEMPLATES[tpl.templateId].iconUrl = url
+            }
+            void setCached(`${ICON_CACHE_VER}:${tpl.templateId}`, url)
+          }
+        }
+      }).then(() => {
+        if (isCancelled?.()) return
+        if (idx < queue.length) {
+          window.setTimeout(runSlice, 0)
+        } else {
+          onBatchComplete?.()
+        }
+      })
     }
     window.setTimeout(runSlice, 0)
   })

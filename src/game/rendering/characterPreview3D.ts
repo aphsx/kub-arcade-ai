@@ -729,6 +729,11 @@ export class CharacterPreview3D {
 
     if (this.renderer) {
       this.renderer.dispose()
+      try {
+        this.renderer.forceContextLoss()
+      } catch {
+        // Ignore WebGL context loss error
+      }
       this.renderer = null
     }
     this.scene = null

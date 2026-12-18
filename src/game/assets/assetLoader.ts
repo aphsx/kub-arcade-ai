@@ -295,8 +295,8 @@ export class AssetLibrary {
         emitProgress('Loading world assets')
       }
 
-      // Phase 1 (Priority): load only the 5 hero classes + idle rig + starter weapons first
-      // so StartScreen 3D previews appear immediately without queuing behind 70+ world props.
+      // Tier 0 (Boot Critical): load the 5 hero classes + idle rig + starter weapons first
+      // so StartScreen portraits appear immediately without queuing behind world props.
       await Promise.all(priorityCharEntries.map(loadCharEntry))
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),
@@ -305,7 +305,8 @@ export class AssetLibrary {
       ]
       onStartCharsReady?.()
 
-      // Phase 2 (Parallel): load remaining enemy rigs, props, and optional CC0 packs concurrently.
+      // Tier 1 (Immediate Post-Boot): load world props + remaining enemy rigs in parallel
+      // so playable world unlocks without blocking on optional Tier 2 town_v2/cc0 clutter.
       const loadProps = Promise.all(
         propEntries.map(async ([key, url]) => {
           try {
@@ -323,14 +324,20 @@ export class AssetLibrary {
 
       const loadRestChars = Promise.all(restCharEntries.map(loadCharEntry))
 
-      const loadTownV2 = this.preloadTownV2IfPresent((deltaTotal) => {
-        total += deltaTotal
-      }, () => {
-        done += 1
-        emitProgress('Loading world assets')
-      })
+      await Promise.all([loadProps, loadRestChars])
 
-      await Promise.all([loadProps, loadRestChars, loadTownV2])
+      // Tier 2 (Idle Stream): stream optional town_v2 / cc0 expansion packs in background
+      // so Play is never blocked on distant non-critical structures.
+      const startTier2 = () => {
+        void this.preloadTownV2IfPresent()
+      }
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        ;(window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(
+          startTier2,
+        )
+      } else {
+        setTimeout(startTier2, 250)
+      }
 
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),

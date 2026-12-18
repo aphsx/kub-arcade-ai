@@ -523,45 +523,57 @@ export function buildChunkedTerrainSplatMeshes(
   const SEG = 36
   const NORM_EPS = 1.0
 
-  for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
-    for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
-      const centerX = chunkCenter(cx)
-      const centerZ = chunkCenter(cz)
-      const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, SEG, SEG)
-      geo.rotateX(-Math.PI / 2)
+  const buildSingleChunkMesh = (cx: number, cz: number): THREE.Mesh => {
+    const centerX = chunkCenter(cx)
+    const centerZ = chunkCenter(cz)
+    const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, SEG, SEG)
+    geo.rotateX(-Math.PI / 2)
 
-      const pos = geo.attributes.position as THREE.BufferAttribute
-      const nrm = geo.attributes.normal as THREE.BufferAttribute
-      for (let i = 0; i < pos.count; i++) {
-        const wx = pos.getX(i) + centerX
-        const wz = pos.getZ(i) + centerZ
-        pos.setY(i, getTerrainHeight(wx, wz))
-        // Seamless world-space analytical normals across 80u chunk borders
-        const hL = getTerrainHeight(wx - NORM_EPS, wz)
-        const hR = getTerrainHeight(wx + NORM_EPS, wz)
-        const hD = getTerrainHeight(wx, wz - NORM_EPS)
-        const hU = getTerrainHeight(wx, wz + NORM_EPS)
-        const nx = hL - hR
-        const ny = 2 * NORM_EPS
-        const nz = hD - hU
-        const invLen = 1 / (Math.hypot(nx, ny, nz) || 1)
-        nrm.setXYZ(i, nx * invLen, ny * invLen, nz * invLen)
-      }
-      nrm.needsUpdate = true
+    const pos = geo.attributes.position as THREE.BufferAttribute
+    const nrm = geo.attributes.normal as THREE.BufferAttribute
+    for (let i = 0; i < pos.count; i++) {
+      const wx = pos.getX(i) + centerX
+      const wz = pos.getZ(i) + centerZ
+      pos.setY(i, getTerrainHeight(wx, wz))
+      // Seamless world-space analytical normals across 80u chunk borders
+      const hL = getTerrainHeight(wx - NORM_EPS, wz)
+      const hR = getTerrainHeight(wx + NORM_EPS, wz)
+      const hD = getTerrainHeight(wx, wz - NORM_EPS)
+      const hU = getTerrainHeight(wx, wz + NORM_EPS)
+      const nx = hL - hR
+      const ny = 2 * NORM_EPS
+      const nz = hD - hU
+      const invLen = 1 / (Math.hypot(nx, ny, nz) || 1)
+      nrm.setXYZ(i, nx * invLen, ny * invLen, nz * invLen)
+    }
+    nrm.needsUpdate = true
 
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.position.set(centerX, 0, centerZ)
-      mesh.receiveShadow = true
-      meshes.push(mesh)
+    const mesh = new THREE.Mesh(geo, mat)
+    mesh.position.set(centerX, 0, centerZ)
+    mesh.receiveShadow = true
+    return mesh
+  }
 
-      if (chunkManager) {
+  if (chunkManager) {
+    // Frame 1: build ONLY the initial 3x3 active chunks (9 chunks) around Sunhaven (0, 0).
+    // Remaining 135 chunks are constructed lazily on demand or via idle trickle.
+    const initialBuiltKeys: string[] = []
+    for (let cz = -1; cz <= 1; cz++) {
+      for (let cx = -1; cx <= 1; cx++) {
+        const mesh = buildSingleChunkMesh(cx, cz)
+        meshes.push(mesh)
         const g = chunkManager.getOrCreateChunkGroup(scene, cx, cz)
-        if (g) {
-          g.add(mesh)
-        } else {
-          scene.add(mesh)
-        }
-      } else {
+        if (g) g.add(mesh)
+        else scene.add(mesh)
+        initialBuiltKeys.push(`${cx},${cz}`)
+      }
+    }
+    chunkManager.registerLazyTerrainBuilder(scene, buildSingleChunkMesh, initialBuiltKeys)
+  } else {
+    for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
+      for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
+        const mesh = buildSingleChunkMesh(cx, cz)
+        meshes.push(mesh)
         scene.add(mesh)
       }
     }

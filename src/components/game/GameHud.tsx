@@ -49,7 +49,7 @@ import { CLASSES } from '@/game/data/catalog'
 import { getQuestDef, resolveQuestTargetCoords } from '@/game/systems/QuestManager'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
-import { CharacterPreview3D } from '@/game/rendering/characterPreview3D'
+import { renderCharacterPortraitSnapshot } from '@/game/rendering/SharedOffscreenRenderer'
 import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type { ClassId, GameUISnapshot, ModalId, StatKey } from '@/game/types'
 
@@ -239,44 +239,32 @@ export function GameHud({
     snapshot.equipment.offhand?.uid ?? '',
   ].join('|')
 
-  // One-shot offscreen snapshot so HUD portrait NEVER holds a 2nd continuous WebGL context!
+  // Shared offscreen snapshot so HUD portrait NEVER holds a 2nd continuous WebGL context!
   useEffect(() => {
     if (!snapshot.started || !snapshot.assetsReady || !previewHelpers) {
       return
     }
     let cancelled = false
-    const rafId = window.requestAnimationFrame(() => {
-      if (cancelled) return
-      const offscreen = document.createElement('canvas')
-      offscreen.width = 112
-      offscreen.height = 112
-      const cls = CLASSES[snapshot.classId] || CLASSES.ranger
-      const prev = new CharacterPreview3D(offscreen, {
-        autoRotate: false,
-        bgAlpha: true,
-        cameraZ: 1.55,
-        cameraY: 1.62,
-        lookY: 1.5,
-        pedestal: false,
-      })
-      prev.setCharacter(
-        cls.modelKey,
-        snapshot.equipment,
-        previewHelpers.cloneChar,
-        previewHelpers.cloneWeaponModel,
-        previewHelpers.sharedRigAnimations,
-      )
-      prev.renderOnce()
-      try {
-        if (!cancelled) setAvatarSnapshotUrl(offscreen.toDataURL('image/png'))
-      } catch {
-        if (!cancelled) setAvatarSnapshotUrl(null)
-      }
-      prev.dispose()
+    const cls = CLASSES[snapshot.classId] || CLASSES.ranger
+    void renderCharacterPortraitSnapshot({
+      cacheKey: `hud:${snapshot.classId}:${equipKey}`,
+      persistToIdb: false,
+      width: 112,
+      height: 112,
+      modelKey: cls.modelKey,
+      equipment: snapshot.equipment,
+      cloneChar: previewHelpers.cloneChar,
+      cloneWeaponModel: previewHelpers.cloneWeaponModel,
+      sharedRigAnimations: previewHelpers.sharedRigAnimations,
+      cameraZ: 1.55,
+      cameraY: 1.62,
+      lookY: 1.5,
+      showPedestal: false,
+    }).then((url) => {
+      if (!cancelled) setAvatarSnapshotUrl(url)
     })
     return () => {
       cancelled = true
-      window.cancelAnimationFrame(rafId)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-render snapshot ONLY on class or equipped visual change
   }, [snapshot.started, snapshot.assetsReady, snapshot.classId, equipKey, previewHelpers])

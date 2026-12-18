@@ -1,13 +1,13 @@
 'use client'
 
 import { LogOut, Play, Shield, Sparkles, Swords, User, Wallet } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { VersionBadge } from '@/components/game/VersionBadge'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { CLASS_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
-import { CharacterPreview3D } from '@/game/rendering/characterPreview3D'
+import { renderCharacterPortraitSnapshot } from '@/game/rendering/SharedOffscreenRenderer'
 import { buildEquipmentForClass } from '@/game/systems/state'
 import type { ClassId } from '@/game/types'
 
@@ -98,66 +98,50 @@ export function StartScreen({
 }: StartScreenProps) {
   const [playerName, setPlayerName] = useState(CLASSES[selectedClassId].defaultName)
   const [manuallyEdited, setManuallyEdited] = useState(false)
-  const canvasRefs = useRef<Partial<Record<ClassId, HTMLCanvasElement | null>>>({})
-  const previewsRef = useRef<Partial<Record<ClassId, CharacterPreview3D>>>({})
+  const [portraits, setPortraits] = useState<Partial<Record<ClassId, string>>>({})
 
-  // Mount all 5 live 3D class previews as soon as priority hero models finish loading
+  // Sequentially render/hydrate all 5 class portraits via the single SharedOffscreenRenderer
+  // (replaces 5 simultaneous WebGL contexts with cached <img> portraits)
   useEffect(() => {
-    const previews = previewsRef.current
-    if (!visible || !previewHelpers?.assetsReady) {
-      for (const cid of CLASS_ORDER) {
-        const p = previews[cid]
-        if (p) {
-          p.dispose()
-          delete previews[cid]
+    if (!visible || !previewHelpers?.assetsReady) return
+    let cancelled = false
+
+    const orderedClasses: ClassId[] = [
+      selectedClassId,
+      ...CLASS_ORDER.filter((c) => c !== selectedClassId),
+    ]
+
+    void (async () => {
+      for (const cid of orderedClasses) {
+        if (cancelled) return
+        const cls = CLASSES[cid]
+        const url = await renderCharacterPortraitSnapshot({
+          cacheKey: `start:${cid}:${cls.modelKey}`,
+          persistToIdb: true,
+          width: 220,
+          height: 240,
+          modelKey: cls.modelKey,
+          equipment: buildEquipmentForClass(cid),
+          cloneChar: previewHelpers.cloneChar,
+          cloneWeaponModel: previewHelpers.cloneWeaponModel,
+          sharedRigAnimations: previewHelpers.sharedRigAnimations,
+          cameraZ: 3.9,
+          cameraY: 1.35,
+          lookY: 0.96,
+          showPedestal: true,
+          pedestalColor: Number.parseInt(cls.color.replace('#', ''), 16),
+        })
+        if (!cancelled && url) {
+          setPortraits((prev) => (prev[cid] === url ? prev : { ...prev, [cid]: url }))
         }
       }
-      return
-    }
-
-    for (const cid of CLASS_ORDER) {
-      const cv = canvasRefs.current[cid]
-      if (!cv) continue
-      const cls = CLASSES[cid]
-      const prev = new CharacterPreview3D(cv, {
-        autoRotate: cid === selectedClassId,
-        bgAlpha: true,
-        cameraZ: 4.0,
-        cameraY: 1.35,
-        lookY: 0.95,
-        pedestal: true,
-        pedestalColor: Number.parseInt(cls.color.replace('#', ''), 16),
-      })
-      prev.setCharacter(
-        cls.modelKey,
-        buildEquipmentForClass(cid),
-        previewHelpers.cloneChar,
-        previewHelpers.cloneWeaponModel,
-        previewHelpers.sharedRigAnimations,
-      )
-      prev.resize()
-      prev.start()
-      previews[cid] = prev
-    }
+    })()
 
     return () => {
-      for (const cid of CLASS_ORDER) {
-        const p = previews[cid]
-        if (p) {
-          p.dispose()
-          delete previews[cid]
-        }
-      }
+      cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, previewHelpers])
-
-  useEffect(() => {
-    for (const cid of CLASS_ORDER) {
-      const p = previewsRef.current[cid]
-      if (p) p.options.autoRotate = cid === selectedClassId
-    }
-  }, [selectedClassId])
 
   if (!visible) return null
 
@@ -258,12 +242,27 @@ export function StartScreen({
                       style={{ background: theme.spotlight }}
                     />
                     <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                    <canvas
-                      ref={(el) => {
-                        canvasRefs.current[cid] = el
-                      }}
-                      className="relative z-10 w-full h-full block cursor-grab active:cursor-grabbing touch-none"
-                    />
+                    {portraits[cid] ? (
+                      <img
+                        src={portraits[cid]}
+                        alt={c.name}
+                        draggable={false}
+                        className={`relative z-10 w-full h-full object-contain select-none transition-transform duration-200 ${
+                          active ? 'scale-105' : 'group-hover:scale-103'
+                        }`}
+                      />
+                    ) : (
+                      <div className="relative z-10 w-full h-full flex flex-col items-center justify-center gap-2 text-white/80">
+                        <div
+                          className="w-14 h-14 rounded-full border-[3px] border-[#161820] flex items-center justify-center shadow-[0_3px_0_#161820] animate-pulse"
+                          style={{ background: theme.badgeBg }}
+                        >
+                          <span className="font-display text-lg font-black stud-text-stroke-sm">
+                            {c.name.slice(0, 2).toUpperCase()}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                     <span
                       className="pointer-events-none absolute top-2 left-2 z-20 font-display text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-[5px] border border-[#161820] text-white stud-text-stroke-sm leading-none"
                       style={{ background: theme.badgeBg }}

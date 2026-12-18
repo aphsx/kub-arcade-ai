@@ -53,6 +53,7 @@ import * as SpawnCtrl from '@/game/engine/SpawnController'
 import * as SnapBuilder from '@/game/engine/SnapshotBuilder'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
+import { LightBudgetManager } from '@/game/rendering/LightBudgetManager'
 import { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { drawMinimap, drawWorldMapCanvas, warmTopographicAtlasFromCache } from '@/game/rendering/mapRenderer'
@@ -188,6 +189,7 @@ export class GameEngine {
   public readonly adapters: GameAdapters = createDefaultAdapters()
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
   private readonly chunkManager = new ChunkManager()
+  private readonly lightBudget = new LightBudgetManager(6, 55)
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly devCheats: DevCheatFlags = {
@@ -793,13 +795,26 @@ export class GameEngine {
 
     this.previewReady = true
 
-    // 3. Populate GLB-dependent world structures, foliage & player mesh
-    this.populateWorldStructures(builderCtx)
+    // 3. Populate GLB-dependent world structures cooperatively (<= 8ms frame slices),
+    //    registering coarse landmark cull groups & PointLight budget without freezing UI.
     this.buildPlayerMesh()
+    await this.populateWorldStructuresSliced(builderCtx)
+    if (this.disposed) return
+
+    this.lightBudget.registerFromSubtree(this.scene)
+    this.lightBudget.update(
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      performance.now(),
+      true,
+    )
 
     this.assetsReady = true
     this.assetStatusText = ''
     this.emit()
+
+    // Trickle-build remaining lazy terrain chunks (2 per idle slice) in background
+    this.scheduleTerrainTrickle()
 
     // 4. Populate frontier enemies & bake 3D item icons in non-blocking slices
     this.populateFrontierEnemiesDeferred()
@@ -880,25 +895,115 @@ export class GameEngine {
     }
   }
 
-  private populateWorldStructures(builderCtx: WorldBuilderContext): void {
-    buildTerrainProps(builderCtx)
-    buildSunhavenCitadel(builderCtx)
-    buildEmeraldMeadow(builderCtx)
-    buildSunlitCoast(builderCtx)
-    buildWhisperingRuins(builderCtx)
-    buildSunscarredBadlands(builderCtx)
-    buildIroncragMines(builderCtx)
-    buildFrostpeakTundra(builderCtx)
-    buildWyvernSanctum(builderCtx)
-    buildObsidianFrontier(builderCtx)
-    this.spawnUpgradedWorldPois()
-    this.groundDecalTex = growWilds(
-      builderCtx,
-      this.renderer,
-      this.resourceNodes,
-      this.treasureChests,
-    )
-    this.propInstancer.flush(this.scene, this.assets.clonePropOrTownV2, this.chunkManager)
+  private yieldFrame(): Promise<void> {
+    return new Promise((resolve) => {
+      window.requestAnimationFrame(() => resolve())
+    })
+  }
+
+  private scheduleTerrainTrickle(): void {
+    const runSlice = () => {
+      if (this.disposed) return
+      const remaining = this.chunkManager.trickleBuildPendingTerrain(2)
+      if (remaining > 0) {
+        if ('requestIdleCallback' in window) {
+          ;(window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(
+            runSlice,
+          )
+        } else {
+          this.scheduleTimeout(runSlice, 32)
+        }
+      }
+    }
+    this.scheduleTimeout(runSlice, 120)
+  }
+
+  /**
+   * Captures newly added scene children from an unchunked zone builder into a
+   * single Group registered with ChunkManager coarse distance culling.
+   */
+  private buildCullableZone(
+    name: string,
+    centerX: number,
+    centerZ: number,
+    cullRadius: number,
+    buildFn: () => void,
+  ): void {
+    const beforeLen = this.scene.children.length
+    buildFn()
+    const added = this.scene.children.slice(beforeLen)
+    if (added.length === 0) return
+    const group = new THREE.Group()
+    group.name = `zone_cull_${name}`
+    for (const child of added) {
+      group.add(child)
+    }
+    this.scene.add(group)
+    this.chunkManager.registerCullableGroup(group, centerX, centerZ, cullRadius)
+  }
+
+  private async populateWorldStructuresSliced(builderCtx: WorldBuilderContext): Promise<void> {
+    const steps: Array<() => void> = [
+      () => buildTerrainProps(builderCtx),
+      () =>
+        this.buildCullableZone('sunhaven', 0, 0, 175, () =>
+          buildSunhavenCitadel(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('emerald_meadow', 0, -135, 220, () =>
+          buildEmeraldMeadow(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('sunlit_coast', 110, 155, 220, () =>
+          buildSunlitCoast(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('whispering_ruins', -155, -125, 210, () =>
+          buildWhisperingRuins(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('sunscarred_badlands', 180, -135, 220, () =>
+          buildSunscarredBadlands(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('ironcrag_mines', 260, 10, 220, () =>
+          buildIroncragMines(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('frostpeak_tundra', -230, 80, 230, () =>
+          buildFrostpeakTundra(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('wyvern_sanctum', CALDERA_CENTER.x, CALDERA_CENTER.z, 220, () =>
+          buildWyvernSanctum(builderCtx),
+        ),
+      () =>
+        this.buildCullableZone('obsidian_frontier', -120, -320, 240, () =>
+          buildObsidianFrontier(builderCtx),
+        ),
+      () => this.spawnUpgradedWorldPois(),
+      () => {
+        this.groundDecalTex = growWilds(
+          builderCtx,
+          this.renderer,
+          this.resourceNodes,
+          this.treasureChests,
+        )
+      },
+      () =>
+        this.propInstancer.flush(this.scene, this.assets.clonePropOrTownV2, this.chunkManager),
+    ]
+
+    let sliceStart = performance.now()
+    for (const step of steps) {
+      if (this.disposed) return
+      step()
+      if (performance.now() - sliceStart >= 8) {
+        await this.yieldFrame()
+        if (this.disposed) return
+        sliceStart = performance.now()
+      }
+    }
   }
 
   private attachToChunk(obj: THREE.Object3D, x: number, z: number): void {
@@ -2797,6 +2902,7 @@ export class GameEngine {
       this.playerGroup.position.z,
       this.camZoom,
     )
+    this.lightBudget.update(this.playerGroup.position.x, this.playerGroup.position.z, now)
     this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
 
     // Environmental props animation
@@ -2824,8 +2930,9 @@ export class GameEngine {
           mat.uniforms.uBoost.value = cur + (target - cur) * Math.min(1, dt * 4)
         }
       } else if (p.kind === 'light') {
-        // Flickering volcanic PointLights
+        // Flickering volcanic PointLights (skip when culled by LightBudgetManager)
         const l = p.mesh as THREE.PointLight
+        if (!l.visible) continue
         const base = (l.userData.baseI as number | undefined) ?? l.intensity
         l.intensity =
           base *
@@ -3425,6 +3532,8 @@ export class GameEngine {
 
     this.combatVfx.dispose()
     this.vfxManager.dispose()
+    this.lightBudget.clear()
+    this.disposeSceneGraph(this.scene)
     this.groundDecalTex?.dispose()
     this.waterMat.dispose()
     this.riverWaterMat.dispose()
@@ -3433,5 +3542,44 @@ export class GameEngine {
     this.audio.dispose()
     this.renderer.dispose()
     this.listeners.clear()
+  }
+
+  /**
+   * Recursively disposes unique geometries, materials, InstancedMeshes, and owned
+   * textures across the scene graph to prevent VRAM leaks on StrictMode remounts.
+   */
+  private disposeSceneGraph(root: THREE.Object3D): void {
+    const disposedGeos = new Set<THREE.BufferGeometry>()
+    const disposedMats = new Set<THREE.Material>()
+    const disposedTex = new Set<THREE.Texture>()
+
+    root.traverse((obj) => {
+      const inst = obj as THREE.InstancedMesh
+      if (inst.isInstancedMesh) {
+        inst.dispose()
+      }
+      const mesh = obj as THREE.Mesh
+      if (mesh.geometry && !disposedGeos.has(mesh.geometry)) {
+        disposedGeos.add(mesh.geometry)
+        mesh.geometry.dispose()
+      }
+      const matField = (mesh as { material?: THREE.Material | THREE.Material[] }).material
+      if (!matField) return
+      const mats = Array.isArray(matField) ? matField : [matField]
+      for (const mat of mats) {
+        if (!mat || disposedMats.has(mat)) continue
+        disposedMats.add(mat)
+        const rec = mat as unknown as Record<string, unknown>
+        for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap']) {
+          const tex = rec[key]
+          if (tex && (tex as THREE.Texture).isTexture && !disposedTex.has(tex as THREE.Texture)) {
+            disposedTex.add(tex as THREE.Texture)
+            ;(tex as THREE.Texture).dispose()
+          }
+        }
+        mat.dispose()
+      }
+    })
+    root.clear()
   }
 }
