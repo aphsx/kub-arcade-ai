@@ -102,7 +102,7 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
 const SKILL_AIM_DEADZONE_PX = 14
 
 /** Basic-attack drag deadzone (px) — smaller than skills since attack is held continuously. */
-const ATTACK_AIM_DEADZONE_PX = 10
+const ATTACK_AIM_DEADZONE_PX = 18
 
 // Ergonomic arc positions around bottom-right Attack button
 const SKILL_ARC_POSITIONS = [
@@ -145,6 +145,7 @@ export function TouchControls({
 
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false })
   const [attackHeld, setAttackHeld] = useState(false)
+  const [attackAimPip, setAttackAimPip] = useState({ x: 0, y: 0, active: false })
   const [sprinting, setSprinting] = useState(false)
   const onVirtualSprintRef = useRef(onVirtualSprint)
 
@@ -191,6 +192,7 @@ export function TouchControls({
     if (attackStart.current?.aiming) onSkillAim(0, 0)
     attackStart.current = null
     setAttackHeld(false)
+    setAttackAimPip({ x: 0, y: 0, active: false })
     onVirtualAttack(false)
   }
 
@@ -446,7 +448,7 @@ export function TouchControls({
           </span>
         </button>
 
-        {/* Primary Hold-to-Attack Button (fires along left-joystick facing direction) */}
+        {/* Primary Attack Button: tap/hold = fire along joystick facing; drag or flick (>= 18px) = aim 360° */}
         <button
           type="button"
           onPointerDown={(e) => {
@@ -457,6 +459,7 @@ export function TouchControls({
             attackStart.current = { sx: e.clientX, sy: e.clientY, aiming: false }
             e.currentTarget.setPointerCapture(e.pointerId)
             setAttackHeld(true)
+            setAttackAimPip({ x: 0, y: 0, active: false })
             onVirtualAttack(true)
           }}
           onPointerMove={(e) => {
@@ -464,9 +467,19 @@ export function TouchControls({
             if (!a || attackPointerId.current !== e.pointerId) return
             const dx = e.clientX - a.sx
             const dy = e.clientY - a.sy
-            if (!a.aiming && Math.hypot(dx, dy) < ATTACK_AIM_DEADZONE_PX) return
-            // Hold + drag: aim the basic attack/shot in the dragged direction while held.
+            const dist = Math.hypot(dx, dy)
+            if (dist < (a.aiming ? 12 : ATTACK_AIM_DEADZONE_PX)) {
+              if (a.aiming) {
+                a.aiming = false
+                setAttackAimPip({ x: 0, y: 0, active: false })
+                onSkillAim(0, 0)
+              }
+              return
+            }
+            // Drag or flick: aim the attack/shot 360° in the dragged/swiped direction
             a.aiming = true
+            const clamped = Math.min(36, dist)
+            setAttackAimPip({ x: (dx / dist) * clamped, y: (dy / dist) * clamped, active: true })
             onSkillAim(dx, dy)
           }}
           onPointerUp={(e) => {
@@ -479,23 +492,31 @@ export function TouchControls({
             resetAttack()
           }}
           aria-label="Attack"
-          className={`pointer-events-auto touch-none select-none absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
+          className={`pointer-events-auto touch-none select-none absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-visible flex flex-col items-center justify-center transition ${
             attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/85 brightness-110' : ''
           }`}
           style={{
-            background: attackHeld
-              ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
-              : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
+            background: attackAimPip.active
+              ? 'linear-gradient(180deg, #fb923c 0%, #ea580c 100%)'
+              : attackHeld
+                ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
+                : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
           }}
         >
-          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 rounded-full opacity-25 overflow-hidden" />
+          {attackAimPip.active && (
+            <div
+              className="pointer-events-none absolute w-6 h-6 rounded-full bg-[#ffd624] border-2 border-[#161820] shadow-[0_2px_0_#161820] z-20"
+              style={{ transform: `translate3d(${attackAimPip.x}px, ${attackAimPip.y}px, 0)` }}
+            />
+          )}
           {isRanged ? (
             <Crosshair className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           ) : (
             <Swords className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           )}
           <span className="relative z-10 font-display text-[10px] font-extrabold stud-text-stroke-sm leading-none mt-1">
-            {isRanged ? 'ยิง' : 'โจมตี'}
+            {attackAimPip.active ? 'เล็ง 360°' : isRanged ? 'ยิง' : 'โจมตี'}
           </span>
         </button>
       </div>

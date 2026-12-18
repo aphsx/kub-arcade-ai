@@ -2203,7 +2203,7 @@ export class GameEngine {
     this.virtualAimZ = dz / mag
   }
 
-  /** Phone mode: drag-to-aim a skill (ROV style). Pass (0,0) to clear. */
+  /** Phone mode: drag/flick-to-aim a skill or attack. Pass (0,0) to clear. */
   public setSkillAim(dx: number, dz: number): void {
     const mag = Math.hypot(dx, dz)
     if (mag < 0.001) {
@@ -2211,8 +2211,13 @@ export class GameEngine {
       return
     }
     this.touchMode = true
-    this.skillAimDir = { x: dx / mag, z: dz / mag }
-    if (this.state.started && !this.state.dying) this.updateTouchFacingAim()
+    const nx = dx / mag
+    const nz = dz / mag
+    this.skillAimDir = { x: nx, z: nz }
+    if (this.state.started && !this.state.dying) {
+      this.playerGroup.rotation.y = Math.atan2(nx, nz)
+      this.updateTouchFacingAim()
+    }
   }
 
   public setVirtualAttack(pressed: boolean): void {
@@ -3663,7 +3668,7 @@ export class GameEngine {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
-      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && (this.touchMode || !attacking)) {
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode || !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
