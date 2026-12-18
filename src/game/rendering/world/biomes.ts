@@ -879,50 +879,50 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   for (const spec of TEMPLE_BRIDGES) {
     const ux = Math.cos(spec.angle)
     const uz = Math.sin(spec.angle)
-    // Span r ~6.6 (island edge) -> ~15.3 (outer bank), overlapping both banks
-    const midR = 10.95
+    // Span r ~6.6 (island edge) -> ~15.5 (outer bank), overlapping both banks
+    const midR = 11.05
     const bx = cx + ux * midR
     const bz = cz + uz * midR
-    const deckLen = 8.7
+    const deckLen = 9.0
 
     const bridge = new THREE.Group()
-    const deck = new THREE.Mesh(
-      new THREE.BoxGeometry(TEMPLE.bridgeWidth, 0.5, deckLen),
-      bridgeStoneMat,
-    )
-    deck.position.y = deckTop - 0.25
-    deck.castShadow = true
-    deck.receiveShadow = true
-    bridge.add(deck)
-    // Low weathered side curbs (h = 0.35)
-    for (const side of [-1, 1]) {
-      const curb = new THREE.Mesh(
-        new THREE.BoxGeometry(0.35, 0.35, deckLen),
-        bridgeDarkMat,
+
+    // Use open-source CC0 Kenney Castle Kit `bridge-straight.glb` (`kc_bridge_straight`)
+    const sample = ctx.loadTownModel?.('kc_bridge_straight', 0x9aa89b) ?? null
+    if (sample) {
+      sample.updateMatrixWorld(true)
+      const rawBox = new THREE.Box3().setFromObject(sample)
+      const rawSize = rawBox.getSize(new THREE.Vector3())
+      const segW = Math.max(0.2, rawSize.x)
+      const segL = Math.max(0.2, rawSize.z)
+      const segCount = 3
+      const scaleX = (TEMPLE.bridgeWidth + 0.35) / segW
+      const scaleZ = (deckLen / segCount + 0.15) / segL
+      const scaleY = Math.min(scaleX, 1.8) * 0.62
+
+      for (let i = 0; i < segCount; i++) {
+        const seg = i === 0 ? sample : ctx.loadTownModel?.('kc_bridge_straight', 0x9aa89b)
+        if (!seg) continue
+        seg.scale.set(scaleX, scaleY, scaleZ)
+        seg.updateMatrixWorld(true)
+        const sBox = new THREE.Box3().setFromObject(seg)
+        const sCenter = sBox.getCenter(new THREE.Vector3())
+        const t = (i + 0.5) / segCount - 0.5
+        seg.position.set(-sCenter.x, deckTop - sBox.max.y + 0.28, t * deckLen - sCenter.z)
+        bridge.add(seg)
+      }
+    } else {
+      // Fallback stone slab if GLB unavailable
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(TEMPLE.bridgeWidth, 0.5, deckLen),
+        bridgeStoneMat,
       )
-      curb.position.set(side * (TEMPLE.bridgeHalfWidth - 0.175), deckTop + 0.175, 0)
-      curb.castShadow = true
-      bridge.add(curb)
+      deck.position.y = deckTop - 0.25
+      deck.castShadow = true
+      deck.receiveShadow = true
+      bridge.add(deck)
     }
-    // Stone support posts down into the moat bed
-    for (const pr of [-deckLen * 0.3, 0, deckLen * 0.3]) {
-      const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.3, 1.5, 6),
-        bridgeDarkMat,
-      )
-      post.position.set(0, deckTop - 1.0, pr)
-      bridge.add(post)
-    }
-    // Stone abutments tying the deck into both banks
-    for (const end of [-1, 1]) {
-      const abut = new THREE.Mesh(
-        new THREE.BoxGeometry(TEMPLE.bridgeWidth + 1.2, 0.7, 1.4),
-        bridgeDarkMat,
-      )
-      abut.position.set(0, deckTop - 0.1, end * (deckLen / 2 + 0.3))
-      abut.receiveShadow = true
-      bridge.add(abut)
-    }
+
     bridge.position.set(bx, 0, bz)
     bridge.rotation.y = Math.PI / 2 - spec.angle
     ctx.scene.add(bridge)

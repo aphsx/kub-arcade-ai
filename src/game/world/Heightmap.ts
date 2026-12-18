@@ -341,16 +341,37 @@ export function getTempleMoatBlock(x: number, z: number): { x: number; z: number
   const dx = x - WHISPERING_TEMPLE.x
   const dz = z - WHISPERING_TEMPLE.z
   const r = Math.hypot(dx, dz)
-  if (r < TEMPLE.moatInnerRadius + 0.35 || r > TEMPLE.moatOuterRadius - 0.35) {
+  if (r < TEMPLE.moatInnerRadius - 0.05 || r > TEMPLE.moatOuterRadius + 0.05) {
     return null
   }
-  if (templeBridgeDeckFrame(x, z) !== null) return null
-  if (getTerrainHeight(x, z) > -0.3) return null
+  const bridge = templeBridgeFrame(x, z)
+  if (
+    bridge &&
+    bridge.radial >= TEMPLE.bridgeInnerR - 0.6 &&
+    bridge.radial <= TEMPLE.bridgeOuterR + 1.8 &&
+    Math.abs(bridge.lateral) <= TEMPLE.bridgeDeckLat
+  ) {
+    // Gently keep walkers inside the stone bridge curbs while over the moat
+    const railLim = TEMPLE.bridgeHalfWidth - 0.32
+    if (Math.abs(bridge.lateral) > railLim) {
+      const clampedLat = Math.sign(bridge.lateral) * railLim
+      const ux = Math.cos(bridge.bridge.angle)
+      const uz = Math.sin(bridge.bridge.angle)
+      const px = -uz
+      const pz = ux
+      const nx = WHISPERING_TEMPLE.x + ux * bridge.radial + px * clampedLat
+      const nz = WHISPERING_TEMPLE.z + uz * bridge.radial + pz * clampedLat
+      return { x: nx - x, z: nz - z }
+    }
+    return null
+  }
+  if (getTerrainHeight(x, z) > TEMPLE.waterY + 0.05) return null
   const mid = (TEMPLE.moatInnerRadius + TEMPLE.moatOuterRadius) * 0.5
+  // Push OUT onto the nearest dry bank (island < 7.35 or outer bank > 13.65), NEVER back into the moat!
   const targetR =
-    r < mid ? TEMPLE.moatInnerRadius + 0.6 : TEMPLE.moatOuterRadius - 0.6
-  const ux = dx / r
-  const uz = dz / r
+    r < mid ? TEMPLE.moatInnerRadius - 0.2 : TEMPLE.moatOuterRadius + 0.2
+  const ux = dx / (r || 1)
+  const uz = dz / (r || 1)
   return {
     x: WHISPERING_TEMPLE.x + ux * targetR - x,
     z: WHISPERING_TEMPLE.z + uz * targetR - z,
