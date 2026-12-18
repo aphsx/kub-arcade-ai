@@ -15,7 +15,6 @@ import {
   Hexagon,
   Home,
   KeyRound,
-  Link2,
   Lock,
   Map as MapIcon,
   MapPin,
@@ -216,7 +215,7 @@ export function GameHud({
   onToggleCompass,
   onPingQuestOnAtlas,
   onPrefetchModal,
-  latestMarketTx,
+  latestMarketTx: _latestMarketTx,
 }: GameHudProps) {
   // Subscribe to <= 12 Hz hudChannel so combat ticks update HUD bars/CDs without re-rendering GameShell
   const liveHud = useSyncExternalStore(
@@ -231,7 +230,6 @@ export function GameHud({
 
   const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
   const [questCollapsed, setQuestCollapsed] = useState(false)
-  const [bossCompassCollapsed, setBossCompassCollapsed] = useState(false)
   const [visibleBannerId, setVisibleBannerId] = useState<string | null>(null)
 
   const latestBanner = snapshot.questSystem?.lastBanner ?? null
@@ -244,11 +242,6 @@ export function GameHud({
       window.clearTimeout(hideId)
     }
   }, [latestBanner])
-
-  // Deduplicated live ticker fed by single >=15s poller in useVerdantContracts
-  const tickerText = latestMarketTx
-    ? `KUB Mainnet: ${latestMarketTx.kind || 'TRADE'} ${latestMarketTx.itemName || 'Relic'}${latestMarketTx.priceFormatted ? ` · ${latestMarketTx.priceFormatted} ${latestMarketTx.currency || 'KUB'}` : ''}`
-    : null
 
   const equipKey = [
     snapshot.equipment.head?.uid ?? '',
@@ -538,115 +531,45 @@ export function GameHud({
         )}
       </div>
 
-      {/* TOP-CENTER: Unified Stack (Region Nameplate + Ticker + Rift + World Event + Boss Bar) */}
-      <div className="pointer-events-none absolute top-[62px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
-        <div className="flex items-center gap-2 px-3 py-0.5 rounded-full bg-[#14110e]/80 border border-[#b89862]/35">
-          <span
-            className="h-1.5 w-1.5 rotate-45 shrink-0"
-            style={{ backgroundColor: snapshot.currentZone.color }}
-          />
-          <span className="font-display text-[10.5px] font-bold tracking-[0.16em] text-[#efe3cc] uppercase drop-shadow truncate">
-            {snapshot.currentZone.name.toUpperCase()}
-          </span>
-        </div>
-
-        {(() => {
-          const ZONE_MIN_LEVEL: Record<number, number> = {
-            0: 1,
-            1: 1,
-            2: 6,
-            3: 12,
-            4: 18,
-            5: 24,
-            6: 30,
-            7: 36,
-            8: 42,
-          }
-          const minLv = ZONE_MIN_LEVEL[snapshot.currentZone.id] ?? 1
-          if (minLv < snapshot.level + 5) return null
-          return (
-            <div
-              className="stud-card relative overflow-hidden px-3 py-1 flex items-center gap-1.5 text-[10.5px] font-display font-extrabold tracking-wide text-white stud-text-stroke-sm"
-              style={{ background: 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)' }}
-            >
-              <AlertTriangle className="h-3.5 w-3.5 text-[#ffd624] shrink-0 drop-shadow-[0_2px_0_#161820]" />
-              <span className="truncate">
-                DANGER: {snapshot.currentZone.name} (Rec. Lv.{minLv}+)
+      {/* TOP-CENTER: Priority Combat & Event Slot (max 1 primary banner — Boss > Rift > Event > Toast) */}
+      <div className="pointer-events-none absolute top-[54px] left-1/2 -translate-x-1/2 w-[min(420px,calc(100vw-24rem))] min-w-[210px] flex flex-col items-center gap-1.5">
+        {snapshot.bossInfo ? (
+          <div className="w-full rpg-frame px-2.5 py-1.5 bg-[#1a1618]/92">
+            <div className="flex items-end justify-between px-0.5 mb-1">
+              <span className="font-display text-[10.5px] font-bold tracking-[0.14em] text-[#f2d69b] uppercase drop-shadow truncate">
+                {snapshot.bossInfo.name}
+              </span>
+              <span className="font-mono-code text-[9.5px] text-[#e5a3a3] shrink-0">
+                {Math.ceil(snapshot.bossInfo.hp)} / {snapshot.bossInfo.maxHp}
               </span>
             </div>
-          )
-        })()}
-
-        {(() => {
-          const FRONTIER_BOSSES: Array<{ type: string; name: string; zone: string }> = [
-            { type: 'warlord', name: 'Goblin Warlord', zone: 'Z1 Emerald Deepwood' },
-            { type: 'captain_dreadtide', name: 'Captain Dreadtide', zone: 'Z2 Sunlit Coast' },
-            { type: 'rootwoken_warden', name: 'Rootwoken Crypt Warden', zone: 'Z3 Whispering Jungle Ruins' },
-            { type: 'pharaoh_colossus', name: 'Pharaoh Colossus', zone: 'Z4 Sunscarred Badlands' },
-            { type: 'colossus', name: 'Obsidian Colossus', zone: 'Z5 Ironcrag Highlands' },
-            { type: 'frostpeak_sovereign', name: 'Frostpeak Sovereign', zone: 'Z6 Frostpeak Tundra' },
-            { type: 'wyvern', name: 'Elder Wyvern', zone: 'Z7 Ashen Caldera' },
-            { type: 'abyssal_stalker', name: 'Abyssal Stalker', zone: 'Z8 Obsidian Frontier' },
-          ]
-          const nextBoss = FRONTIER_BOSSES.find((b) => !snapshot.defeatedBosses.includes(b.type))
-          if (!nextBoss) return null
-          const cleared = FRONTIER_BOSSES.length - FRONTIER_BOSSES.filter((b) => !snapshot.defeatedBosses.includes(b.type)).length
-          return (
-            <button
-              type="button"
-              onClick={() => setBossCompassCollapsed((v) => !v)}
-              className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161820]/85 border-2 border-[#161820] text-[9.5px] font-display font-bold text-[#dce4f5] shadow-[0_2px_0_#161820] hover:brightness-110 transition cursor-pointer"
-              title="Frontier Boss Milestone (คลิกเพื่อพับ/ขยาย)"
-            >
-              <Skull className="h-3 w-3 text-[#fb7185] shrink-0 drop-shadow-[0_2px_0_#161820]" />
-              {bossCompassCollapsed ? (
-                <span className="font-mono-code text-[#ffd624]">
-                  Boss {cleared}/{FRONTIER_BOSSES.length}
-                </span>
-              ) : (
-                <span className="truncate">
-                  Next Boss: <span className="text-[#ffd624]">{nextBoss.name}</span> · {nextBoss.zone} ({cleared}/{FRONTIER_BOSSES.length})
-                </span>
-              )}
-              {bossCompassCollapsed ? (
-                <ChevronDown className="h-3 w-3 text-[#9aa5bd]" />
-              ) : (
-                <ChevronUp className="h-3 w-3 text-[#9aa5bd]" />
-              )}
-            </button>
-          )
-        })()}
-
-        {tickerText && (
-          <div className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#161820]/88 border-2 border-[#ffd624]/50 text-[9.5px] font-mono-code font-bold text-[#ffd624] shadow-[0_2px_0_#161820] max-w-full truncate">
-            <Link2 className="h-3 w-3 shrink-0 text-[#ffd624]" />
-            <span className="truncate">{tickerText}</span>
-          </div>
-        )}
-
-        {latestBanner && visibleBannerId === latestBanner.id && !snapshot.bossInfo && (
-          <div
-            className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${
-              latestBanner.tone === 'purple'
-                ? 'bg-[#2e1065]/95 border-[#c084fc] text-[#f3e8ff]'
-                : latestBanner.tone === 'cyan'
-                  ? 'bg-[#082f49]/95 border-[#38bdf8] text-[#e0f2fe]'
-                  : 'bg-[#422006]/95 border-[#ffd624] text-[#fef3c7]'
-            }`}
-          >
-            <div className="font-mono-code text-[9.5px] font-extrabold uppercase tracking-widest opacity-90">
-              {latestBanner.badge}
+            <div className="rpg-bar-track h-2.5 w-full p-[1px]">
+              <div
+                className="rpg-bar-boss h-full transition-all duration-100"
+                style={{
+                  width: `${Math.max(0, (snapshot.bossInfo.hp / snapshot.bossInfo.maxHp) * 100)}%`,
+                }}
+              />
             </div>
-            <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
-              {latestBanner.title}
+            {/* Boss Poise Bar */}
+            <div className="mt-1 flex items-center gap-1.5">
+              <div className="rpg-bar-track h-1.5 flex-1 p-[1px]">
+                <div
+                  className="h-full rounded-[2px] transition-all duration-100"
+                  style={{
+                    width: `${Math.max(0, (snapshot.bossInfo.poise / Math.max(1, snapshot.bossInfo.maxPoise)) * 100)}%`,
+                    background: snapshot.bossInfo.poiseBroken
+                      ? '#ef4444'
+                      : 'linear-gradient(90deg, #f59e0b 0%, #fde047 100%)',
+                  }}
+                />
+              </div>
+              <span className="font-mono-code text-[8.5px] font-extrabold text-[#ffd624] uppercase shrink-0">
+                {snapshot.bossInfo.poiseBroken ? 'BROKEN +35% DMG' : 'POISE'}
+              </span>
             </div>
-            {latestBanner.subtitle && (
-              <div className="text-[10px] opacity-90">{latestBanner.subtitle}</div>
-            )}
           </div>
-        )}
-
-        {snapshot.activeRift && (
+        ) : snapshot.activeRift ? (
           <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
             <div className="px-3 py-1 rounded-[8px] bg-[#2e1065]/95 border-[3px] border-[#c084fc] text-[10.5px] font-mono-code font-bold text-[#f3e8ff] shadow-[0_3px_0_#161820] flex items-center gap-2.5">
               <span className="inline-flex items-center gap-1 font-extrabold text-[#e879f9]">
@@ -692,9 +615,7 @@ export function GameHud({
               </div>
             )}
           </div>
-        )}
-
-        {snapshot.activeEvent && (
+        ) : snapshot.activeEvent ? (
           <button
             type="button"
             onClick={() => onOpenModal('atlas')}
@@ -711,51 +632,33 @@ export function GameHud({
               {Math.max(0, Math.ceil(snapshot.activeEvent.timeLeft))}s
             </span>
           </button>
-        )}
-
-        {snapshot.bossInfo && (
-          <div className="w-full rpg-frame px-2.5 py-1.5 bg-[#1a1618]/92">
-            <div className="flex items-end justify-between px-0.5 mb-1">
-              <span className="font-display text-[10.5px] font-bold tracking-[0.14em] text-[#f2d69b] uppercase drop-shadow truncate">
-                {snapshot.bossInfo.name}
-              </span>
-              <span className="font-mono-code text-[9.5px] text-[#e5a3a3] shrink-0">
-                {Math.ceil(snapshot.bossInfo.hp)} / {snapshot.bossInfo.maxHp}
-              </span>
+        ) : latestBanner && visibleBannerId === latestBanner.id ? (
+          <div
+            className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${
+              latestBanner.tone === 'purple'
+                ? 'bg-[#2e1065]/95 border-[#c084fc] text-[#f3e8ff]'
+                : latestBanner.tone === 'cyan'
+                  ? 'bg-[#082f49]/95 border-[#38bdf8] text-[#e0f2fe]'
+                  : 'bg-[#422006]/95 border-[#ffd624] text-[#fef3c7]'
+            }`}
+          >
+            <div className="font-mono-code text-[9.5px] font-extrabold uppercase tracking-widest opacity-90">
+              {latestBanner.badge}
             </div>
-            <div className="rpg-bar-track h-2.5 w-full p-[1px]">
-              <div
-                className="rpg-bar-boss h-full transition-all duration-100"
-                style={{
-                  width: `${Math.max(0, (snapshot.bossInfo.hp / snapshot.bossInfo.maxHp) * 100)}%`,
-                }}
-              />
+            <div className="font-display text-xs font-extrabold stud-text-stroke-sm">
+              {latestBanner.title}
             </div>
-            {/* Boss Poise Bar */}
-            <div className="mt-1 flex items-center gap-1.5">
-              <div className="rpg-bar-track h-1.5 flex-1 p-[1px]">
-                <div
-                  className="h-full rounded-[2px] transition-all duration-100"
-                  style={{
-                    width: `${Math.max(0, (snapshot.bossInfo.poise / Math.max(1, snapshot.bossInfo.maxPoise)) * 100)}%`,
-                    background: snapshot.bossInfo.poiseBroken
-                      ? '#ef4444'
-                      : 'linear-gradient(90deg, #f59e0b 0%, #fde047 100%)',
-                  }}
-                />
-              </div>
-              <span className="font-mono-code text-[8.5px] font-extrabold text-[#ffd624] uppercase shrink-0">
-                {snapshot.bossInfo.poiseBroken ? 'BROKEN +35% DMG' : 'POISE'}
-              </span>
-            </div>
+            {latestBanner.subtitle && (
+              <div className="text-[10px] opacity-90">{latestBanner.subtitle}</div>
+            )}
           </div>
-        )}
+        ) : null}
       </div>
 
-      {/* TOP-RIGHT: Gold Ledger + Quick Controls + Circular Minimap */}
+      {/* TOP-RIGHT: Compact Gold + Utility Icons + Circular Minimap */}
       <div className="pointer-events-auto absolute top-3 right-3 flex items-start gap-2">
-        <div className="flex flex-col items-end gap-1.5 pt-0.5">
-          {/* In-game Gold pill (on-chain KUB / USDT / Wallet live in Top-Center WalletBar) */}
+        <div className="flex items-center gap-1.5 pt-0.5">
+          {/* In-game Gold pill */}
           <div className="rpg-frame px-2.5 py-1 flex items-center gap-1.5" title="Gold (สกุลเงินในเกม)">
             <img
               src="/stud-ui/icons_ink/gold_coin.svg"
@@ -768,73 +671,43 @@ export function GameHud({
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          {IS_DEV_CHEATS_ENABLED && (
             <button
               type="button"
-              onPointerEnter={() => onPrefetchModal?.('quests')}
-              onClick={() => onOpenModal('quests')}
-              title="เปิดหน้าต่างเควส & ใบสั่งเผาของ [J]"
-              className="relative stud-btn stud-btn-gold px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
+              onPointerEnter={() => onPrefetchModal?.('dev')}
+              onClick={() => onOpenModal('dev')}
+              title="Dev Sandbox & Cheats (` หรือ F9)"
+              aria-label="Open Dev Sandbox"
+              className="stud-btn stud-btn-orange p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
             >
-              <ScrollText className="h-3.5 w-3.5" />
-              <span>เควส</span>
-              <span className="hidden sm:inline keycap">J</span>
-              {hasClaimableQuest && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-[#3be826] border border-[#161820] animate-ping" />
-              )}
+              <Terminal className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
             </button>
-            <button
-              type="button"
-              onPointerEnter={() => onPrefetchModal?.('atlas')}
-              onClick={() => onOpenModal('atlas')}
-              title="เปิดแผนที่โลก & วาร์ป [Q]"
-              className="stud-btn stud-btn-blue px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
-            >
-              <MapIcon className="h-3.5 w-3.5" />
-              <span>แผนที่</span>
-              <span className="hidden sm:inline keycap">Q</span>
-            </button>
-            {IS_DEV_CHEATS_ENABLED && (
-              <button
-                type="button"
-                onPointerEnter={() => onPrefetchModal?.('dev')}
-                onClick={() => onOpenModal('dev')}
-                title="Dev Sandbox & Cheats (กด ` หรือ F9)"
-                aria-label="Open Dev Sandbox"
-                className="stud-btn stud-btn-orange px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
-              >
-                <Terminal className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
-                <span>DEV</span>
-                <span className="hidden sm:inline keycap">`</span>
-              </button>
+          )}
+          <button
+            type="button"
+            onPointerEnter={() => onPrefetchModal?.('settings')}
+            onClick={() => onOpenModal('settings')}
+            title="ตั้งค่าเกม (จอยสติก / เสียง / กล้อง)"
+            aria-label="Open Settings"
+            className="stud-btn stud-btn-slate p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
+          >
+            <Settings className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleSound}
+            title="เปิด/ปิดเสียง [M]"
+            aria-label="Toggle Sound"
+            className={`stud-btn p-1.5 stud-text-stroke-sm inline-flex items-center justify-center ${
+              snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
+            }`}
+          >
+            {snapshot.soundEnabled ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
             )}
-            <button
-              type="button"
-              onPointerEnter={() => onPrefetchModal?.('settings')}
-              onClick={() => onOpenModal('settings')}
-              title="ตั้งค่าเกม (จอยสติก iPad / เสียง / กล้อง)"
-              aria-label="Open Settings"
-              className="stud-btn stud-btn-slate px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>ตั้งค่า</span>
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSound}
-              title="เปิด/ปิดเสียง [M]"
-              aria-label="Toggle Sound"
-              className={`stud-btn p-1.5 stud-text-stroke-sm ${
-                snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
-              }`}
-            >
-              {snapshot.soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
+          </button>
         </div>
 
         {/* Circular Stud Minimap (scales down cleanly on tablet) */}
@@ -842,9 +715,10 @@ export function GameHud({
           <div className="relative">
             <button
               type="button"
+              onPointerEnter={() => onPrefetchModal?.('atlas')}
               onClick={() => onOpenModal('atlas')}
               className="minimap-bezel cursor-pointer group border-[3px] border-[#161820] shadow-[0_4px_0_#161820]"
-              title="คลิกเพื่อเปิดแผนที่โลก [TAB]"
+              title="คลิกเพื่อเปิดแผนที่โลก [TAB / Q]"
               aria-label="Open Frontier World Map"
             >
               <span className="compass-tick top-[1px] left-1/2 -translate-x-1/2 text-[#ffd624] stud-text-stroke-sm">
@@ -873,7 +747,7 @@ export function GameHud({
               className="w-2 h-2 rounded-full border-2 border-[#161820] shrink-0"
               style={{ backgroundColor: snapshot.currentZone.color }}
             />
-            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[92px]">
+            <span className="font-display font-extrabold text-white stud-text-stroke-sm truncate max-w-[100px]">
               {snapshot.currentZone.name}
             </span>
             <span className="h-3 w-[2px] bg-[#161820]" />
@@ -881,6 +755,30 @@ export function GameHud({
               0, 74
             </span>
           </div>
+          {(() => {
+            const ZONE_MIN_LEVEL: Record<number, number> = {
+              0: 1,
+              1: 1,
+              2: 6,
+              3: 12,
+              4: 18,
+              5: 24,
+              6: 30,
+              7: 36,
+              8: 42,
+            }
+            const minLv = ZONE_MIN_LEVEL[snapshot.currentZone.id] ?? 1
+            if (minLv < snapshot.level + 5) return null
+            return (
+              <div
+                className="mt-1 px-2.5 py-0.5 rounded-full border-2 border-[#161820] shadow-[0_2px_0_#161820] flex items-center gap-1 text-[9.5px] font-display font-extrabold text-white stud-text-stroke-sm"
+                style={{ background: 'linear-gradient(180deg, #dc2626 0%, #991b1b 100%)' }}
+              >
+                <AlertTriangle className="h-3 w-3 text-[#ffd624] shrink-0" />
+                <span>DANGER · Rec. Lv.{minLv}+</span>
+              </div>
+            )
+          })()}
 
           {/* Stud UI Pinned Quest Tracker directly BELOW Minimap (max 256px, <= 2 entries) */}
           {qs && (
