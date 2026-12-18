@@ -778,9 +778,11 @@ export class GameEngine {
     }
     const res = addItemToGrid(this.state.gridItems, inst)
     if (!res) {
+      this.audio.play('hit')
       this.pushFeed('[DEV] กระเป๋าเต็ม! เคลียร์ช่องก่อนเสกไอเทม', 'text-rose-300 font-bold')
       return
     }
+    this.audio.play('coin')
     this.pushFeed(
       `[DEV] เสก ${inst.name}${inst.plus ? ` +${inst.plus}` : ''} (${inst.rarity.toUpperCase()})`,
       'text-amber-300 font-bold',

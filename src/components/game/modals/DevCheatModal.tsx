@@ -2,6 +2,7 @@
 
 import {
   Backpack,
+  Check,
   Coins,
   Compass,
   Crown,
@@ -18,12 +19,13 @@ import {
   Terminal,
   Zap,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { ModalFrame } from '@/components/game/modals/ModalFrame'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { ZONES } from '@/game/data/zones'
+import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type {
   ClassId,
   DevCheatFlags,
@@ -109,6 +111,50 @@ export function DevCheatModal({
   const [catFilter, setCatFilter] = useState<'all' | ItemCategory>('all')
   const [rarityOverride, setRarityOverride] = useState<'default' | Rarity>('default')
   const [plusOverride, setPlusOverride] = useState<number>(0)
+  const [spawnFlash, setSpawnFlash] = useState<Record<string, number>>({})
+  const [toast, setToast] = useState<{ text: string; tone: 'ok' | 'warn'; id: number } | null>(null)
+  const flashTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const usedCells = useMemo(() => countUsedCells(snapshot.gridItems), [snapshot.gridItems])
+  const bagFull = usedCells >= TOTAL_CELLS
+
+  useEffect(() => {
+    const timers = flashTimersRef.current
+    return () => {
+      Object.values(timers).forEach(clearTimeout)
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  const showToast = (text: string, tone: 'ok' | 'warn' = 'ok') => {
+    setToast({ text, tone, id: Date.now() })
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToast(null), 1800)
+  }
+
+  const handleSpawnClick = (tplId: string, name: string, hasSlot: boolean) => {
+    const prevCount = snapshot.gridItems.length
+    onSpawnItem(tplId, {
+      rarity: rarityOverride === 'default' ? undefined : rarityOverride,
+      plusLevel: plusOverride > 0 ? plusOverride : undefined,
+    })
+    if (bagFull && prevCount >= snapshot.gridItems.length) {
+      showToast(`กระเป๋าเต็ม (${usedCells}/${TOTAL_CELLS} ช่อง) เคลียร์ช่องก่อนเสก!`, 'warn')
+      return
+    }
+    setSpawnFlash((prev) => ({ ...prev, [tplId]: (prev[tplId] ?? 0) + 1 }))
+    if (flashTimersRef.current[tplId]) clearTimeout(flashTimersRef.current[tplId])
+    flashTimersRef.current[tplId] = setTimeout(() => {
+      setSpawnFlash((prev) => {
+        const next = { ...prev }
+        delete next[tplId]
+        return next
+      })
+    }, 1100)
+    const plusText = plusOverride > 0 && hasSlot ? ` +${plusOverride}` : ''
+    showToast(`เพิ่ม ${name}${plusText} เข้ากระเป๋าแล้ว`, 'ok')
+  }
 
   const allTemplates = useMemo(() => Object.values(ITEM_TEMPLATES), [])
   const filteredItems = useMemo(() => {
@@ -411,9 +457,22 @@ export function DevCheatModal({
               {/* Full Item Spawner */}
               <section className="rpg-frame space-y-2.5 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-amber-300 stud-text-stroke-sm">
-                    Item Spawner (เสกไอเทมเข้ากระเป๋า)
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-display text-xs font-extrabold uppercase tracking-wider text-amber-300 stud-text-stroke-sm">
+                      Item Spawner (คลิกเพื่อเสกเข้ากระเป๋า)
+                    </h2>
+                    <span
+                      className={`rounded border-2 border-[#161820] px-1.5 py-0.5 font-mono-code text-[10px] font-extrabold ${
+                        bagFull
+                          ? 'bg-rose-600 text-white'
+                          : usedCells >= TOTAL_CELLS - 6
+                            ? 'bg-amber-500 text-[#161820]'
+                            : 'bg-[#1b202d] text-emerald-300'
+                      }`}
+                    >
+                      กระเป๋า {usedCells}/{TOTAL_CELLS}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <select
                       aria-label="Rarity override"
@@ -466,41 +525,72 @@ export function DevCheatModal({
                   </div>
                 </div>
 
-                <div className="grid max-h-[260px] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
+                <div className="grid max-h-[280px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3">
                   {filteredItems.map((tpl) => {
                     const rar = rarityOverride === 'default' ? tpl.rarity : rarityOverride
                     const rStyle = RARITY_STYLE[rar]
+                    const showPlus = plusOverride > 0 && Boolean(tpl.slot)
+                    const addedCount = spawnFlash[tpl.templateId] ?? 0
+                    const isAdded = addedCount > 0
                     return (
                       <button
                         key={tpl.templateId}
                         type="button"
-                        onClick={() =>
-                          onSpawnItem(tpl.templateId, {
-                            rarity: rarityOverride === 'default' ? undefined : rarityOverride,
-                            plusLevel: plusOverride > 0 ? plusOverride : undefined,
-                          })
-                        }
-                        className="rpg-slot flex items-center gap-2 p-2 text-left transition hover:brightness-110"
+                        onClick={() => handleSpawnClick(tpl.templateId, tpl.name, Boolean(tpl.slot))}
+                        className={`rpg-slot relative flex items-center gap-2.5 overflow-hidden p-2 text-left transition-all duration-150 active:scale-[0.96] hover:brightness-110 ${
+                          isAdded
+                            ? 'ring-2 ring-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.45)]'
+                            : ''
+                        }`}
                       >
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded border-2 border-[#161820] bg-[#141720]">
+                        <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-15" />
+                        {isAdded && (
+                          <div className="pointer-events-none absolute inset-0 bg-emerald-400/15" />
+                        )}
+                        <div
+                          className="stud-card relative z-10 flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden"
+                          style={{ background: rStyle.studBg }}
+                        >
+                          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                          {showPlus && (
+                            <span className="pointer-events-none absolute right-0.5 top-0.5 z-20 rounded-[4px] border border-[#161820] bg-[#ffd624] px-1 font-mono-code text-[9px] font-extrabold leading-tight text-white stud-text-stroke-sm">
+                              +{plusOverride}
+                            </span>
+                          )}
                           <ItemIcon
                             item={tpl}
-                            imgClassName="h-6 w-6 object-contain pointer-events-none"
-                            emojiClassName="text-base leading-none pointer-events-none"
+                            showBurst
+                            imgClassName="relative z-10 h-8 w-8 object-contain pointer-events-none"
+                            emojiClassName="relative z-10 text-lg leading-none pointer-events-none"
                           />
                         </div>
-                        <div className="min-w-0 flex-1">
+                        <div className="relative z-10 min-w-0 flex-1">
                           <div
-                            className="truncate text-xs font-extrabold"
+                            className="truncate font-display text-xs font-extrabold stud-text-stroke-sm"
                             style={{ color: rStyle.hex }}
                           >
                             {tpl.name}
                           </div>
-                          <div className="truncate font-mono-code text-[10px] text-slate-400">
-                            {tpl.category} • {tpl.templateId}
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span
+                              className="rounded border border-[#161820] px-1 py-0.2 font-display text-[9px] font-extrabold uppercase text-white stud-text-stroke-sm"
+                              style={{ background: rStyle.studBadgeBg }}
+                            >
+                              {rStyle.label}
+                            </span>
+                            <span className="truncate font-mono-code text-[10px] text-slate-400">
+                              {tpl.category}
+                            </span>
                           </div>
                         </div>
-                        <PackagePlus className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        {isAdded ? (
+                          <span className="relative z-10 inline-flex shrink-0 items-center gap-0.5 rounded-md border-2 border-[#161820] bg-emerald-500 px-1.5 py-0.5 font-mono-code text-[10px] font-extrabold text-white shadow-[0_2px_0_#161820] stud-text-stroke-sm">
+                            <Check className="h-3 w-3 text-white" />
+                            +{addedCount}
+                          </span>
+                        ) : (
+                          <PackagePlus className="relative z-10 h-4 w-4 shrink-0 text-emerald-400 drop-shadow-[0_2px_0_#161820]" />
+                        )}
                       </button>
                     )
                   })}
@@ -629,6 +719,26 @@ export function DevCheatModal({
             </>
           )}
         </div>
+
+        {/* Live Action Toast inside Modal */}
+        {toast && (
+          <div
+            key={toast.id}
+            className={`fade-up flex shrink-0 items-center justify-between rounded-lg border-[3px] border-[#161820] px-3 py-1.5 shadow-[0_3px_0_#161820] ${
+              toast.tone === 'warn'
+                ? 'bg-gradient-to-b from-[#ff5277] to-[#be123c]'
+                : 'bg-gradient-to-b from-[#3df24c] to-[#12ab22]'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1.5 font-display text-xs font-extrabold text-white stud-text-stroke-sm">
+              <Check className="h-4 w-4 text-white drop-shadow-[0_2px_0_#161820]" />
+              {toast.text}
+            </span>
+            <span className="font-mono-code text-[10px] font-extrabold text-white stud-text-stroke-sm">
+              กระเป๋า {usedCells}/{TOTAL_CELLS}
+            </span>
+          </div>
+        )}
       </div>
     </ModalFrame>
   )
