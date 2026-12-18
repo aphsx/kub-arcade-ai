@@ -1,10 +1,24 @@
 'use client'
 
-import { Compass, Lock, Navigation, ScrollText, Sparkles } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Compass, LocateFixed, Lock, Navigation, ScrollText, Sparkles, ZoomIn, ZoomOut } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { WAYSTONES, WORLD_HALF, ZONES } from '@/game/data/zones'
-import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
+import type { GameUISnapshot, MapLayerFlags, MapViewTransform } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
+
+const MAP_CANVAS_SIZE = 640
+const MIN_ZOOM = 1
+const MAX_ZOOM = 4
+
+function clampMapView(zoom: number, panX: number, panY: number): MapViewTransform {
+  const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom))
+  const maxPan = ((z - 1) * MAP_CANVAS_SIZE) * 0.5
+  return {
+    zoom: z,
+    panX: Math.max(-maxPan, Math.min(maxPan, panX)),
+    panY: Math.max(-maxPan, Math.min(maxPan, panY)),
+  }
+}
 
 interface AtlasModalProps {
   open: boolean
@@ -17,6 +31,7 @@ interface AtlasModalProps {
     selectedZoneId: number,
     hoveredZoneId: number,
     layers: MapLayerFlags,
+    view?: MapViewTransform,
   ) => void
 }
 
@@ -35,19 +50,80 @@ export function AtlasModal({
     enemies: true,
     waypoints: true,
   })
+  const [view, setView] = useState<MapViewTransform>({ zoom: 1, panX: 0, panY: 0 })
+  const [dragging, setDragging] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const dragRef = useRef<{
+    active: boolean
+    moved: boolean
+    startClientX: number
+    startClientY: number
+    startPanX: number
+    startPanY: number
+  }>({ active: false, moved: false, startClientX: 0, startClientY: 0, startPanX: 0, startPanY: 0 })
+  const pinchRef = useRef<{ dist: number; startZoom: number } | null>(null)
   const selectedZoneId = pickedZoneId ?? snapshot.currentZone.id
 
   const handleClose = () => {
     setPickedZoneId(null)
     setHoveredZoneId(-1)
+    setView({ zoom: 1, panX: 0, panY: 0 })
+    setDragging(false)
     onClose()
   }
 
   useEffect(() => {
     if (!open || !canvasRef.current) return
-    onDrawMap(canvasRef.current, selectedZoneId, hoveredZoneId, layers)
-  }, [open, selectedZoneId, hoveredZoneId, layers, snapshot.revision, onDrawMap])
+    onDrawMap(canvasRef.current, selectedZoneId, hoveredZoneId, layers, view)
+  }, [open, selectedZoneId, hoveredZoneId, layers, view, snapshot.revision, onDrawMap])
+
+  const applyZoomAtCanvasPoint = useCallback((nextZoom: number, pivotX: number, pivotY: number) => {
+    setView((prev) => {
+      const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom))
+      if (Math.abs(clampedZoom - prev.zoom) < 0.001) return prev
+      const half = MAP_CANVAS_SIZE * 0.5
+      const ratio = clampedZoom / prev.zoom
+      const nextPanX = (pivotX - half) * (1 - ratio) + prev.panX * ratio
+      const nextPanY = (pivotY - half) * (1 - ratio) + prev.panY * ratio
+      return clampMapView(clampedZoom, nextPanX, nextPanY)
+    })
+  }, [])
+
+  // Non-passive wheel listener for smooth zoom toward cursor without page scroll
+  useEffect(() => {
+    const el = canvasRef.current
+    if (!open || !el) return
+    const onWheel = (ev: WheelEvent) => {
+      ev.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const cx = ((ev.clientX - rect.left) / rect.width) * el.width
+      const cy = ((ev.clientY - rect.top) / rect.height) * el.height
+      const factor = ev.deltaY < 0 ? 1.18 : 1 / 1.18
+      setView((prev) => {
+        const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom * factor))
+        const half = MAP_CANVAS_SIZE * 0.5
+        const ratio = clampedZoom / prev.zoom
+        const nextPanX = (cx - half) * (1 - ratio) + prev.panX * ratio
+        const nextPanY = (cy - half) * (1 - ratio) + prev.panY * ratio
+        return clampMapView(clampedZoom, nextPanX, nextPanY)
+      })
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [open])
+
+  const centerOnPlayer = useCallback(() => {
+    const targetZoom = Math.max(view.zoom, 2.2)
+    const px = snapshot.playerX ?? 0
+    const pz = snapshot.playerZ ?? 0
+    const worldSpan = WORLD_HALF * 2
+    const baseX = ((px + WORLD_HALF) / worldSpan) * MAP_CANVAS_SIZE
+    const baseY = ((pz + WORLD_HALF) / worldSpan) * MAP_CANVAS_SIZE
+    const half = MAP_CANVAS_SIZE * 0.5
+    const panX = -(baseX - half) * targetZoom
+    const panY = -(baseY - half) * targetZoom
+    setView(clampMapView(targetZoom, panX, panY))
+  }, [snapshot.playerX, snapshot.playerZ, view.zoom])
 
   const findZoneNearPointer = (ev: React.MouseEvent<HTMLCanvasElement>): number => {
     const mapCanvas = canvasRef.current
@@ -55,11 +131,16 @@ export function AtlasModal({
     const rect = mapCanvas.getBoundingClientRect()
     const cx = ((ev.clientX - rect.left) / rect.width) * mapCanvas.width
     const cy = ((ev.clientY - rect.top) / rect.height) * mapCanvas.height
+    const worldSpan = WORLD_HALF * 2
+    const halfW = mapCanvas.width * 0.5
+    const halfH = mapCanvas.height * 0.5
     let hit = -1
     let bestD = 32
     WAYSTONES.forEach((ws) => {
-      const px = ((ws.x + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.width
-      const py = ((ws.z + WORLD_HALF) / (WORLD_HALF * 2)) * mapCanvas.height
+      const baseX = ((ws.x + WORLD_HALF) / worldSpan) * mapCanvas.width
+      const baseY = ((ws.z + WORLD_HALF) / worldSpan) * mapCanvas.height
+      const px = (baseX - halfW) * view.zoom + halfW + view.panX
+      const py = (baseY - halfH) * view.zoom + halfH + view.panY
       const d = Math.hypot(cx - px, cy - py)
       if (d < bestD) {
         bestD = d
@@ -86,7 +167,7 @@ export function AtlasModal({
       open={open}
       onClose={handleClose}
       title="Frontier World Atlas & Waystones"
-      subtitle="แผนที่โลกและเครือข่ายเสาวาร์ป · คลิกเลือกโซน · ดับเบิลคลิกเพื่อวาร์ปทันที (ยืนใกล้เสาวาร์ป = ฟรี!)"
+      subtitle="แผนที่โลกและเครือข่ายเสาวาร์ป · เลื่อนล้อเมาส์/หยิกเพื่อซูม · ลากเพื่อเลื่อนแผนที่ · ดับเบิลคลิกเสาวาร์ปเพื่อวาร์ปทันที"
       icon={<Compass className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%)"
       maxWidthClass="max-w-[980px]"
@@ -129,16 +210,114 @@ export function AtlasModal({
             </div>
           </div>
 
-          <div className="rpg-slot p-2 flex-1 min-h-0 flex items-center justify-center bg-[#1b1f29]">
+          <div className="rpg-slot relative p-2 flex-1 min-h-0 flex items-center justify-center bg-[#12151d]">
             <canvas
               ref={canvasRef}
-              width={640}
-              height={640}
-              style={{ cursor: hoveredZoneId >= 0 ? 'pointer' : 'crosshair' }}
-              className="aspect-square max-h-full max-w-full w-auto h-full rounded-[6px] border-2 border-[#161820] block"
-              onMouseMove={(ev) => setHoveredZoneId(findZoneNearPointer(ev))}
-              onMouseLeave={() => setHoveredZoneId(-1)}
+              width={MAP_CANVAS_SIZE}
+              height={MAP_CANVAS_SIZE}
+              style={{
+                cursor: dragging
+                  ? 'grabbing'
+                  : hoveredZoneId >= 0
+                    ? 'pointer'
+                    : view.zoom > 1
+                      ? 'grab'
+                      : 'crosshair',
+              }}
+              className="aspect-square max-h-full max-w-full w-auto h-full rounded-[6px] border-2 border-[#161820] block touch-none select-none"
+              onMouseDown={(ev) => {
+                if (ev.button !== 0 || view.zoom <= 1) return
+                dragRef.current = {
+                  active: true,
+                  moved: false,
+                  startClientX: ev.clientX,
+                  startClientY: ev.clientY,
+                  startPanX: view.panX,
+                  startPanY: view.panY,
+                }
+                setDragging(true)
+              }}
+              onMouseMove={(ev) => {
+                if (dragRef.current.active && canvasRef.current) {
+                  const rect = canvasRef.current.getBoundingClientRect()
+                  const dxPx = ev.clientX - dragRef.current.startClientX
+                  const dyPx = ev.clientY - dragRef.current.startClientY
+                  if (Math.hypot(dxPx, dyPx) > 5) dragRef.current.moved = true
+                  const scaleX = MAP_CANVAS_SIZE / Math.max(1, rect.width)
+                  const scaleY = MAP_CANVAS_SIZE / Math.max(1, rect.height)
+                  setView((prev) =>
+                    clampMapView(
+                      prev.zoom,
+                      dragRef.current.startPanX + dxPx * scaleX,
+                      dragRef.current.startPanY + dyPx * scaleY,
+                    ),
+                  )
+                  return
+                }
+                setHoveredZoneId(findZoneNearPointer(ev))
+              }}
+              onMouseUp={() => {
+                dragRef.current.active = false
+                setDragging(false)
+              }}
+              onMouseLeave={() => {
+                dragRef.current.active = false
+                setDragging(false)
+                setHoveredZoneId(-1)
+              }}
+              onTouchStart={(ev) => {
+                if (ev.touches.length === 2) {
+                  const dx = ev.touches[0].clientX - ev.touches[1].clientX
+                  const dy = ev.touches[0].clientY - ev.touches[1].clientY
+                  pinchRef.current = { dist: Math.hypot(dx, dy), startZoom: view.zoom }
+                  dragRef.current.active = false
+                } else if (ev.touches.length === 1 && view.zoom > 1) {
+                  dragRef.current = {
+                    active: true,
+                    moved: false,
+                    startClientX: ev.touches[0].clientX,
+                    startClientY: ev.touches[0].clientY,
+                    startPanX: view.panX,
+                    startPanY: view.panY,
+                  }
+                }
+              }}
+              onTouchMove={(ev) => {
+                if (ev.touches.length === 2 && pinchRef.current) {
+                  const dx = ev.touches[0].clientX - ev.touches[1].clientX
+                  const dy = ev.touches[0].clientY - ev.touches[1].clientY
+                  const dist = Math.hypot(dx, dy)
+                  const ratio = dist / Math.max(1, pinchRef.current.dist)
+                  applyZoomAtCanvasPoint(
+                    pinchRef.current.startZoom * ratio,
+                    MAP_CANVAS_SIZE * 0.5,
+                    MAP_CANVAS_SIZE * 0.5,
+                  )
+                } else if (ev.touches.length === 1 && dragRef.current.active && canvasRef.current) {
+                  const rect = canvasRef.current.getBoundingClientRect()
+                  const dxPx = ev.touches[0].clientX - dragRef.current.startClientX
+                  const dyPx = ev.touches[0].clientY - dragRef.current.startClientY
+                  if (Math.hypot(dxPx, dyPx) > 5) dragRef.current.moved = true
+                  const scaleX = MAP_CANVAS_SIZE / Math.max(1, rect.width)
+                  const scaleY = MAP_CANVAS_SIZE / Math.max(1, rect.height)
+                  setView((prev) =>
+                    clampMapView(
+                      prev.zoom,
+                      dragRef.current.startPanX + dxPx * scaleX,
+                      dragRef.current.startPanY + dyPx * scaleY,
+                    ),
+                  )
+                }
+              }}
+              onTouchEnd={() => {
+                pinchRef.current = null
+                dragRef.current.active = false
+              }}
               onClick={(ev) => {
+                if (dragRef.current.moved) {
+                  dragRef.current.moved = false
+                  return
+                }
                 const hit = findZoneNearPointer(ev)
                 if (hit >= 0) setPickedZoneId(hit)
               }}
@@ -153,6 +332,48 @@ export function AtlasModal({
                 }
               }}
             />
+
+            {/* Floating Stud UI Map Zoom Controls */}
+            <div className="absolute bottom-3.5 right-3.5 z-10 flex items-center gap-1 bg-[#161820]/90 p-1 rounded-[8px] border-2 border-[#161820] shadow-[0_3px_0_#161820]">
+              <button
+                type="button"
+                onClick={centerOnPlayer}
+                title="โฟกัสตำแหน่งผู้เล่น"
+                className="stud-btn stud-btn-gold px-2 py-1 text-[10px] font-extrabold inline-flex items-center justify-center"
+              >
+                <LocateFixed className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              </button>
+              <button
+                type="button"
+                disabled={view.zoom <= MIN_ZOOM}
+                onClick={() =>
+                  applyZoomAtCanvasPoint(view.zoom - 0.5, MAP_CANVAS_SIZE * 0.5, MAP_CANVAS_SIZE * 0.5)
+                }
+                title="ซูมออก"
+                className="stud-btn stud-btn-blue px-2 py-1 text-[10px] font-extrabold disabled:opacity-45 inline-flex items-center justify-center"
+              >
+                <ZoomOut className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setView({ zoom: 1, panX: 0, panY: 0 })}
+                title="รีเซ็ตซูม 100%"
+                className="px-2 py-1 rounded-[5px] bg-[#242834] border-2 border-[#161820] font-mono-code text-[10px] font-extrabold text-[#ffd624] hover:brightness-110 cursor-pointer"
+              >
+                {Math.round(view.zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                disabled={view.zoom >= MAX_ZOOM}
+                onClick={() =>
+                  applyZoomAtCanvasPoint(view.zoom + 0.5, MAP_CANVAS_SIZE * 0.5, MAP_CANVAS_SIZE * 0.5)
+                }
+                title="ซูมเข้า"
+                className="stud-btn stud-btn-blue px-2 py-1 text-[10px] font-extrabold disabled:opacity-45 inline-flex items-center justify-center"
+              >
+                <ZoomIn className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              </button>
+            </div>
           </div>
         </div>
 

@@ -16,6 +16,7 @@ import {
 import type {
   EnemyEntity,
   MapLayerFlags,
+  MapViewTransform,
   ResourceNode,
   RiverPoint,
   WorldEventInfo,
@@ -25,6 +26,7 @@ import {
   getOrganicBiomeWeights,
   NUM_BIOMES,
 } from '@/game/world/BiomeField'
+import type { FogOfWar } from '@/game/world/FogOfWar'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
 import { TEMPLE, TEMPLE_BRIDGES, WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
 
@@ -39,33 +41,17 @@ export interface MinimapRenderData {
   playerYaw: number
   discoveredWaystones?: Set<string>
   questTarget?: { x: number; z: number; label?: string } | null
+  fogOfWar?: FogOfWar
 }
 
 export interface WorldMapRenderData extends MinimapRenderData {
   selectedZoneId: number
   hoveredZoneId: number
   layers: MapLayerFlags
+  view?: MapViewTransform
 }
 
 let cachedTopoCanvas: HTMLCanvasElement | null = null
-let cachedMinimapCanvas: HTMLCanvasElement | null = null
-
-function getBakedMinimapCanvas(river: RiverPoint[]): HTMLCanvasElement | null {
-  if (cachedMinimapCanvas) return cachedMinimapCanvas
-  const topo = getBakedTopographicCanvas(river)
-  if (!topo || typeof document === 'undefined') return topo
-  const mini = document.createElement('canvas')
-  mini.width = 256
-  mini.height = 256
-  const ctx = mini.getContext('2d')
-  if (ctx) {
-    ctx.imageSmoothingEnabled = true
-    ctx.drawImage(topo, 0, 0, 256, 256)
-    cachedMinimapCanvas = mini
-    return mini
-  }
-  return topo
-}
 
 /**
  * Bakes a 1024x1024 Organic Topographic Map Canvas once on first call:
@@ -388,6 +374,8 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
   return canvas
 }
 
+const MINIMAP_VIEW_HALF = 115
+
 export function drawMinimap(
   canvas: HTMLCanvasElement,
   data: MinimapRenderData,
@@ -396,85 +384,94 @@ export function drawMinimap(
   if (!mctx) return
   const w = canvas.width
   const h = canvas.height
-  const scale = w / (WORLD_HALF * 2)
-  const toM = (val: number) => (val + WORLD_HALF) * scale
+  const cx = w * 0.5
+  const cy = h * 0.5
+  const scale = w / (MINIMAP_VIEW_HALF * 2)
+  const toMX = (wx: number) => cx + (wx - data.playerX) * scale
+  const toMY = (wz: number) => cy + (wz - data.playerZ) * scale
+  const inBounds = (x: number, y: number, pad = 12) =>
+    x >= -pad && x <= w + pad && y >= -pad && y <= h + pad
   const now = performance.now()
+  const fog = data.fogOfWar
 
-  const topo = getBakedMinimapCanvas(data.river)
+  // Deep POE void backdrop outside world edges
+  mctx.fillStyle = '#090b10'
+  mctx.fillRect(0, 0, w, h)
+
+  const worldLeft = toMX(-WORLD_HALF)
+  const worldTop = toMY(-WORLD_HALF)
+  const worldSizePx = WORLD_HALF * 2 * scale
+
+  // Crisp local crop of the 1024x1024 topographic map centered on player
+  const topo = getBakedTopographicCanvas(data.river)
   if (topo) {
-    mctx.drawImage(topo, 0, 0, w, h)
+    mctx.imageSmoothingEnabled = true
+    mctx.drawImage(topo, worldLeft, worldTop, worldSizePx, worldSizePx)
   } else {
-    mctx.fillStyle = '#2d4a3a'
-    mctx.fillRect(0, 0, w, h)
+    mctx.fillStyle = '#1f332a'
+    mctx.fillRect(worldLeft, worldTop, worldSizePx, worldSizePx)
   }
 
   // Player Home marker
-  mctx.fillStyle = '#161820'
-  mctx.fillRect(toM(HOME_POS.x) - 3.5, toM(HOME_POS.z) - 3.5, 7, 7)
-  mctx.fillStyle = '#ffd624'
-  mctx.fillRect(toM(HOME_POS.x) - 2.3, toM(HOME_POS.z) - 2.3, 4.6, 4.6)
-
-  // 9 Waystones
-  for (const ws of WAYSTONES) {
-    const discovered = ws.zoneId === 0 || Boolean(data.discoveredWaystones?.has(ws.id))
-    const wx = toM(ws.x)
-    const wy = toM(ws.z)
-    mctx.save()
-    mctx.translate(wx, wy)
-    mctx.rotate(Math.PI / 4)
+  const hx = toMX(HOME_POS.x)
+  const hy = toMY(HOME_POS.z)
+  if (inBounds(hx, hy)) {
     mctx.fillStyle = '#161820'
-    mctx.fillRect(-3.2, -3.2, 6.4, 6.4)
-    mctx.fillStyle = discovered ? '#38bdf8' : '#64748b'
-    mctx.fillRect(-2.1, -2.1, 4.2, 4.2)
-    mctx.restore()
+    mctx.fillRect(hx - 4.5, hy - 4.5, 9, 9)
+    mctx.fillStyle = '#ffd624'
+    mctx.fillRect(hx - 3, hy - 3, 6, 6)
   }
 
-  // Sunhaven Citadel landmarks (single source of truth — icons move with buildings)
+  // Sunhaven Citadel landmarks
   for (const lm of SUNHAVEN_LANDMARKS) {
-    // storage_house & waystone already have dedicated Home/Waystone markers
     if (lm.decorative || lm.id === 'storage_house' || lm.id === 'waystone') continue
-    const mx = toM(lm.x)
-    const my = toM(lm.z)
+    const mx = toMX(lm.x)
+    const my = toMY(lm.z)
+    if (!inBounds(mx, my)) continue
     mctx.fillStyle = '#161820'
-    mctx.fillRect(mx - 2.6, my - 2.6, 5.2, 5.2)
+    mctx.fillRect(mx - 3.5, my - 3.5, 7, 7)
     mctx.fillStyle = lm.mapColor
-    mctx.fillRect(mx - 1.6, my - 1.6, 3.2, 3.2)
+    mctx.fillRect(mx - 2.3, my - 2.3, 4.6, 4.6)
   }
 
-  // Shrines of Power & Extraction Shrines
+  // Shrines of Power & Extraction Shrines (only in explored areas)
   for (const sh of SHRINES_OF_POWER) {
-    const sx = toM(sh.x)
-    const sy = toM(sh.z)
+    if (fog && !fog.isExplored(sh.x, sh.z)) continue
+    const sx = toMX(sh.x)
+    const sy = toMY(sh.z)
+    if (!inBounds(sx, sy)) continue
     mctx.save()
     mctx.translate(sx, sy)
     mctx.rotate(Math.PI / 4)
     mctx.fillStyle = '#161820'
-    mctx.fillRect(-2.8, -2.8, 5.6, 5.6)
+    mctx.fillRect(-3.6, -3.6, 7.2, 7.2)
     mctx.fillStyle = '#ffd624'
-    mctx.fillRect(-1.8, -1.8, 3.6, 3.6)
+    mctx.fillRect(-2.3, -2.3, 4.6, 4.6)
     mctx.restore()
   }
 
   const exPulse = 0.5 + 0.5 * Math.sin(now * 0.006)
   for (const ex of EXTRACTION_SHRINES) {
-    const exX = toM(ex.x)
-    const exY = toM(ex.z)
+    if (fog && !fog.isExplored(ex.x, ex.z)) continue
+    const exX = toMX(ex.x)
+    const exY = toMY(ex.z)
+    if (!inBounds(exX, exY)) continue
     mctx.strokeStyle = `rgba(45, 212, 191, ${0.4 + exPulse * 0.5})`
-    mctx.lineWidth = 1.6
+    mctx.lineWidth = 1.8
     mctx.beginPath()
-    mctx.arc(exX, exY, 4.2 + exPulse * 2.4, 0, Math.PI * 2)
+    mctx.arc(exX, exY, 5 + exPulse * 2.5, 0, Math.PI * 2)
     mctx.stroke()
     mctx.fillStyle = '#161820'
     mctx.beginPath()
-    mctx.arc(exX, exY, 3.0, 0, Math.PI * 2)
+    mctx.arc(exX, exY, 3.6, 0, Math.PI * 2)
     mctx.fill()
     mctx.fillStyle = '#2dd4bf'
     mctx.beginPath()
-    mctx.arc(exX, exY, 2.0, 0, Math.PI * 2)
+    mctx.arc(exX, exY, 2.4, 0, Math.PI * 2)
     mctx.fill()
   }
 
-  // Rare Resource Nodes
+  // Rare Resource Nodes (only inside explored fog)
   data.resourceNodes.forEach((n) => {
     if (!n.alive) return
     if (
@@ -486,10 +483,12 @@ export function drawMinimap(
       n.kind === 'sunstone' ||
       n.kind === 'frostcrystal'
     ) {
-      const nx = toM(n.x)
-      const ny = toM(n.z)
+      const nx = toMX(n.x)
+      const ny = toMY(n.z)
+      if (!inBounds(nx, ny)) return
+      if (fog && !fog.isExplored(n.x, n.z)) return
       mctx.fillStyle = '#161820'
-      mctx.fillRect(nx - 2.2, ny - 2.2, 4.4, 4.4)
+      mctx.fillRect(nx - 2.8, ny - 2.8, 5.6, 5.6)
       mctx.fillStyle =
         n.kind === 'astralOre'
           ? '#e879f9'
@@ -504,97 +503,152 @@ export function drawMinimap(
                   : n.kind === 'sunstone'
                     ? '#fb923c'
                     : '#bae6fd'
-      mctx.fillRect(nx - 1.4, ny - 1.4, 2.8, 2.8)
+      mctx.fillRect(nx - 1.8, ny - 1.8, 3.6, 3.6)
     }
   })
 
-  // Active Quest & World Event Beacons
-  const activeQ = QUEST_CHAIN[data.questIndex]
-  if (activeQ && ZONES[activeQ.zoneId]) {
-    const qz = ZONES[activeQ.zoneId]
-    mctx.strokeStyle = '#ffd624'
-    mctx.lineWidth = 2
-    mctx.beginPath()
-    mctx.arc(toM(qz.spawn.x), toM(qz.spawn.z), 6 + Math.sin(now * 0.006) * 2.5, 0, Math.PI * 2)
-    mctx.stroke()
-  }
-  if (data.questTarget) {
-    const qx = toM(data.questTarget.x)
-    const qy = toM(data.questTarget.z)
-    mctx.save()
-    mctx.translate(qx, qy)
-    mctx.rotate(Math.PI / 4)
-    mctx.fillStyle = '#161820'
-    mctx.fillRect(-5.2, -5.2, 10.4, 10.4)
-    mctx.fillStyle = '#ffd624'
-    mctx.fillRect(-3.6, -3.6, 7.2, 7.2)
-    mctx.restore()
-    mctx.strokeStyle = '#ffd624'
-    mctx.lineWidth = 1.8
-    mctx.beginPath()
-    mctx.arc(qx, qy, 7 + Math.sin(now * 0.01) * 2.5, 0, Math.PI * 2)
-    mctx.stroke()
-  }
-  if (data.activeEvent) {
-    mctx.strokeStyle = '#38bdf8'
-    mctx.lineWidth = 2.2
-    mctx.beginPath()
-    mctx.arc(
-      toM(data.activeEvent.x),
-      toM(data.activeEvent.z),
-      5 + Math.sin(now * 0.01) * 2.5,
-      0,
-      Math.PI * 2,
-    )
-    mctx.stroke()
-  }
-
-  // Enemies (bosses pulsing orange, normal red)
+  // Enemies (only inside explored fog)
   data.enemies.forEach((e) => {
     if (e.dead) return
-    const ex = toM(e.x)
-    const ey = toM(e.z)
+    const ex = toMX(e.x)
+    const ey = toMY(e.z)
+    if (!inBounds(ex, ey)) return
+    if (fog && !fog.isExplored(e.x, e.z)) return
     if (e.role === 'boss') {
       mctx.fillStyle = '#161820'
       mctx.beginPath()
-      mctx.arc(ex, ey, 4.8, 0, Math.PI * 2)
+      mctx.arc(ex, ey, 5.6, 0, Math.PI * 2)
       mctx.fill()
       mctx.fillStyle = '#ff6a1a'
       mctx.beginPath()
-      mctx.arc(ex, ey, 3.4, 0, Math.PI * 2)
+      mctx.arc(ex, ey, 4.0, 0, Math.PI * 2)
       mctx.fill()
     } else {
       mctx.fillStyle = '#161820'
       mctx.beginPath()
-      mctx.arc(ex, ey, 2.6, 0, Math.PI * 2)
+      mctx.arc(ex, ey, 3.3, 0, Math.PI * 2)
       mctx.fill()
       mctx.fillStyle = '#ff4b5c'
       mctx.beginPath()
-      mctx.arc(ex, ey, 1.7, 0, Math.PI * 2)
+      mctx.arc(ex, ey, 2.2, 0, Math.PI * 2)
       mctx.fill()
     }
   })
 
-  // Player Directional Arrow
-  const px = toM(data.playerX)
-  const pz = toM(data.playerZ)
+  // POE-style Dark Fog of War Shroud
+  const fogCanvas = fog?.getFogCanvas()
+  if (fogCanvas) {
+    mctx.imageSmoothingEnabled = true
+    mctx.drawImage(fogCanvas, worldLeft, worldTop, worldSizePx, worldSizePx)
+  }
+
+  // 9 Waystones (drawn above fog so discovered/nearby waystones stay crisp)
+  for (const ws of WAYSTONES) {
+    const discovered = ws.zoneId === 0 || Boolean(data.discoveredWaystones?.has(ws.id))
+    const wx = toMX(ws.x)
+    const wy = toMY(ws.z)
+    if (!inBounds(wx, wy)) continue
+    if (!discovered && fog && !fog.isExplored(ws.x, ws.z)) continue
+    mctx.save()
+    mctx.translate(wx, wy)
+    mctx.rotate(Math.PI / 4)
+    mctx.fillStyle = '#161820'
+    mctx.fillRect(-4.2, -4.2, 8.4, 8.4)
+    mctx.fillStyle = discovered ? '#38bdf8' : '#64748b'
+    mctx.fillRect(-2.8, -2.8, 5.6, 5.6)
+    mctx.restore()
+  }
+
+  // Helper to draw directional edge pip when a quest/event beacon is outside local minimap radius
+  const rimR = w * 0.455
+  const drawBeaconOrRimPip = (tx: number, tz: number, color: string, diamond: boolean) => {
+    const bx = toMX(tx)
+    const by = toMY(tz)
+    const dx = bx - cx
+    const dy = by - cy
+    const dist = Math.hypot(dx, dy)
+    if (dist <= rimR - 4) {
+      if (diamond) {
+        mctx.save()
+        mctx.translate(bx, by)
+        mctx.rotate(Math.PI / 4)
+        mctx.fillStyle = '#161820'
+        mctx.fillRect(-5.2, -5.2, 10.4, 10.4)
+        mctx.fillStyle = color
+        mctx.fillRect(-3.6, -3.6, 7.2, 7.2)
+        mctx.restore()
+      }
+      mctx.strokeStyle = color
+      mctx.lineWidth = 2
+      mctx.beginPath()
+      mctx.arc(bx, by, 7 + Math.sin(now * 0.01) * 2.5, 0, Math.PI * 2)
+      mctx.stroke()
+    } else {
+      const ang = Math.atan2(dy, dx)
+      const rx = cx + Math.cos(ang) * (rimR - 3)
+      const ry = cy + Math.sin(ang) * (rimR - 3)
+      mctx.save()
+      mctx.translate(rx, ry)
+      mctx.rotate(ang)
+      mctx.fillStyle = '#161820'
+      mctx.beginPath()
+      mctx.moveTo(6.5, 0)
+      mctx.lineTo(-4.5, -5)
+      mctx.lineTo(-2.5, 0)
+      mctx.lineTo(-4.5, 5)
+      mctx.closePath()
+      mctx.fill()
+      mctx.fillStyle = color
+      mctx.beginPath()
+      mctx.moveTo(4.5, 0)
+      mctx.lineTo(-3, -3.2)
+      mctx.lineTo(-1.5, 0)
+      mctx.lineTo(-3, 3.2)
+      mctx.closePath()
+      mctx.fill()
+      mctx.restore()
+    }
+  }
+
+  // Active Quest & World Event Beacons
+  if (data.questTarget) {
+    drawBeaconOrRimPip(data.questTarget.x, data.questTarget.z, '#ffd624', true)
+  } else {
+    const activeQ = QUEST_CHAIN[data.questIndex]
+    if (activeQ && ZONES[activeQ.zoneId]) {
+      const qz = ZONES[activeQ.zoneId]
+      drawBeaconOrRimPip(qz.spawn.x, qz.spawn.z, '#ffd624', false)
+    }
+  }
+  if (data.activeEvent) {
+    drawBeaconOrRimPip(data.activeEvent.x, data.activeEvent.z, '#38bdf8', false)
+  }
+
+  // Subtle dark POE-style circular rim vignette
+  const vig = mctx.createRadialGradient(cx, cy, w * 0.34, cx, cy, w * 0.52)
+  vig.addColorStop(0, 'rgba(0,0,0,0)')
+  vig.addColorStop(1, 'rgba(6, 8, 13, 0.55)')
+  mctx.fillStyle = vig
+  mctx.fillRect(0, 0, w, h)
+
+  // Player Directional Arrow (centered)
   mctx.save()
-  mctx.translate(px, pz)
+  mctx.translate(cx, cy)
   mctx.rotate(-data.playerYaw + Math.PI)
   mctx.fillStyle = '#161820'
   mctx.beginPath()
-  mctx.moveTo(0, -7.8)
-  mctx.lineTo(5.6, 5.8)
-  mctx.lineTo(0, 2.8)
-  mctx.lineTo(-5.6, 5.8)
+  mctx.moveTo(0, -8.2)
+  mctx.lineTo(5.8, 6.0)
+  mctx.lineTo(0, 3.0)
+  mctx.lineTo(-5.8, 6.0)
   mctx.closePath()
   mctx.fill()
   mctx.fillStyle = '#ffffff'
   mctx.beginPath()
-  mctx.moveTo(0, -5.6)
-  mctx.lineTo(3.8, 4.0)
-  mctx.lineTo(0, 1.8)
-  mctx.lineTo(-3.8, 4.0)
+  mctx.moveTo(0, -5.8)
+  mctx.lineTo(4.0, 4.2)
+  mctx.lineTo(0, 1.9)
+  mctx.lineTo(-4.0, 4.2)
   mctx.closePath()
   mctx.fill()
   mctx.restore()
@@ -608,32 +662,42 @@ export function drawWorldMapCanvas(
   if (!ctx) return
   const W = canvas.width
   const H = canvas.height
-  const toX = (wx: number) => ((wx + WORLD_HALF) / (WORLD_HALF * 2)) * W
-  const toY = (wz: number) => ((wz + WORLD_HALF) / (WORLD_HALF * 2)) * H
+  const zoom = Math.max(1, Math.min(4, data.view?.zoom ?? 1))
+  const panX = data.view?.panX ?? 0
+  const panY = data.view?.panY ?? 0
+  const worldSpan = WORLD_HALF * 2
+  const toX = (wx: number) => (((wx + WORLD_HALF) / worldSpan) * W - W * 0.5) * zoom + W * 0.5 + panX
+  const toY = (wz: number) => (((wz + WORLD_HALF) / worldSpan) * H - H * 0.5) * zoom + H * 0.5 + panY
   const now = performance.now()
+  const fog = data.fogOfWar
+
+  // Deep POE backdrop
+  ctx.fillStyle = '#090b10'
+  ctx.fillRect(0, 0, W, H)
+
+  const mapLeft = toX(-WORLD_HALF)
+  const mapTop = toY(-WORLD_HALF)
+  const mapW = W * zoom
+  const mapH = H * zoom
 
   // 1) Baked 1024x1024 Organic Topographic Map
   const topo = getBakedTopographicCanvas(data.river)
   if (topo) {
-    ctx.drawImage(topo, 0, 0, W, H)
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(topo, mapLeft, mapTop, mapW, mapH)
   } else {
-    ctx.fillStyle = '#263445'
-    ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = '#1a2330'
+    ctx.fillRect(mapLeft, mapTop, mapW, mapH)
   }
 
-  // Subtle parchment vignette edge
-  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.32, W * 0.5, H * 0.5, W * 0.72)
-  vig.addColorStop(0, 'rgba(0,0,0,0)')
-  vig.addColorStop(1, 'rgba(14, 18, 28, 0.42)')
-  ctx.fillStyle = vig
-  ctx.fillRect(0, 0, W, H)
-
-  // 2) Resource Nodes layer
+  // 2) Resource Nodes layer (only inside explored fog)
   if (data.layers.resources) {
     data.resourceNodes.forEach((n) => {
       if (!n.alive) return
+      if (fog && !fog.isExplored(n.x, n.z)) return
       const nx = toX(n.x)
       const ny = toY(n.z)
+      if (nx < -8 || nx > W + 8 || ny < -8 || ny > H + 8) return
       ctx.fillStyle = '#161820'
       ctx.beginPath()
       ctx.arc(nx, ny, 3.6, 0, Math.PI * 2)
@@ -660,12 +724,14 @@ export function drawWorldMapCanvas(
     })
   }
 
-  // 3) Hostiles layer
+  // 3) Hostiles layer (only inside explored fog)
   if (data.layers.enemies) {
     data.enemies.forEach((e) => {
       if (e.dead) return
+      if (fog && !fog.isExplored(e.x, e.z)) return
       const ex = toX(e.x)
       const ey = toY(e.z)
+      if (ex < -10 || ex > W + 10 || ey < -10 || ey > H + 10) return
       ctx.fillStyle = '#161820'
       ctx.beginPath()
       ctx.arc(ex, ey, e.role === 'boss' ? 6 : 3.2, 0, Math.PI * 2)
@@ -677,11 +743,27 @@ export function drawWorldMapCanvas(
     })
   }
 
-  // 4) Extraction Shrines (Zone 8)
+  // 3.5) POE-style Dark Fog of War Shroud
+  const fogCanvas = fog?.getFogCanvas()
+  if (fogCanvas) {
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(fogCanvas, mapLeft, mapTop, mapW, mapH)
+  }
+
+  // Subtle dark parchment vignette edge
+  const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, W * 0.34, W * 0.5, H * 0.5, W * 0.72)
+  vig.addColorStop(0, 'rgba(0,0,0,0)')
+  vig.addColorStop(1, 'rgba(8, 10, 16, 0.5)')
+  ctx.fillStyle = vig
+  ctx.fillRect(0, 0, W, H)
+
+  // 4) Extraction Shrines (Zone 8 — visible once explored)
   const pulse = 0.5 + 0.5 * Math.sin(now * 0.005)
   for (const ex of EXTRACTION_SHRINES) {
+    if (fog && !fog.isExplored(ex.x, ex.z)) continue
     const x = toX(ex.x)
     const y = toY(ex.z)
+    if (x < -16 || x > W + 16 || y < -16 || y > H + 16) continue
     ctx.strokeStyle = `rgba(45, 212, 191, ${0.45 + pulse * 0.45})`
     ctx.lineWidth = 2
     ctx.beginPath()
@@ -704,6 +786,7 @@ export function drawWorldMapCanvas(
       if (!z) return
       const wx = toX(ws.x)
       const wy = toY(ws.z)
+      if (wx < -60 || wx > W + 60 || wy < -40 || wy > H + 40) return
       const selected = data.selectedZoneId === ws.zoneId
       const hovered = data.hoveredZoneId === ws.zoneId
       const discovered = ws.zoneId === 0 || Boolean(data.discoveredWaystones?.has(ws.id))
@@ -722,7 +805,7 @@ export function drawWorldMapCanvas(
       ctx.rotate(Math.PI / 4)
       ctx.fillStyle = '#161820'
       ctx.fillRect(-6.5, -6.5, 13, 13)
-      ctx.fillStyle = discovered ? z.color : '#64748b'
+      ctx.fillStyle = discovered ? z.color : '#475569'
       ctx.fillRect(-4.5, -4.5, 9, 9)
       ctx.restore()
 
@@ -731,9 +814,9 @@ export function drawWorldMapCanvas(
       ctx.textAlign = 'center'
       const label = z.name.split('&')[0].trim()
       const tw = ctx.measureText(label).width
-      ctx.fillStyle = 'rgba(22, 24, 32, 0.82)'
+      ctx.fillStyle = discovered ? 'rgba(22, 24, 32, 0.86)' : 'rgba(12, 14, 20, 0.72)'
       ctx.fillRect(wx - tw / 2 - 5, wy + 10, tw + 10, 15)
-      ctx.fillStyle = discovered ? '#f8fafc' : '#94a3b8'
+      ctx.fillStyle = discovered ? '#f8fafc' : '#64748b'
       ctx.fillText(label, wx, wy + 21)
     })
   }
@@ -797,4 +880,20 @@ export function drawWorldMapCanvas(
   ctx.closePath()
   ctx.fill()
   ctx.restore()
+
+  // 8) Subtle Exploration Progress Badge (top-left of Atlas)
+  if (fog) {
+    const pct = fog.getExploredPercent()
+    const badge = `สำรวจแล้ว ${pct}%`
+    ctx.font = 'bold 11px sans-serif'
+    ctx.textAlign = 'left'
+    const bw = ctx.measureText(badge).width + 16
+    ctx.fillStyle = 'rgba(12, 15, 22, 0.88)'
+    ctx.fillRect(10, 10, bw, 22)
+    ctx.strokeStyle = 'rgba(255, 214, 36, 0.55)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(10, 10, bw, 22)
+    ctx.fillStyle = '#ffd624'
+    ctx.fillText(badge, 18, 25)
+  }
 }

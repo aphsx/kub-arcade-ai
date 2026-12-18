@@ -83,6 +83,7 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { FogOfWar } from '@/game/world/FogOfWar'
 import {
   CALDERA_CENTER,
   getTerrainHeight,
@@ -130,6 +131,7 @@ import type {
   GameUISnapshot,
   ItemInstance,
   MapLayerFlags,
+  MapViewTransform,
   MasteryPerkKey,
   MarketCurrency,
   MarketFilter,
@@ -220,6 +222,9 @@ export class GameEngine {
   private lastFrameTimestamp = 0
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
+  private readonly fogOfWar = new FogOfWar()
+  private lastFogX = Number.NaN
+  private lastFogZ = Number.NaN
   private readonly devCheats: DevCheatFlags = {
     godMode: false,
     noCooldown: false,
@@ -1734,6 +1739,7 @@ export class GameEngine {
       this.persistWalletProfile()
     }
     this.state.walletAddress = address
+    this.fogOfWar.bindAccount(address)
     this.reloadSharedMarketFromStorage()
     this.tagOwnershipFlags()
 
@@ -1793,6 +1799,10 @@ export class GameEngine {
     this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
     this.playerGroup.rotation.y = Math.PI // face north into the plaza (fountain / forge / market)
     this.snapCamFollow()
+    this.fogOfWar.loadFromStorage()
+    this.fogOfWar.reveal(this.playerGroup.position.x, this.playerGroup.position.z, 68, false)
+    this.lastFogX = this.playerGroup.position.x
+    this.lastFogZ = this.playerGroup.position.z
     this.state.started = true
     this.persistWalletProfile()
     this.audio.play('levelup')
@@ -2475,6 +2485,7 @@ export class GameEngine {
     selectedZoneId: number,
     hoveredZoneId: number,
     layers: MapLayerFlags,
+    view?: MapViewTransform,
   ): void {
     drawWorldMapCanvas(canvas, {
       river: this.river,
@@ -2489,9 +2500,11 @@ export class GameEngine {
       questTarget:
         this.state.atlasPingPos ??
         resolveQuestTargetCoords(ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())),
+      fogOfWar: this.fogOfWar,
       selectedZoneId,
       hoveredZoneId,
       layers,
+      view,
     })
   }
 
@@ -3712,6 +3725,19 @@ export class GameEngine {
     )
     FrameSim.stepCompassAndBeacon(this.cachedFrameSimHost)
 
+    // POE-style Fog of War progressive exploration reveal
+    if (this.state.started) {
+      if (
+        Number.isNaN(this.lastFogX) ||
+        Math.hypot(px - this.lastFogX, pz - this.lastFogZ) >= 3.5
+      ) {
+        this.lastFogX = px
+        this.lastFogZ = pz
+        this.fogOfWar.reveal(px, pz, 58)
+      }
+      this.fogOfWar.saveToStorage(false)
+    }
+
     // Throttle minimap redraws to ~15 FPS (every 66ms) and skip when stationary & unchanged
     if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 66) {
       const yaw = this.playerGroup.rotation.y
@@ -3739,6 +3765,7 @@ export class GameEngine {
           playerYaw: yaw,
           discoveredWaystones: this.discoveredWaystones,
           questTarget,
+          fogOfWar: this.fogOfWar,
         })
       }
     }
@@ -3747,11 +3774,13 @@ export class GameEngine {
   }
 
   private readonly onBeforeUnload = (): void => {
+    this.fogOfWar.saveToStorage(true)
     this.persistWalletProfile()
   }
 
   public dispose(): void {
     if (this.disposed) return
+    this.fogOfWar.saveToStorage(true)
     this.persistence.dispose()
     this.snapshotStore.dispose()
     this.disposed = true

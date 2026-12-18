@@ -5,7 +5,7 @@ import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { SnapshotStore } from '@/game/engine/SnapshotStore'
 import type { AudioVolumes } from '@/game/systems/audio'
-import type { GameUISnapshot, MapLayerFlags, ModalId, StatKey } from '@/game/types'
+import type { GameUISnapshot, MapLayerFlags, MapViewTransform, ModalId, StatKey } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
@@ -273,8 +273,9 @@ export function GameShell() {
       selectedZoneId: number,
       hoveredZoneId: number,
       layers: MapLayerFlags,
+      view?: MapViewTransform,
     ) => {
-      engineRef.current?.drawAtlasMap(canvas, selectedZoneId, hoveredZoneId, layers)
+      engineRef.current?.drawAtlasMap(canvas, selectedZoneId, hoveredZoneId, layers, view)
     },
     [],
   )

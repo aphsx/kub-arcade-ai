@@ -922,6 +922,12 @@ export interface MapLayerFlags {
   waypoints: boolean
 }
 
+export interface MapViewTransform {
+  zoom: number
+  panX: number
+  panY: number
+}
+
 export interface GameState {
   started: boolean
   paused: boolean
