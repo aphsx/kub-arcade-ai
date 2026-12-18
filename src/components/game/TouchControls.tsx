@@ -101,6 +101,9 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
 /** Drag distance (px) before a skill press becomes an aimed cast instead of a quick tap-cast. */
 const SKILL_AIM_DEADZONE_PX = 14
 
+/** Basic-attack drag deadzone (px) — smaller than skills since attack is held continuously. */
+const ATTACK_AIM_DEADZONE_PX = 10
+
 // Ergonomic arc positions around bottom-right Attack button
 const SKILL_ARC_POSITIONS = [
   'bottom-[72px] right-[122px] sm:bottom-[80px] sm:right-[134px]',
@@ -135,6 +138,7 @@ export function TouchControls({
   const padRef = useRef<HTMLDivElement | null>(null)
   const stickPointerId = useRef<number | null>(null)
   const attackPointerId = useRef<number | null>(null)
+  const attackStart = useRef<{ sx: number; sy: number; aiming: boolean } | null>(null)
   const skillDrag = useRef<{ id: number; slot: 0 | 1 | 2; sx: number; sy: number; aiming: boolean } | null>(
     null,
   )
@@ -184,6 +188,8 @@ export function TouchControls({
 
   const resetAttack = () => {
     attackPointerId.current = null
+    if (attackStart.current?.aiming) onSkillAim(0, 0)
+    attackStart.current = null
     setAttackHeld(false)
     onVirtualAttack(false)
   }
@@ -448,9 +454,20 @@ export function TouchControls({
             e.preventDefault()
             e.stopPropagation()
             attackPointerId.current = e.pointerId
+            attackStart.current = { sx: e.clientX, sy: e.clientY, aiming: false }
             e.currentTarget.setPointerCapture(e.pointerId)
             setAttackHeld(true)
             onVirtualAttack(true)
+          }}
+          onPointerMove={(e) => {
+            const a = attackStart.current
+            if (!a || attackPointerId.current !== e.pointerId) return
+            const dx = e.clientX - a.sx
+            const dy = e.clientY - a.sy
+            if (!a.aiming && Math.hypot(dx, dy) < ATTACK_AIM_DEADZONE_PX) return
+            // Hold + drag: aim the basic attack/shot in the dragged direction while held.
+            a.aiming = true
+            onSkillAim(dx, dy)
           }}
           onPointerUp={(e) => {
             if (attackPointerId.current !== e.pointerId) return
@@ -462,7 +479,7 @@ export function TouchControls({
             resetAttack()
           }}
           aria-label="Attack"
-          className={`pointer-events-auto absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
+          className={`pointer-events-auto touch-none select-none absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
             attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/85 brightness-110' : ''
           }`}
           style={{
