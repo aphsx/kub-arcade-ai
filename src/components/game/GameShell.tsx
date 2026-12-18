@@ -128,10 +128,6 @@ export function GameShell() {
         : isTouchDevice
 
   useEffect(() => {
-    engineRef.current?.setTouchMode(effectiveTouchMode)
-  }, [effectiveTouchMode])
-
-  useEffect(() => {
     if (snapshot?.activeModal === 'settings' && engineRef.current) {
       setCameraZoom(engineRef.current.getCameraZoom())
       setAudioVolumes(engineRef.current.getAudioVolumes())
@@ -205,6 +201,11 @@ export function GameShell() {
       setSnapshotStore(null)
     }
   }, [])
+
+  // Sync touch mode AFTER GameEngine is instantiated so initial mount on phones/iPads activates it
+  useEffect(() => {
+    engineRef.current?.setTouchMode(effectiveTouchMode)
+  }, [effectiveTouchMode])
 
   // Wallet address = player identity: sync save & market order ownership whenever wallet changes
   useEffect(() => {

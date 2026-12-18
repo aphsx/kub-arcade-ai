@@ -2181,6 +2181,7 @@ export class GameEngine {
       this.virtualMoveZ = 0
       return
     }
+    this.touchMode = true
     const clamped = Math.min(1, mag)
     this.virtualMoveX = (dx / mag) * clamped
     this.virtualMoveZ = (dz / mag) * clamped
@@ -2202,9 +2203,14 @@ export class GameEngine {
   }
 
   public setVirtualAttack(pressed: boolean): void {
-    if (pressed) this.audio.init()
+    if (pressed) {
+      this.audio.init()
+      this.touchMode = true
+    }
     this.virtualAttack = pressed
-    if (!pressed) {
+    if (pressed) {
+      this.updateTouchFacingAim()
+    } else {
       this.virtualAimX = 0
       this.virtualAimZ = 0
     }
@@ -3637,12 +3643,11 @@ export class GameEngine {
       } else {
         this.updateCursorAimPoint()
       }
-      const rightStickAiming = this.touchMode && Math.hypot(this.virtualAimX, this.virtualAimZ) > 0.15
       if (!this.state.dying && this.activeSkillMotion) {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
-      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking && !rightStickAiming) {
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && (this.touchMode || !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
