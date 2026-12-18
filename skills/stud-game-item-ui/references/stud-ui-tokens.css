@@ -1,0 +1,255 @@
+/* ==========================================================================
+   Stud Game UI Design Tokens & Primitives (Clean-Room, Zero Image Assets)
+   Drop into globals.css (Tailwind CSS v4 or standard CSS)
+   ========================================================================== */
+
+:root {
+  --stud-ink: #161820;
+  --stud-surface: #363c4a;
+  --stud-surface-hi: #3e4452;
+  --stud-recessed: #232732;
+  --stud-recessed-hi: #2d323e;
+  --stud-text: #ffffff;
+  --stud-muted: #9aa5bd;
+  --stud-gold: #ffd624;
+  --stud-green: #3be826;
+  --stud-pink: #ff335c;
+  --stud-blue: #2ca6ff;
+}
+
+/* Typography helpers */
+.font-display {
+  font-family: var(--font-fredoka), 'Fredoka', system-ui, sans-serif;
+}
+
+.font-mono-code {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pure-CSS procedural toy-stud grid pattern (zero external .webp/.png needed) */
+.stud-bg-pattern {
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.16) 0 24%, transparent 26%),
+    radial-gradient(circle at 50% 56%, rgba(0, 0, 0, 0.22) 0 26%, transparent 28%);
+  background-size: 22px 22px;
+  background-repeat: repeat;
+}
+
+/* 8-directional cartoon ink text strokes */
+.stud-text-stroke {
+  color: #ffffff;
+  text-shadow:
+    -1.5px -1.5px 0 #161820,
+     1.5px -1.5px 0 #161820,
+    -1.5px  1.5px 0 #161820,
+     1.5px  1.5px 0 #161820,
+     0px   -1.5px 0 #161820,
+     0px    1.5px 0 #161820,
+    -1.5px  0px   0 #161820,
+     1.5px  0px   0 #161820,
+     0px    2.5px 0 #161820;
+}
+
+.stud-text-stroke-sm {
+  color: #ffffff;
+  text-shadow:
+    -1px -1px 0 #161820,
+     1px -1px 0 #161820,
+    -1px  1px 0 #161820,
+     1px  1px 0 #161820,
+     0px  1.5px 0 #161820;
+}
+
+/* Item Card / Rarity Tile */
+.stud-card {
+  position: relative;
+  border: 3px solid #161820;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 -4px 0 rgba(0, 0, 0, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.32),
+    0 3px 0 #161820;
+}
+
+.stud-card-rainbow {
+  background: linear-gradient(
+    115deg,
+    #ff2952 0%,
+    #ff8f00 18%,
+    #ffe600 36%,
+    #2be33e 55%,
+    #1e90ff 76%,
+    #9b3dff 94%
+  );
+}
+
+/* Pure-CSS Radial Burst Aura for Epic / Mythic ItemIcon */
+.stud-item-burst {
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.34) 0deg 15deg,
+    transparent 15deg 30deg
+  );
+  -webkit-mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 18%, transparent 70%);
+  mask-image: radial-gradient(circle, rgba(0, 0, 0, 1) 18%, transparent 70%);
+}
+
+/* HUD Frame & Modal Window */
+.rpg-frame {
+  background-color: #363c4a;
+  background-image:
+    linear-gradient(180deg, rgba(62, 68, 82, 0.88) 0%, rgba(44, 49, 61, 0.95) 100%),
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.1) 0 22%, transparent 25%);
+  background-size: 100% 100%, 24px 24px;
+  border: 3px solid #161820;
+  box-shadow:
+    0 4px 0 #161820,
+    inset 0 2px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.25);
+  border-radius: 10px;
+}
+
+.rpg-window {
+  position: relative;
+  background-color: #3e4452;
+  background-image:
+    linear-gradient(180deg, rgba(62, 68, 82, 0.9) 0%, rgba(46, 51, 63, 0.96) 100%),
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.1) 0 22%, transparent 25%);
+  background-size: 100% 100%, 26px 26px;
+  border: 4px solid #161820;
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.78),
+    inset 0 -5px 0 rgba(0, 0, 0, 0.28);
+  border-radius: 10px;
+}
+
+.stud-header-bar {
+  position: relative;
+  border-bottom: 3px solid #161820;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.2);
+}
+
+/* Recessed Slot / Inspector Well */
+.rpg-slot {
+  background: linear-gradient(180deg, #2d323e 0%, #232732 100%);
+  border: 3px solid #161820;
+  box-shadow:
+    inset 0 3px 6px rgba(0, 0, 0, 0.45),
+    0 2px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+/* Chunky Tactile Buttons */
+.stud-btn {
+  border: 3px solid #161820;
+  border-radius: 7px;
+  color: #ffffff;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.25),
+    0 2px 0 #161820;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.stud-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.stud-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.25),
+    0 1px 0 #161820;
+}
+
+.stud-btn:disabled {
+  background: linear-gradient(180deg, #9aa0ad 0%, #767a84 100%) !important;
+  opacity: 0.85;
+  cursor: not-allowed;
+}
+
+.stud-btn-green { background: linear-gradient(180deg, #3be826 0%, #1db510 100%); }
+.stud-btn-pink  { background: linear-gradient(180deg, #ff335c 0%, #d4113b 100%); }
+.stud-btn-blue  { background: linear-gradient(180deg, #2ca6ff 0%, #0b74de 100%); }
+.stud-btn-gold  { background: linear-gradient(180deg, #ffd624 0%, #eb9e00 100%); }
+.stud-btn-orange { background: linear-gradient(180deg, #ffa629 0%, #e06200 100%); }
+.stud-btn-slate { background: linear-gradient(180deg, #646e82 0%, #485061 100%); }
+
+.stud-close-btn {
+  background: linear-gradient(180deg, #ff3b54 0%, #e0122c 100%);
+  border: 3px solid #161820;
+  border-radius: 7px;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.85),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+    0 2px 0 #161820;
+  color: #ffffff;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.1s ease;
+}
+
+.stud-close-btn:active {
+  transform: scale(0.95) translateY(1px);
+}
+
+/* Native Dialog Backdrop */
+dialog.rpg-dialog {
+  padding: 0;
+  margin: auto;
+  border: none;
+  background: transparent;
+  color: inherit;
+  max-height: calc(100dvh - 1.5rem);
+  overflow: visible;
+}
+
+dialog.rpg-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+/* Keycap & Gauge Bars */
+.keycap {
+  font-family: var(--font-jetbrains-mono), monospace;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 5px;
+  background: #161820;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  border-radius: 4px;
+}
+
+.rpg-bar-track {
+  background: #1b1f29;
+  border: 2px solid #161820;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.65);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.rpg-bar-hp {
+  background: linear-gradient(180deg, #ff4769 0%, #e01238 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.38);
+}
+
+.rpg-bar-xp {
+  background: linear-gradient(180deg, #ffe033 0%, #eb9e00 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.fade-up {
+  animation: fadeUp 0.16s ease-out forwards;
+}
