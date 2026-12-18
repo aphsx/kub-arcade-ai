@@ -428,7 +428,10 @@ const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'captain_dreadtide', x: -78, z: 326, homeX: -78, homeZ: 326 },
   { type: 'smuggler_marauder', x: -70, z: 322, homeX: -78, homeZ: 326 },
   { type: 'tideclaw_crab', x: -84, z: 324, homeX: -78, homeZ: 326 },
-  // Zone 3: Whispering Jungle Ruins — anchored on micro-ruin clearings outside moat
+  // Zone 3: Whispering Jungle Ruins — Rootwoken Crypt Warden Boss + Cryptlings outside moat
+  { type: 'rootwoken_warden', x: -172, z: 92, homeX: -172, homeZ: 92 },
+  { type: 'rootwoken_skeleton', x: -166, z: 96, homeX: -172, homeZ: 92 },
+  { type: 'rootwoken_skeleton', x: -178, z: 96, homeX: -172, homeZ: 92 },
   { type: 'moss_golem', x: -161, z: 88, homeX: -161, homeZ: 88 },
   { type: 'jungle_spider', x: -183, z: 84, homeX: -183, homeZ: 84 },
   // Zone 4: Sunscarred Badlands — Pharaoh's Colossus Lair (deep mesa off road)
@@ -455,7 +458,7 @@ const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
 const BIOME_ROSTER: Record<number, EnemyType[]> = {
   1: ['goblin', 'goblin_archer', 'forest_wolf', 'goblin', 'chieftain'],
   2: ['tideclaw_crab', 'smuggler_marauder', 'tideclaw_crab', 'smuggler_marauder'],
-  3: ['moss_golem', 'jungle_spider', 'moss_golem', 'jungle_spider'],
+  3: ['rootwoken_skeleton', 'moss_golem', 'jungle_spider', 'rootwoken_skeleton'],
   4: ['dune_scorpion', 'sunscarred_mummy', 'dune_scorpion', 'sunscarred_mummy'],
   5: ['stone_golem', 'crystal_stalker', 'stone_golem', 'crystal_stalker'],
   6: ['frostfang_wolf', 'glacial_yeti', 'frostfang_wolf', 'glacial_yeti'],

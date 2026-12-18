@@ -298,6 +298,8 @@ export function rollMonsterCardDrop(
     captain_dreadtide: { card: 'card_dreadtide', baseChance: 0.03 },
     moss_golem: { card: 'card_moss_golem', baseChance: 0.004 },
     jungle_spider: { card: 'card_moss_golem', baseChance: 0.0035 },
+    rootwoken_skeleton: { card: 'card_moss_golem', baseChance: 0.0045 },
+    rootwoken_warden: { card: 'card_moss_golem', baseChance: 0.032 },
     dune_scorpion: { card: 'card_pharaoh_colossus', baseChance: 0.004 },
     sunscarred_mummy: { card: 'card_pharaoh_colossus', baseChance: 0.0045 },
     pharaoh_colossus: { card: 'card_pharaoh_colossus', baseChance: 0.03 },

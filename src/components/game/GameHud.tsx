@@ -579,6 +579,7 @@ export function GameHud({
           const FRONTIER_BOSSES: Array<{ type: string; name: string; zone: string }> = [
             { type: 'warlord', name: 'Goblin Warlord', zone: 'Z1 Emerald Deepwood' },
             { type: 'captain_dreadtide', name: 'Captain Dreadtide', zone: 'Z2 Sunlit Coast' },
+            { type: 'rootwoken_warden', name: 'Rootwoken Crypt Warden', zone: 'Z3 Whispering Jungle Ruins' },
             { type: 'pharaoh_colossus', name: 'Pharaoh Colossus', zone: 'Z4 Sunscarred Badlands' },
             { type: 'colossus', name: 'Obsidian Colossus', zone: 'Z5 Ironcrag Highlands' },
             { type: 'frostpeak_sovereign', name: 'Frostpeak Sovereign', zone: 'Z6 Frostpeak Tundra' },

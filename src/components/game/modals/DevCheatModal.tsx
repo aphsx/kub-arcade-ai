@@ -64,10 +64,12 @@ const CLASS_ORDER: ClassId[] = ['knight', 'barbarian', 'mage', 'ranger', 'rogue'
 const SPAWN_MOBS: Array<{ type: EnemyType; label: string; isBoss?: boolean }> = [
   { type: 'goblin', label: 'Goblin Scout' },
   { type: 'forest_wolf', label: 'Forest Wolf' },
+  { type: 'rootwoken_skeleton', label: 'Rootwoken Cryptling' },
   { type: 'stone_golem', label: 'Stone Golem' },
   { type: 'flame_drake', label: 'Flame Drake' },
   { type: 'warlord', label: 'Goblin Warlord', isBoss: true },
   { type: 'captain_dreadtide', label: 'Capt. Dreadtide', isBoss: true },
+  { type: 'rootwoken_warden', label: 'Crypt Warden', isBoss: true },
   { type: 'pharaoh_colossus', label: 'Pharaoh Colossus', isBoss: true },
   { type: 'colossus', label: 'Obsidian Colossus', isBoss: true },
   { type: 'frostpeak_sovereign', label: 'Frost Sovereign', isBoss: true },

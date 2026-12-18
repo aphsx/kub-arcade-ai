@@ -289,6 +289,16 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     ctx.triggerCamShake(0.38)
     ctx.spawnExplosion(e.x, e.z, 0x0ea5e9, 7.5, 0.6, 1.8)
     ctx.pushFeed('CAPTAIN DREADTIDE Phase 2: ระดมยิงปืนใหญ่ + น้ำพุคลื่นยักษ์!', 'text-sky-300 font-bold')
+  } else if (e.type === 'rootwoken_warden' && e.phase === 1 && hpPct <= 0.55) {
+    e.phase = 2
+    e.atkInterval = Math.max(0.92, e.atkInterval * 0.8)
+    e.specialCd = 0.9
+    ctx.playAudio('boss')
+    ctx.triggerCamShake(0.42)
+    ctx.spawnExplosion(e.x, e.z, 0x38e8d6, 7.2, 0.6, 1.8)
+    ctx.spawnEnemy('rootwoken_skeleton', e.x - 4, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.spawnEnemy('rootwoken_skeleton', e.x + 4, e.z + 3, e.homeX, e.homeZ, true)
+    ctx.pushFeed('ROOTWOKEN CRYPT WARDEN Phase 2: ปลุกโครงกระดูกสุสาน + ฟาดดาบคลื่นรูน!', 'text-emerald-300 font-bold')
   } else if (e.type === 'pharaoh_colossus' && e.phase === 1 && hpPct <= 0.55) {
     e.phase = 2
     e.specialCd = 1.0
@@ -412,6 +422,7 @@ export function tryBossOrSpecialAbility(
   if (
     (e.type === 'stone_golem' ||
       e.type === 'colossus' ||
+      e.type === 'rootwoken_warden' ||
       e.type === 'pharaoh_colossus' ||
       e.type === 'glacial_yeti' ||
       e.type === 'abyssal_stalker') &&
@@ -425,16 +436,17 @@ export function tryBossOrSpecialAbility(
     ctx.playAudio('boss')
     const isFrost = e.type === 'glacial_yeti'
     const isVoid = e.type === 'abyssal_stalker' || e.type === 'colossus'
+    const isCrypt = e.type === 'rootwoken_warden'
     ctx.spawnGroundRingAoe({
       x: e.x,
       z: e.z,
       r: e.role === 'boss' ? 5.2 : 4.6,
       timer: wind,
       dmg: Math.round(e.dmg * 1.5),
-      color: isFrost ? 0x7dd3fc : isVoid ? 0x9333ea : 0xef4444,
-      fxColor: isFrost ? 0xbae6fd : isVoid ? 0xc084fc : 0x94a3b8,
+      color: isFrost ? 0x7dd3fc : isCrypt ? 0x2dd4bf : isVoid ? 0x9333ea : 0xef4444,
+      fxColor: isFrost ? 0xbae6fd : isCrypt ? 0x5eead4 : isVoid ? 0xc084fc : 0x94a3b8,
       knockback: 12,
-      hitLabel: isFrost ? 'ทุบน้ำแข็ง!' : isVoid ? 'แรงสั่นสะเทือนออบซิเดียน!' : 'แผ่นดินไหว!',
+      hitLabel: isFrost ? 'ทุบน้ำแข็ง!' : isCrypt ? 'ดาบผ่าสุสาน!' : isVoid ? 'แรงสั่นสะเทือนออบซิเดียน!' : 'แผ่นดินไหว!',
       sourceId: e.id,
     })
     // Phase 2 Boss Escalation: Colossus triple seismic rings, Pharaoh rising pillars, Abyssal double-blink slam

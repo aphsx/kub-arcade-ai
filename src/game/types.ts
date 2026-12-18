@@ -74,6 +74,8 @@ export type EnemyType =
   | 'captain_dreadtide'
   | 'moss_golem'
   | 'jungle_spider'
+  | 'rootwoken_skeleton'
+  | 'rootwoken_warden'
   | 'dune_scorpion'
   | 'sunscarred_mummy'
   | 'pharaoh_colossus'

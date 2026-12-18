@@ -44,6 +44,23 @@ export const ENEMY_LOOT_POOLS: Partial<
     common: ['wpn_arcane_staff', 'wpn_ember_wand', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring', 'cons_elixir'],
     rare: ['wpn_runeblade', 'wpn_vanguard_spear', 'off_star_grimoire', 'cloak_astral_mantle', 'wpn_shadow_fang'],
   },
+  rootwoken_skeleton: {
+    tier: 2,
+    common: ['wpn_spiked_mace', 'wpn_ember_wand', 'wpn_iron_knuckles', 'good_silk', 'cons_hp_potion'],
+    rare: ['wpn_duelist_rapier', 'wpn_vanguard_spear', 'wpn_shadow_fang', 'acc_ruby_ring'],
+  },
+  rootwoken_warden: {
+    tier: 3,
+    common: ['wpn_runeblade', 'wpn_vanguard_spear', 'wpn_crag_morningstar', 'cons_elixir', 'body_emerald_mail'],
+    rare: [
+      'wpn_sovereign_halberd',
+      'wpn_colossus_warhammer',
+      'wpn_starlight_wand',
+      'wpn_shadow_claws',
+      'off_aegis_shield',
+      'cloak_astral_mantle',
+    ],
+  },
   stone_golem: {
     tier: 3,
     common: ['wpn_berserker_axe', 'wpn_crag_morningstar', 'good_gem', 'cons_elixir', 'body_emerald_mail'],

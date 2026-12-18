@@ -399,6 +399,8 @@ export const CHAR_URLS = {
   moss_golem: '/models/kaykit/Skeleton_Mage.glb',
   stone_golem: '/models/kaykit/Skeleton_Rogue.glb',
   wyvern: '/models/quaternius/Dragon_Evolved.glb',
+  rootwoken_skeleton: '/models/rootwoken/basic_skeleton.glb',
+  rootwoken_swordsman: '/models/rootwoken/skeleton_swordsman.glb',
   bow: '/models/kaykit/weapons/bow_A_withString.gltf',
   blade: '/models/kaykit/weapons/sword_B.gltf',
   axe: '/models/kaykit/weapons/axe_A.gltf',

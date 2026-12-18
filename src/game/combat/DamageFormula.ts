@@ -198,6 +198,10 @@ export function getDefaultEnemyDef(type: EnemyType): number {
       return 22
     case 'moss_golem':
       return 25
+    case 'rootwoken_skeleton':
+      return 26
+    case 'rootwoken_warden':
+      return 48
     case 'tideclaw_crab':
       return 26
     case 'warlord':

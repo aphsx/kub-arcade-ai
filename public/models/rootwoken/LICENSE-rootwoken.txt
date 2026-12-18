@@ -1,0 +1,32 @@
+Rootwoken Skeleton Pair licence
+Pack version 0.1.1, 2026
+Sold by Flaapjan at https://flaapjan.itch.io
+
+This licence covers every file in Rootwoken Skeleton Pair (the pack), at any price you paid, including $0. It also covers later updates of the same pack.
+
+YOU MAY
+
+1. Use the files in any number of your own projects, personal or commercial: games, prototypes, game jam entries, and the trailers, videos and screenshots of those projects.
+2. Change the files: edit, recolour, cut up, combine them with other art, and re-export them.
+3. Ship the files inside a project you release, such as a compiled game, a web build or a mod.
+4. Sell your projects and keep what they earn. You owe Flaapjan nothing more and need no further permission.
+5. Share the files with the people working on the same project with you.
+
+If your project's source is public, you may include the files in it, as long as you say that the pack's files stay under this licence and are not covered by your project's own licence.
+
+Credit is not required. If you want to give it, "Rootwoken Skeleton Pair by Flaapjan" is enough.
+
+YOU MAY NOT
+
+6. Sell, give away, sublicense or redistribute the files themselves, changed or not, outside a project. That includes uploading the pack or any of its files elsewhere, and putting them in another asset pack, template, starter kit or store listing.
+7. Make the files available to other people as files, for example through a tool or app that lets its users export the pack's models, sprites or textures.
+8. Claim that you made the files.
+9. Use the files, or pictures, renders or recordings of them, to train, fine-tune or prompt an AI model or generator, or to make look-alike assets for sale or to give away.
+
+OTHER TERMS
+
+If you break this licence, your rights under it end.
+
+Flaapjan provides the pack as it is, without any warranty, and is not liable for any loss that comes from using it, as far as the law allows.
+
+Questions about this licence go to Flaapjan at https://flaapjan.itch.io.

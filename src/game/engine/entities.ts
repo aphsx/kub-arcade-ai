@@ -286,6 +286,31 @@ const WYVERN_ANIM_ALIASES: Record<string, string[]> = {
   death: ['Death'],
 }
 
+const ROOTWOKEN_BASIC_ANIM_ALIASES: Record<string, string[]> = {
+  idle: ['idle-loop'],
+  walk: ['move-loop'],
+  sprint: ['run-loop', 'move-loop'],
+  melee: ['signature', 'juggle'],
+  melee_axe: ['signature', 'juggle'],
+  shoot_magic: ['juggle', 'signature'],
+  hit: ['hit'],
+  death: ['death'],
+  spawn: ['spawn'],
+}
+
+const ROOTWOKEN_SWORDSMAN_ANIM_ALIASES: Record<string, string[]> = {
+  idle: ['idle-loop'],
+  walk: ['move-loop'],
+  sprint: ['run-loop', 'move-loop'],
+  melee: ['slash', 'side_swipe'],
+  melee_axe: ['overhead', 'side_swipe', 'slash'],
+  shoot_magic: ['side_swipe', 'signature'],
+  breath: ['signature', 'overhead'],
+  hit: ['hit'],
+  death: ['death'],
+  spawn: ['spawn'],
+}
+
 export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Group {
   const g = new THREE.Group()
   const def = getEnemyDef(type)
@@ -334,26 +359,33 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     g.add(model)
     const mixer = new THREE.AnimationMixer(model)
     const isDragonRig = def.fallbackModelKey === 'wyvern' && packed.isFallback !== false
+    const isRootwokenBasic = def.fallbackModelKey === 'rootwoken_skeleton' && packed.isFallback !== false
+    const isRootwokenSwordsman = def.fallbackModelKey === 'rootwoken_swordsman' && packed.isFallback !== false
+    const isCustomAnimatedRig = isDragonRig || isRootwokenBasic || isRootwokenSwordsman
     const actions = isDragonRig
       ? assets.bindClipAnims(mixer, packed.animations, WYVERN_ANIM_ALIASES)
-      : packed.animMap && !packed.isFallback
-        ? assets.bindClipAnims(mixer, packed.animations, {
-            idle: packed.animMap.idle ? [packed.animMap.idle] : ['Idle'],
-            walk: packed.animMap.walk ? [packed.animMap.walk] : ['Walk'],
-            sprint: packed.animMap.sprint ? [packed.animMap.sprint] : ['Run'],
-            melee: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
-            melee_axe: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
-            shoot_magic: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
-            hit: packed.animMap.hit ? [packed.animMap.hit] : ['Hit'],
-            death: packed.animMap.death ? [packed.animMap.death] : ['Death'],
-          })
-        : assets.bindSharedAnims(mixer, model)
+      : isRootwokenBasic
+        ? assets.bindClipAnims(mixer, packed.animations, ROOTWOKEN_BASIC_ANIM_ALIASES)
+        : isRootwokenSwordsman
+          ? assets.bindClipAnims(mixer, packed.animations, ROOTWOKEN_SWORDSMAN_ANIM_ALIASES)
+          : packed.animMap && !packed.isFallback
+            ? assets.bindClipAnims(mixer, packed.animations, {
+                idle: packed.animMap.idle ? [packed.animMap.idle] : ['Idle'],
+                walk: packed.animMap.walk ? [packed.animMap.walk] : ['Walk'],
+                sprint: packed.animMap.sprint ? [packed.animMap.sprint] : ['Run'],
+                melee: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+                melee_axe: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+                shoot_magic: packed.animMap.attack ? [packed.animMap.attack] : ['Attack'],
+                hit: packed.animMap.hit ? [packed.animMap.hit] : ['Hit'],
+                death: packed.animMap.death ? [packed.animMap.death] : ['Death'],
+              })
+            : assets.bindSharedAnims(mixer, model)
     const anim = makeAnimController(mixer, actions)
     g.userData.mixer = mixer
     g.userData.anim = anim
     anim.play('idle', { force: true })
 
-    if (!isDragonRig && packed.isFallback !== false) {
+    if (!isCustomAnimatedRig && packed.isFallback !== false) {
       const rHand = model.getObjectByName('handslot.r') || model.getObjectByName('handslotr')
       const lHand = model.getObjectByName('handslot.l') || model.getObjectByName('handslotl')
       if (def.weaponKey) {
