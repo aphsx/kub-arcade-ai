@@ -16,7 +16,7 @@ import {
 import type {
   EnemyEntity,
   MapLayerFlags,
-  aw  MapViewTransform,
+  MapViewTransform,
   ResourceNode,
   RiverPoint,
   WorldEventInfo,
