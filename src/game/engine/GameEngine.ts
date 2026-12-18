@@ -371,6 +371,7 @@ export class GameEngine {
   private mouseDown = false
   private virtualMoveX = 0
   private virtualMoveZ = 0
+  private skillAimDir: { x: number; z: number } | null = null
   private virtualAimX = 0
   private virtualAimZ = 0
   private virtualSprint = false
@@ -2202,6 +2203,18 @@ export class GameEngine {
     this.virtualAimZ = dz / mag
   }
 
+  /** Phone mode: drag-to-aim a skill (ROV style). Pass (0,0) to clear. */
+  public setSkillAim(dx: number, dz: number): void {
+    const mag = Math.hypot(dx, dz)
+    if (mag < 0.001) {
+      this.skillAimDir = null
+      return
+    }
+    this.touchMode = true
+    this.skillAimDir = { x: dx / mag, z: dz / mag }
+    if (this.state.started && !this.state.dying) this.updateTouchFacingAim()
+  }
+
   public setVirtualAttack(pressed: boolean): void {
     if (pressed) {
       this.audio.init()
@@ -2291,7 +2304,10 @@ export class GameEngine {
     let dirX: number
     let dirZ: number
 
-    if (moveMag > 0.08) {
+    if (this.skillAimDir) {
+      dirX = this.skillAimDir.x
+      dirZ = this.skillAimDir.z
+    } else if (moveMag > 0.08) {
       dirX = this.virtualMoveX / moveMag
       dirZ = this.virtualMoveZ / moveMag
     } else {
@@ -2309,7 +2325,7 @@ export class GameEngine {
       ind.position.set(px, py + 0.08, pz)
       ind.rotation.y = Math.atan2(dirX, dirZ)
       if (this.touchAimArrowMat) {
-        this.touchAimArrowMat.color.setHex(0x38bdf8)
+        this.touchAimArrowMat.color.setHex(this.skillAimDir ? 0xfbbf24 : 0x38bdf8)
       }
     } else if (this.touchAimIndicator) {
       this.touchAimIndicator.visible = false

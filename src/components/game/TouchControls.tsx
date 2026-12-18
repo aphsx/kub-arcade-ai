@@ -98,6 +98,9 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
   ],
 }
 
+/** Drag distance (px) before a skill press becomes an aimed cast instead of a quick tap-cast. */
+const SKILL_AIM_DEADZONE_PX = 14
+
 // Ergonomic arc positions around bottom-right Attack button
 const SKILL_ARC_POSITIONS = [
   'bottom-[72px] right-[122px] sm:bottom-[80px] sm:right-[134px]',
@@ -113,6 +116,8 @@ interface TouchControlsProps {
   onVirtualAttack: (pressed: boolean) => void
   onDash: () => void
   onCastSkill: (slot: 0 | 1 | 2) => void
+  /** Drag-to-aim direction for a skill (screen-space, same axes as the move stick). (0,0) clears. */
+  onSkillAim: (dx: number, dz: number) => void
   onInteract: () => void
 }
 
@@ -124,11 +129,15 @@ export function TouchControls({
   onVirtualAttack,
   onDash,
   onCastSkill,
+  onSkillAim,
   onInteract,
 }: TouchControlsProps) {
   const padRef = useRef<HTMLDivElement | null>(null)
   const stickPointerId = useRef<number | null>(null)
   const attackPointerId = useRef<number | null>(null)
+  const skillDrag = useRef<{ id: number; slot: 0 | 1 | 2; sx: number; sy: number; aiming: boolean } | null>(
+    null,
+  )
 
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false })
   const [attackHeld, setAttackHeld] = useState(false)
@@ -333,10 +342,41 @@ export function TouchControls({
               onPointerDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                if (!onCd && !locked) onCastSkill(sk.slot)
+                if (onCd || locked || skillDrag.current) return
+                e.currentTarget.setPointerCapture(e.pointerId)
+                skillDrag.current = {
+                  id: e.pointerId,
+                  slot: sk.slot,
+                  sx: e.clientX,
+                  sy: e.clientY,
+                  aiming: false,
+                }
+              }}
+              onPointerMove={(e) => {
+                const d = skillDrag.current
+                if (!d || d.id !== e.pointerId) return
+                const dx = e.clientX - d.sx
+                const dy = e.clientY - d.sy
+                if (!d.aiming && Math.hypot(dx, dy) < SKILL_AIM_DEADZONE_PX) return
+                d.aiming = true
+                onSkillAim(dx, dy)
+              }}
+              onPointerUp={(e) => {
+                const d = skillDrag.current
+                if (!d || d.id !== e.pointerId) return
+                skillDrag.current = null
+                // Tap = quick cast (joystick dir / facing). Drag = cast along aimed direction.
+                onCastSkill(d.slot)
+                if (d.aiming) onSkillAim(0, 0)
+              }}
+              onPointerCancel={(e) => {
+                const d = skillDrag.current
+                if (!d || d.id !== e.pointerId) return
+                skillDrag.current = null
+                if (d.aiming) onSkillAim(0, 0)
               }}
               aria-label={levelLocked ? `${sk.name} — ปลดล็อกที่ Lv.${reqLv}` : sk.name}
-              className={`pointer-events-auto absolute ${SKILL_ARC_POSITIONS[idx]} w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
+              className={`pointer-events-auto touch-none select-none absolute ${SKILL_ARC_POSITIONS[idx]} w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
                 locked
                   ? 'opacity-45 grayscale cursor-not-allowed'
                   : onCd

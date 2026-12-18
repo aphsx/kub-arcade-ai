@@ -177,6 +177,7 @@ interface GameHudProps {
   touchMode?: boolean
   touchScale?: number
   onCastSkill?: (slot: 0 | 1 | 2) => void
+  onSkillAim?: (dx: number, dz: number) => void
   onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
   onExtractRiftSafe?: () => void
   onPushRiftDeeper?: () => void
@@ -211,6 +212,7 @@ export function GameHud({
   touchMode = false,
   touchScale = 1,
   onCastSkill,
+  onSkillAim,
   onUseHotbarSlot,
   onExtractRiftSafe,
   onPushRiftDeeper,
@@ -1490,6 +1492,7 @@ export function GameHud({
           onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
           onDash={onDash}
           onCastSkill={(slot) => onCastSkill?.(slot)}
+          onSkillAim={(dx, dz) => onSkillAim?.(dx, dz)}
           onInteract={() => onInteractPoi?.()}
         />
       )}

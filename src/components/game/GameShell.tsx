@@ -249,6 +249,10 @@ export function GameShell() {
     (pressed: boolean) => engineRef.current?.setVirtualAttack(pressed),
     [],
   )
+  const handleSkillAim = useCallback(
+    (dx: number, dz: number) => engineRef.current?.setSkillAim(dx, dz),
+    [],
+  )
   const handleInteractPoi = useCallback(() => engineRef.current?.interactNearestPoi(), [])
   const handleCastSkill = useCallback((slot: 0 | 1 | 2) => engineRef.current?.castSkill(slot), [])
   const handleUseHotbarSlot = useCallback(
@@ -383,6 +387,7 @@ export function GameShell() {
             touchMode={effectiveTouchMode}
             touchScale={settings.touchScale}
             onCastSkill={handleCastSkill}
+            onSkillAim={handleSkillAim}
             onUseHotbarSlot={handleUseHotbarSlot}
             onExtractRiftSafe={handleExtractRiftSafe}
             onPushRiftDeeper={handlePushRiftDeeper}
