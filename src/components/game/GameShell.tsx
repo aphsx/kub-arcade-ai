@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { AudioVolumes } from '@/game/systems/audio'
 import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
@@ -8,6 +9,7 @@ import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
 import { AtlasModal } from './modals/AtlasModal'
+import { DevCheatModal } from './modals/DevCheatModal'
 import { ForgeModal } from './modals/ForgeModal'
 import { InventoryModal } from './modals/InventoryModal'
 import { MarketModal } from './modals/MarketModal'
@@ -491,6 +493,30 @@ export function GameShell() {
             onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
             onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
           />
+
+          {IS_DEV_CHEATS_ENABLED && (
+            <DevCheatModal
+              open={snapshot.activeModal === 'dev'}
+              snapshot={snapshot}
+              onClose={() => engineRef.current?.closeModal()}
+              onToggleCheat={(k) => engineRef.current?.devToggleCheat(k)}
+              onSetLevel={(lv) => engineRef.current?.devSetLevel(lv)}
+              onAddMastery={(d) => engineRef.current?.devAddMastery(d)}
+              onAddStatPoints={(amt) => engineRef.current?.devAddStatPoints(amt)}
+              onFullRestore={() => engineRef.current?.devFullRestore()}
+              onSwitchClass={(cid) => engineRef.current?.devSwitchClass(cid)}
+              onAddGold={(amt) => engineRef.current?.devAddGold(amt)}
+              onAddAllMaterials={(amt) => engineRef.current?.devAddAllMaterials(amt)}
+              onUnlockAllWaystones={() => engineRef.current?.devUnlockAllWaystones()}
+              onTeleportZone={(zid) => engineRef.current?.devTeleportZone(zid)}
+              onSpawnItem={(tplId, opts) => engineRef.current?.devSpawnItem(tplId, opts)}
+              onEquipMythicKit={() => engineRef.current?.devEquipMythicKit()}
+              onSetWeaponPlus={(lv) => engineRef.current?.devSetEquippedWeaponPlus(lv)}
+              onSpawnEnemy={(t) => engineRef.current?.devSpawnEnemy(t)}
+              onKillNearbyEnemies={() => engineRef.current?.devKillNearbyEnemies()}
+              onOpenForgeAnywhere={() => engineRef.current?.openModal('forge')}
+            />
+          )}
 
           <RewardOverlay />
         </>

@@ -11,6 +11,7 @@ import {
 } from '@/game/assets/itemIconBaker'
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
+import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { QUEST_CHAIN, SCRIP_EXCHANGE_ITEMS } from '@/game/data/quests'
 import {
   buildSingleRequisition,
@@ -161,6 +162,7 @@ import type {
   AoeWarning,
   BuyOrder,
   ClassId,
+  DevCheatFlags,
   EquipmentState,
   EnemyEntity,
   EnemyType,
@@ -233,6 +235,12 @@ export class GameEngine {
   private readonly chunkManager = new ChunkManager()
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
+  private readonly devCheats: DevCheatFlags = {
+    godMode: false,
+    noCooldown: false,
+    oneHitKill: false,
+    skillsInTown: false,
+  }
   private pendingWaystoneTarget: { zoneId: number; x: number; z: number; costGold: number; name: string } | null = null
   private lastMinimapDraw = 0
   private readonly visibleEnemiesScratch: EnemyEntity[] = []
@@ -596,8 +604,270 @@ export class GameEngine {
           }
         : null,
       feed: this.feed.slice(),
+      devCheats: { ...this.devCheats },
       revision: this.revision,
     }
+  }
+
+  // =========================================================================
+  // DEV CHEAT / SANDBOX TESTING API
+  // =========================================================================
+  public devToggleCheat(key: keyof DevCheatFlags): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    this.devCheats[key] = !this.devCheats[key]
+    if (key === 'noCooldown' && this.devCheats.noCooldown) {
+      this.state.skillCds = [0, 0, 0]
+      this.state.rmbHeavyCd = 0
+      this.state.potionCd = 0
+      this.state.resource = this.state.maxResource
+    }
+    if (key === 'godMode' && this.devCheats.godMode) {
+      this.state.hp = this.state.maxHp
+    }
+    this.pushFeed(
+      `[DEV] ${key}: ${this.devCheats[key] ? 'ON' : 'OFF'}`,
+      this.devCheats[key] ? 'text-emerald-300 font-bold' : 'text-slate-300',
+    )
+    this.emit()
+  }
+
+  public devSetLevel(targetLevel: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const clamped = Math.max(1, Math.min(MAX_PLAYER_LEVEL, Math.floor(targetLevel)))
+    const delta = clamped - this.state.level
+    this.state.level = clamped
+    this.state.xp = 0
+    this.state.xpNext = calcXpNext(clamped)
+    if (delta > 0) {
+      this.state.statPts += delta * 2
+    }
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = this.state.maxHp
+    this.state.resource = this.state.maxResource
+    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
+    this.audio.play('levelup')
+    this.pushFeed(`[DEV] ตั้งเลเวลเป็น Lv.${clamped} (Stat Pts: ${this.state.statPts})`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devAddMastery(delta: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    this.state.level = MAX_PLAYER_LEVEL
+    this.state.masteryLevel = Math.max(0, this.state.masteryLevel + Math.floor(delta))
+    this.state.statPts += Math.max(0, Math.floor(delta))
+    this.state.masteryPerkPoints = (this.state.masteryPerkPoints ?? 0) + Math.max(1, Math.floor(delta / 5))
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = this.state.maxHp
+    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
+    this.pushFeed(`[DEV] Mastery Lv.${this.state.masteryLevel}`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devAddStatPoints(amount: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    this.state.statPts += Math.max(1, Math.floor(amount))
+    this.pushFeed(`[DEV] +${amount} Stat Points`, 'text-sky-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devFullRestore(): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = this.state.maxHp
+    this.state.resource = this.state.maxResource
+    this.state.skillCds = [0, 0, 0]
+    this.state.rmbHeavyCd = 0
+    this.state.potionCd = 0
+    this.state.homeRecallCd = 0
+    this.state.dashCd = 0
+    this.pushFeed('[DEV] รีเซ็ต HP / Resource / Cooldown ทั้งหมดแล้ว', 'text-emerald-300 font-bold')
+    this.emit()
+  }
+
+  public devSwitchClass(classId: ClassId): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const clsDef = CLASSES[classId]
+    if (!clsDef) return
+    this.state.classId = classId
+    this.state.resourceType = clsDef.resourceType ?? 'mana'
+    this.state.resource = this.state.maxResource
+    this.state.skillCds = [0, 0, 0]
+    this.state.comboPoints = 0
+    // Equip class-matching weapon if current weapon cannot cast this class's skills
+    if (!hasClassWeaponMastery(classId, this.state.equipment.weapon)) {
+      const starterWpnId = clsDef.starterEquipment.weapon
+      if (starterWpnId) {
+        const wpn = createItemInstance(starterWpnId)
+        if (wpn) {
+          this.state.equipment.weapon = wpn
+          this.state.equipped = wpn
+        }
+      }
+    }
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = this.state.maxHp
+    this.buildPlayerMesh()
+    this.vfxManager.spawnLevelUp(this.playerGroup.position.clone())
+    this.pushFeed(`[DEV] เปลี่ยนอาชีพเป็น ${clsDef.name} (${clsDef.thTitle})`, 'text-purple-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devAddGold(amount: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    this.state.gold += Math.floor(amount)
+    this.audio.play('coin')
+    this.pushFeed(`[DEV] +${amount.toLocaleString()} Gold`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devAddAllMaterials(amount: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const keys = Object.keys(this.state.mats) as MaterialKey[]
+    for (const k of keys) {
+      this.state.mats[k] = (this.state.mats[k] ?? 0) + Math.floor(amount)
+    }
+    this.pushFeed(`[DEV] +${amount} วัตถุดิบทั้งหมด (${keys.length} ชนิด)`, 'text-emerald-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devUnlockAllWaystones(): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    for (const ws of WAYSTONES) {
+      this.discoveredWaystones.add(ws.id)
+    }
+    this.pushFeed(`[DEV] ปลดล็อก Waystone ครบทุกโซน (${WAYSTONES.length} จุด)`, 'text-sky-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devTeleportZone(zoneId: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const z = ZONES.find((zn) => zn.id === zoneId)
+    if (!z) return
+    const ws = WAYSTONES.find((w) => w.zoneId === zoneId)
+    if (ws) this.discoveredWaystones.add(ws.id)
+    const tx = z.spawn.x
+    const tz = z.spawn.z
+    const ty = getWalkableHeight(tx, tz)
+    this.playerGroup.position.set(tx, ty, tz)
+    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(tx, ty, tz), 0x38bdf8)
+    this.audio.play('levelup')
+    this.pushFeed(`[DEV] วาร์ปไป ${z.name} (${z.th})`, 'text-sky-300 font-bold')
+    this.closeModal()
+    this.emit()
+  }
+
+  public devSpawnItem(templateId: string, opts?: { rarity?: Rarity; plusLevel?: number }): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const inst = createItemInstance(templateId)
+    if (!inst) return
+    if (opts?.rarity) {
+      inst.rarity = opts.rarity
+      if (inst.slot) {
+        rollAffixesForItem(inst, opts.rarity === 'mythic' ? 3 : 2, () => this.adapters.rng.nextFloat())
+      }
+    }
+    if (opts?.plusLevel && opts.plusLevel > 0 && inst.slot) {
+      inst.plus = Math.min(15, Math.floor(opts.plusLevel))
+    }
+    const res = addItemToGrid(this.state.gridItems, inst)
+    if (!res) {
+      this.pushFeed('[DEV] กระเป๋าเต็ม! เคลียร์ช่องก่อนเสกไอเทม', 'text-rose-300 font-bold')
+      return
+    }
+    this.pushFeed(
+      `[DEV] เสก ${inst.name}${inst.plus ? ` +${inst.plus}` : ''} (${inst.rarity.toUpperCase()})`,
+      'text-amber-300 font-bold',
+    )
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devSetEquippedWeaponPlus(plusLevel: number): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const wpn = this.state.equipment.weapon
+    if (!wpn) return
+    wpn.plus = Math.max(0, Math.min(15, Math.floor(plusLevel)))
+    this.state.equipped = wpn
+    this.buildPlayerMesh()
+    this.vfxManager.spawnEnhanceResult(
+      this.playerGroup.position.clone(),
+      wpn.plus >= 12 ? 'mythic' : 'success',
+    )
+    this.pushFeed(`[DEV] อัปเกรดอาวุธเป็น +${wpn.plus}`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devEquipMythicKit(): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const cls = this.state.classId
+    const classWeapons: Record<ClassId, string> = {
+      knight: 'wpn_dragon_blade',
+      barbarian: 'wpn_wyvern_axe',
+      mage: 'wpn_astral_staff',
+      ranger: 'wpn_starfall_bow',
+      rogue: 'wpn_shadow_dagger',
+    }
+    const weaponId = ITEM_TEMPLATES[classWeapons[cls]]
+      ? classWeapons[cls]
+      : CLASSES[cls].starterEquipment.weapon
+    const slots: Array<{ slot: EquipmentSlotId; tplId: string | null; plus: number }> = [
+      { slot: 'weapon', tplId: weaponId, plus: 15 },
+      { slot: 'body', tplId: ITEM_TEMPLATES.body_dragon_plate ? 'body_dragon_plate' : CLASSES[cls].starterEquipment.body, plus: 12 },
+      { slot: 'head', tplId: ITEM_TEMPLATES.head_dragon_crown ? 'head_dragon_crown' : CLASSES[cls].starterEquipment.head, plus: 12 },
+      { slot: 'offhand', tplId: CLASSES[cls].starterEquipment.offhand, plus: 12 },
+    ]
+    for (const s of slots) {
+      if (!s.tplId) continue
+      const inst = createItemInstance(s.tplId)
+      if (!inst) continue
+      inst.rarity = 'mythic'
+      inst.plus = s.plus
+      rollAffixesForItem(inst, 3, () => this.adapters.rng.nextFloat())
+      this.state.equipment[s.slot] = inst
+      if (s.slot === 'weapon') this.state.equipped = inst
+    }
+    this.state.maxHp = getPlayerMaxHp(this.state)
+    this.state.hp = this.state.maxHp
+    this.buildPlayerMesh()
+    this.vfxManager.spawnEnhanceResult(this.playerGroup.position.clone(), 'mythic')
+    this.pushFeed(`[DEV] สวมชุด Mythic +15 ครบเซ็ตสำหรับ ${cls.toUpperCase()}!`, 'text-amber-300 font-bold')
+    this.persistWalletProfile()
+    this.emit()
+  }
+
+  public devSpawnEnemy(type: EnemyType): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const yaw = this.playerGroup.rotation.y
+    const sx = this.playerGroup.position.x + Math.sin(yaw) * 8.5
+    const sz = this.playerGroup.position.z + Math.cos(yaw) * 8.5
+    this.spawnEnemy(type, sx, sz)
+    this.vfxManager.spawnPortalSwirl(new THREE.Vector3(sx, getWalkableHeight(sx, sz), sz), 0xef4444)
+    this.pushFeed(`[DEV] เสกมอนสเตอร์ ${type} ด้านหน้า`, 'text-rose-300 font-bold')
+    this.emit()
+  }
+
+  public devKillNearbyEnemies(radius = 35): void {
+    if (!IS_DEV_CHEATS_ENABLED) return
+    const px = this.playerGroup.position.x
+    const pz = this.playerGroup.position.z
+    let killed = 0
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      if (Math.hypot(e.x - px, e.z - pz) <= radius) {
+        this.applyHitToEnemy(e, 9999, true, true, 9999)
+        killed += 1
+      }
+    }
+    this.pushFeed(`[DEV] กวาดมอนสเตอร์รอบตัว ${killed} ตัว`, 'text-rose-300 font-bold')
+    this.emit()
   }
 
   public getPreviewHelpers(): PreviewHelpers {
@@ -1412,7 +1682,7 @@ export class GameEngine {
   public castSkill(slot: 0 | 1 | 2): void {
     if (!this.state.started || this.state.dying || this.activeModal) return
     const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-    if (curZone.id === 0) {
+    if (curZone.id === 0 && !this.devCheats.skillsInTown) {
       this.pushFeed('🛡️ อยู่ในเมืองปลอดภัย — ออกนอกเมืองเพื่อใช้สกิล', 'text-slate-300')
       return
     }
@@ -1424,7 +1694,7 @@ export class GameEngine {
       this.pushFeed(`🔒 สกิล ${spec.key} (${spec.name}) ปลดล็อกที่ Lv.${reqLv}`, 'text-amber-300')
       return
     }
-    if (this.state.skillCds[slot] > 0) return
+    if (!this.devCheats.noCooldown && this.state.skillCds[slot] > 0) return
 
     const computed = computePlayerStats(this.state)
     const rankInfo = getSkillRankInfo(this.state.level)
@@ -1432,15 +1702,19 @@ export class GameEngine {
       this.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${this.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
       return
     }
-    if (this.state.resource < spec.cost) {
+    if (!this.devCheats.noCooldown && this.state.resource < spec.cost) {
       this.pushFeed(`⚡ ${kit.resourceLabel} ไม่พอ (ต้องการ ${spec.cost})`, 'text-sky-300')
       return
     }
 
-    this.state.resource = Math.max(0, this.state.resource - spec.cost)
-    const cd = Math.max(1.2, spec.cooldown * rankInfo.cdMult * (1 - computed.cdr))
-    this.state.skillCds[slot] = cd
-    this.state.skillMaxCds[slot] = cd
+    if (!this.devCheats.noCooldown) {
+      this.state.resource = Math.max(0, this.state.resource - spec.cost)
+      const cd = Math.max(1.2, spec.cooldown * rankInfo.cdMult * (1 - computed.cdr))
+      this.state.skillCds[slot] = cd
+      this.state.skillMaxCds[slot] = cd
+    } else {
+      this.state.skillCds[slot] = 0
+    }
 
     if (this.touchMode) {
       this.updateTouchFacingAim()
@@ -2260,6 +2534,7 @@ export class GameEngine {
   }
 
   public openModal(modal: ModalId): void {
+    if (modal === 'dev' && !IS_DEV_CHEATS_ENABLED) return
     if (modal === 'storage' && !this.isNearHome()) {
       this.audio.play('hit')
       this.pushFeed(
@@ -5100,7 +5375,7 @@ export class GameEngine {
     }
 
     const enemyDef = getEnemyEffectiveDef(e)
-    const dmg = calcDamageToEnemy(
+    const baseDmg = calcDamageToEnemy(
       computed.atk,
       mul,
       isCrit,
@@ -5109,6 +5384,7 @@ export class GameEngine {
       computed.armorPen,
       bonusDmgMult,
     )
+    const dmg = this.devCheats.oneHitKill ? Math.max(99999, e.hp + 100) : baseDmg
     e.hp -= dmg
     this.applyPoiseDamage(e, poiseDmg * (isCrit ? 1.25 : 1.0))
 
@@ -5959,7 +6235,7 @@ export class GameEngine {
   }
 
   private damagePlayer(amount: number, knockback?: { fromX: number; fromZ: number; force: number }): void {
-    if (this.state.invuln > 0 || this.state.dying) return
+    if (this.devCheats.godMode || this.state.invuln > 0 || this.state.dying) return
     if (this.state.recallChannelTime > 0) {
       this.cancelRecallChannel('⚠️ การวาร์ปกลับบ้านถูกขัดจังหวะจากการโจมตี!')
     }
@@ -6122,6 +6398,9 @@ export class GameEngine {
     if (!this.state.started) return
     if (k === 'escape') {
       if (this.activeModal) this.closeModal()
+    } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
+      e.preventDefault()
+      this.openModal(this.activeModal === 'dev' ? null : 'dev')
     } else if (k === ' ') {
       if (!this.activeModal) {
         e.preventDefault()
@@ -6146,7 +6425,7 @@ export class GameEngine {
             l.radius
           )
         })
-        if (nearestPoi || curZone.id === 0) this.tryInteractNearestPoi()
+        if (nearestPoi || (curZone.id === 0 && !this.devCheats.skillsInTown)) this.tryInteractNearestPoi()
         else this.castSkill(1)
       }
     } else if (k === 'c') {
@@ -6166,7 +6445,7 @@ export class GameEngine {
       this.openModal(this.activeModal === 'market' ? null : 'market')
     } else if (k === 'q') {
       const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
-      if (!this.activeModal && curZone.id !== 0) {
+      if (!this.activeModal && (curZone.id !== 0 || this.devCheats.skillsInTown)) {
         this.castSkill(0)
       } else {
         this.openModal(this.activeModal === 'atlas' ? null : 'atlas')

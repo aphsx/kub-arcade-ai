@@ -29,6 +29,7 @@ import {
   Sparkles,
   Sun,
   Swords,
+  Terminal,
   Timer,
   Trees,
   Utensils,
@@ -42,6 +43,7 @@ import { type RefObject, useEffect, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
+import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES } from '@/game/data/catalog'
 import { getQuestDef, resolveQuestTargetCoords } from '@/game/systems/QuestManager'
 import { RARITY_STYLE } from '@/game/data/rarity'
@@ -778,6 +780,19 @@ export function GameHud({
               <span>แผนที่</span>
               <span className="hidden sm:inline keycap">Q</span>
             </button>
+            {IS_DEV_CHEATS_ENABLED && (
+              <button
+                type="button"
+                onClick={() => onOpenModal('dev')}
+                title="Dev Sandbox & Cheats (กด ` หรือ F9)"
+                aria-label="Open Dev Sandbox"
+                className="stud-btn stud-btn-orange px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
+              >
+                <Terminal className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                <span>DEV</span>
+                <span className="hidden sm:inline keycap">`</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenModal('settings')}
