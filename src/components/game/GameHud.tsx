@@ -42,6 +42,7 @@ import {
 import { type RefObject, useEffect, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
+import { VersionBadge } from '@/components/game/VersionBadge'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES } from '@/game/data/catalog'
@@ -1513,6 +1514,12 @@ export function GameHud({
           onInteract={() => onInteractPoi?.()}
         />
       )}
+
+      {/* BOTTOM-RIGHT: Build / Patch Version Badge */}
+      <VersionBadge
+        compact={touchMode}
+        className={touchMode ? 'absolute bottom-1 right-2.5 z-20' : 'absolute bottom-2.5 right-3 z-20'}
+      />
     </div>
   )
 }

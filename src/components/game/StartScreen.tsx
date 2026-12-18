@@ -3,6 +3,7 @@
 import { LogOut, Play, Shield, Sparkles, Swords, User, Wallet } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { VersionBadge } from '@/components/game/VersionBadge'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { CLASS_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
@@ -580,6 +581,8 @@ export function StartScreen({
           <kbd className="keycap">Q</kbd> แผนที่
         </span>
       </div>
+
+      <VersionBadge className="fixed bottom-2.5 right-3 z-40" />
     </div>
   )
 }
