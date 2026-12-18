@@ -376,6 +376,7 @@ export class GameEngine {
   private skillAimDir: { x: number; z: number } | null = null
   private virtualSprint = false
   private virtualAttack = false
+  private bufferedTouchAttack: { dirX: number; dirZ: number; hasDir: boolean; expiresAt: number } | null = null
   private touchMode = false
   private touchAimIndicator: THREE.Group | null = null
   private touchAimArrowMat: THREE.MeshBasicMaterial | null = null
@@ -2308,6 +2309,28 @@ export class GameEngine {
     }
   }
 
+  /**
+   * Phone mode: fire one immediate (or buffered up to 220ms) basic attack.
+   * When dx/dz are provided (flick-aim), locks the shot along that direction even after finger release.
+   */
+  public queueVirtualAttack(dx?: number, dz?: number): void {
+    this.audio.init()
+    this.touchMode = true
+    const mag = dx !== undefined && dz !== undefined ? Math.hypot(dx, dz) : 0
+    const hasDir = mag > 0.001
+    const dirX = hasDir ? dx! / mag : 0
+    const dirZ = hasDir ? dz! / mag : 0
+    if (hasDir && this.state.started && !this.state.dying) {
+      this.playerGroup.rotation.y = Math.atan2(dirX, dirZ)
+    }
+    this.bufferedTouchAttack = {
+      dirX,
+      dirZ,
+      hasDir,
+      expiresAt: performance.now() + 220,
+    }
+  }
+
   public setTouchMode(enabled: boolean): void {
     this.touchMode = enabled
     if (!enabled) {
@@ -2315,6 +2338,7 @@ export class GameEngine {
       this.virtualMoveZ = 0
       this.virtualSprint = false
       this.virtualAttack = false
+      this.bufferedTouchAttack = null
       if (this.touchAimIndicator) this.touchAimIndicator.visible = false
     }
   }
@@ -2376,8 +2400,16 @@ export class GameEngine {
     const py = this.playerGroup.position.y
     const pz = this.playerGroup.position.z
 
-    // Aim strictly along left joystick direction while moving, otherwise current facing yaw
-    const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
+    // Aim along drag-aim first, else active movement (joystick or WASD), else current facing yaw
+    const kbX =
+      (this.keys['d'] || this.keys['arrowright'] ? 1 : 0) -
+      (this.keys['a'] || this.keys['arrowleft'] ? 1 : 0)
+    const kbZ =
+      (this.keys['s'] || this.keys['arrowdown'] ? 1 : 0) -
+      (this.keys['w'] || this.keys['arrowup'] ? 1 : 0)
+    const rawMoveX = this.virtualMoveX !== 0 || this.virtualMoveZ !== 0 ? this.virtualMoveX : kbX
+    const rawMoveZ = this.virtualMoveX !== 0 || this.virtualMoveZ !== 0 ? this.virtualMoveZ : kbZ
+    const moveMag = Math.hypot(rawMoveX, rawMoveZ)
     let dirX: number
     let dirZ: number
 
@@ -2385,8 +2417,8 @@ export class GameEngine {
       dirX = this.skillAimDir.x
       dirZ = this.skillAimDir.z
     } else if (moveMag > 0.08) {
-      dirX = this.virtualMoveX / moveMag
-      dirZ = this.virtualMoveZ / moveMag
+      dirX = rawMoveX / moveMag
+      dirZ = rawMoveZ / moveMag
     } else {
       const yaw = this.playerGroup.rotation.y
       dirX = Math.sin(yaw)
@@ -3785,10 +3817,26 @@ export class GameEngine {
         }
       }
 
-      // Attacking — hold F or left mouse (smooth asymptotic APS from DamageFormula)
+      // Attacking — hold F / left mouse / touch hold, OR consume a buffered touch tap/flick
       this.state.fireCd = Math.max(0, this.state.fireCd - dt)
-      const wantsFire = attacking && curZone.id !== 0
+      if (this.bufferedTouchAttack && now > this.bufferedTouchAttack.expiresAt) {
+        this.bufferedTouchAttack = null
+      }
+      const buffered = !this.state.dying ? this.bufferedTouchAttack : null
+      const wantsFire = (attacking || Boolean(buffered)) && curZone.id !== 0
       if (wantsFire && this.state.fireCd <= 0) {
+        if (buffered) {
+          if (buffered.hasDir) {
+            const px = this.playerGroup.position.x
+            const py = this.playerGroup.position.y
+            const pz = this.playerGroup.position.z
+            this.playerGroup.rotation.y = Math.atan2(buffered.dirX, buffered.dirZ)
+            this.aimPoint.set(px + buffered.dirX * 12, py, pz + buffered.dirZ * 12)
+          } else if (this.touchMode) {
+            this.updateTouchFacingAim()
+          }
+          this.bufferedTouchAttack = null
+        }
         const combat = this.getWeaponCombatProfile()
         this.fireArrow(combat)
         const aps = getPlayerAps(this.state)

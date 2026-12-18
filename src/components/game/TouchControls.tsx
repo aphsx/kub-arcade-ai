@@ -101,8 +101,11 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
 /** Drag distance (px) before a skill press becomes an aimed cast instead of a quick tap-cast. */
 const SKILL_AIM_DEADZONE_PX = 14
 
-/** Basic-attack drag deadzone (px) — smaller than skills since attack is held continuously. */
-const ATTACK_AIM_DEADZONE_PX = 18
+/** Basic-attack drag/flick deadzone (px). */
+const ATTACK_AIM_DEADZONE_PX = 12
+
+/** Grace window (ms) before a press enters continuous auto-fire, so a quick flick never misfires along move dir first. */
+const ATTACK_HOLD_DELAY_MS = 115
 
 // Ergonomic arc positions around bottom-right Attack button
 const SKILL_ARC_POSITIONS = [
@@ -117,6 +120,7 @@ interface TouchControlsProps {
   onVirtualMove: (dx: number, dz: number) => void
   onVirtualSprint: (pressed: boolean) => void
   onVirtualAttack: (pressed: boolean) => void
+  onVirtualAttackOnce: (dx?: number, dz?: number) => void
   onDash: () => void
   onCastSkill: (slot: 0 | 1 | 2) => void
   /** Drag-to-aim direction for a skill (screen-space, same axes as the move stick). (0,0) clears. */
@@ -130,6 +134,7 @@ export function TouchControls({
   onVirtualMove,
   onVirtualSprint,
   onVirtualAttack,
+  onVirtualAttackOnce,
   onDash,
   onCastSkill,
   onSkillAim,
@@ -138,7 +143,15 @@ export function TouchControls({
   const padRef = useRef<HTMLDivElement | null>(null)
   const stickPointerId = useRef<number | null>(null)
   const attackPointerId = useRef<number | null>(null)
-  const attackStart = useRef<{ sx: number; sy: number; aiming: boolean } | null>(null)
+  const attackStart = useRef<{
+    sx: number
+    sy: number
+    lastDx: number
+    lastDy: number
+    aiming: boolean
+    holdStarted: boolean
+  } | null>(null)
+  const attackHoldTimer = useRef<number | null>(null)
   const skillDrag = useRef<{ id: number; slot: 0 | 1 | 2; sx: number; sy: number; aiming: boolean } | null>(
     null,
   )
@@ -156,6 +169,10 @@ export function TouchControls({
   useEffect(() => {
     return () => {
       onVirtualSprintRef.current(false)
+      if (attackHoldTimer.current !== null) {
+        window.clearTimeout(attackHoldTimer.current)
+        attackHoldTimer.current = null
+      }
     }
   }, [])
 
@@ -187,7 +204,15 @@ export function TouchControls({
     onVirtualMove(0, 0)
   }
 
+  const clearAttackHoldTimer = () => {
+    if (attackHoldTimer.current !== null) {
+      window.clearTimeout(attackHoldTimer.current)
+      attackHoldTimer.current = null
+    }
+  }
+
   const resetAttack = () => {
+    clearAttackHoldTimer()
     attackPointerId.current = null
     if (attackStart.current?.aiming) onSkillAim(0, 0)
     attackStart.current = null
@@ -456,11 +481,26 @@ export function TouchControls({
             e.preventDefault()
             e.stopPropagation()
             attackPointerId.current = e.pointerId
-            attackStart.current = { sx: e.clientX, sy: e.clientY, aiming: false }
+            attackStart.current = {
+              sx: e.clientX,
+              sy: e.clientY,
+              lastDx: 0,
+              lastDy: 0,
+              aiming: false,
+              holdStarted: false,
+            }
             e.currentTarget.setPointerCapture(e.pointerId)
             setAttackHeld(true)
             setAttackAimPip({ x: 0, y: 0, active: false })
-            onVirtualAttack(true)
+            // Delay continuous auto-fire slightly so quick flick-aims fire strictly along the flicked direction.
+            clearAttackHoldTimer()
+            attackHoldTimer.current = window.setTimeout(() => {
+              attackHoldTimer.current = null
+              const a = attackStart.current
+              if (!a) return
+              a.holdStarted = true
+              onVirtualAttack(true)
+            }, ATTACK_HOLD_DELAY_MS)
           }}
           onPointerMove={(e) => {
             const a = attackStart.current
@@ -468,7 +508,7 @@ export function TouchControls({
             const dx = e.clientX - a.sx
             const dy = e.clientY - a.sy
             const dist = Math.hypot(dx, dy)
-            if (dist < (a.aiming ? 12 : ATTACK_AIM_DEADZONE_PX)) {
+            if (dist < (a.aiming ? 8 : ATTACK_AIM_DEADZONE_PX)) {
               if (a.aiming) {
                 a.aiming = false
                 setAttackAimPip({ x: 0, y: 0, active: false })
@@ -478,6 +518,8 @@ export function TouchControls({
             }
             // Drag or flick: aim the attack/shot 360° in the dragged/swiped direction
             a.aiming = true
+            a.lastDx = dx
+            a.lastDy = dy
             const clamped = Math.min(36, dist)
             setAttackAimPip({ x: (dx / dist) * clamped, y: (dy / dist) * clamped, active: true })
             onSkillAim(dx, dy)
@@ -485,6 +527,15 @@ export function TouchControls({
           onPointerUp={(e) => {
             if (attackPointerId.current !== e.pointerId) return
             e.preventDefault()
+            const a = attackStart.current
+            // Quick flick or quick tap (released before hold auto-fire): queue 1 immediate/buffered shot
+            if (a && !a.holdStarted) {
+              if (a.aiming) {
+                onVirtualAttackOnce(a.lastDx, a.lastDy)
+              } else {
+                onVirtualAttackOnce()
+              }
+            }
             resetAttack()
           }}
           onPointerCancel={(e) => {

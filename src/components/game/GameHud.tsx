@@ -174,6 +174,7 @@ interface GameHudProps {
   onVirtualMove?: (dx: number, dz: number) => void
   onVirtualSprint?: (pressed: boolean) => void
   onVirtualAttack?: (pressed: boolean) => void
+  onVirtualAttackOnce?: (dx?: number, dz?: number) => void
   onInteractPoi?: () => void
   touchMode?: boolean
   touchScale?: number
@@ -209,6 +210,7 @@ export function GameHud({
   onVirtualMove,
   onVirtualSprint,
   onVirtualAttack,
+  onVirtualAttackOnce,
   onInteractPoi,
   touchMode = false,
   touchScale = 1,
@@ -1573,6 +1575,7 @@ export function GameHud({
           onVirtualMove={(dx, dz) => onVirtualMove?.(dx, dz)}
           onVirtualSprint={(pressed) => onVirtualSprint?.(pressed)}
           onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
+          onVirtualAttackOnce={(dx, dz) => onVirtualAttackOnce?.(dx, dz)}
           onDash={onDash}
           onCastSkill={(slot) => onCastSkill?.(slot)}
           onSkillAim={(dx, dz) => onSkillAim?.(dx, dz)}
