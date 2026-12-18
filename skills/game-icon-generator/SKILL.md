@@ -22,34 +22,33 @@ Turn a single item name or brief (e.g., *"ค้อน"*, *"Royal Knight Sword"*
    - **`glossy-toy`** — *Example: Brawl Stars / Roblox Simulator / Candy Crush items.* Chunky rounded proportions, hyper-vibrant candy colors, smooth plastic/gold specular sheen, warm bright highlights, zero gritty texture.
    - **`stylized-rpg`** — *Example: World of Warcraft / Hearthstone / Hades inventory icons.* Hand-painted 3D fantasy look, sculpted metal/leather/gem details, punchy 3-point lighting, rich contrast.
    - **`realistic-3d`** — *Example: Diablo / Elden Ring / e-commerce 3D product thumbnails.* Neutral studio PBR lighting, realistic brushed metal & leather textures, accurate proportions.
-2. **Outline & Background (`frame`) — Strict Output Fidelity:**
-   - **`transparent-clean`** — *Example: floating 3D render with ZERO outline and ZERO background.* Clean transparent cutout only (no ink border, no sticker rim, no drop shadow).
-   - **`transparent-ink`** — *Example: classic RPG inventory sprite.* Transparent background + crisp medium `#161820` cartoon ink outline (`~4–5px`) + hard bottom drop shadow. Best when placed inside your own CSS rarity slots.
-   - **`transparent-sticker`** — *Example: die-cut vinyl sticker / arcade badge.* Transparent background + ultra-thick `#16102b` dark-indigo outer contour (`~8%` width) + soft outer ambient shadow.
-   - **`rarity-card`** — *Example: full gacha / NFT / collectible card.* Solid rounded gradient card background + radial sunburst rays + top-left 4-point sparkle + outer border frame. *(If chosen, also ask rarity: `Common` slate / `Uncommon` emerald / `Rare` sapphire / `Epic` purple / `Legendary` gold.)*
+2. **Outline & Background (`frame`) — 3 Clean Output Modes (Strict Fidelity):**
+   - **`transparent`** — *Example: clean floating 3D/2D icon.* Pure transparent cutout with **ZERO** outline, **ZERO** drop shadow, and **ZERO** background.
+   - **`outline`** — *Example: RPG inventory / arcade sprite.* Transparent background + crisp `#161820` cartoon ink outline + hard drop shadow (best when placed inside your own CSS rarity slots).
+   - **`card`** — *Example: full gacha / NFT / collectible badge.* Solid rounded gradient card background + radial sunburst rays + top-left 4-point sparkle + outer border frame. *(Ask color/rarity only if not specified.)*
 3. **Output Format & Size:**
    - **`PNG 512×512`** — *Best for:* master assets, Marketplace/NFT cards, high-DPI UI.
    - **`WebP 256×256`** — *Best for:* web game HUDs, inventory grids, fast loading (~70% smaller than PNG).
    - **`WebP 160×160`** — *Best for:* compact RPG hotbars and dense item lists.
 
-*(If the user says "just make it" without choosing, default to `glossy-toy` + `transparent-clean` + `WebP 256×256`.)*
+*(If the user says "just make it" without choosing, default to `glossy-toy` + `transparent` + `WebP 256×256`.)*
 
 ---
 
 ## Step 1: Build the Generation Prompt (Strict Fidelity Rule)
 
 **STRICT OUTPUT FIDELITY:** Show **ONLY** what the user asked for:
-- If the user chose **`transparent-clean`**: explicitly prompt *"NO outline, NO dark border, NO sticker contour, NO drop shadow, NO background card"* — output must be a clean, borderless transparent object.
-- If the user chose **`transparent-ink`** or **`transparent-sticker`**: output ONLY the transparent object with that exact outline style — **NEVER** add a background card or gradient behind it.
-- If the user chose **`rarity-card`**: output the full composited card with the requested rarity background, sunburst, sparkle, and frame.
+- **`transparent`**: explicitly prompt *"NO outline, NO dark border, NO drop shadow, NO background card"* — output must be a clean, borderless transparent object.
+- **`outline`**: output ONLY the transparent object with a crisp `#161820` cartoon ink outline + drop shadow — **NEVER** add a background card behind it.
+- **`card`**: output the full composited card with the requested gradient background, sunburst rays, sparkle, and rounded frame.
 
 Construct a deterministic, single-subject prompt using these framing rules:
 
 - **Angle & Framing:**
   - Weapons/tools (swords, daggers, staves, axes, wands): angled diagonally at **45°** (tip top-right, handle bottom-left), centered with ~12% margin.
-  - Props/consumables/armor (potions, chests, trophies, hats, orbs, shields): **¾ isometric front view**, centered with ~12% margin.
+  - Props/consumables/armor (potions, chests, trophies, hats, boots, orbs, shields): **¾ isometric front view**, centered with ~12% margin.
 - **Background Rule (for Clean Cutouts):**
-  - For any `transparent-*` frame, ALWAYS prompt: *"isolated cleanly on a flat solid pure white (`#FFFFFF`) background with no floor, no gradient, no card frame, no text, and no watermarks."*
+  - For `transparent` and `outline`, ALWAYS prompt: *"isolated cleanly on a flat solid pure white (`#FFFFFF`) background with no floor, no gradient, no card frame, no text, and no watermarks."*
 - **Never** include text, numbers, logos, or watermarks.
 
 Generate the image using your available image-generation tool/subagent.

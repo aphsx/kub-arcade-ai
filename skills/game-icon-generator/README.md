@@ -15,16 +15,15 @@ Outlines (`none` / `ink` / `sticker`) and rarity cards are **completely independ
 | ![flat-vector](assets/style-4-flat-vector.png) | ![glossy-toy](assets/style-1-glossy-toy.png) | ![stylized-rpg](assets/style-2-stylized-rpg.png) | ![realistic-3d](assets/style-3-realistic-3d.png) |
 | Clean 2D geometric vector (Duolingo / UI) | Candy-glossy 3D toy sheen (Brawl Stars / Roblox) | Hand-painted 3D fantasy (WoW / Hearthstone) | Studio PBR realism (Diablo / Elden Ring) |
 
-### Optional Outline & Card Add-Ons (Independent Axis)
-- `transparent-clean` — Pure borderless cutout (shown above)
-- `transparent-ink` — Medium `#161820` cartoon ink outline + hard drop shadow
-- `transparent-sticker` — Thick `#16102b` die-cut sticker contour ([example](assets/example-stylized-rpg-sticker.png))
-- `rarity-card` — Full gradient card + sunburst + sparkle + border ([example](assets/example-rarity-card.png))
+### 3 Output Modes (Independent of Art Style)
+- `transparent` — Pure borderless cutout (no outline, no background)
+- `outline` — Transparent cutout + bold `#161820` ink outline & drop shadow
+- `card` — Full gradient card background + sunburst rays + sparkle + rounded frame
 
 ## What's Included
 - `SKILL.md` — Interactive workflow with concrete examples in every pre-flight choice + strict output fidelity rules.
 - `references/extractIcon.mjs` — Node + `sharp` CLI script with auto corner-color flood-fill (`--tolerance 10` preserves bright silver/white blade highlights!), tight `.trim()`, and centered `.webp`/`.png` export.
-- `assets/` — Clean 4-style borderless dagger showcase + optional sticker/card add-on previews.
+- `assets/` — Clean 4-style borderless dagger showcase (`showcase-styles.png`) and 3-mode output showcase (`showcase-sheet.png`).
 
 ## Installation
 ```bash
