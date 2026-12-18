@@ -12,19 +12,12 @@ Standalone, clean-room `SKILL.md` packs extracted for AI coding agents (**Claude
 | [game-icon-generator](game-icon-generator/README.md) | **\$5–\$9** (Single-purpose) | One-prompt game/app icon generator with decoupled style & outline options + highlight-safe transparent `.webp`/`.png` extraction script | `SKILL.md`, `README.md`, `references/extractIcon.mjs` |
 | [stud-game-item-ui](stud-game-item-ui/README.md) | **\$9–\$15** (UI System Pack) | Complete tactile "Stud UI" game HUD, 5-tier rarity cards, item tiles/inspectors, `<dialog>` modals, and unified 2D/3D item icon styling | `SKILL.md`, `README.md`, `references/stud-ui-tokens.css`, `references/icon-baker-pipeline.ts` |
 
-## Packaging Any Skill for Upload
+## Packaging All Skills for Marketplace Upload
 
-Run from the repo root to produce a clean `.zip` ready for marketplace upload:
+Run one command to run the clean-room audit and build `.zip` packages in `skills/dist/`:
 
 ```bash
-# Package 3d-to-icon
-(cd skills && zip -r 3d-to-icon.zip 3d-to-icon -x "*.DS_Store")
-
-# Package game-icon-generator
-(cd skills && zip -r game-icon-generator.zip game-icon-generator -x "*.DS_Store")
-
-# Package stud-game-item-ui
-(cd skills && zip -r stud-game-item-ui.zip stud-game-item-ui -x "*.DS_Store")
+bash skills/pack-skills.sh
 ```
 
 ## Using These Skills Locally in Any Project

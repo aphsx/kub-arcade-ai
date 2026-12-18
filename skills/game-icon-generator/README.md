@@ -1,41 +1,66 @@
-# Game Icon Generator (AI Agent Skill)
+# Game Icon Generator — AI Agent Skill
 
-Just name the item you want (e.g., *"Fantasy Dagger"*, *"Health Potion"*, *"Golden Trophy"*) and let your AI coding agent handle style selection, consistent 45°/isometric framing, generation, highlight-safe transparent background extraction, tight cropping, and `.webp`/`.png` export.
+Turn any item name (e.g., *"Iron Sword"*, *"Health Potion"*, *"Wooden Shield"*) into a crisp, halo-free, game-ready `.webp` or `.png` icon — **no 3D model required**.
 
 ![Art & Lighting Styles](assets/showcase-styles.png)
 
-![Icon Output Options](assets/showcase-sheet.png)
+![3 Output Modes](assets/showcase-sheet.png)
 
-## 4 Built-In Art & Lighting Styles (Pure Borderless Examples)
+## Why Developers Buy This Skill
+Asking an AI to generate game icons from scratch usually gives you inconsistent camera angles, jagged white halos, accidental borders, and mismatched styles across your inventory. This skill enforces a deterministic, studio-grade pipeline:
 
-Outlines (`none` / `ink` / `sticker`) and rarity cards are **completely independent** from the art style below:
+- **4 Consistent Art Styles:** `flat-vector` → `glossy-toy` → `stylized-rpg` → `realistic-3d`
+- **3 Strict Output Modes:** `transparent` (borderless cutout) · `outline` (ink contour + drop shadow) · `card` (gradient + sunburst + sparkle + frame)
+- **Highlight-Safe Transparency CLI:** Included Node + `sharp` script (`extractIcon.mjs`) uses 4-corner auto-color flood-fill so bright silver blades and crisp white highlights are never erased.
+- **Deterministic Outlines & Cards:** Generate a clean borderless icon once, then apply pixel-identical `--outline` and `--card` frames across your entire 50+ item catalog.
 
-| 1. `flat-vector` | 2. `glossy-toy` | 3. `stylized-rpg` | 4. `realistic-3d` |
-| :---: | :---: | :---: | :---: |
-| ![flat-vector](assets/style-4-flat-vector.png) | ![glossy-toy](assets/style-1-glossy-toy.png) | ![stylized-rpg](assets/style-2-stylized-rpg.png) | ![realistic-3d](assets/style-3-realistic-3d.png) |
-| Clean 2D geometric vector (Duolingo / UI) | Candy-glossy 3D toy sheen (Brawl Stars / Roblox) | Hand-painted 3D fantasy (WoW / Hearthstone) | Studio PBR realism (Diablo / Elden Ring) |
-
-### 3 Output Modes (Independent of Art Style)
-- `transparent` — Pure borderless cutout (no outline, no background)
-- `outline` — Transparent cutout + bold `#161820` ink outline & drop shadow
-- `card` — Full gradient card background + sunburst rays + sparkle + rounded frame
+## Compatibility
+Works out of the box with **Claude Code**, **Cursor**, **Antigravity**, **Codex**, and **Windsurf**.
 
 ## What's Included
-- `SKILL.md` — Interactive workflow with concrete examples in every pre-flight choice + strict output fidelity rules.
-- `references/extractIcon.mjs` — Node + `sharp` CLI script with auto corner-color flood-fill (`--tolerance 10` preserves bright silver/white blade highlights!), tight `.trim()`, and centered `.webp`/`.png` export.
-- `assets/` — Clean 4-style borderless dagger showcase (`showcase-styles.png`) and 3-mode output showcase (`showcase-sheet.png`).
-
-## Installation
-```bash
-cp -r game-icon-generator .agents/skills/
-# or global:
-cp -r game-icon-generator ~/.agents/skills/
+```text
+game-icon-generator/
+├── SKILL.md                      # Agent workflow & strict fidelity rules
+├── README.md                     # Setup & usage guide
+├── LICENSE                       # MIT License (commercial-friendly)
+├── references/
+│   ├── prompt-recipes.md         # Deterministic style & framing prompt templates
+│   └── extractIcon.mjs           # Node + sharp CLI (--transparent, --outline, --card)
+└── assets/
+    ├── showcase-styles.png       # 4 art styles reference sheet
+    ├── showcase-sheet.png        # 3 output modes reference sheet
+    └── style-1..4-*.png          # Individual 512x512 transparent samples
 ```
 
+## Quick Install
+
+```bash
+# Project-level (recommended for team repos)
+cp -r game-icon-generator .agents/skills/
+
+# Global (Claude Code / Antigravity / Codex)
+cp -r game-icon-generator ~/.agents/skills/
+# or: cp -r game-icon-generator ~/.claude/skills/
+```
+
+**Requirement for post-processing CLI:** Node.js 18+ and `sharp` (`npm i -D sharp`).
+
 ## Example Prompts
-- `/game-icon-generator Health Potion`
-- `/game-icon-generator Dragon Shield, glossy-toy, transparent-clean, 256px webp`
-- `/game-icon-generator Legendary Fire Staff card`
+- `/game-icon-generator Leather Boots`
+- `/game-icon-generator Health Potion, glossy-toy, outline, 256px webp`
+- `/game-icon-generator Iron Sword, stylized-rpg, card, 512px png`
+
+## Standalone CLI Usage
+```bash
+# 1. Pure transparent cutout
+node references/extractIcon.mjs raw.jpg icon.webp --size 256 --transparent
+
+# 2. Transparent + uniform ink outline & drop shadow
+node references/extractIcon.mjs raw.jpg icon.webp --size 256 --transparent --outline
+
+# 3. Full icon card (customizable gradient)
+node references/extractIcon.mjs raw.jpg card.png --size 512 --transparent --outline --card --card-top "#fbbf24" --card-bot "#d97706"
+```
 
 ## License
-MIT — Clean-room original workflow and script.
+MIT — Clean-room original workflow, prompt templates, and Node.js script. Free for commercial and personal projects.

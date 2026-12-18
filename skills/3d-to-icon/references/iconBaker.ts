@@ -4,7 +4,8 @@
  * - Single shared offscreen WebGLRenderer with sequential promise queue
  * - Automatic idle disposal + WEBGL_lose_context (default 6000ms)
  * - Multi-pass separation: Pass 1 (WebGL cutout) -> Pass 2 (crop/outline/shadow) -> Pass 3 (card)
- * - Failure-safe, versioned IndexedDB persistence (`v{version}:{mode}:{id}`)
+ * - Failure-safe, versioned IndexedDB persistence
+ *   (`v{cacheVersion}:{mode}:{outlineStyle}:p{passDepth}:{size}:{id}:{variantKey ?? 'default'}`)
  */
 import * as THREE from 'three'
 
@@ -411,22 +412,28 @@ export function compositeMultiPassIcon(
   const isGlossyToy = mode === 'glossy-toy'
 
   // Outline & shadow are driven strictly by `outlineStyle` (independent of lighting `mode`)
+  // and strictly suppressed in Pass 1 (pure cutout) or when `outlineStyle === 'none'`.
   const defaultOutlineR =
     outlineStyle === 'sticker'
       ? Math.max(7, Math.round(size * 0.082))
       : outlineStyle === 'ink'
         ? DEFAULTS.outlineRadius
         : 0
-  const outlineRadius = passDepth >= 2 ? (opts.outlineRadius ?? defaultOutlineR) : 0
+  const outlineRadius =
+    passDepth >= 2 && outlineStyle !== 'none' ? (opts.outlineRadius ?? defaultOutlineR) : 0
   const outlineColor =
     opts.outlineColor ?? (outlineStyle === 'sticker' ? '#16102b' : DEFAULTS.outlineColor)
-  const shadowOffsetX = opts.shadowOffsetX ?? DEFAULTS.shadowOffsetX
+  const shadowOffsetX =
+    passDepth >= 2 && outlineStyle !== 'none' ? (opts.shadowOffsetX ?? DEFAULTS.shadowOffsetX) : 0
   const shadowOffsetY =
-    passDepth >= 2
+    passDepth >= 2 && outlineStyle !== 'none'
       ? (opts.shadowOffsetY ??
         (outlineStyle === 'sticker' ? 4 : outlineStyle === 'ink' ? DEFAULTS.shadowOffsetY : 0))
       : 0
-  const shadowBlur = opts.shadowBlur ?? (outlineStyle === 'sticker' ? 8 : 0)
+  const shadowBlur =
+    passDepth >= 2 && outlineStyle !== 'none'
+      ? (opts.shadowBlur ?? (outlineStyle === 'sticker' ? 8 : 0))
+      : 0
   const shadowColor =
     opts.shadowColor ??
     (outlineStyle === 'sticker' ? 'rgba(22, 16, 43, 0.42)' : DEFAULTS.shadowColor)
@@ -610,8 +617,8 @@ export function compositeMultiPassIcon(
   // Layer 3: Cropped 3D Subject
   oCtx.drawImage(spriteCanvas, 0, 0)
 
-  // Glossy specular rim glint on top-left corner of the subject (opt-in via addSparkle or glossy-toy mode)
-  if (passDepth >= 2 && (opts.addSparkle === true || (isGlossyToy && opts.addSparkle !== false))) {
+  // Pass 2 opt-in specular glint (never duplicated in Pass 3, which draws its own card sparkle)
+  if (passDepth === 2 && opts.addSparkle === true) {
     drawFourPointSparkle(oCtx, dx + drawW * 0.22, dy + drawH * 0.14, Math.max(7, size * 0.075))
   }
 
@@ -681,26 +688,26 @@ function openIconDatabase(): Promise<IDBDatabase | null> {
   return idbPromise
 }
 
-export function buildIconCacheKey(
-  id: string,
-  mode: IconStyleMode,
-  version: number,
-  variantKey?: string,
-): string {
-  const base = `v${version}:${mode}:${id}`
-  return variantKey ? `${base}:${variantKey}` : base
+export interface IconCacheKeyParams {
+  id: string
+  mode: IconStyleMode
+  outlineStyle: IconOutlineStyle
+  passDepth: IconPassDepth
+  size: number
+  cacheVersion: number
+  variantKey?: string
 }
 
-export async function getCachedIcon(
-  id: string,
-  mode: IconStyleMode,
-  version: number,
-  variantKey?: string,
-): Promise<string | null> {
+export function buildIconCacheKey(params: IconCacheKeyParams): string {
+  const variant = params.variantKey && params.variantKey.length > 0 ? params.variantKey : 'default'
+  return `v${params.cacheVersion}:${params.mode}:${params.outlineStyle}:p${params.passDepth}:${params.size}:${params.id}:${variant}`
+}
+
+export async function getCachedIcon(params: IconCacheKeyParams): Promise<string | null> {
   try {
     const db = await openIconDatabase()
     if (!db) return null
-    const key = buildIconCacheKey(id, mode, version, variantKey)
+    const key = buildIconCacheKey(params)
     return await new Promise<string | null>((resolve) => {
       try {
         const req = db.transaction(ICON_DB_STORE, 'readonly').objectStore(ICON_DB_STORE).get(key)
@@ -715,17 +722,11 @@ export async function getCachedIcon(
   }
 }
 
-export async function setCachedIcon(
-  id: string,
-  mode: IconStyleMode,
-  version: number,
-  dataUrl: string,
-  variantKey?: string,
-): Promise<void> {
+export async function setCachedIcon(params: IconCacheKeyParams, dataUrl: string): Promise<void> {
   try {
     const db = await openIconDatabase()
     if (!db) return
-    const key = buildIconCacheKey(id, mode, version, variantKey)
+    const key = buildIconCacheKey(params)
     await new Promise<void>((resolve) => {
       try {
         const tx = db.transaction(ICON_DB_STORE, 'readwrite')
@@ -760,20 +761,32 @@ export async function bakeIcon(
   options: BakeIconOptions = {},
 ): Promise<string | null> {
   const mode = options.mode ?? DEFAULTS.mode
-  const version = options.cacheVersion ?? DEFAULTS.cacheVersion
+  const outlineStyle =
+    options.outlineStyle ?? (mode === 'faithful' ? 'none' : DEFAULTS.outlineStyle)
+  const passDepth = options.passDepth ?? DEFAULTS.passDepth
+  const cacheVersion = options.cacheVersion ?? DEFAULTS.cacheVersion
   const size = options.size ?? DEFAULTS.size
-  const fullKey = buildIconCacheKey(id, mode, version, options.variantKey)
+  const cacheParams: IconCacheKeyParams = {
+    id,
+    mode,
+    outlineStyle,
+    passDepth,
+    size,
+    cacheVersion,
+    variantKey: options.variantKey,
+  }
+  const fullKey = buildIconCacheKey(cacheParams)
 
   const memHit = finalIconMemoryCache.get(fullKey)
   if (memHit) return memHit
 
-  const idbHit = await getCachedIcon(id, mode, version, options.variantKey)
+  const idbHit = await getCachedIcon(cacheParams)
   if (idbHit) {
     finalIconMemoryCache.set(fullKey, idbHit)
     return idbHit
   }
 
-  const pass1Key = `pass1:v${version}:${mode}:${size}:${id}`
+  const pass1Key = `pass1:v${cacheVersion}:${mode}:${size}:${id}`
   let cutout = pass1CutoutMemoryCache.get(pass1Key) ?? null
   if (!cutout) {
     cutout = await renderPass1Cutout(sourceObject, size, mode)
@@ -785,6 +798,6 @@ export async function bakeIcon(
   if (!dataUrl) return null
 
   finalIconMemoryCache.set(fullKey, dataUrl)
-  void setCachedIcon(id, mode, version, dataUrl, options.variantKey)
+  void setCachedIcon(cacheParams, dataUrl)
   return dataUrl
 }

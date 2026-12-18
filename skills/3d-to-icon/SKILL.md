@@ -16,9 +16,12 @@ Load only what you need for the user's project:
 
 ---
 
-## Step 0: Mandatory Pre-Flight Questions (Always Include Concrete Examples!)
+## Step 0: HARD STOP — Mandatory Pre-Flight Questions
 
-**STOP — before writing or modifying any code**, ask the user these three brief, independent design choices using `ask_question`. **Never ask vague/abstract labels** — always include concrete visual references and examples:
+**HARD STOP:** Before writing or editing any code, **STOP** and ask the user these three brief, independent design choices using an interactive multiple-choice tool if available; otherwise present a concise numbered list — **unless** the user explicitly asks for defaults.
+
+- **Multilingual Rule:** Always ask Step 0 questions in the **user's language**.
+- **Concrete Examples Only:** Never ask vague/abstract labels — always include concrete visual references and examples:
 
 1. **Lighting & Color Look (`mode`):**
    - **`'faithful'`** — *Example: e-commerce 3D viewer / realistic RPG (Diablo, Elden Ring).* Neutral studio lighting, original colors/textures, closest to the raw 3D model.
@@ -44,7 +47,7 @@ Proceed only after the user confirms their choices (or asks for defaults).
 1. **Single Shared Offscreen Renderer:** Never create `new THREE.WebGLRenderer()` per icon or React card. Route all bakes through one lazy-initialized `SharedOffscreenRenderer` sequential promise queue.
 2. **Idle Context Disposal:** Dispose the renderer and call `gl.getExtension('WEBGL_lose_context')?.loseContext()` after `6000ms` idle so Safari/mobile browsers never hit the ~16 WebGL context limit.
 3. **Multi-Pass Separation (Bake 3D Once, Reuse Anywhere):** Separate WebGL rendering (**Pass 1**) from Canvas2D styling (**Pass 2**) and card framing (**Pass 3**). Cache Pass 1 cutouts in memory so swapping rarity cards runs purely in Canvas2D with **0 extra WebGL calls**.
-4. **Versioned IndexedDB Persistence:** Key entries by `v{cacheVersion}:{mode}:{id}` (plus optional `:variantKey`) with silent `try/catch` fallbacks for SSR, private/incognito mode, and quota errors.
+4. **Versioned IndexedDB Persistence:** Key entries by the canonical key `v{cacheVersion}:{mode}:{outlineStyle}:p{passDepth}:{size}:{id}:{variantKey ?? 'default'}` with silent `try/catch` fallbacks for SSR, private/incognito mode, and quota errors.
 5. **Strict Memory Hygiene:** Clone the source `Object3D` cleanly (`cloneForBake`), render, copy pixels to 2D canvas, and dispose cloned geometries/materials in `finally` so the caller's live asset is never mutated and GPU memory stays flat.
 
 ---
@@ -53,9 +56,9 @@ Proceed only after the user confirms their choices (or asks for defaults).
 
 ```text
 bakeIcon(id, sourceObject, options)
-  ├─► In-Memory Map Hit? ─────────────────────────────► return DataURL
-  ├─► IndexedDB Hit (`v{ver}:{mode}:{id}`)? ─────────► warm memory ─► return DataURL
-  ├─► Pass 1 Cutout Hit? (same 3D id, new card style)
+  ├─► In-Memory Map Hit? ──────────────────────────────────────────────────────► return DataURL
+  ├─► IndexedDB Hit (`v{ver}:{mode}:{outline}:p{depth}:{size}:{id}:{var}`)? ──► warm memory ─► return DataURL
+  ├─► Pass 1 Cutout Hit? (same 3D id, new outline/card style)
   │     └─ (miss) ─► SharedOffscreenRenderer Queue (1 WebGL context)
   │                    └─► Box3 Auto-Frame + Mode Lighting ─► 2D Canvas + Dispose ─► 6s Idle Loss
   ├─► Pass 2 (Canvas2D): Tight Alpha Crop -> Saturation/Contrast -> Drop Shadow -> 16-Step Ink Outline
@@ -98,10 +101,10 @@ bakeIcon(id, sourceObject, options)
 
 ## Step 3: Verification Checklist
 
-- [ ] Asked Step 0 (Visual Style Mode & Output Pass Depth) before coding.
+- [ ] Asked Step 0 (`mode`, `outlineStyle`, and `passDepth`) in the user's language before writing or editing any code.
 - [ ] Baking 50+ icons creates only **1** `WebGLRenderer` and disposes + triggers `WEBGL_lose_context` after idle timeout.
 - [ ] `renderer.info.memory.geometries` and `textures` stay flat across repeated bakes; caller's source `Object3D` is uncorrupted.
 - [ ] Models crop tightly (`alpha > alphaThreshold`) to `fillRatio` without clipping outlines or shadows.
 - [ ] Swapping rarity backgrounds (`variantKey`) reuses Pass 1 with **0** extra WebGL calls.
 - [ ] Reloading serves cached icons from IndexedDB with zero WebGL startup.
-- [ ] Bumping `cacheVersion` or switching `mode` cleanly invalidates stale entries.
+- [ ] Canonical cache key (`v{cacheVersion}:{mode}:{outlineStyle}:p{passDepth}:{size}:{id}:{variantKey ?? 'default'}`) cleanly separates every visual configuration and invalidates stale entries on `cacheVersion` bump.

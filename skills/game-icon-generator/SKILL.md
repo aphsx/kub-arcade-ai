@@ -1,86 +1,98 @@
 ---
 name: game-icon-generator
-description: Generate production-ready game and app item icons from a simple item name or brief (e.g. "Royal Knight Sword", "Health Potion", "Golden Trophy"). Handles style selection, consistent framing, AI image generation, corner flood-fill transparent background extraction, tight cropping, and WebP/PNG export in one seamless workflow.
+description: Generate production-ready game and app item icons from a simple item name or brief (e.g. "Iron Sword", "Health Potion", "Wooden Shield"). Guides style selection across 4 art styles and 3 clean output modes (transparent, outline, card), enforces strict subject fidelity and consistent framing, and exports halo-free WebP/PNG icons via an included Node + sharp pipeline.
 ---
 
-# Game Icon Generator Skill (Text-to-Icon, No 3D Model Required)
+# Game Icon Generator (Text-to-Icon Pipeline)
 
-Turn a single item name or brief (e.g., *"ค้อน"*, *"Royal Knight Sword"*, *"Health Potion"*) directly into a crisp, production-ready `.webp` or `.png` icon — **no `.glb` or 3D model required**.
+Turn any item name or brief (e.g., *"Iron Sword"*, *"Health Potion"*, *"Wooden Shield"*) into a production-ready `.webp` or `.png` icon with consistent framing, art direction, and zero white-halo artifacts — **no 3D model required**.
 
-## Pack Files
+## Pack Files (Progressive Disclosure)
 
-- [references/extractIcon.mjs](references/extractIcon.mjs) — Reusable Node + `sharp` post-processor (corner flood-fill background removal that preserves interior highlights, 1px halo cleanup, tight alpha crop, square padding, and `.webp`/`.png` export).
-- [assets/showcase-styles.png](assets/showcase-styles.png) — Visual reference of the 4 borderless art styles (`1. flat-vector` → `2. glossy-toy` → `3. stylized-rpg` → `4. realistic-3d`).
-- [assets/showcase-sheet.png](assets/showcase-sheet.png) — Visual reference of the 3 output modes (`1. transparent` · `2. outline` · `3. card`).
-
----
-
-## Step 0: Interactive Pre-Flight Loop (Always Include Concrete Examples!)
-
-**STOP — before generating any image**, use `ask_question` (multiple-choice) to ask only the options the user hasn't already specified. **Never ask vague/abstract labels** — always include concrete visual references and examples in every choice:
-
-1. **Lighting & Art Style (`look`):**
-   - **`flat-vector`** — *Example: Duolingo / modern mobile UI badges.* Clean 2D cel-shaded shapes, crisp color blocks, minimal gradients, instant readability at small sizes.
-   - **`glossy-toy`** — *Example: Brawl Stars / Roblox Simulator / Candy Crush items.* Chunky rounded proportions, hyper-vibrant candy colors, smooth plastic/gold specular sheen, warm bright highlights, zero gritty texture.
-   - **`stylized-rpg`** — *Example: World of Warcraft / Hearthstone / Hades inventory icons.* Hand-painted 3D fantasy look, sculpted metal/leather/gem details, punchy 3-point lighting, rich contrast.
-   - **`realistic-3d`** — *Example: Diablo / Elden Ring / e-commerce 3D product thumbnails.* Neutral studio PBR lighting, realistic brushed metal & leather textures, accurate proportions.
-2. **Outline & Background (`frame`) — 3 Clean Output Modes (Strict Fidelity):**
-   - **`transparent`** — *Example: clean floating 3D/2D icon.* Pure transparent cutout with **ZERO** outline, **ZERO** drop shadow, and **ZERO** background.
-   - **`outline`** — *Example: RPG inventory / arcade sprite.* Transparent background + crisp `#161820` cartoon ink outline + hard drop shadow (best when placed inside your own CSS rarity slots).
-   - **`card`** — *Example: full gacha / NFT / collectible badge.* Solid rounded gradient card background + radial sunburst rays + top-left 4-point sparkle + outer border frame. *(Ask color/rarity only if not specified.)*
-3. **Output Format & Size:**
-   - **`PNG 512×512`** — *Best for:* master assets, Marketplace/NFT cards, high-DPI UI.
-   - **`WebP 256×256`** — *Best for:* web game HUDs, inventory grids, fast loading (~70% smaller than PNG).
-   - **`WebP 160×160`** — *Best for:* compact RPG hotbars and dense item lists.
-
-*(If the user says "just make it" without choosing, default to `glossy-toy` + `transparent` + `WebP 256×256`.)*
+- [references/prompt-recipes.md](references/prompt-recipes.md) — Deterministic prompt templates for all 4 art styles, framing angles, and strict subject/output fidelity rules. Read before crafting the generation prompt.
+- [references/extractIcon.mjs](references/extractIcon.mjs) — Node + `sharp` CLI processor for highlight-safe 4-corner flood-fill transparency, tight cropping, deterministic `--outline`, and `--card` compositing.
+- [assets/showcase-styles.png](assets/showcase-styles.png) — Reference visual of the 4 borderless art styles (`flat-vector` → `glossy-toy` → `stylized-rpg` → `realistic-3d`).
+- [assets/showcase-sheet.png](assets/showcase-sheet.png) — Reference visual of the 3 output modes (`transparent` · `outline` · `card`).
 
 ---
 
-## Step 1: Build the Generation Prompt (Strict Fidelity Rule)
+## Strict Subject Fidelity (Always Enforce)
 
-**STRICT OUTPUT FIDELITY:** Show **ONLY** what the user asked for:
-- **`transparent`**: explicitly prompt *"NO outline, NO dark border, NO drop shadow, NO background card"* — output must be a clean, borderless transparent object.
-- **`outline`**: output ONLY the transparent object with a crisp `#161820` cartoon ink outline + drop shadow — **NEVER** add a background card behind it.
-- **`card`**: output the full composited card with the requested gradient background, sunburst rays, sparkle, and rounded frame.
-
-Construct a deterministic, single-subject prompt using these framing rules:
-
-- **Angle & Framing:**
-  - Weapons/tools (swords, daggers, staves, axes, wands): angled diagonally at **45°** (tip top-right, handle bottom-left), centered with ~12% margin.
-  - Props/consumables/armor (potions, chests, trophies, hats, boots, orbs, shields): **¾ isometric front view**, centered with ~12% margin.
-- **Background Rule (for Clean Cutouts):**
-  - For `transparent` and `outline`, ALWAYS prompt: *"isolated cleanly on a flat solid pure white (`#FFFFFF`) background with no floor, no gradient, no card frame, no text, and no watermarks."*
-- **Never** include text, numbers, logos, or watermarks.
-
-Generate the image using your available image-generation tool/subagent.
+- **NEVER invent extra fantasy modifiers** (wings, glowing gems, fire, magic auras, gold trim, runes, or spikes) and **NEVER borrow example items** from this skill unless the user explicitly requested them.
+- Depict **strictly what the user asked for**. If the user's request is generic (e.g., `"boots"`, `"sword"`, `"potion"`), clarify the exact item subtype in Step 0 instead of guessing a fantasy variant.
 
 ---
 
-## Step 2: Post-Process to Production Asset
+## Step 0: HARD STOP — Pre-Flight Choices
 
-Run [references/extractIcon.mjs](references/extractIcon.mjs) (requires `sharp`):
+**HARD STOP:** Even for a 1-word item request (e.g., `"boots"`), **do NOT call any image generation tool** until the user confirms every missing choice below — **unless** the user explicitly says *"use defaults"* or *"just generate it"*.
+
+- **Multilingual Rule:** Always ask Step 0 questions in the **user's language**, while writing the internal image-generation prompt in **English** for maximum visual accuracy.
+- **Tool Agnostic:** Use an interactive multiple-choice tool if available; otherwise present a concise numbered list. Ask only the choices the user has not already specified, and always include concrete examples:
+
+1. **Item Subtype** *(ask only if the item name is generic/ambiguous, e.g., `"boots"` or `"sword"`):*
+   - Ask what kind of item they want (e.g., for `"boots"`: plain leather travel boots · iron armored greaves · modern casual sneakers).
+2. **Art & Lighting Style (`look`):**
+   - **`flat-vector`** — *Duolingo / modern mobile UI* (clean 2D geometric shapes, 2-tone color blocks).
+   - **`glossy-toy`** — *Brawl Stars / Roblox Simulator* (chunky 3D rounded forms, candy-vibrant glossy sheen).
+   - **`stylized-rpg`** — *World of Warcraft / Hearthstone* (hand-painted 3D fantasy materials, punchy contrast).
+   - **`realistic-3d`** — *Diablo / Elden Ring / studio PBR* (forged brushed metal, stitched leather, neutral studio lighting).
+3. **Output Mode (`frame`) — Strict Output Fidelity:**
+   - **`transparent`** — Pure borderless transparent cutout (zero outline, zero shadow, zero background).
+   - **`outline`** — Transparent cutout + crisp `#161820` cartoon ink outline + drop shadow (best for CSS/React inventory slots).
+   - **`card`** — Full rounded gradient card background + radial sunburst rays + top-left sparkle + outer border frame.
+4. **Format & Size:**
+   - **`PNG 512×512`** — Master assets, NFTs, high-DPI showcases.
+   - **`WebP 256×256`** — Web game HUDs & inventory grids (~70% smaller than PNG).
+   - **`WebP 160×160`** — Compact hotbars & dense item lists.
+
+*(If the user explicitly asks for defaults, use `glossy-toy` + `transparent` + `WebP 256×256`, and depict the simplest plain version of the requested item with zero invented embellishments.)*
+
+---
+
+## Step 1: Generate Clean Borderless Subject (Always in English)
+
+Read [references/prompt-recipes.md](references/prompt-recipes.md) and compose a single-subject **English** prompt:
+- **Strict Subject Fidelity:** Match only the user's confirmed item and subtype — zero unrequested wings, gems, flames, runes, or gold trim.
+- **Weapons/tools:** 45° diagonal (tip top-right, handle bottom-left), ~12% margin.
+- **Armor/props/consumables:** ¾ isometric front view, ~12% margin.
+- **Borderless Raw Generation (Mandatory for ALL Modes):** Explicitly forbid card frames, rounded squares, dark stickers/outlines, UI slots, drop shadows, floor shadows, or colored/gradient backgrounds — **even when the user chose `outline` or `card` mode**. Always generate a single borderless subject on pure flat white (`#FFFFFF`) so `extractIcon.mjs` deterministically applies exact outlines, drop shadows, and rarity cards with zero double-borders.
+- Never include text, numbers, logos, or watermarks.
+
+---
+
+## Step 2: Post-Process via `extractIcon.mjs`
+
+First check that `sharp` is installed before running the script:
 
 ```bash
-# Transparent WebP icon for web game UI (160x160 or 256x256)
-node references/extractIcon.mjs <raw-image> <output.webp> --size 256 --transparent
-
-# Transparent PNG master icon
-node references/extractIcon.mjs <raw-image> <output.png> --size 512 --transparent
-
-# Full Pass-3 rarity card (no transparency extraction, exact resize)
-node references/extractIcon.mjs <raw-image> <output.png> --size 512
+node -e "require('sharp')"
 ```
 
-**Why corner flood-fill matters:** Simple color-keying destroys bright silver blades and white specular highlights inside the icon. Corner flood-fill removes ONLY connected exterior background pixels and feathers 1px anti-aliased edge halos before tight-cropping (`trim()`) and centering.
+If that exits with an error, install `sharp` cleanly first (`npm install -D sharp` in the project, or in a temporary scratch directory if outside a Node project).
+
+Then run [references/extractIcon.mjs](references/extractIcon.mjs):
+
+```bash
+# Mode 1: Pure Transparent Cutout
+node references/extractIcon.mjs <raw-image> <out.webp> --size 256 --transparent
+
+# Mode 2: Transparent + Crisp Ink Outline & Drop Shadow
+node references/extractIcon.mjs <raw-image> <out.webp> --size 256 --transparent --outline
+
+# Mode 3: Full Icon Card (Gradient + Sunburst + Sparkle + Border)
+node references/extractIcon.mjs <raw-image> <out.png> --size 512 --transparent --outline --card --card-top "#38bdf8" --card-bot "#0284c7"
+```
+
+Supported CLI flags: `--size <px>`, `--transparent`, `--tolerance <0-100>`, `--pad-ratio <0-0.25>`, `--outline`, `--outline-color <hex>`, `--outline-radius <px>`, `--card`, `--card-top <hex>`, `--card-bot <hex>`, `--card-border <hex>`.
 
 ---
 
-## Step 3: Visual Verification (Mandatory)
+## Step 3: Mandatory Visual Verification
 
-1. Open and visually inspect the final output image before finishing.
-2. Verify:
-   - [ ] Subject matches the requested item and chosen `look` style.
-   - [ ] Outline & background match the chosen `frame` (no unwanted border if `transparent-clean` was chosen).
-   - [ ] Zero white halo or clipped edges on transparent outputs.
-   - [ ] Correct dimensions and file extension (`.webp` or `.png`) saved at the requested path.
+Open and inspect the final exported file before replying:
+- [ ] Subject strictly matches the user's item brief and confirmed subtype (zero unrequested fantasy embellishments).
+- [ ] Art direction matches the chosen `look` style.
+- [ ] Strict fidelity: `transparent` has zero outline/shadow; `outline` has zero card background and no double-border; `card` has crisp border & framing.
+- [ ] Zero white halo, zero eaten bright highlights (if a bright silver/white edge clips, lower `--tolerance 8`).
+- [ ] Exact requested dimensions and extension (`.webp` or `.png`).

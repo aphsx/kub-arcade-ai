@@ -27,6 +27,8 @@ export function useBakedIcon(
   const variantKey = options?.variantKey ?? ''
   const bgTop = options?.bgGradient?.[0] ?? ''
   const bgBot = options?.bgGradient?.[1] ?? ''
+  const bgSunburst = Boolean(options?.bgSunburst)
+  const addSparkle = options?.addSparkle
   const border = options?.cardBorderColor ?? ''
 
   useEffect(() => {
@@ -50,7 +52,21 @@ export function useBakedIcon(
     }
     // Depend on primitive option keys so inline option objects never cause infinite re-bakes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, sourceObject, mode, outlineStyle, passDepth, size, cacheVersion, variantKey, bgTop, bgBot, border])
+  }, [
+    id,
+    sourceObject,
+    mode,
+    outlineStyle,
+    passDepth,
+    size,
+    cacheVersion,
+    variantKey,
+    bgTop,
+    bgBot,
+    bgSunburst,
+    addSparkle,
+    border,
+  ])
 
   return { url, loading }
 }
