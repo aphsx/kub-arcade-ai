@@ -125,9 +125,9 @@ export function StartScreen({
           cloneChar: previewHelpers.cloneChar,
           cloneWeaponModel: previewHelpers.cloneWeaponModel,
           sharedRigAnimations: previewHelpers.sharedRigAnimations,
-          cameraZ: 3.9,
-          cameraY: 1.35,
-          lookY: 0.96,
+          cameraZ: 4.65,
+          cameraY: 1.45,
+          lookY: 1.05,
           showPedestal: true,
           pedestalColor: Number.parseInt(cls.color.replace('#', ''), 16),
         })

@@ -3,8 +3,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
+import type { SnapshotStore } from '@/game/engine/SnapshotStore'
 import type { AudioVolumes } from '@/game/systems/audio'
-import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
+import type { GameUISnapshot, MapLayerFlags, ModalId, StatKey } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
@@ -65,6 +66,7 @@ export function GameShell() {
   const engineRef = useRef<GameEngine | null>(null)
 
   const [snapshot, setSnapshot] = useState<GameUISnapshot | null>(null)
+  const [snapshotStore, setSnapshotStore] = useState<SnapshotStore | null>(null)
   const [previewHelpers, setPreviewHelpers] = useState<PreviewHelpers | null>(null)
   const [settings, setSettings] = useState<GameSettings>(() => {
     if (typeof window === 'undefined') return DEFAULT_GAME_SETTINGS
@@ -165,8 +167,12 @@ export function GameShell() {
       dashFillEl: dashFillRef.current,
     })
 
-    setSnapshot(engine.getSnapshot())
-    const unsub = engine.subscribe((next) => {
+    setSnapshot(engine.snapshotStore.getUiSnapshot())
+    setSnapshotStore(engine.snapshotStore)
+    // Subscribe GameShell strictly to uiChannel (event-driven structural state only).
+    // Combat HUD ticks (HP/mana/CDs/boss HP) flow through hudChannel directly to GameHud.
+    const unsub = engine.snapshotStore.subscribeUi(() => {
+      const next = engine.snapshotStore.getUiSnapshot()
       setSnapshot(next)
       if (next.previewReady || next.assetsReady) {
         setPreviewHelpers((prev) => (prev?.assetsReady ? prev : engine.getPreviewHelpers()))
@@ -179,6 +185,7 @@ export function GameShell() {
       unsub()
       engine.dispose()
       if (engineRef.current === engine) engineRef.current = null
+      setSnapshotStore(null)
     }
   }, [])
 
@@ -199,6 +206,45 @@ export function GameShell() {
       dashFillEl: dashFillRef.current,
     })
   }, [snapshot?.started])
+
+  const handleOpenModal = useCallback((m: ModalId) => engineRef.current?.openModal(m), [])
+  const handleCloseModal = useCallback(() => engineRef.current?.closeModal(), [])
+  const handleToggleSound = useCallback(() => engineRef.current?.toggleSound(), [])
+  const handleDash = useCallback(() => engineRef.current?.triggerDash(), [])
+  const handleAllocateStat = useCallback((k: StatKey) => engineRef.current?.allocateStat(k), [])
+  const handleClaimQuest = useCallback(() => engineRef.current?.claimQuestReward(), [])
+  const handleTeleportEvent = useCallback(() => engineRef.current?.teleportToActiveEvent(), [])
+  const handleRecallHome = useCallback(() => engineRef.current?.recallHome(), [])
+  const handleVirtualKey = useCallback(
+    (k: string, pressed: boolean) => engineRef.current?.setVirtualKey(k, pressed),
+    [],
+  )
+  const handleVirtualMove = useCallback(
+    (dx: number, dz: number) => engineRef.current?.setVirtualMove(dx, dz),
+    [],
+  )
+  const handleVirtualAttack = useCallback(
+    (pressed: boolean) => engineRef.current?.setVirtualAttack(pressed),
+    [],
+  )
+  const handleInteractPoi = useCallback(() => engineRef.current?.interactNearestPoi(), [])
+  const handleCastSkill = useCallback((slot: 0 | 1 | 2) => engineRef.current?.castSkill(slot), [])
+  const handleUseHotbarSlot = useCallback(
+    (slot: 1 | 2 | 3) => engineRef.current?.useHotbarSlot(slot),
+    [],
+  )
+  const handleExtractRiftSafe = useCallback(() => engineRef.current?.extractRiftSafe(), [])
+  const handlePushRiftDeeper = useCallback(() => engineRef.current?.pushRiftDeeper(), [])
+  const handleClaimSagaQuest = useCallback(
+    (id: string) => engineRef.current?.claimSagaQuest(id),
+    [],
+  )
+  const handleClaimHuntContract = useCallback(() => engineRef.current?.claimHuntContract(), [])
+  const handleToggleCompass = useCallback(() => engineRef.current?.toggleCompass(), [])
+  const handlePingQuestOnAtlas = useCallback(
+    (id?: string) => engineRef.current?.pingQuestOnAtlas(id),
+    [],
+  )
 
   const handleDrawAtlasMap = useCallback(
     (
@@ -284,6 +330,7 @@ export function GameShell() {
 
           <GameHud
             snapshot={snapshot}
+            snapshotStore={snapshotStore}
             previewHelpers={previewHelpers}
             onChainWallet={{
               isOnActiveChain: kubWallet.isOnActiveChain,
@@ -296,27 +343,27 @@ export function GameShell() {
             minimapRef={minimapRef}
             coordsRef={coordsRef}
             dashFillRef={dashFillRef}
-            onOpenModal={(m) => engineRef.current?.openModal(m)}
-            onToggleSound={() => engineRef.current?.toggleSound()}
-            onDash={() => engineRef.current?.triggerDash()}
-            onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
-            onClaimQuest={() => engineRef.current?.claimQuestReward()}
-            onTeleportEvent={() => engineRef.current?.teleportToActiveEvent()}
-            onRecallHome={() => engineRef.current?.recallHome()}
-            onVirtualKey={(k, pressed) => engineRef.current?.setVirtualKey(k, pressed)}
-            onVirtualMove={(dx, dz) => engineRef.current?.setVirtualMove(dx, dz)}
-            onVirtualAttack={(pressed) => engineRef.current?.setVirtualAttack(pressed)}
-            onInteractPoi={() => engineRef.current?.interactNearestPoi()}
+            onOpenModal={handleOpenModal}
+            onToggleSound={handleToggleSound}
+            onDash={handleDash}
+            onAllocateStat={handleAllocateStat}
+            onClaimQuest={handleClaimQuest}
+            onTeleportEvent={handleTeleportEvent}
+            onRecallHome={handleRecallHome}
+            onVirtualKey={handleVirtualKey}
+            onVirtualMove={handleVirtualMove}
+            onVirtualAttack={handleVirtualAttack}
+            onInteractPoi={handleInteractPoi}
             touchMode={effectiveTouchMode}
             touchScale={settings.touchScale}
-            onCastSkill={(slot) => engineRef.current?.castSkill(slot)}
-            onUseHotbarSlot={(slot) => engineRef.current?.useHotbarSlot(slot)}
-            onExtractRiftSafe={() => engineRef.current?.extractRiftSafe()}
-            onPushRiftDeeper={() => engineRef.current?.pushRiftDeeper()}
-            onClaimSagaQuest={(id) => engineRef.current?.claimSagaQuest(id)}
-            onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
-            onToggleCompass={() => engineRef.current?.toggleCompass()}
-            onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
+            onCastSkill={handleCastSkill}
+            onUseHotbarSlot={handleUseHotbarSlot}
+            onExtractRiftSafe={handleExtractRiftSafe}
+            onPushRiftDeeper={handlePushRiftDeeper}
+            onClaimSagaQuest={handleClaimSagaQuest}
+            onClaimHuntContract={handleClaimHuntContract}
+            onToggleCompass={handleToggleCompass}
+            onPingQuestOnAtlas={handlePingQuestOnAtlas}
             onPrefetchModal={prefetchGameModal}
             latestMarketTx={verdantContracts.txs[0] ?? null}
           />
@@ -326,7 +373,7 @@ export function GameShell() {
               <QuestModal
                 open
                 snapshot={snapshot}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onClaimQuest={(id) => engineRef.current?.claimSagaQuest(id)}
                 onTogglePinQuest={(id) => engineRef.current?.togglePinQuest(id)}
                 onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
@@ -342,7 +389,7 @@ export function GameShell() {
             {snapshot.activeModal === 'settings' && (
               <SettingsModal
                 open
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 settings={settings}
                 effectiveTouchMode={effectiveTouchMode}
                 soundEnabled={snapshot.soundEnabled}
@@ -360,7 +407,7 @@ export function GameShell() {
               <RiftGateModal
                 open
                 snapshot={snapshot}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onEnterRift={(tier, mutators, juiced) =>
                   engineRef.current?.startAbyssalRift(tier, mutators, juiced, false)
                 }
@@ -381,7 +428,7 @@ export function GameShell() {
                   lastTx: verdantContracts.lastTx,
                   onEnhanceNft: verdantContracts.enhanceNft,
                 }}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onEnhance={() => engineRef.current?.enhanceWeapon()}
                 onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
                 onRepairAll={() => engineRef.current?.repairAllEquipped()}
@@ -404,7 +451,7 @@ export function GameShell() {
                 open
                 snapshot={snapshot}
                 previewHelpers={previewHelpers}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onEquipFromGrid={(uid, slot) => engineRef.current?.equipFromGrid(uid, slot)}
                 onUnequipToGrid={(slot, gx, gy, rot) =>
                   engineRef.current?.unequipToGrid(slot, gx, gy, rot)
@@ -492,7 +539,7 @@ export function GameShell() {
                   onCancelNftListing: verdantContracts.cancelNftListing,
                   onBuyBossSealUsdt: verdantContracts.buyBossSealWithUsdt,
                 }}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
                 onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
                 onBuyListingOnChain={handleBuyListingOnChain}
@@ -515,7 +562,7 @@ export function GameShell() {
               <AtlasModal
                 open
                 snapshot={snapshot}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
                 onOpenQuests={() => engineRef.current?.openModal('quests')}
                 onDrawMap={handleDrawAtlasMap}
@@ -526,7 +573,7 @@ export function GameShell() {
               <StorageModal
                 open
                 snapshot={snapshot}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onDepositItem={(uid, gx, gy, rot) =>
                   engineRef.current?.depositItemToStorage(uid, gx, gy, rot)
                 }
@@ -556,7 +603,7 @@ export function GameShell() {
               <DevCheatModal
                 open
                 snapshot={snapshot}
-                onClose={() => engineRef.current?.closeModal()}
+                onClose={handleCloseModal}
                 onToggleCheat={(k) => engineRef.current?.devToggleCheat(k)}
                 onSetLevel={(lv) => engineRef.current?.devSetLevel(lv)}
                 onAddMastery={(d) => engineRef.current?.devAddMastery(d)}

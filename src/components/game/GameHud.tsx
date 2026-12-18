@@ -39,7 +39,7 @@ import {
   Wind,
   Zap,
 } from 'lucide-react'
-import { type RefObject, useEffect, useState } from 'react'
+import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { VersionBadge } from '@/components/game/VersionBadge'
@@ -49,6 +49,7 @@ import { CLASSES } from '@/game/data/catalog'
 import { getQuestDef, resolveQuestTargetCoords } from '@/game/systems/QuestManager'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
+import type { SnapshotStore } from '@/game/engine/SnapshotStore'
 import { renderCharacterPortraitSnapshot } from '@/game/rendering/SharedOffscreenRenderer'
 import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type { ClassId, GameUISnapshot, ModalId, StatKey } from '@/game/types'
@@ -148,8 +149,12 @@ interface HudOnChainWallet {
   chainId: number
 }
 
+const NOOP_SUBSCRIBE = () => () => {}
+const NULL_SNAPSHOT = () => null
+
 interface GameHudProps {
   snapshot: GameUISnapshot
+  snapshotStore?: SnapshotStore | null
   previewHelpers?: PreviewHelpers | null
   onChainWallet?: HudOnChainWallet
   minimapRef: RefObject<HTMLCanvasElement | null>
@@ -181,7 +186,8 @@ interface GameHudProps {
 }
 
 export function GameHud({
-  snapshot,
+  snapshot: uiSnapshot,
+  snapshotStore,
   previewHelpers,
   minimapRef,
   coordsRef,
@@ -210,6 +216,17 @@ export function GameHud({
   onPrefetchModal,
   latestMarketTx,
 }: GameHudProps) {
+  // Subscribe to <= 12 Hz hudChannel so combat ticks update HUD bars/CDs without re-rendering GameShell
+  const liveHud = useSyncExternalStore(
+    snapshotStore ? snapshotStore.subscribeHud : NOOP_SUBSCRIBE,
+    snapshotStore ? snapshotStore.getHudSnapshot : NULL_SNAPSHOT,
+    NULL_SNAPSHOT,
+  )
+  const snapshot = useMemo(
+    () => (liveHud && snapshotStore ? snapshotStore.getLatestFullSnapshot() : uiSnapshot),
+    [liveHud, snapshotStore, uiSnapshot],
+  )
+
   const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
   const [questCollapsed, setQuestCollapsed] = useState(false)
   const [bossCompassCollapsed, setBossCompassCollapsed] = useState(false)

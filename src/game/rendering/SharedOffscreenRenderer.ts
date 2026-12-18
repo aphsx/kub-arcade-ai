@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { ClonedCharacter } from '@/game/assets/assetLoader'
+import { retargetClipToRoot, type ClonedCharacter } from '@/game/assets/assetLoader'
 import { getCached, setCached } from '@/game/assets/clientCache'
 import {
   applyEquipmentToCharacter,
@@ -8,7 +8,7 @@ import {
 } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
 
-export const PORTRAIT_CACHE_VER = 'portrait-v1'
+export const PORTRAIT_CACHE_VER = 'portrait-v2'
 
 const IDLE_DISPOSE_MS = 6_000
 const portraitMemoryCache = new Map<string, string>()
@@ -199,15 +199,20 @@ export async function renderCharacterPortraitSnapshot(
         scene.add(ring)
       }
 
-      // Apply first idle pose frame if animation clips exist
+      // Apply first idle pose frame with retargeting so KayKit shared rig clips bind cleanly (no T-pose)
       const clips = cloned.animations.length ? cloned.animations : req.sharedRigAnimations || []
-      const idle =
-        clips.find((c) => /idle/i.test(c.name)) || clips[0] || null
+      const rawIdle =
+        clips.find((c) => /^idle(_a|_b)?$/i.test(c.name)) ||
+        clips.find((c) => /idle/i.test(c.name)) ||
+        clips[0] ||
+        null
+      const idle = rawIdle ? retargetClipToRoot(rawIdle, root) || rawIdle : null
       if (idle) {
         const mixer = new THREE.AnimationMixer(root)
         const action = mixer.clipAction(idle)
         action.play()
-        mixer.update(0.15)
+        mixer.update(0.35)
+        root.updateMatrixWorld(true)
         mixer.stopAllAction()
       }
 

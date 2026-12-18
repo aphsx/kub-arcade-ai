@@ -480,13 +480,14 @@ export function buildChunkedTerrainSplatMeshes(
         // --- Organic Coastal Beach, Wet Sand & Animated Lapping Surf Foam ---
         // Eliminates any harsh grass-meets-cyan-water seam along the South/SW/SE coastline
         if (vTerrainWorld.z > 55.0 && vTerrainWorld.y < 1.35) {
+          float southFade = smoothstep(55.0, 95.0, vTerrainWorld.z);
           float coastNoise = vrVNoise(vTerrainWorld.xz * 0.14) * 0.55 + vrVNoise(vTerrainWorld.xz * 0.42) * 0.45;
-          float beachBand = 1.0 - smoothstep(-0.15, 0.95 + (coastNoise - 0.5) * 0.55, vTerrainWorld.y);
+          float beachBand = (1.0 - smoothstep(-0.15, 0.95 + (coastNoise - 0.5) * 0.55, vTerrainWorld.y)) * southFade;
           vec3 beachSand = mix(vec3(0.84, 0.77, 0.58), vec3(0.74, 0.66, 0.48), coastNoise);
           blended = mix(blended, beachSand, beachBand * 0.88);
 
           // Wet darkened shoreline band right around water level (y = -0.35)
-          float wetShore = smoothstep(-0.75, -0.38, vTerrainWorld.y) * (1.0 - smoothstep(-0.22, 0.18, vTerrainWorld.y));
+          float wetShore = smoothstep(-0.75, -0.38, vTerrainWorld.y) * (1.0 - smoothstep(-0.22, 0.18, vTerrainWorld.y)) * southFade;
           blended = mix(blended, blended * vec3(0.62, 0.64, 0.68), wetShore * 0.75);
           vrWetBank = max(vrWetBank, wetShore * 0.85);
 
@@ -495,7 +496,8 @@ export function buildChunkedTerrainSplatMeshes(
           float surfLine =
             smoothstep(-0.46, -0.34, vTerrainWorld.y) *
             (1.0 - smoothstep(-0.30, -0.06, vTerrainWorld.y)) *
-            smoothstep(0.32, 0.78, surfWave * 0.7 + coastNoise * 0.45);
+            smoothstep(0.32, 0.78, surfWave * 0.7 + coastNoise * 0.45) *
+            southFade;
           blended = mix(blended, vec3(0.92, 0.97, 1.0), surfLine * 0.82);
         }
 

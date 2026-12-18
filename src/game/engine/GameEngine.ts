@@ -50,7 +50,9 @@ import * as FrameSim from '@/game/engine/FrameSimulation'
 import * as InputCtrl from '@/game/engine/InputController'
 import * as QuestEngineCtrl from '@/game/engine/QuestEngineController'
 import * as SpawnCtrl from '@/game/engine/SpawnController'
+import { PersistenceController } from '@/game/engine/PersistenceController'
 import * as SnapBuilder from '@/game/engine/SnapshotBuilder'
+import { SnapshotStore } from '@/game/engine/SnapshotStore'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { LightBudgetManager } from '@/game/rendering/LightBudgetManager'
@@ -120,7 +122,6 @@ import type {
   AoeWarning,
   ClassId,
   DevCheatFlags,
-  EquipmentState,
   EnemyEntity,
   EnemyType,
   EquipmentSlotId,
@@ -190,6 +191,8 @@ export class GameEngine {
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
   private readonly chunkManager = new ChunkManager()
   private readonly lightBudget = new LightBudgetManager(6, 55)
+  public readonly snapshotStore: SnapshotStore
+  private readonly persistence: PersistenceController
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly devCheats: DevCheatFlags = {
@@ -447,6 +450,13 @@ export class GameEngine {
     this.ambientPoints.frustumCulled = false
     this.scene.add(this.ambientPoints)
 
+    this.snapshotStore = new SnapshotStore(this.getSnapshot())
+    this.persistence = new PersistenceController({
+      state: this.state,
+      playerGroup: this.playerGroup,
+      adapters: this.adapters,
+    })
+
     this.bindEvents()
   }
 
@@ -468,13 +478,14 @@ export class GameEngine {
     }
   }
 
-  private emit(): void {
+  private emit(hudOnly = false): void {
     if (this.disposed) return
-    if (this.state.started && this.state.walletAddress && Date.now() - this.lastProfileSaveAt > 1500) {
-      this.persistWalletProfile()
+    if (this.state.started && this.state.walletAddress) {
+      this.persistence.scheduleSave()
     }
     this.revision += 1
     const snap = this.getSnapshot()
+    this.snapshotStore.publish(snap, { hudOnly })
     for (const listener of this.listeners) {
       listener(snap)
     }
@@ -919,8 +930,9 @@ export class GameEngine {
   }
 
   /**
-   * Captures newly added scene children from an unchunked zone builder into a
+   * Captures newly added non-chunk scene children from an unchunked zone builder into a
    * single Group registered with ChunkManager coarse distance culling.
+   * Never reparents `chunk_*` groups so terrain chunks remain strictly managed by ChunkManager.
    */
   private buildCullableZone(
     name: string,
@@ -929,9 +941,11 @@ export class GameEngine {
     cullRadius: number,
     buildFn: () => void,
   ): void {
-    const beforeLen = this.scene.children.length
+    const beforeSet = new Set(this.scene.children)
     buildFn()
-    const added = this.scene.children.slice(beforeLen)
+    const added = this.scene.children.filter(
+      (child) => !beforeSet.has(child) && !child.name.startsWith('chunk_'),
+    )
     if (added.length === 0) return
     const group = new THREE.Group()
     group.name = `zone_cull_${name}`
@@ -1068,7 +1082,7 @@ export class GameEngine {
   }
 
   public exportSaveJson(): string {
-    const payload = this.buildWalletSavePayload()
+    const payload = this.persistence.buildWalletSavePayload()
     return this.adapters.persistence.exportBackupJson(payload)
   }
 
@@ -1449,66 +1463,8 @@ export class GameEngine {
     writeSharedMarket(this.state.marketListings, this.state.buyOrders)
   }
 
-  private lastProfileSaveAt = 0
-
-  private buildWalletSavePayload(): WalletPlayerSave {
-    this.lastProfileSaveAt = Date.now()
-    const equipmentCopy = {} as EquipmentState
-    for (const [slot, item] of Object.entries(this.state.equipment) as Array<
-      [keyof EquipmentState, ItemInstance | null]
-    >) {
-      equipmentCopy[slot] = item ? { ...item } : null
-    }
-    return {
-      classId: this.state.classId,
-      playerName: this.state.playerName,
-      level: this.state.level,
-      xp: this.state.xp,
-      xpNext: this.state.xpNext,
-      statPts: this.state.statPts,
-      stats: { ...this.state.stats },
-      gold: this.state.gold,
-      mats: { ...this.state.mats },
-      equipment: equipmentCopy,
-      gridItems: this.state.gridItems.map((it) => ({ ...it })),
-      storageItems: this.state.storageItems.map((it) => ({ ...it })),
-      storageLevel: this.state.storageLevel,
-      vaultGold: this.state.vaultGold,
-      questIndex: this.state.questIndex,
-      questCounts: { ...this.state.questCounts },
-      questSystem: ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat()),
-      relicArchive: (this.state.relicArchive ?? []).slice(),
-      affixEssences: (this.state.affixEssences ?? []).slice(),
-      atlasPingPos: this.state.atlasPingPos ?? null,
-      playerX: this.playerGroup.position.x,
-      playerZ: this.playerGroup.position.z,
-      marketHistory: this.state.marketHistory.slice(0, 60).map((h) => ({ ...h })),
-      updatedAt: this.lastProfileSaveAt,
-    }
-  }
-
   private persistWalletProfile(): void {
-    const addr = this.state.walletAddress
-    if (!addr || !this.state.started) return
-    const payload = this.buildWalletSavePayload()
-    void this.adapters.persistence.saveProfile(addr, payload)
-    // Shared Account Vault across all classes for this wallet
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(
-          `vr:shared-vault:v1:${addr.toLowerCase()}`,
-          JSON.stringify({
-            storageItems: payload.storageItems,
-            storageLevel: payload.storageLevel,
-            vaultGold: payload.vaultGold,
-            relicArchive: payload.relicArchive ?? [],
-            affixEssences: payload.affixEssences ?? [],
-          }),
-        )
-      } catch {
-        // ignore storage quota errors
-      }
-    }
+    this.persistence.flushSave()
   }
 
   private hydrateSavedItem(item: ItemInstance): ItemInstance {
@@ -1786,8 +1742,12 @@ export class GameEngine {
 
   public closeModal(): void {
     if (this.activeModal === null && !this.state.paused) return
+    const closing = this.activeModal
     this.activeModal = null
     this.state.paused = false
+    if (closing === 'forge' || closing === 'storage' || closing === 'market' || closing === 'inventory') {
+      this.persistence.flushSave()
+    }
     this.emit()
   }
 
@@ -3512,7 +3472,8 @@ export class GameEngine {
 
   public dispose(): void {
     if (this.disposed) return
-    this.persistWalletProfile()
+    this.persistence.dispose()
+    this.snapshotStore.dispose()
     this.disposed = true
 
     if (this.rafId) window.cancelAnimationFrame(this.rafId)
