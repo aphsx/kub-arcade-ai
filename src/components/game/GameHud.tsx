@@ -149,7 +149,7 @@ interface HudOnChainWallet {
   chainId: number
 }
 
-const NOOP_SUBSCRIBE = () => () => {}
+const NOOP_SUBSCRIBE = () => () => { }
 const NULL_SNAPSHOT = () => null
 
 interface GameHudProps {
@@ -169,7 +169,7 @@ interface GameHudProps {
   onRecallHome: () => void
   onVirtualKey: (key: string, pressed: boolean) => void
   onVirtualMove?: (dx: number, dz: number) => void
-  onVirtualAim?: (dx: number, dz: number) => void
+  onVirtualSprint?: (pressed: boolean) => void
   onVirtualAttack?: (pressed: boolean) => void
   onInteractPoi?: () => void
   touchMode?: boolean
@@ -202,7 +202,7 @@ export function GameHud({
   onRecallHome,
   onVirtualKey,
   onVirtualMove,
-  onVirtualAim,
+  onVirtualSprint,
   onVirtualAttack,
   onInteractPoi,
   touchMode = false,
@@ -298,8 +298,8 @@ export function GameHud({
   const qs = snapshot.questSystem
   const hasClaimableQuest = Boolean(
     qs &&
-      (Object.values(qs.quests).some((q) => q.completed && !q.claimed) ||
-        (qs.activeContract?.completed && !qs.activeContract.claimed)),
+    (Object.values(qs.quests).some((q) => q.completed && !q.claimed) ||
+      (qs.activeContract?.completed && !qs.activeContract.claimed)),
   )
   const feedEntries = snapshot.feed.slice(0, touchMode ? 3 : 4)
 
@@ -626,13 +626,12 @@ export function GameHud({
 
         {latestBanner && visibleBannerId === latestBanner.id && !snapshot.bossInfo && (
           <div
-            className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${
-              latestBanner.tone === 'purple'
+            className={`px-4 py-1.5 rounded-[9px] border-[3px] shadow-[0_4px_0_#161820] text-center transition-all ${latestBanner.tone === 'purple'
                 ? 'bg-[#2e1065]/95 border-[#c084fc] text-[#f3e8ff]'
                 : latestBanner.tone === 'cyan'
                   ? 'bg-[#082f49]/95 border-[#38bdf8] text-[#e0f2fe]'
                   : 'bg-[#422006]/95 border-[#ffd624] text-[#fef3c7]'
-            }`}
+              }`}
           >
             <div className="font-mono-code text-[9.5px] font-extrabold uppercase tracking-widest opacity-90">
               {latestBanner.badge}
@@ -824,9 +823,8 @@ export function GameHud({
               onClick={onToggleSound}
               title="เปิด/ปิดเสียง [M]"
               aria-label="Toggle Sound"
-              className={`stud-btn p-1.5 stud-text-stroke-sm ${
-                snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
-              }`}
+              className={`stud-btn p-1.5 stud-text-stroke-sm ${snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
+                }`}
             >
               {snapshot.soundEnabled ? (
                 <Volume2 className="h-3.5 w-3.5" />
@@ -917,11 +915,10 @@ export function GameHud({
                       type="button"
                       onClick={onToggleCompass}
                       title="เปิด/ปิดเข็มทิศ 3D ใต้เท้า"
-                      className={`p-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] ${
-                        qs.compassEnabled
+                      className={`p-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] ${qs.compassEnabled
                           ? 'bg-[#ffd624] text-[#161820]'
                           : 'bg-[#2a303e] text-[#94a3b8]'
-                      }`}
+                        }`}
                     >
                       <Compass className="h-3 w-3" />
                     </button>
@@ -997,8 +994,8 @@ export function GameHud({
                       const target = resolveQuestTargetCoords(qs, qId)
                       const dist = target
                         ? Math.round(
-                            Math.hypot(target.x - (snapshot.playerX ?? 0), target.z - (snapshot.playerZ ?? 0)),
-                          )
+                          Math.hypot(target.x - (snapshot.playerX ?? 0), target.z - (snapshot.playerZ ?? 0)),
+                        )
                         : null
                       const isMain = def.layer === 'main'
                       const totalReq = prog.objectives.reduce((acc, o) => acc + o.target, 0)
@@ -1007,15 +1004,13 @@ export function GameHud({
                       return (
                         <div
                           key={qId}
-                          className={`rpg-slot px-2 py-1.5 space-y-1 border-l-4 ${
-                            isMain ? 'border-l-[#ffd624]' : 'border-l-[#38bdf8]'
-                          }`}
+                          className={`rpg-slot px-2 py-1.5 space-y-1 border-l-4 ${isMain ? 'border-l-[#ffd624]' : 'border-l-[#38bdf8]'
+                            }`}
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span
-                              className={`font-display text-[10.5px] font-extrabold stud-text-stroke-sm truncate ${
-                                isMain ? 'text-[#ffd624]' : 'text-[#7dd3fc]'
-                              }`}
+                              className={`font-display text-[10.5px] font-extrabold stud-text-stroke-sm truncate ${isMain ? 'text-[#ffd624]' : 'text-[#7dd3fc]'
+                                }`}
                             >
                               {def.title}
                             </span>
@@ -1079,11 +1074,10 @@ export function GameHud({
 
       {/* BOTTOM-LEFT: Stud Combat & Loot Feed (lifts cleanly above joystick in Touch Mode) */}
       <div
-        className={`pointer-events-none absolute flex flex-col-reverse gap-1 ${
-          touchMode
+        className={`pointer-events-none absolute flex flex-col-reverse gap-1 ${touchMode
             ? 'bottom-[198px] sm:bottom-[218px] left-4 w-[216px] sm:w-[248px]'
             : 'bottom-3.5 left-3.5 w-[252px] lg:w-[288px]'
-        }`}
+          }`}
       >
         {feedEntries.map((entry, idx) => {
           const c = entry.colorClass || ''
@@ -1101,9 +1095,8 @@ export function GameHud({
           return (
             <div
               key={entry.id}
-              className={`fade-up relative overflow-hidden rounded-[8px] border-2 border-[#161820] bg-[#242936]/92 px-2 py-1 shadow-[0_2px_0_#161820] flex items-center gap-2 transition-opacity ${
-                idx > 1 ? 'opacity-75' : 'opacity-100'
-              }`}
+              className={`fade-up relative overflow-hidden rounded-[8px] border-2 border-[#161820] bg-[#242936]/92 px-2 py-1 shadow-[0_2px_0_#161820] flex items-center gap-2 transition-opacity ${idx > 1 ? 'opacity-75' : 'opacity-100'
+                }`}
             >
               <span
                 className="w-1.5 self-stretch rounded-full shrink-0"
@@ -1164,9 +1157,8 @@ export function GameHud({
           })()}
 
           <div
-            className={`${
-              touchMode ? 'hidden lg:flex' : 'hidden sm:flex'
-            } h-6 items-center gap-2.5 px-3 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
+            className={`${touchMode ? 'hidden lg:flex' : 'hidden sm:flex'
+              } h-6 items-center gap-2.5 px-3 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
           >
             <span className="flex items-center gap-1" title="Timber (Soulbound)">
               <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
@@ -1205,9 +1197,8 @@ export function GameHud({
             type="button"
             onPointerEnter={() => onPrefetchModal?.('inventory')}
             onClick={() => onOpenModal('inventory')}
-            className={`${
-              touchMode ? 'hidden md:flex' : 'flex'
-            } stud-card relative overflow-hidden px-2.5 py-1.5 h-14 items-center gap-2 text-left max-w-[180px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition`}
+            className={`${touchMode ? 'hidden md:flex' : 'flex'
+              } stud-card relative overflow-hidden px-2.5 py-1.5 h-14 items-center gap-2 text-left max-w-[180px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition`}
             style={{
               background: (
                 RARITY_STYLE[snapshot.equipment.weapon?.rarity || 'common'] || RARITY_STYLE.common
@@ -1318,13 +1309,12 @@ export function GameHud({
                           ? `${sk.name} [${sk.key}] — ปลดล็อกที่ Lv.${reqLv}`
                           : `${sk.name} [${sk.key}] (Rank ${rankInfo.rank}) — ${sk.desc} (${sk.cost} ${kit.resourceLabel})`
                       }
-                      className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        locked
+                      className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${locked
                           ? 'opacity-45 grayscale cursor-not-allowed'
                           : onCd
                             ? 'opacity-85 cursor-not-allowed'
                             : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                        }`}
                       style={{ background: theme.bg }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1379,9 +1369,8 @@ export function GameHud({
                       onClick={() => onUseHotbarSlot?.(1)}
                       disabled={potCd > 0.05 || potCount === 0}
                       title="HP Potion [1] (CD 3s)"
-                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        potCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${potCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                        }`}
                       style={{ background: 'linear-gradient(180deg, #f43f5e 0%, #9f1239 100%)' }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1397,9 +1386,8 @@ export function GameHud({
                       onClick={() => onUseHotbarSlot?.(2)}
                       disabled={foodCount === 0}
                       title="Food Buff [2]"
-                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        foodCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${foodCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                        }`}
                       style={{ background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)' }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1415,9 +1403,8 @@ export function GameHud({
                       onClick={() => onUseHotbarSlot?.(3)}
                       disabled={oilCount === 0}
                       title="Weapon Oil [3]"
-                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        oilCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${oilCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                        }`}
                       style={{ background: 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)' }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1454,9 +1441,8 @@ export function GameHud({
               กระเป๋า
             </span>
             <span
-              className={`font-mono-code text-[8px] font-extrabold px-1 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${
-                packAlmostFull ? 'bg-[#ff3b5c] animate-pulse' : 'bg-[#ffd624]'
-              }`}
+              className={`font-mono-code text-[8px] font-extrabold px-1 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${packAlmostFull ? 'bg-[#ff3b5c] animate-pulse' : 'bg-[#ffd624]'
+                }`}
               title={`ใช้พื้นที่กระเป๋า ${packUsedCells}/${TOTAL_CELLS} ช่อง`}
             >
               {packAlmostFull ? `${packUsedCells}/${TOTAL_CELLS}` : snapshot.gridItems.length}
@@ -1529,7 +1515,7 @@ export function GameHud({
           snapshot={snapshot}
           scale={touchScale}
           onVirtualMove={(dx, dz) => onVirtualMove?.(dx, dz)}
-          onVirtualAim={(dx, dz) => onVirtualAim?.(dx, dz)}
+          onVirtualSprint={(pressed) => onVirtualSprint?.(pressed)}
           onVirtualAttack={(pressed) => onVirtualAttack?.(pressed)}
           onDash={onDash}
           onCastSkill={(slot) => onCastSkill?.(slot)}

@@ -2101,14 +2101,15 @@ export class GameEngine {
     if (mag < 0.08) {
       this.virtualMoveX = 0
       this.virtualMoveZ = 0
-      this.virtualSprint = false
       return
     }
     const clamped = Math.min(1, mag)
     this.virtualMoveX = (dx / mag) * clamped
     this.virtualMoveZ = (dz / mag) * clamped
-    // Roblox-style outer-ring auto-sprint
-    this.virtualSprint = clamped >= 0.82
+  }
+
+  public setVirtualSprint(pressed: boolean): void {
+    this.virtualSprint = pressed
   }
 
   public setVirtualAim(dx: number, dz: number): void {
@@ -2201,20 +2202,12 @@ export class GameEngine {
     const py = this.playerGroup.position.y
     const pz = this.playerGroup.position.z
 
-    // Priority 1: Twin-stick right-button drag aim (allows 360° kite-and-shoot)
-    // Priority 2: Left joystick movement direction
-    // Priority 3: Current character facing yaw
-    const aimMag = Math.hypot(this.virtualAimX, this.virtualAimZ)
+    // Aim strictly along left joystick direction while moving, otherwise current facing yaw
     const moveMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
     let dirX: number
     let dirZ: number
-    let usingRightStick = false
 
-    if (aimMag > 0.15) {
-      dirX = this.virtualAimX / aimMag
-      dirZ = this.virtualAimZ / aimMag
-      usingRightStick = true
-    } else if (moveMag > 0.1) {
+    if (moveMag > 0.08) {
       dirX = this.virtualMoveX / moveMag
       dirZ = this.virtualMoveZ / moveMag
     } else {
@@ -2223,51 +2216,16 @@ export class GameEngine {
       dirZ = Math.cos(yaw)
     }
 
-    // Smart Front-Cone Soft-Aim Assist: snaps gently onto an enemy inside the
-    // facing cone (±18° when twin-stick aiming, ±32° when facing-aiming) so touch
-    // shots never whiff by a few degrees while still strictly respecting facing direction.
-    const combat = this.getWeaponCombatProfile()
-    const maxAssistRange = Math.max(combat.range + 2.5, 6.5)
-    const minCos = usingRightStick ? Math.cos((18 * Math.PI) / 180) : Math.cos((32 * Math.PI) / 180)
-    let bestEnemy: EnemyEntity | null = null
-    let bestScore = Infinity
-
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i]
-      if (e.dead) continue
-      const ex = e.x - px
-      const ez = e.z - pz
-      const dist = Math.hypot(ex, ez)
-      if (dist < 0.1 || dist > maxAssistRange) continue
-      const dot = (ex * dirX + ez * dirZ) / dist
-      if (dot < minCos) continue
-      // Prefer targets closely aligned with aim ray and nearer to player
-      const score = dist * (1.35 - dot)
-      if (score < bestScore) {
-        bestScore = score
-        bestEnemy = e
-      }
-    }
-
-    if (bestEnemy) {
-      this.aimPoint.set(
-        bestEnemy.x,
-        getWalkableHeight(bestEnemy.x, bestEnemy.z) + 1.1,
-        bestEnemy.z,
-      )
-    } else {
-      this.aimPoint.set(px + dirX * 12, py, pz + dirZ * 12)
-    }
+    this.aimPoint.set(px + dirX * 12, py, pz + dirZ * 12)
 
     // Update subtle ground aim indicator in Touch Mode
     if (this.touchMode && this.state.started && !this.state.dying) {
       const ind = this.ensureTouchAimIndicator()
       ind.visible = true
       ind.position.set(px, py + 0.08, pz)
-      const aimYaw = Math.atan2(this.aimPoint.x - px, this.aimPoint.z - pz)
-      ind.rotation.y = aimYaw
+      ind.rotation.y = Math.atan2(dirX, dirZ)
       if (this.touchAimArrowMat) {
-        this.touchAimArrowMat.color.setHex(bestEnemy ? 0xffd624 : usingRightStick ? 0xf97316 : 0x38bdf8)
+        this.touchAimArrowMat.color.setHex(0x38bdf8)
       }
     } else if (this.touchAimIndicator) {
       this.touchAimIndicator.visible = false

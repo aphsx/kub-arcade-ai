@@ -6,6 +6,7 @@ import {
   Flame,
   Hammer,
   Hand,
+  Lock,
   Shield,
   ShieldPlus,
   Snowflake,
@@ -15,8 +16,8 @@ import {
   Wind,
   Zap,
 } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import { useEffect, useRef, useState } from 'react'
+import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import type { ClassId, GameUISnapshot } from '@/game/types'
 
 interface TouchSkillVisual {
@@ -108,7 +109,7 @@ interface TouchControlsProps {
   snapshot: GameUISnapshot
   scale?: number
   onVirtualMove: (dx: number, dz: number) => void
-  onVirtualAim?: (dx: number, dz: number) => void
+  onVirtualSprint: (pressed: boolean) => void
   onVirtualAttack: (pressed: boolean) => void
   onDash: () => void
   onCastSkill: (slot: 0 | 1 | 2) => void
@@ -119,20 +120,30 @@ export function TouchControls({
   snapshot,
   scale = 1,
   onVirtualMove,
-  onVirtualAim,
+  onVirtualSprint,
   onVirtualAttack,
   onDash,
   onCastSkill,
   onInteract,
 }: TouchControlsProps) {
   const padRef = useRef<HTMLDivElement | null>(null)
-  const attackBtnRef = useRef<HTMLButtonElement | null>(null)
   const stickPointerId = useRef<number | null>(null)
   const attackPointerId = useRef<number | null>(null)
 
-  const [knob, setKnob] = useState({ x: 0, y: 0, sprinting: false, active: false })
+  const [knob, setKnob] = useState({ x: 0, y: 0, active: false })
   const [attackHeld, setAttackHeld] = useState(false)
-  const [aimStick, setAimStick] = useState({ x: 0, y: 0, active: false })
+  const [sprinting, setSprinting] = useState(false)
+  const onVirtualSprintRef = useRef(onVirtualSprint)
+
+  useEffect(() => {
+    onVirtualSprintRef.current = onVirtualSprint
+  }, [onVirtualSprint])
+
+  useEffect(() => {
+    return () => {
+      onVirtualSprintRef.current(false)
+    }
+  }, [])
 
   const maxRadius = 46
 
@@ -152,49 +163,34 @@ export function TouchControls({
     const ky = ny * clampedDist
     const normMag = clampedDist / maxRadius
 
-    setKnob({ x: kx, y: ky, sprinting: normMag >= 0.82, active: true })
+    setKnob({ x: kx, y: ky, active: true })
     onVirtualMove(nx * normMag, ny * normMag)
   }
 
   const resetStick = () => {
     stickPointerId.current = null
-    setKnob({ x: 0, y: 0, sprinting: false, active: false })
+    setKnob({ x: 0, y: 0, active: false })
     onVirtualMove(0, 0)
   }
 
-  const updateAimStick = (clientX: number, clientY: number) => {
-    const el = attackBtnRef.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    const cx = rect.left + rect.width / 2
-    const cy = rect.top + rect.height / 2
-    const rawX = clientX - cx
-    const rawY = clientY - cy
-    const dist = Math.hypot(rawX, rawY)
-    const aimMax = 38
-    if (dist < 12) {
-      setAimStick({ x: 0, y: 0, active: false })
-      onVirtualAim?.(0, 0)
-      return
-    }
-    const clamped = Math.min(aimMax, dist)
-    const nx = rawX / dist
-    const ny = rawY / dist
-    setAimStick({ x: nx * clamped, y: ny * clamped, active: true })
-    onVirtualAim?.(nx, ny)
-  }
-
-  const resetAttackStick = () => {
+  const resetAttack = () => {
     attackPointerId.current = null
     setAttackHeld(false)
-    setAimStick({ x: 0, y: 0, active: false })
-    onVirtualAim?.(0, 0)
     onVirtualAttack(false)
+  }
+
+  const toggleSprint = () => {
+    setSprinting((prev) => {
+      const next = !prev
+      onVirtualSprint(next)
+      return next
+    })
   }
 
   const kit = CLASS_KITS[snapshot.classId]
   const themes = TOUCH_SKILL_THEMES[snapshot.classId]
-  const skillsLocked = !snapshot.computedStats.hasWeaponMastery
+  const noMastery = !snapshot.computedStats.hasWeaponMastery
+  const rankInfo = getSkillRankInfo(snapshot.level)
   const wModel = snapshot.equipment.weapon?.weaponModel
   const isRanged =
     wModel === 'bow' ||
@@ -205,7 +201,7 @@ export function TouchControls({
 
   return (
     <>
-      {/* BOTTOM-LEFT: Roblox-style Analog Thumbstick (outer ring = auto-sprint) */}
+      {/* BOTTOM-LEFT: Analog Movement Thumbstick */}
       <div
         className="pointer-events-auto fixed bottom-5 left-5 sm:bottom-7 sm:left-7 z-30 touch-none select-none origin-bottom-left"
         style={{
@@ -239,37 +235,22 @@ export function TouchControls({
             resetStick()
           }}
           className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-full border-[3px] flex items-center justify-center transition-colors shadow-[0_4px_0_#161820] ${
-            knob.sprinting
-              ? 'bg-[#12ab22]/30 border-[#3df24c]'
-              : knob.active
-                ? 'bg-[#161820]/65 border-[#ffd624]/80'
-                : 'bg-[#161820]/45 border-[#161820]'
+            knob.active
+              ? 'bg-[#161820]/65 border-[#ffd624]/80'
+              : 'bg-[#161820]/45 border-[#161820]'
           }`}
         >
           {/* Subtle inner guide ring */}
           <div className="pointer-events-none absolute inset-4 rounded-full border-2 border-white/15" />
-
-          {/* Sprint status badge */}
-          <span
-            className={`pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full border-2 border-[#161820] font-display text-[9px] font-extrabold stud-text-stroke-sm transition-opacity ${
-              knob.sprinting
-                ? 'bg-[#22c55e] text-white opacity-100'
-                : 'bg-[#262b38]/90 text-[#cfd7e8] opacity-75'
-            }`}
-          >
-            {knob.sprinting ? 'RUN' : 'MOVE'}
-          </span>
 
           {/* Movable Stud Thumb Knob */}
           <div
             className="pointer-events-none relative w-16 h-16 rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex items-center justify-center"
             style={{
               transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
-              background: knob.sprinting
-                ? 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)'
-                : knob.active
-                  ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
-                  : 'linear-gradient(180deg, #64748b 0%, #334155 100%)',
+              background: knob.active
+                ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
+                : 'linear-gradient(180deg, #64748b 0%, #334155 100%)',
             }}
           >
             <div className="stud-bg-pattern absolute inset-0 opacity-25" />
@@ -278,9 +259,9 @@ export function TouchControls({
         </div>
       </div>
 
-      {/* BOTTOM-RIGHT: Roblox / ARPG Combat Cluster (Attack + Dash + Q/E/R Skill Arc) */}
+      {/* BOTTOM-RIGHT: ARPG Combat Cluster (Attack + Dash + Sprint + Q/E/R Skill Arc) */}
       <div
-        className="pointer-events-none fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-30 w-52 h-52 sm:w-56 sm:h-56 touch-none select-none origin-bottom-right"
+        className="pointer-events-none fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-30 w-52 h-60 sm:w-56 sm:h-64 touch-none select-none origin-bottom-right"
         style={{
           marginBottom: 'env(safe-area-inset-bottom)',
           marginRight: 'env(safe-area-inset-right)',
@@ -296,15 +277,49 @@ export function TouchControls({
               e.stopPropagation()
               onInteract()
             }}
-            className="pointer-events-auto absolute bottom-[174px] sm:bottom-[188px] right-1 stud-btn stud-btn-gold px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+            className="pointer-events-auto absolute bottom-[180px] right-[68px] sm:bottom-[196px] sm:right-[76px] stud-btn stud-btn-gold px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
           >
             <Hand className="h-4 w-4 text-white drop-shadow-[0_2px_0_#161820]" />
             <span>ใช้งาน</span>
           </button>
         )}
 
-        {/* 3 Class Skills in Ergonomic Arc */}
+        {/* Right-hand Sprint Toggle Button */}
+        <button
+          type="button"
+          onPointerDown={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            toggleSprint()
+          }}
+          aria-label="Sprint"
+          aria-pressed={sprinting}
+          className={`pointer-events-auto absolute bottom-[174px] right-[4px] sm:bottom-[190px] sm:right-[4px] w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex flex-col items-center justify-center active:scale-95 active:translate-y-[1px] transition ${
+            sprinting ? 'ring-4 ring-[#ffd624]/85 brightness-110' : 'opacity-90'
+          }`}
+          style={{
+            background: sprinting
+              ? 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)'
+              : 'linear-gradient(180deg, #475569 0%, #1e293b 100%)',
+          }}
+        >
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+          <img
+            src="/stud-ui/icons_ink/sneaker_ink.webp"
+            alt=""
+            draggable={false}
+            className="relative z-10 w-6 h-6 object-contain pointer-events-none"
+          />
+          <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
+            {sprinting ? 'RUN' : 'วิ่ง'}
+          </span>
+        </button>
+
+        {/* 3 Class Skills in Ergonomic Arc (matches desktop Lv.5/Lv.10 lock & Rank UI) */}
         {kit.skills.map((sk, idx) => {
+          const reqLv = getSkillUnlockLevel(sk.slot)
+          const levelLocked = snapshot.level < reqLv
+          const locked = noMastery || levelLocked
           const cd = snapshot.skillCds[sk.slot] || 0
           const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
           const onCd = cd > 0.05
@@ -314,16 +329,16 @@ export function TouchControls({
             <button
               key={sk.key}
               type="button"
-              disabled={onCd || skillsLocked}
+              disabled={onCd || locked}
               onPointerDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                if (!onCd && !skillsLocked) onCastSkill(sk.slot)
+                if (!onCd && !locked) onCastSkill(sk.slot)
               }}
-              aria-label={sk.name}
+              aria-label={levelLocked ? `${sk.name} — ปลดล็อกที่ Lv.${reqLv}` : sk.name}
               className={`pointer-events-auto absolute ${SKILL_ARC_POSITIONS[idx]} w-14 h-14 sm:w-[60px] sm:h-[60px] rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
-                skillsLocked
-                  ? 'opacity-45 grayscale'
+                locked
+                  ? 'opacity-45 grayscale cursor-not-allowed'
                   : onCd
                     ? 'opacity-85'
                     : 'active:scale-95 active:translate-y-[1px]'
@@ -341,11 +356,22 @@ export function TouchControls({
               <span className="relative z-10 font-display text-[8px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 max-w-[46px] truncate">
                 {sk.name.split(' ')[0]}
               </span>
-              {onCd && (
+              {levelLocked ? (
+                <div className="absolute inset-0 z-20 bg-black/55 flex flex-col items-center justify-center">
+                  <Lock className="h-3.5 w-3.5 text-[#ffd624]" />
+                  <span className="font-mono-code text-[8.5px] font-extrabold text-[#ffd624]">
+                    Lv.{reqLv}
+                  </span>
+                </div>
+              ) : onCd ? (
                 <div className="absolute inset-0 z-20 flex items-center justify-center font-mono-code text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
                   {cd.toFixed(1)}
                 </div>
-              )}
+              ) : rankInfo.rank > 1 ? (
+                <span className="absolute top-1 left-1/2 -translate-x-1/2 z-20 font-mono-code text-[8px] font-extrabold text-[#ffd624] stud-text-stroke-sm leading-none">
+                  R{rankInfo.rank}
+                </span>
+              ) : null}
             </button>
           )
         })}
@@ -374,9 +400,8 @@ export function TouchControls({
           </span>
         </button>
 
-        {/* Primary Hold-to-Attack + Twin-Stick Drag-to-Aim Button */}
+        {/* Primary Hold-to-Attack Button (fires along left-joystick facing direction) */}
         <button
-          ref={attackBtnRef}
           type="button"
           onPointerDown={(e) => {
             if (attackPointerId.current !== null) return
@@ -386,50 +411,34 @@ export function TouchControls({
             e.currentTarget.setPointerCapture(e.pointerId)
             setAttackHeld(true)
             onVirtualAttack(true)
-            updateAimStick(e.clientX, e.clientY)
-          }}
-          onPointerMove={(e) => {
-            if (attackPointerId.current !== e.pointerId) return
-            e.preventDefault()
-            updateAimStick(e.clientX, e.clientY)
           }}
           onPointerUp={(e) => {
             if (attackPointerId.current !== e.pointerId) return
             e.preventDefault()
-            resetAttackStick()
+            resetAttack()
           }}
           onPointerCancel={(e) => {
             if (attackPointerId.current !== e.pointerId) return
-            resetAttackStick()
+            resetAttack()
           }}
           aria-label="Attack"
-          className={`pointer-events-auto absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-visible flex flex-col items-center justify-center transition ${
+          className={`pointer-events-auto absolute bottom-0 right-0 w-[84px] h-[84px] sm:w-[92px] sm:h-[92px] rounded-full border-[3px] border-[#161820] shadow-[0_4px_0_#161820] overflow-hidden flex flex-col items-center justify-center transition ${
             attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/85 brightness-110' : ''
           }`}
           style={{
-            background: aimStick.active
-              ? 'linear-gradient(180deg, #fb923c 0%, #ea580c 100%)'
-              : attackHeld
-                ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
-                : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
+            background: attackHeld
+              ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
+              : 'linear-gradient(180deg, #ff4d4d 0%, #b91c1c 100%)',
           }}
         >
-          <div className="stud-bg-pattern pointer-events-none absolute inset-0 rounded-full opacity-25 overflow-hidden" />
-          {aimStick.active && (
-            <div
-              className="pointer-events-none absolute w-7 h-7 rounded-full bg-[#ffd624] border-2 border-[#161820] shadow-[0_2px_0_#161820] z-20"
-              style={{
-                transform: `translate3d(${aimStick.x}px, ${aimStick.y}px, 0)`,
-              }}
-            />
-          )}
+          <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
           {isRanged ? (
             <Crosshair className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           ) : (
             <Swords className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           )}
           <span className="relative z-10 font-display text-[10px] font-extrabold stud-text-stroke-sm leading-none mt-1">
-            {aimStick.active ? 'เล็ง 360°' : isRanged ? 'ยิง' : 'โจมตี'}
+            {isRanged ? 'ยิง' : 'โจมตี'}
           </span>
         </button>
       </div>
