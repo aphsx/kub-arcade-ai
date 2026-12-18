@@ -2,6 +2,8 @@
 
 Just name the item you want (e.g., *"Fantasy Dagger"*, *"Health Potion"*, *"Golden Trophy"*) and let your AI coding agent handle style selection, consistent 45°/isometric framing, generation, highlight-safe transparent background extraction, tight cropping, and `.webp`/`.png` export.
 
+![Game Icon Generator Showcase](assets/showcase-sheet.png)
+
 ## 4 Built-In Art & Lighting Styles (Pure Borderless Examples)
 
 Outlines (`none` / `ink` / `sticker`) and rarity cards are **completely independent** from the art style below:
