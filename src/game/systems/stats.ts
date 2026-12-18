@@ -123,6 +123,22 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
       else if (it.abyssalImplicit.id === 'boss_dmg') out.bossDmgPct += it.abyssalImplicit.value
     }
 
+    // Artisan Modular Forging 2.0: Zone/Boss Core Implicits
+    if (it.craftedImplicit) {
+      const ck = it.craftedImplicit.coreKey
+      if (ck === 'coral') {
+        out.aspdPct += 0.1
+        out.moveSpdPct += 0.06
+      } else if (ck === 'frostcrystal') {
+        out.armorPenPct += 0.1
+      } else if (ck === 'core') {
+        out.bossDmgPct += 0.14
+      } else if (ck === 'astralOre') {
+        out.lifeLeechPct += 0.06
+        out.cdrPct += 0.08
+      }
+    }
+
     // Procedural Affixes
     if (it.affixes) {
       for (const af of it.affixes) {
@@ -230,6 +246,11 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
   out.aspdPct += archive.aspdPct
   out.bossDmgPct += archive.bossDmgPct
   out.magicFindPct += archive.magicFindPct
+
+  // Prospector's Signet haste buff (+12% Move Speed for 6s after harvesting)
+  if ((state.prospectorBuffTime ?? 0) > 0) {
+    out.moveSpdPct += 0.12
+  }
 
   return out
 }

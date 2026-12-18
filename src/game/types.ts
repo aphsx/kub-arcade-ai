@@ -52,6 +52,35 @@ export type MaterialKey =
   | 'corruptionOrb'
   | 'huntContract'
   | 'dragonwardShard'
+  | 'pureOre'
+  | 'pristineOre'
+  | 'alloyIron'
+  | 'alloyRunesteel'
+  | 'alloySunMythril'
+  | 'alloyDragonfrost'
+  | 'alloyAstralVoid'
+
+export type OreGrade = 'normal' | 'pure' | 'pristine'
+export type ForgeArchetype = 'blade' | 'axe' | 'dagger' | 'bow' | 'staff'
+export type AlloyKey =
+  | 'alloyIron'
+  | 'alloyRunesteel'
+  | 'alloySunMythril'
+  | 'alloyDragonfrost'
+  | 'alloyAstralVoid'
+export type CraftedCoreKey = 'coral' | 'sunstone' | 'frostcrystal' | 'core' | 'astralOre'
+
+export interface CraftedImplicit {
+  coreKey: CraftedCoreKey
+  label: string
+}
+
+export interface ForgeMasteryEntry {
+  level: number
+  xp: number
+}
+
+export type ForgeMasteryState = Record<ForgeArchetype, ForgeMasteryEntry>
 export type ResourceKind =
   | 'wood'
   | 'iron'
@@ -109,6 +138,7 @@ export type MonsterCardId =
   | 'card_frostpeak_sovereign'
   | 'card_ash_templar'
   | 'card_abyssal_stalker'
+  | 'card_goblin_miner'
 
 export interface ItemAffix {
   id: string
@@ -394,6 +424,16 @@ export interface ItemInstance extends ItemTemplate {
   bricked?: boolean
   /** Itemization 2.0: Unique implicit gained from Abyssal Corruption jackpot */
   abyssalImplicit?: AbyssalImplicit
+  /** Artisan Modular Forging 2.0: Zone/Boss Core implicit */
+  craftedImplicit?: CraftedImplicit
+  /** Artisan Modular Forging 2.0: Maker's Mark stamped on Quality >= 112% */
+  forgerName?: string
+  /** Artisan Modular Forging 2.0: Modular forged tier (1..5) for salvage return */
+  forgedTier?: number
+  /** Artisan Modular Forging 2.0: Modular weapon archetype */
+  forgedArchetype?: ForgeArchetype
+  /** 3-Grade Mining: Ore grade catalyst used or rolled */
+  oreGrade?: OreGrade
 }
 
 export type EquipmentState = Record<EquipmentSlotId, ItemInstance | null>
@@ -587,6 +627,13 @@ export interface PlayerMaterials {
   corruptionOrb?: number
   huntContract?: number
   dragonwardShard?: number
+  pureOre?: number
+  pristineOre?: number
+  alloyIron?: number
+  alloyRunesteel?: number
+  alloySunMythril?: number
+  alloyDragonfrost?: number
+  alloyAstralVoid?: number
 }
 
 export interface PlayerStats {
@@ -663,8 +710,15 @@ export interface ResourceNode {
   kind: ResourceKind
   x: number
   z: number
+  anchorX: number
+  anchorZ: number
   hp: number
   maxHp: number
+  grade: OreGrade
+  hitsLeft: number
+  hitsRequired: number
+  wobbleTimer: number
+  auraMesh?: THREE.Object3D | null
   mesh: THREE.Group
   alive: boolean
   respawn: number
@@ -1000,6 +1054,10 @@ export interface GameState {
   relicArchive?: string[]
   /** Itemization 2.0: Extracted T3 Affix Essences ready to imbue onto gear */
   affixEssences?: AffixEssence[]
+  /** Artisan Modular Forging 2.0: 5-archetype Forge Mastery (Lv.1..50) */
+  forgeMastery?: ForgeMasteryState
+  /** Prospector Ring haste buff after harvesting (seconds remaining) */
+  prospectorBuffTime?: number
   atlasPingPos?: { x: number; z: number; label: string } | null
   dashCd: number
   dashMaxCd: number
@@ -1086,6 +1144,10 @@ export interface GameUISnapshot {
   relicArchive?: string[]
   /** Itemization 2.0: Extracted T3 Affix Essences ready to imbue onto gear */
   affixEssences?: AffixEssence[]
+  /** Artisan Modular Forging 2.0: 5-archetype Forge Mastery (Lv.1..50) */
+  forgeMastery?: ForgeMasteryState
+  /** Prospector Ring haste buff after harvesting (seconds remaining) */
+  prospectorBuffTime?: number
   atlasPingPos?: { x: number; z: number; label: string } | null
   playerX?: number
   playerZ?: number

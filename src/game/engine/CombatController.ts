@@ -295,7 +295,7 @@ export interface CombatHost {
   createBossControllerContext: () => BossControllerContext
   alertNearbyAllies: (source: EnemyEntity, radius?: number) => void
   handleEnemyKill: (e: EnemyEntity) => void
-  handleNodeHarvest: (n: ResourceNode) => void
+  tryMeleeHitResourceNode: (reach: number, minDot: number, hits?: number, isHeavy?: boolean) => boolean
   clearRiftArenaVisuals: () => void
   cancelRecallChannel: (reason?: string) => void
   snapCamFollow: () => void
@@ -440,11 +440,22 @@ export function applyHitToEnemy(
     host.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'armor_break')
   }
 
+  // Artisan Modular Forging 2.0: Zone/Boss Core on-hit implicits
+  const weaponCore = host.state.equipment.weapon?.craftedImplicit?.coreKey
+  if (!e.dead && weaponCore === 'sunstone' && Math.random() < 0.22) {
+    applyStatusToEnemy(e, 'burn', 3.5, { dps: Math.max(8, computed.atk * 0.24) })
+    host.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'burn')
+  } else if (!e.dead && weaponCore === 'frostcrystal' && Math.random() < 0.22) {
+    applyStatusToEnemy(e, 'slow', 3.5)
+    host.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'slow')
+  }
+
   if (mul >= 0.8) {
     host.mythicHitCounter += 1
     const triggerMythicWave = host.hasMythicPassive('5th hit') && host.mythicHitCounter % 5 === 0
+    const triggerCoreWave = weaponCore === 'core' && host.mythicHitCounter % 5 === 0
     const triggerSetWave = host.hasSet4pc('dragonforged_sovereign') && Math.random() < 0.15
-    if (triggerMythicWave || triggerSetWave) {
+    if (triggerMythicWave || triggerCoreWave || triggerSetWave) {
       const px = host.playerGroup.position.x
       const pz = host.playerGroup.position.z
       const dx = e.x - px
@@ -569,18 +580,8 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
     applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
   }
 
-  const nodeReach = combat.range + 0.95
-  for (const n of host.resourceNodes) {
-    if (!n.alive) continue
-    const d = Math.hypot(host.playerGroup.position.x - n.x, host.playerGroup.position.z - n.z)
-    if (d > nodeReach) continue
-    if (d > 1.55 && host.facingDotToward(n.x, n.z) < combat.minDot) continue
-    n.hp -= Math.round(getPlayerAtk(host.state) * combat.dmgMul)
-    host.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 5)
-    host.audio.play('hit')
-    if (n.hp <= 0) host.handleNodeHarvest(n)
-    break
-  }
+  const nodeReach = combat.range + 1.35
+  host.tryMeleeHitResourceNode(nodeReach, combat.minDot, 1, false)
 }
 
 export function triggerRmbHeavy(host: CombatHost): void {
@@ -726,6 +727,8 @@ export function triggerRmbHeavy(host: CombatHost): void {
       },
     })
   }
+  // RMB Heavy Strike deals 2 fixed mining hits + heavy spark burst to nearby resource nodes
+  host.tryMeleeHitResourceNode(combat.range + 1.65, -0.1, 2, true)
   host.emit()
 }
 
@@ -1257,17 +1260,15 @@ export function damagePlayer(
       }
     }
 
-    let droppedZ5 = 0
-    if (curZone.id === 8) {
-      const before = host.state.gridItems.length
-      host.state.gridItems = host.state.gridItems.filter((it) => !it.unextractedZone5)
-      droppedZ5 = before - host.state.gridItems.length
-    }
+    // Strip unextracted Zone 8 items on death regardless of current zone (closes walk-out loophole)
+    const before = host.state.gridItems.length
+    host.state.gridItems = host.state.gridItems.filter((it) => !it.unextractedZone5)
+    const droppedZ5 = before - host.state.gridItems.length
 
     host.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
     host.pushFeed(
-      curZone.id === 8
-        ? `💀 พ่ายแพ้ใน Obsidian Frontier! เสียไอเทมที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
+      droppedZ5 > 0 || curZone.id === 8
+        ? `💀 พ่ายแพ้! เสียไอเทม Zone 8 ที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`
         : `💀 พ่ายแพ้! เสีย ${xpLost} XP (-5%), Durability -10% และบัฟอาหาร (อุปกรณ์สวมใส่ไม่หาย)`,
       'text-rose-300 font-bold',
     )

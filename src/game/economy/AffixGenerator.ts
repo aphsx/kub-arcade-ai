@@ -129,6 +129,15 @@ export const MONSTER_CARDS: Record<MonsterCardId, MonsterCardSpec> = {
     desc: '+18% Armor Pen, +18% Boss DMG, +15% Poise Break',
     bonuses: { armorPenPct: 0.18, bossDmgPct: 0.18, poiseBreakPct: 0.15 },
   },
+  card_goblin_miner: {
+    id: 'card_goblin_miner',
+    name: 'Goblin Miner Soul Card',
+    thName: 'การ์ดวิญญาณนักขุดก็อบลิน',
+    slotHint: 'Accessory / Head',
+    rarity: 'rare',
+    desc: '+25% Double-Yield Mining, Highlights Pure & Pristine Veins on Minimap, +6% Move Speed',
+    bonuses: { moveSpdPct: 0.06, critPct: 0.04 },
+  },
 }
 
 export interface ArmorSetSpec {

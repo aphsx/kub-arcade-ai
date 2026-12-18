@@ -92,6 +92,21 @@ export class LocalStoragePersistenceAdapter implements IPersistenceAdapter {
           dragonwardScroll: mats.dragonwardScroll ?? 0,
           riftKey: mats.riftKey ?? 0,
           astralOre: mats.astralOre ?? 0,
+          herb: mats.herb ?? 0,
+          coral: mats.coral ?? 0,
+          sunstone: mats.sunstone ?? 0,
+          frostcrystal: mats.frostcrystal ?? 0,
+          cardExtractor: mats.cardExtractor ?? 0,
+          corruptionOrb: mats.corruptionOrb ?? 0,
+          huntContract: mats.huntContract ?? 0,
+          dragonwardShard: mats.dragonwardShard ?? 0,
+          pureOre: mats.pureOre ?? 0,
+          pristineOre: mats.pristineOre ?? 0,
+          alloyIron: mats.alloyIron ?? 0,
+          alloyRunesteel: mats.alloyRunesteel ?? 0,
+          alloySunMythril: mats.alloySunMythril ?? 0,
+          alloyDragonfrost: mats.alloyDragonfrost ?? 0,
+          alloyAstralVoid: mats.alloyAstralVoid ?? 0,
         }
       : save.mats
 
@@ -99,6 +114,7 @@ export class LocalStoragePersistenceAdapter implements IPersistenceAdapter {
       ...save,
       stats: migratedStats,
       mats: migratedMats,
+      forgeMastery: save.forgeMastery ? { ...save.forgeMastery } : undefined,
       schemaVersion: SAVE_SCHEMA_VERSION,
     }
   }

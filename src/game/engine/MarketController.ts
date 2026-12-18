@@ -76,16 +76,17 @@ export function completeMarketBuyOnChain(
     origin: 'market',
   }
   applyIconUrlToItem(copy)
-  const res = host.addItemToPlayerPack(copy, true)
-  if (!res.ok) {
-    host.pushFeed(
-      `กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`,
-      'text-[#e5989b]',
-    )
-    return false
-  }
-  if (copy.matKey && host.state.mats[copy.matKey] !== undefined) {
-    host.state.mats[copy.matKey] += copy.qty || 1
+  if (copy.matKey) {
+    host.state.mats[copy.matKey] = (host.state.mats[copy.matKey] ?? 0) + (copy.qty || 1)
+  } else {
+    const res = host.addItemToPlayerPack(copy, true)
+    if (!res.ok) {
+      host.pushFeed(
+        `กระเป๋า Tetris เต็ม! ไม่พอใส่ ${copy.name} (${copy.w}×${copy.h}) — กด [I] เพื่อจัดเรียงก่อน`,
+        'text-[#e5989b]',
+      )
+      return false
+    }
   }
 
   host.state.marketListings.splice(idx, 1)
@@ -148,6 +149,10 @@ export function listGridItem(
     host.pushFeed('ไอเทม Starter / Soulbound ขายบนตลาดไม่ได้ (ย่อยเป็น Gold ได้)', 'text-[#e5989b]')
     return
   }
+  if (it.unextractedZone5) {
+    host.pushFeed('ไอเทม Zone 8 ที่ยังไม่ Extract ขายไม่ได้ — นำไปที่ Extraction Shrine ก่อน!', 'text-rose-400 font-bold')
+    return
+  }
 
   const [removed] = host.state.gridItems.splice(idx, 1)
   const suggest = suggestKubPrice(removed.suggestPrice, removed.qty, removed.plus)
@@ -203,7 +208,7 @@ export function listPouchMaterial(
     Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallback,
     currency,
   )
-  host.state.mats[matKey] -= qty
+  host.state.mats[matKey] = Math.max(0, (host.state.mats[matKey] ?? 0) - qty)
   const inst = createItemInstance(tplId, { qty, tradable: true, origin: 'farm' })
   if (!inst) return
   applyIconUrlToItem(inst)

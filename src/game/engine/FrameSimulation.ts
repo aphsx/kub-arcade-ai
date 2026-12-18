@@ -10,7 +10,7 @@ import {
   recordQuestEvent,
   resolveQuestTargetCoords,
 } from '@/game/systems/QuestManager'
-import { computePlayerStats, getPlayerAtk } from '@/game/systems/stats'
+import { computePlayerStats } from '@/game/systems/stats'
 import type {
   AnimController,
   AoeWarning,
@@ -84,7 +84,8 @@ export interface FrameSimHost {
     poiseDmg?: number,
   ) => void
   handleEnemyKill: (e: EnemyEntity) => void
-  handleNodeHarvest: (n: ResourceNode) => void
+  hitResourceNode: (n: ResourceNode, hits?: number, isHeavy?: boolean) => void
+  stepResourceNodes: (dt: number, tSec: number) => void
   damagePlayer: (amount: number, knockback?: { fromX: number; fromZ: number; force: number }) => void
   triggerPerfectDodge: (label?: string) => void
   spawnParticles: (x: number, y: number, z: number, colorHex: number, count?: number) => void
@@ -259,16 +260,7 @@ export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
     }
   }
 
-  for (const n of host.resourceNodes) {
-    if (!n.alive) {
-      n.respawn -= dt
-      if (n.respawn <= 0) {
-        n.alive = true
-        n.hp = n.maxHp
-        n.mesh.visible = true
-      }
-    }
-  }
+  host.stepResourceNodes(dt, performance.now() * 0.001)
 }
 
 export function stepProjectiles(host: FrameSimHost, dt: number): void {
@@ -336,11 +328,8 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
       if (!hit) {
         for (const n of host.resourceNodes) {
           if (!n.alive) continue
-          if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.35) {
-            n.hp -= getPlayerAtk(host.state)
-            host.spawnParticles(n.x, 1.0, n.z, n.kind === 'mythril' ? 0x38bdf8 : 0xd6d3d1, 4)
-            host.audio.play('hit')
-            if (n.hp <= 0) host.handleNodeHarvest(n)
+          if (Math.hypot(p.mesh.position.x - n.x, p.mesh.position.z - n.z) < 1.75) {
+            host.hitResourceNode(n, 1, false)
             hit = true
             break
           }
@@ -599,18 +588,26 @@ export function stepWorldDrops(host: FrameSimHost, dt: number, tSec: number, now
         if (itemFits) {
           const res = host.addItemToPlayerPack(d.item, true)
           if (res.ok) {
+            // Sync normal material drops to pouch so Forge / Smelt / Enhance see them immediately,
+            // while keeping them visible as stackable items in Tetris inventory!
+            // Zone 8 unextracted items stay strictly in gridItems until Extraction Shrine.
+            if (d.item.matKey && !d.item.unextractedZone5) {
+              host.state.mats[d.item.matKey] =
+                (host.state.mats[d.item.matKey] ?? 0) + Math.max(1, d.item.qty || 1)
+            }
             host.persistWalletProfile()
             host.audio.play(d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot')
             host.spawnParticles(d.x, 1.1, d.z, host.rarityBeamColor(d.item.rarity), 12)
+            const qtyLabel = (d.item.qty || 1) > 1 ? ` ×${d.item.qty}` : ''
             host.spawnFloatingText(
               pPos.x,
               2.5,
               pPos.z,
-              `${d.item.icon || '🎒'} ${d.item.name}`,
+              `${d.item.icon || '🎒'} ${d.item.name}${qtyLabel}`,
               host.rarityFeedColor(d.item.rarity),
             )
             host.pushFeed(
-              `🎒 เก็บได้ ${d.item.icon || ''} ${d.item.name} — สวมใส่ [I] หรือตั้งขาย KUB [B] ได้เลย!`,
+              `เก็บได้ ${d.item.name}${qtyLabel} — ดูในกระเป๋า [I] หรือใช้หลอมที่ Forge [C] ได้เลย!`,
               host.rarityFeedColor(d.item.rarity),
             )
             host.emit()

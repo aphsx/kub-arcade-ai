@@ -110,6 +110,8 @@ export function buildGameUISnapshot(ctx: {
     questSystem: ensureQuestSystem(s, () => ctx.adapters.rng.nextFloat()),
     relicArchive: (s.relicArchive ?? []).slice(),
     affixEssences: (s.affixEssences ?? []).slice(),
+    forgeMastery: s.forgeMastery ? { ...s.forgeMastery } : undefined,
+    prospectorBuffTime: s.prospectorBuffTime ?? 0,
     atlasPingPos: s.atlasPingPos ?? null,
     playerX: pos.x,
     playerZ: pos.z,
@@ -226,6 +228,9 @@ export function applyWalletSaveToState(
   }
   if (Array.isArray(saved.affixEssences) && !(s.affixEssences?.length)) {
     s.affixEssences = saved.affixEssences.slice()
+  }
+  if (saved.forgeMastery) {
+    s.forgeMastery = { ...s.forgeMastery, ...saved.forgeMastery }
   }
   ensureQuestSystem(s, () => ctx.adapters.rng.nextFloat())
   if (Array.isArray(saved.marketHistory)) {

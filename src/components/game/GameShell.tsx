@@ -475,6 +475,8 @@ export function GameShell() {
                 onImbueEssence={(targetUid, essenceId, replaceIdx) =>
                   engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
                 }
+                onSmeltAlloy={(alloyKey, count) => engineRef.current?.smeltAlloy(alloyKey, count)}
+                onForgeModular={(input) => engineRef.current?.forgeModularWeapon(input)}
                 onCraft={(id) => engineRef.current?.craftRecipe(id)}
               />
             )}

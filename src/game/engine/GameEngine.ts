@@ -42,6 +42,8 @@ import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import * as CombatCtrl from '@/game/engine/CombatController'
 import * as DevCheatsCtrl from '@/game/engine/DevCheatsController'
 import * as ForgeCtrl from '@/game/engine/ForgeController'
+import * as ForgingCtrl from '@/game/engine/ForgingController'
+import * as GatheringCtrl from '@/game/engine/GatheringController'
 import * as LootCtrl from '@/game/engine/LootController'
 import * as MarketCtrl from '@/game/engine/MarketController'
 import * as RiftCtrl from '@/game/engine/RiftController'
@@ -372,8 +374,6 @@ export class GameEngine {
   private virtualMoveX = 0
   private virtualMoveZ = 0
   private skillAimDir: { x: number; z: number } | null = null
-  private virtualAimX = 0
-  private virtualAimZ = 0
   private virtualSprint = false
   private virtualAttack = false
   private touchMode = false
@@ -793,7 +793,8 @@ export class GameEngine {
       createBossControllerContext: () => self.createBossControllerContext(),
       alertNearbyAllies: (s, r) => self.alertNearbyAllies(s, r),
       handleEnemyKill: (e) => self.handleEnemyKill(e),
-      handleNodeHarvest: (n) => self.handleNodeHarvest(n),
+      tryMeleeHitResourceNode: (r, md, h, hv) =>
+        GatheringCtrl.tryMeleeHitResourceNode(self.getGatheringHost(), r, md, h, hv),
       clearRiftArenaVisuals: () => self.clearRiftArenaVisuals(),
       cancelRecallChannel: (r) => self.cancelRecallChannel(r),
       snapCamFollow: () => self.snapCamFollow(),
@@ -899,7 +900,8 @@ export class GameEngine {
       rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
       applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
       handleEnemyKill: (e) => self.handleEnemyKill(e),
-      handleNodeHarvest: (n) => self.handleNodeHarvest(n),
+      hitResourceNode: (n, h, hv) => GatheringCtrl.hitResourceNode(self.getGatheringHost(), n, h, hv),
+      stepResourceNodes: (dt, tSec) => GatheringCtrl.stepResourceNodes(self.getGatheringHost(), dt, tSec),
       damagePlayer: (a, kb) => self.damagePlayer(a, kb),
       triggerPerfectDodge: (l) => self.triggerPerfectDodge(l),
       spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
@@ -1560,17 +1562,77 @@ export class GameEngine {
     return true
   }
 
+  private getGatheringHost(): GatheringCtrl.GatheringHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get playerGroup() { return self.playerGroup },
+      get resourceNodes() { return self.resourceNodes },
+      get spatialGrid() { return self.obstacleGrid },
+      get audio() { return self.audio },
+      get vfxManager() { return self.vfxManager },
+      facingDotToward: (x, z) => self.facingDotToward(x, z),
+      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      triggerCamShake: (a) => self.triggerCamShake(a),
+      gainXp: (a) => self.gainXp(a),
+      advanceQuest: (k, a) => self.advanceQuest(k, a),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+      spawnWorldDrop: (o) => self.spawnWorldDrop(o),
+      spawnEnemy: (t, x, z, hx, hz, ev) => self.spawnEnemy(t, x, z, hx, hz, ev),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+      nextRng: () => self.adapters.rng.nextFloat(),
+    }))
+  }
+
+  private getForgingHost(): ForgingCtrl.ForgingHost {
+    return this.bindHost((self) => ({
+      get state() { return self.state },
+      get audio() { return self.audio },
+      nextRng: () => self.adapters.rng.nextFloat(),
+      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+    }))
+  }
+
+  public smeltAlloy(alloyKey: import('@/game/types').AlloyKey, count = 1): number {
+    return ForgingCtrl.smeltAlloy(this.getForgingHost(), alloyKey, count)
+  }
+
+  public forgeModularWeapon(input: ForgingCtrl.ModularForgeInput): ItemInstance | null {
+    return ForgingCtrl.forgeModularWeapon(this.getForgingHost(), input)
+  }
+
   private spawnResourceNode(
     kind: ResourceKind,
     x: number,
     z: number,
     isEvent = false,
+    forcedGrade?: import('@/game/types').OreGrade,
   ): ResourceNode {
     const { cx, cz } = worldToChunk(x, z)
     const parent = !isEvent
       ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
       : this.scene
-    const node = createResourceNodeEntity(parent, this.trunkMat, kind, x, z, isEvent)
+    const grade = GatheringCtrl.rollNodeGrade(
+      x,
+      z,
+      () => this.adapters.rng.nextFloat(),
+      forcedGrade,
+    )
+    const node = createResourceNodeEntity(
+      parent,
+      this.trunkMat,
+      kind,
+      x,
+      z,
+      isEvent,
+      grade,
+      this.assets,
+    )
     this.resourceNodes.push(node)
     return node
   }
@@ -1910,8 +1972,6 @@ export class GameEngine {
     this.virtualAttack = false
     this.virtualMoveX = 0
     this.virtualMoveZ = 0
-    this.virtualAimX = 0
-    this.virtualAimZ = 0
     this.virtualSprint = false
     if (this.hoveredPoi?.el) {
       this.hoveredPoi.el.classList.remove('world-poi--hovered')
@@ -2194,13 +2254,8 @@ export class GameEngine {
 
   public setVirtualAim(dx: number, dz: number): void {
     const mag = Math.hypot(dx, dz)
-    if (mag < 0.15) {
-      this.virtualAimX = 0
-      this.virtualAimZ = 0
-      return
-    }
-    this.virtualAimX = dx / mag
-    this.virtualAimZ = dz / mag
+    if (mag < 0.15) return
+    this.setSkillAim(dx, dz)
   }
 
   /** Phone mode: drag/flick-to-aim a skill or attack. Pass (0,0) to clear. */
@@ -2228,9 +2283,6 @@ export class GameEngine {
     this.virtualAttack = pressed
     if (pressed) {
       this.updateTouchFacingAim()
-    } else {
-      this.virtualAimX = 0
-      this.virtualAimZ = 0
     }
   }
 
@@ -2239,8 +2291,6 @@ export class GameEngine {
     if (!enabled) {
       this.virtualMoveX = 0
       this.virtualMoveZ = 0
-      this.virtualAimX = 0
-      this.virtualAimZ = 0
       this.virtualSprint = false
       this.virtualAttack = false
       if (this.touchAimIndicator) this.touchAimIndicator.visible = false
@@ -2585,6 +2635,7 @@ export class GameEngine {
     drawWorldMapCanvas(canvas, {
       river: this.river,
       resourceNodes: this.resourceNodes,
+      highlightRareNodes: GatheringCtrl.getProspectorBonuses(this.state).highlightRareNodes,
       enemies: this.enemies,
       questIndex: this.state.questIndex,
       activeEvent: this.state.activeEvent,
@@ -2757,6 +2808,7 @@ export class GameEngine {
       worldDrops: this.worldDrops,
       vfxManager: this.vfxManager,
       audio: this.audio,
+      assets: this.assets,
       rarityBeamColor: (r) => this.rarityBeamColor(r),
     }
   }
@@ -3127,7 +3179,7 @@ export class GameEngine {
   }
 
   protected handleNodeHarvest(n: ResourceNode): void {
-    LootCtrl.handleNodeHarvest(this.getLootHost(), n)
+    GatheringCtrl.harvestResourceNode(this.getGatheringHost(), n)
   }
 
   public trySummonBoss(): void {
@@ -3176,8 +3228,8 @@ export class GameEngine {
     this.scene.add(beam)
 
     const nodes = [
-      this.spawnResourceNode('mythril', spot.x - 2.2, spot.z + 1.5, true),
-      this.spawnResourceNode('mythril', spot.x + 2.2, spot.z - 1.2, true),
+      this.spawnResourceNode('mythril', spot.x - 2.2, spot.z + 1.5, true, 'pure'),
+      this.spawnResourceNode('mythril', spot.x + 2.2, spot.z - 1.2, true, 'pristine'),
     ]
     const chest = this.spawnTreasureChest(spot.x, spot.z, 110, true)
     this.spawnEnemy('chieftain', spot.x + 3.5, spot.z + 3, spot.x, spot.z, true)
@@ -3858,6 +3910,7 @@ export class GameEngine {
         drawMinimap(this.domRefs.minimapCanvas, {
           river: this.river,
           resourceNodes: this.resourceNodes,
+      highlightRareNodes: GatheringCtrl.getProspectorBonuses(this.state).highlightRareNodes,
           enemies: this.enemies,
           questIndex: this.state.questIndex,
           activeEvent: this.state.activeEvent,

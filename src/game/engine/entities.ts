@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { ENEMY_REGISTRY, getEnemyDef } from '@/game/ai/EnemyRegistry'
-import { makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
+import { fitToBounds, makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
+import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { makeUid } from '@/game/data/catalog'
 import {
   applyShieldAttachTransform,
@@ -10,6 +11,7 @@ import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
   EnemyEntity,
   EnemyType,
+  OreGrade,
   ResourceKind,
   ResourceNode,
   TreasureChest,
@@ -51,6 +53,167 @@ function getSharedHpMat(color: number, opacity: number): THREE.MeshBasicMaterial
   return mat
 }
 
+type NodeGlbSpec = {
+  key?: TownV2AssetKey
+  fallbackGlb: PropAssetKey | TownV2AssetKey
+  bounds: [number, number, number]
+  tint?: number
+  emissive?: number
+  emissiveIntensity?: number
+  metalness?: number
+}
+
+const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
+  wood: {
+    key: 'res_logs',
+    fallbackGlb: 'ks_resource_wood',
+    bounds: [3.2, 2.4, 3.2],
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+    metalness: 0.08,
+  },
+  iron: {
+    key: 'res_stone_ore',
+    fallbackGlb: 'ks_resource_iron',
+    bounds: [3.5, 2.8, 3.5],
+    tint: 0x64748b,
+    emissive: 0x1e293b,
+    emissiveIntensity: 0.08,
+    metalness: 0.72,
+  },
+  mythril: {
+    key: 'res_gold_ore',
+    fallbackGlb: 'ks_resource_iron',
+    bounds: [3.7, 3.1, 3.7],
+    tint: 0x38bdf8,
+    emissive: 0x0369a1,
+    emissiveIntensity: 0.16,
+    metalness: 0.82,
+  },
+  herb: {
+    fallbackGlb: 'bush',
+    bounds: [2.5, 1.8, 2.5],
+    tint: 0x22c55e,
+    emissive: 0x14532d,
+    emissiveIntensity: 0.1,
+    metalness: 0.1,
+  },
+  coral: {
+    fallbackGlb: 'kn_mushroom_red',
+    bounds: [3.2, 2.7, 3.2],
+    tint: 0xf43f5e,
+    emissive: 0x881337,
+    emissiveIntensity: 0.14,
+    metalness: 0.25,
+  },
+  rune: {
+    key: 'crys_runestone',
+    fallbackGlb: 'rock_tall',
+    bounds: [3.4, 3.8, 3.4],
+    tint: 0x06b6d4,
+    emissive: 0x0e7490,
+    emissiveIntensity: 0.16,
+    metalness: 0.45,
+  },
+  sunstone: {
+    key: 'crys_sunstone',
+    fallbackGlb: 'rock_tall2',
+    bounds: [3.5, 3.9, 3.5],
+    tint: 0xf97316,
+    emissive: 0x9a3412,
+    emissiveIntensity: 0.18,
+    metalness: 0.5,
+  },
+  frostcrystal: {
+    key: 'crys_frost',
+    fallbackGlb: 'rock_tall3',
+    bounds: [3.6, 4.0, 3.6],
+    tint: 0x38bdf8,
+    emissive: 0x075985,
+    emissiveIntensity: 0.18,
+    metalness: 0.45,
+  },
+  astralOre: {
+    key: 'crys_astral',
+    fallbackGlb: 'rock_tall',
+    bounds: [3.9, 4.4, 3.9],
+    tint: 0xa855f7,
+    emissive: 0x581c87,
+    emissiveIntensity: 0.22,
+    metalness: 0.55,
+  },
+}
+
+export function getHitsRequiredForGrade(grade: OreGrade): number {
+  return grade === 'pristine' ? 5 : grade === 'pure' ? 4 : 3
+}
+
+/** Twinkling star/diamond sparkles & Pristine light pillar — NO flat ground circles. */
+export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
+  const aura = new THREE.Group()
+  aura.name = '__node_grade_aura'
+
+  const isPristine = grade === 'pristine'
+  const isPure = grade === 'pure'
+  const sparkleCount = isPristine ? 6 : isPure ? 4 : 2
+  const sparkleColor = isPristine ? 0xfef08a : isPure ? 0x67e8f9 : 0xffffff
+  const radius = isPristine ? 1.85 : isPure ? 1.65 : 1.35
+
+  for (let i = 0; i < sparkleCount; i++) {
+    const a = (i / sparkleCount) * Math.PI * 2
+    const star = new THREE.Mesh(
+      new THREE.OctahedronGeometry(isPristine ? 0.24 : isPure ? 0.2 : 0.16, 0),
+      new THREE.MeshBasicMaterial({
+        color: sparkleColor,
+        transparent: true,
+        opacity: isPristine ? 0.95 : isPure ? 0.9 : 0.82,
+      }),
+    )
+    // Elongated star-glint diamond silhouette
+    star.scale.set(0.65, 1.85, 0.65)
+    star.position.set(
+      Math.cos(a) * radius,
+      1.55 + (i % 3) * 0.65,
+      Math.sin(a) * radius,
+    )
+    star.userData.baseY = star.position.y
+    star.userData.phase = i * 1.4
+    aura.add(star)
+  }
+
+  if (isPristine) {
+    const shimmer = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.56, 7.2, 10, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xfde047,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    shimmer.position.y = 3.6
+    aura.add(shimmer)
+  }
+  return aura
+}
+
+export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void {
+  node.grade = grade
+  const hits = getHitsRequiredForGrade(grade)
+  node.hitsRequired = hits
+  node.hitsLeft = hits
+  if (node.auraMesh) {
+    node.mesh.remove(node.auraMesh)
+    node.auraMesh = null
+  }
+  const aura = buildGradeAuraMesh(grade)
+  if (aura) {
+    node.mesh.add(aura)
+    node.auraMesh = aura
+  }
+}
+
 export function createResourceNodeEntity(
   parent: THREE.Object3D,
   trunkMat: THREE.MeshStandardMaterial,
@@ -58,29 +221,101 @@ export function createResourceNodeEntity(
   x: number,
   z: number,
   isEvent = false,
+  grade: OreGrade = 'normal',
+  assets?: AssetLibrary,
 ): ResourceNode {
   const g = new THREE.Group()
-  let maxHp = 45
+  const hitsRequired = getHitsRequiredForGrade(grade)
+  let maxHp = hitsRequired * 20
 
-  if (kind === 'wood') {
+  const glbSpec = NODE_GLB_SPECS[kind]
+  let loadedGlb: THREE.Object3D | null = null
+  if (glbSpec && assets) {
+    const candidate =
+      (glbSpec.key ? assets.clonePropOrTownV2(glbSpec.key, 1) : null) ??
+      assets.clonePropOrTownV2(glbSpec.fallbackGlb, 1)
+    if (candidate) {
+      const gradeEmissive = grade === 'pristine' ? 0xb45309 : grade === 'pure' ? 0x0e7490 : glbSpec.emissive
+      const gradeIntensity =
+        grade === 'pristine'
+          ? Math.max(0.22, glbSpec.emissiveIntensity ?? 0.18)
+          : grade === 'pure'
+            ? Math.max(0.16, glbSpec.emissiveIntensity ?? 0.14)
+            : (glbSpec.emissiveIntensity ?? 0.1)
+      if (glbSpec.tint !== undefined || gradeEmissive !== undefined || glbSpec.metalness !== undefined) {
+        candidate.traverse((ch) => {
+          if ((ch as THREE.Mesh).isMesh) {
+            const m = ch as THREE.Mesh
+            const mat = Array.isArray(m.material) ? m.material[0] : m.material
+            if (mat && 'color' in mat) {
+              const cloned = mat.clone() as THREE.MeshStandardMaterial
+              if (glbSpec.tint !== undefined) cloned.color.setHex(glbSpec.tint)
+              if (gradeEmissive !== undefined && 'emissive' in cloned) {
+                cloned.emissive.setHex(gradeEmissive)
+                cloned.emissiveIntensity = gradeIntensity
+              }
+              if (glbSpec.metalness !== undefined && 'metalness' in cloned) {
+                cloned.metalness = glbSpec.metalness
+              }
+              if ('roughness' in cloned) {
+                cloned.roughness = kind === 'wood' || kind === 'herb' ? 0.65 : 0.28
+              }
+              cloned.flatShading = true
+              cloned.needsUpdate = true
+              cloned.userData.baseEmissiveIntensity = gradeIntensity
+              m.material = cloned
+            }
+          }
+        })
+      }
+      fitToBounds(candidate, glbSpec.bounds[0], glbSpec.bounds[1], glbSpec.bounds[2])
+      g.add(candidate)
+      loadedGlb = candidate
+    }
+  }
+
+  if (loadedGlb) {
+    // GLB visual attached; skip procedural fallback
+  } else if (kind === 'wood') {
     maxHp = 40
-    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 0.8, 7), trunkMat)
-    stump.position.y = 0.4
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.95, 0.85, 8), trunkMat)
+    stump.position.y = 0.42
     stump.castShadow = true
     g.add(stump)
-    const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.6, 7), trunkMat)
+    const cutTop = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.72, 0.06, 8),
+      new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0x92400e, emissiveIntensity: 0.25, roughness: 0.6 }),
+    )
+    cutTop.position.y = 0.86
+    g.add(cutTop)
+    const log1 = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.7, 7), trunkMat)
     log1.rotation.z = Math.PI / 2
-    log1.position.set(0.3, 0.95, 0.25)
+    log1.position.set(0.3, 1.0, 0.28)
     g.add(log1)
   } else if (kind === 'iron') {
     maxHp = 65
     const rock = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(1.05, 0),
-      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85, flatShading: true }),
+      new THREE.DodecahedronGeometry(1.08, 0),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, flatShading: true }),
     )
     rock.position.y = 0.85
     rock.castShadow = true
     g.add(rock)
+    const veinMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0x475569,
+      emissiveIntensity: 0.65,
+      metalness: 0.88,
+      roughness: 0.22,
+      flatShading: true,
+    })
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2
+      const chunk = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), veinMat)
+      chunk.position.set(Math.cos(a) * 0.68, 0.92 + (i % 2) * 0.32, Math.sin(a) * 0.68)
+      chunk.scale.set(0.9, 1.25, 0.9)
+      g.add(chunk)
+    }
   } else if (kind === 'rune') {
     maxHp = 60
     const mat = new THREE.MeshStandardMaterial({
@@ -236,8 +471,28 @@ export function createResourceNodeEntity(
   }
 
   g.position.set(x, getTerrainHeight(x, z), z)
+  const auraMesh = buildGradeAuraMesh(grade)
+  if (auraMesh) g.add(auraMesh)
   parent.add(g)
-  return { id: makeUid('node'), kind, x, z, hp: maxHp, maxHp, mesh: g, alive: true, respawn: 0, isEvent }
+  return {
+    id: makeUid('node'),
+    kind,
+    x,
+    z,
+    anchorX: x,
+    anchorZ: z,
+    hp: maxHp,
+    maxHp,
+    grade,
+    hitsLeft: hitsRequired,
+    hitsRequired,
+    wobbleTimer: 0,
+    auraMesh,
+    mesh: g,
+    alive: true,
+    respawn: 0,
+    isEvent,
+  }
 }
 
 export function createTreasureChestEntity(

@@ -1,6 +1,6 @@
 'use client'
 
-import { ExternalLink, Hammer, RefreshCw, ShieldCheck, Swords, Wrench } from 'lucide-react'
+import { ChevronDown, ChevronUp, ExternalLink, Flame, Hammer, Lock, RefreshCw, ShieldCheck, Sparkles, Swords, Wrench } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
@@ -17,7 +17,29 @@ import {
   getExtractableT3Affixes,
   MAX_AWAKENING_STARS,
 } from '@/game/economy/ItemUtilitySystem'
-import type { EquipmentSlotId, ForgeRecipe, GameUISnapshot, ItemInstance } from '@/game/types'
+import {
+  ALLOY_SMELT_RECIPES,
+  canForgeModularWeapon,
+  CORE_IMPLICIT_SPECS,
+  FORGE_MASTERY_MAX_LEVEL,
+  getMasteryPerks,
+  getMasteryXpNext,
+  getMaxSmeltCount,
+  MODULAR_TIER_META,
+  type CatalystKey,
+  type ModularForgeInput,
+  type OreBoostKey,
+} from '@/game/engine/ForgingController'
+import type {
+  AlloyKey,
+  CraftedCoreKey,
+  EquipmentSlotId,
+  ForgeArchetype,
+  ForgeRecipe,
+  GameUISnapshot,
+  ItemInstance,
+  MaterialKey,
+} from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
 import { ModalFrame } from './ModalFrame'
@@ -46,6 +68,8 @@ interface ForgeModalProps {
   onAwakenGear?: (targetUid: string, fodderUid: string) => void
   onExtractEssence?: (itemUid: string, affixIdx: number) => void
   onImbueEssence?: (targetUid: string, essenceId: string, replaceIdx: number) => void
+  onSmeltAlloy?: (alloyKey: AlloyKey, count: number) => void
+  onForgeModular?: (input: ModularForgeInput) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -156,13 +180,25 @@ export function ForgeModal({
   onAwakenGear,
   onExtractEssence,
   onImbueEssence,
+  onSmeltAlloy,
+  onForgeModular,
   onCraft,
 }: ForgeModalProps) {
+  const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'enhance'>('artisan')
   const [forgingKey, setForgingKey] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
   const [useProtection, setUseProtection] = useState(false)
+  const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
   const [synthPicked, setSynthPicked] = useState<string[]>([])
-  const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('all')
+  const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('armor')
+  const [showClassicRecipes, setShowClassicRecipes] = useState(false)
+
+  // Modular Artisan Forge 2.0 state
+  const [modArchetype, setModArchetype] = useState<ForgeArchetype>('blade')
+  const [modTier, setModTier] = useState<1 | 2 | 3 | 4 | 5>(1)
+  const [modOreBoost, setModOreBoost] = useState<OreBoostKey>('none')
+  const [modCore, setModCore] = useState<CraftedCoreKey | null>('coral')
+  const [modCatalyst, setModCatalyst] = useState<CatalystKey>('none')
 
   const filteredRecipes = useMemo(() => {
     return FORGE_RECIPES.filter((r) => {
@@ -187,14 +223,14 @@ export function ForgeModal({
     }
   }, [])
 
-  const runWithForgeAnim = (key: string, fn: () => void) => {
+  const runWithForgeAnim = (key: string, fn: () => void, durationMs = 380) => {
     if (forgingKey) return
     setForgingKey(key)
     forgeTimerRef.current = window.setTimeout(() => {
       forgeTimerRef.current = null
       setForgingKey(null)
       fn()
-    }, 380)
+    }, durationMs)
   }
 
   const targetItem = snapshot.equipment[selectedSlot]
@@ -222,17 +258,451 @@ export function ForgeModal({
     { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
   ]
 
+  const modInput: ModularForgeInput = {
+    archetype: modArchetype,
+    tier: modTier,
+    oreBoost: modOreBoost,
+    coreKey: modTier === 1 && !modCore ? null : modCore,
+    catalyst: modCatalyst,
+  }
+  const modCheck = canForgeModularWeapon(snapshot as unknown as import('@/game/types').GameState, modInput)
+  const modMeta = MODULAR_TIER_META[modTier]
+  const masteryEntry = snapshot.forgeMastery?.[modArchetype] ?? { level: 1, xp: 0 }
+  const masteryNext = getMasteryXpNext(masteryEntry.level)
+  const masteryPerks = getMasteryPerks(masteryEntry.level)
+
+  const MAT_LABELS: Partial<Record<MaterialKey, string>> = {
+    wood: 'Wood',
+    iron: 'Iron',
+    rune: 'Rune',
+    coral: 'Coral',
+    mythril: 'Mythril',
+    sunstone: 'Sunstone',
+    frostcrystal: 'Frost',
+    core: 'Core',
+    astralOre: 'Astral',
+    alloyIron: 'T1 Iron Alloy',
+    alloyRunesteel: 'T2 Runesteel',
+    alloySunMythril: 'T3 Sun-Mythril',
+    alloyDragonfrost: 'T4 Dragonfrost',
+    alloyAstralVoid: 'T5 Astral-Void',
+  }
+
   return (
     <ModalFrame
       open={open}
       onClose={onClose}
       title="Sunhaven Blacksmith"
-      subtitle="ตีบวกอาวุธ Soulbound หรือหลอมอาวุธ Tradable สำหรับตลาด KUB"
+      subtitle="เตาหลอม Alloy · ตีอาวุธ Modular 2.0 · ตีบวก +1..+15 & Corruption"
       icon={<Hammer className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #ffa629 0%, #e06200 100%)"
       maxWidthClass="max-w-[980px]"
       heightClass="h-[min(88vh,740px,calc(100dvh-1.5rem))]"
     >
+      {/* 3-Tab Stud UI Switcher */}
+      <div className="flex items-center gap-1.5 px-3.5 py-2 bg-[#232733] border-b-[3px] border-[#161820] shrink-0">
+        {(
+          [
+            ['smelt', 'เตาหลอม (Smelt)', Flame],
+            ['artisan', 'ตีอาวุธ (Artisan Forge)', Hammer],
+            ['enhance', 'ตีบวก & อัปเกรด (Enhance)', Sparkles],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setActiveTab(id)}
+            className={`stud-btn px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
+              activeTab === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5 drop-shadow-[0_2px_0_#161820]" />
+            <span>{label}</span>
+          </button>
+        ))}
+        <div className="ml-auto hidden sm:flex items-center gap-2 font-mono-code text-[10.5px]">
+          <span className="px-2 py-0.5 rounded bg-[#161820] text-[#ffd624] font-extrabold">
+            {snapshot.gold.toLocaleString()} G
+          </span>
+          <span className="px-2 py-0.5 rounded bg-[#161820] text-[#22d3ee] font-extrabold">
+            Pure {snapshot.mats.pureOre ?? 0}
+          </span>
+          <span className="px-2 py-0.5 rounded bg-[#161820] text-[#fbbf24] font-extrabold">
+            Pristine {snapshot.mats.pristineOre ?? 0}
+          </span>
+        </div>
+      </div>
+
+      {/* TAB 1: SMELTING */}
+      {activeTab === 'smelt' && (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/95">
+          <div className="text-[11px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+            Cross-Zone Alloy Smelting Chain (T1 → T5)
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {ALLOY_SMELT_RECIPES.map((spec) => {
+              const maxCan = getMaxSmeltCount(snapshot as unknown as import('@/game/types').GameState, spec.key)
+              const haveAlloy = snapshot.mats[spec.key] ?? 0
+              const rStyle = RARITY_STYLE[spec.rarity] || RARITY_STYLE.common
+              return (
+                <div key={spec.key} className="rpg-slot p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className={`font-display text-[13px] font-extrabold stud-text-stroke-sm ${rStyle.text}`}>
+                        T{spec.tier} · {spec.name}
+                      </div>
+                      <div className="text-[10.5px] text-[#aeb8cc]">{spec.thName} · แหล่งวัตถุดิบ {spec.zoneHint}</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded border-2 border-[#161820] bg-[#1b202b] font-mono-code text-[11px] font-extrabold text-[#ffd624]">
+                      มี {haveAlloy}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <CostChip label="G" need={spec.gold} have={snapshot.gold} />
+                    {(Object.entries(spec.mats) as Array<[MaterialKey, number]>).map(([mk, need]) => (
+                      <CostChip
+                        key={mk}
+                        label={MAT_LABELS[mk] ?? mk}
+                        need={need}
+                        have={snapshot.mats[mk] ?? 0}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={maxCan < 1 || !onSmeltAlloy}
+                      onClick={() => onSmeltAlloy?.(spec.key, 1)}
+                      className={`stud-btn px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm ${
+                        maxCan >= 1 ? 'stud-btn-orange cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
+                    >
+                      หลอม ×1
+                    </button>
+                    <button
+                      type="button"
+                      disabled={maxCan < 5 || !onSmeltAlloy}
+                      onClick={() => onSmeltAlloy?.(spec.key, 5)}
+                      className={`stud-btn px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm ${
+                        maxCan >= 5 ? 'stud-btn-blue cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
+                    >
+                      ×5
+                    </button>
+                    <button
+                      type="button"
+                      disabled={maxCan < 1 || !onSmeltAlloy}
+                      onClick={() => onSmeltAlloy?.(spec.key, maxCan)}
+                      className={`stud-btn px-3 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm ${
+                        maxCan >= 1 ? 'stud-btn-green cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
+                    >
+                      Max ({maxCan})
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: ARTISAN MODULAR FORGING 2.0 + COLLAPSIBLE CLASSIC RECIPES */}
+      {activeTab === 'artisan' && (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/95">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            {/* Left 7 cols: Archetype + 3 Slots */}
+            <div className="md:col-span-7 space-y-2.5">
+              {/* Archetype + Mastery Bar */}
+              <div className="rpg-slot p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[10.5px]">
+                  <span className="font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                    1. เลือกสายอาวุธ & Forge Mastery
+                  </span>
+                  <span className="font-mono-code text-[#7dd3fc] font-bold">
+                    Lv.{masteryEntry.level}/{FORGE_MASTERY_MAX_LEVEL} · คืน Alloy {Math.round(masteryPerks.materialReturnChance * 100)}%
+                  </span>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {(['blade', 'axe', 'dagger', 'bow', 'staff'] as ForgeArchetype[]).map((arch) => (
+                    <button
+                      key={arch}
+                      type="button"
+                      onClick={() => setModArchetype(arch)}
+                      className={`stud-btn py-1 text-[10px] font-extrabold uppercase stud-text-stroke-sm cursor-pointer ${
+                        modArchetype === arch ? 'stud-btn-gold' : 'stud-btn-slate opacity-75'
+                      }`}
+                    >
+                      {arch}
+                    </button>
+                  ))}
+                </div>
+                <div className="h-2 rounded-full bg-[#161820] overflow-hidden border border-[#2d3446]">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#38bdf8] to-[#fbbf24]"
+                    style={{ width: `${Math.min(100, Math.round((masteryEntry.xp / masteryNext) * 100))}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Slot 1: Alloy Frame + Ore Boost */}
+              <div className="rpg-slot p-2.5 space-y-2">
+                <div className="text-[10.5px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                  Slot 1 · Alloy Frame (T1–T5) + Ore Grade Boost
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {([1, 2, 3, 4, 5] as const).map((t) => {
+                    const m = MODULAR_TIER_META[t]
+                    const have = snapshot.mats[m.alloyKey] ?? 0
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setModTier(t)}
+                        className={`stud-btn py-1 px-1 text-[10px] font-mono-code font-extrabold stud-text-stroke-sm cursor-pointer ${
+                          modTier === t ? 'stud-btn-orange' : 'stud-btn-slate opacity-80'
+                        }`}
+                      >
+                        T{t} ({have}/{m.alloyQty})
+                      </button>
+                    )
+                  })}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['none', 'Normal (85–115%)', null],
+                      ['pure', `Pure Ore (${snapshot.mats.pureOre ?? 0}) · 100–112%`, 'pure'],
+                      ['pristine', `Pristine (${snapshot.mats.pristineOre ?? 0}) · 108–120%`, 'pristine'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setModOreBoost(id)}
+                      className={`stud-btn py-1 px-1.5 text-[9.5px] font-extrabold stud-text-stroke-sm cursor-pointer ${
+                        modOreBoost === id
+                          ? id === 'pristine'
+                            ? 'stud-btn-gold'
+                            : id === 'pure'
+                              ? 'stud-btn-blue'
+                              : 'stud-btn-green'
+                          : 'stud-btn-slate opacity-75'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Slot 2: Zone/Boss Core */}
+              <div className="rpg-slot p-2.5 space-y-1.5">
+                <div className="text-[10.5px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                  Slot 2 · Zone/Boss Core {modTier >= 2 ? '(บังคับ T2+)' : '(เสริมสำหรับ T1)'}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {CORE_IMPLICIT_SPECS.map((c) => {
+                    const have = snapshot.mats[c.key] ?? 0
+                    const selected = modCore === c.key
+                    return (
+                      <button
+                        key={c.key}
+                        type="button"
+                        onClick={() => setModCore(selected && modTier === 1 ? null : c.key)}
+                        className={`text-left rounded-[7px] border-2 border-[#161820] px-2.5 py-1.5 transition cursor-pointer ${
+                          selected ? 'bg-[#1d3557] text-white' : 'bg-[#1e232e] text-[#cbd5e1] opacity-85'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10.5px] font-bold">
+                          <span>{c.name} ({c.zoneLabel})</span>
+                          <span className={have >= c.costQty ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}>
+                            {have}/{c.costQty}
+                          </span>
+                        </div>
+                        <div className="text-[9.5px] text-[#7dd3fc]">{c.implicitLabel}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* Slot 3: Infusion Catalyst */}
+              <div className="rpg-slot p-2.5 space-y-1.5">
+                <div className="text-[10.5px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                  Slot 3 · Infusion Catalyst (ล็อกแนวทาง Affix)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      ['none', 'ไม่ใส่', 'สุ่มอิสระ'],
+                      ['rune', `2 Rune (${snapshot.mats.rune})`, 'การันตี Crit'],
+                      ['arcaneDust', `8 Dust (${snapshot.mats.arcaneDust})`, 'การันตี Stat/ATK'],
+                      ['reforgeShards', `2 Shard (${snapshot.mats.reforgeShards})`, 'อัปเกรด 1 Affix เป็น Gold'],
+                    ] as const
+                  ).map(([id, title, sub]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setModCatalyst(id)}
+                      className={`rounded-[7px] border-2 border-[#161820] px-2 py-1.5 text-left cursor-pointer ${
+                        modCatalyst === id ? 'bg-[#3b2f63] text-white' : 'bg-[#1e232e] text-[#cbd5e1] opacity-80'
+                      }`}
+                    >
+                      <div className="text-[10px] font-extrabold">{title}</div>
+                      <div className="text-[9px] text-[#fde68a]">{sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Right 5 cols: Live Preview Card & 1.0s Hammer-Anvil Forge Button */}
+            <div className="md:col-span-5 space-y-2.5">
+              <div className="rpg-slot p-3 space-y-2.5 bg-[#232836]">
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-[12px] font-extrabold uppercase text-[#ffd624] stud-text-stroke-sm">
+                    Live Forge Preview
+                  </span>
+                  <span className={`font-mono-code text-[10px] font-extrabold uppercase ${RARITY_STYLE[modMeta.rarity].text}`}>
+                    {modMeta.rarity} · T{modTier}
+                  </span>
+                </div>
+                <div className="text-[11px] space-y-1 font-mono-code text-[#e2e8f0]">
+                  <div>Archetype: <b className="uppercase text-[#ffd624]">{modArchetype}</b></div>
+                  <div>Req Level: <b>Lv.{modMeta.reqLevel}</b> · Base ATK: <b className="text-[#4ade80]">{modMeta.baseAtk}</b></div>
+                  <div>
+                    Quality Range:{' '}
+                    <b className={modOreBoost === 'pristine' ? 'text-[#fbbf24]' : modOreBoost === 'pure' ? 'text-[#22d3ee]' : 'text-white'}>
+                      {modOreBoost === 'pristine' ? '108–120% [Masterwork]' : modOreBoost === 'pure' ? '100–112%' : '85–115%'}
+                    </b>
+                  </div>
+                  {modCore && (
+                    <div className="text-[#7dd3fc]">
+                      Core Implicit: {CORE_IMPLICIT_SPECS.find((c) => c.key === modCore)?.implicitLabel}
+                    </div>
+                  )}
+                  <div className="text-[10px] text-[#fde68a]">
+                    Quality ≥ 112% ประทับ Maker&apos;s Mark: &quot;{snapshot.playerName || 'Artisan'}&quot;
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1 pt-1">
+                  <CostChip label="G" need={modMeta.gold} have={snapshot.gold} />
+                  <CostChip
+                    label={MAT_LABELS[modMeta.alloyKey] ?? modMeta.alloyKey}
+                    need={modMeta.alloyQty}
+                    have={snapshot.mats[modMeta.alloyKey] ?? 0}
+                  />
+                  {modOreBoost === 'pure' && <CostChip label="Pure" need={1} have={snapshot.mats.pureOre ?? 0} />}
+                  {modOreBoost === 'pristine' && <CostChip label="Pristine" need={1} have={snapshot.mats.pristineOre ?? 0} />}
+                </div>
+                {!modCheck.ok && (
+                  <div className="text-[10.5px] text-[#ff8aa1] font-semibold">{modCheck.reason}</div>
+                )}
+                <button
+                  type="button"
+                  disabled={!modCheck.ok || !onForgeModular || Boolean(forgingKey)}
+                  onClick={() => runWithForgeAnim('modular_forge', () => onForgeModular?.(modInput), 1000)}
+                  className={`stud-btn w-full py-2.5 text-[12px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${
+                    forgingKey === 'modular_forge'
+                      ? 'stud-btn-orange animate-pulse'
+                      : modCheck.ok
+                        ? 'stud-btn-gold cursor-pointer'
+                        : 'stud-btn-slate opacity-55'
+                  }`}
+                >
+                  <Hammer className={`h-4 w-4 ${forgingKey === 'modular_forge' ? 'animate-bounce' : ''}`} />
+                  <span>{forgingKey === 'modular_forge' ? 'กำลังตีเหล็กบนทั่ง (1.0s)...' : 'ตีอาวุธ Modular 2.0!'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
+          <div className="rpg-slot p-2.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowClassicRecipes((v) => !v)}
+              className="w-full flex items-center justify-between text-[11px] font-display uppercase tracking-wider font-extrabold text-[#cfd7e8] stud-text-stroke-sm cursor-pointer"
+            >
+              <span>สูตรคราฟต์เกราะ / โพชัน / น้ำมันอาวุธ / Prospector ({FORGE_RECIPES.length})</span>
+              {showClassicRecipes ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+            {showClassicRecipes && (
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['armor', 'เกราะ/โล่/แหวน'],
+                      ['utility', 'ยา/น้ำมัน/การ์ด'],
+                      ['weapon', 'อาวุธคลาสสิก'],
+                      ['all', 'ทั้งหมด'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setCraftFilter(id)}
+                      className={`stud-btn px-2.5 py-0.5 text-[10px] font-extrabold stud-text-stroke-sm cursor-pointer ${
+                        craftFilter === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {filteredRecipes.map((r) => {
+                    const ok =
+                      snapshot.gold >= r.cost.gold &&
+                      snapshot.mats.wood >= r.cost.wood &&
+                      snapshot.mats.iron >= r.cost.iron &&
+                      snapshot.mats.rune >= r.cost.rune &&
+                      snapshot.mats.mythril >= r.cost.mythril &&
+                      snapshot.mats.core >= r.cost.core &&
+                      snapshot.mats.arcaneDust >= (r.cost.arcaneDust ?? 0) &&
+                      (snapshot.mats.herb ?? 0) >= (r.cost.herb ?? 0) &&
+                      (snapshot.mats.coral ?? 0) >= (r.cost.coral ?? 0) &&
+                      (snapshot.mats.sunstone ?? 0) >= (r.cost.sunstone ?? 0) &&
+                      (snapshot.mats.frostcrystal ?? 0) >= (r.cost.frostcrystal ?? 0) &&
+                      (snapshot.mats.astralOre ?? 0) >= (r.cost.astralOre ?? 0) &&
+                      (snapshot.mats.dragonwardShard ?? 0) >= (r.cost.dragonwardShard ?? 0) &&
+                      (snapshot.mats.pureOre ?? 0) >= (r.cost.pureOre ?? 0)
+                    return (
+                      <div key={r.id} className="rounded-[8px] border-2 border-[#161820] bg-[#1e232e] p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className={`text-[11.5px] font-bold truncate ${RARITY_STYLE[r.rarity].text}`}>{r.name}</div>
+                          <div className="text-[9.5px] text-[#94a3b8] line-clamp-1">{r.desc}</div>
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {r.cost.gold > 0 && <CostChip label="G" need={r.cost.gold} have={snapshot.gold} />}
+                            {r.cost.iron > 0 && <CostChip label="Iron" need={r.cost.iron} have={snapshot.mats.iron} />}
+                            {r.cost.rune > 0 && <CostChip label="Rune" need={r.cost.rune} have={snapshot.mats.rune} />}
+                            {r.cost.mythril > 0 && <CostChip label="Myth" need={r.cost.mythril} have={snapshot.mats.mythril} />}
+                            {(r.cost.pureOre ?? 0) > 0 && <CostChip label="Pure" need={r.cost.pureOre!} have={snapshot.mats.pureOre ?? 0} />}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!ok || Boolean(forgingKey)}
+                          onClick={() => runWithForgeAnim(r.id, () => onCraft(r.id))}
+                          className={`stud-btn px-2.5 py-1 text-[10px] font-extrabold shrink-0 ${
+                            ok ? 'stud-btn-green cursor-pointer' : 'stud-btn-slate opacity-55'
+                          }`}
+                        >
+                          สร้าง
+                        </button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: ENHANCE +1..+15, LOCKED REFORGE, CORRUPT, AWAKEN, CARDS */}
+      {activeTab === 'enhance' && (
       <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
         {/* Left Pane: Enhancement & Materials */}
         <div className="md:col-span-5 md:min-h-0 md:overflow-y-auto p-3.5 space-y-3.5 bg-[#363c4a]/90">
@@ -381,17 +851,54 @@ export function ForgeModal({
               ))}
             </div>
             {targetItem && !targetItem.corrupted && onReforgeItem && (
-              <button
-                type="button"
-                disabled={snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || snapshot.gold < 120 || Boolean(forgingKey)}
-                onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid))}
-                className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                  snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 && snapshot.gold >= 120 ? 'stud-btn-blue' : 'stud-btn-slate'
-                }`}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Reforge Affixes (5 Dust + 1 Shard + 120 G)</span>
-              </button>
+              <div className="rpg-slot p-2 space-y-1.5">
+                {targetItem.affixes && targetItem.affixes.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[9.5px] font-mono-code text-[#94a3b8]">
+                      คลิกเลือก Affix เพื่อ Locked Reforge (15 Dust + 3 Shards + 2 Runes + 350 G):
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {targetItem.affixes.map((af, idx) => (
+                        <button
+                          key={`${af.id}_${idx}`}
+                          type="button"
+                          onClick={() => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
+                          className={`px-2 py-0.5 rounded border border-[#161820] text-[9.5px] font-mono-code inline-flex items-center gap-1 cursor-pointer ${
+                            lockedAffixIdx === idx ? 'bg-[#1d4ed8] text-white font-bold' : 'bg-[#1e232e] text-[#cbd5e1]'
+                          }`}
+                        >
+                          {lockedAffixIdx === idx && <Lock className="h-2.5 w-2.5" />}
+                          <span>{af.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    (lockedAffixIdx !== null
+                      ? snapshot.mats.arcaneDust < 15 || snapshot.mats.reforgeShards < 3 || snapshot.mats.rune < 2 || snapshot.gold < 350
+                      : snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || snapshot.gold < 120) ||
+                    Boolean(forgingKey)
+                  }
+                  onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid, lockedAffixIdx ?? undefined))}
+                  className={`stud-btn w-full py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
+                    (lockedAffixIdx !== null
+                      ? snapshot.mats.arcaneDust >= 15 && snapshot.mats.reforgeShards >= 3 && snapshot.mats.rune >= 2 && snapshot.gold >= 350
+                      : snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 && snapshot.gold >= 120)
+                      ? 'stud-btn-blue cursor-pointer'
+                      : 'stud-btn-slate opacity-60'
+                  }`}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>
+                    {lockedAffixIdx !== null
+                      ? 'Locked Reforge (15 Dust + 3 Shard + 2 Rune + 350 G)'
+                      : 'Reforge Affixes (5 Dust + 1 Shard + 120 G)'}
+                  </span>
+                </button>
+              </div>
             )}
             {targetItem && !targetItem.corrupted && !targetItem.locked && onCorruptItem && (
               <button
@@ -858,6 +1365,7 @@ export function ForgeModal({
           </div>
         </div>
       </div>
+      )}
     </ModalFrame>
   )
 }

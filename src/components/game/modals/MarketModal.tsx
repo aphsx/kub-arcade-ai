@@ -124,10 +124,22 @@ const POUCH_SELL_DEFS: Array<{
   defaultPrice: string
 }> = [
   { matKey: 'wood', tplId: 'mat_wood', label: 'Timber Wood', defaultPrice: '0.00001' },
+  { matKey: 'herb', tplId: 'mat_herb', label: 'Wild Herb', defaultPrice: '0.00001' },
+  { matKey: 'coral', tplId: 'mat_coral', label: 'Sea Coral', defaultPrice: '0.00002' },
   { matKey: 'iron', tplId: 'mat_iron', label: 'Iron Ore', defaultPrice: '0.00002' },
   { matKey: 'rune', tplId: 'mat_rune', label: 'Runestone', defaultPrice: '0.00005' },
+  { matKey: 'sunstone', tplId: 'mat_sunstone', label: 'Sunstone', defaultPrice: '0.00008' },
   { matKey: 'mythril', tplId: 'mat_mythril', label: 'Mythril Ore', defaultPrice: '0.0002' },
+  { matKey: 'frostcrystal', tplId: 'mat_frostcrystal', label: 'Frostcrystal', defaultPrice: '0.0003' },
+  { matKey: 'astralOre', tplId: 'mat_astral_ore', label: 'Astral Ore', defaultPrice: '0.0008' },
   { matKey: 'core', tplId: 'mat_core', label: 'Dragonheart Core', defaultPrice: '0.001' },
+  { matKey: 'pureOre', tplId: 'mat_pure_ore', label: 'Pure Ore Catalyst', defaultPrice: '0.00015' },
+  { matKey: 'pristineOre', tplId: 'mat_pristine_ore', label: 'Pristine Ore Catalyst', defaultPrice: '0.0005' },
+  { matKey: 'alloyIron', tplId: 'mat_alloy_iron', label: 'Tempered Iron Alloy (T1)', defaultPrice: '0.0001' },
+  { matKey: 'alloyRunesteel', tplId: 'mat_alloy_runesteel', label: 'Runesteel Alloy (T2)', defaultPrice: '0.00025' },
+  { matKey: 'alloySunMythril', tplId: 'mat_alloy_sun_mythril', label: 'Sun-Mythril Ingot (T3)', defaultPrice: '0.0006' },
+  { matKey: 'alloyDragonfrost', tplId: 'mat_alloy_dragonfrost', label: 'Dragonfrost Alloy (T4)', defaultPrice: '0.0012' },
+  { matKey: 'alloyAstralVoid', tplId: 'mat_alloy_astral_void', label: 'Astral-Void Ingot (T5)', defaultPrice: '0.0025' },
 ]
 
 const field =
@@ -307,7 +319,7 @@ export function MarketModal({
   const kubBal = onChainWallet?.kubBalanceNumber ?? 0
   const usdtBal = onChainWallet?.usdtBalanceNumber ?? 0
 
-  const tradableGrid = snapshot.gridItems.filter((it) => it.tradable)
+  const tradableGrid = snapshot.gridItems.filter((it) => it.tradable && !it.unextractedZone5)
   const availablePouch = POUCH_SELL_DEFS.filter((p) => (snapshot.mats[p.matKey] || 0) > 0)
   const allListings = onChainMarket?.listings ?? []
   const filteredListings = allListings.filter((l) => {

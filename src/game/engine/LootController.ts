@@ -20,7 +20,6 @@ import type {
   GameState,
   ItemInstance,
   QuestCounts,
-  ResourceNode,
 } from '@/game/types'
 import { worldToChunk } from '@/game/world/ChunkManager'
 import { getWalkableHeight } from '@/game/world/Heightmap'
@@ -75,6 +74,8 @@ export const ENEMY_LOOT_POOLS: Partial<
       'wpn_shadow_claws',
       'wpn_astral_staff',
       'acc_kub_signet',
+      'card_goblin_miner',
+      'acc_prospector_ring',
     ],
   },
   wyvern: {
@@ -213,18 +214,26 @@ export interface LootHost {
 }
 
 export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 1): void {
-  const totalGold = Math.round(e.gold * goldMult)
-  const coinCount =
-    e.type === 'wyvern' ? 6 : e.type === 'chieftain' || e.type === 'stone_golem' ? 3 : 2
-  const perCoin = Math.max(1, Math.round(totalGold / coinCount))
-  for (let i = 0; i < coinCount; i++) {
-    host.spawnWorldDrop({
-      kind: 'gold',
-      x: e.x,
-      z: e.z,
-      amount: i === coinCount - 1 ? Math.max(1, totalGold - perCoin * (coinCount - 1)) : perCoin,
-      spread: e.type === 'wyvern' ? 6.5 : 3.2,
-    })
+  // Redesigned Gold Economy:
+  // - Normal trash mobs: 40% chance for small pocket change (15% base gold) -> encourages Quests, Contracts, Bosses & Salvage
+  // - Elites: 100% drop at 40% base gold + Arcane Dust
+  // - Zone/World Bosses: 100% full Gold Fountain (100% base gold)
+  const isBoss = e.role === 'boss' || e.type === 'wyvern'
+  const shouldDropGold = isBoss || e.isElite || Math.random() < 0.4
+  if (shouldDropGold) {
+    const tierGoldFactor = isBoss ? 1.0 : e.isElite ? 0.4 : 0.15
+    const totalGold = Math.max(1, Math.round(e.gold * tierGoldFactor * goldMult))
+    const coinCount = isBoss ? 6 : e.isElite ? 3 : 1
+    const perCoin = Math.max(1, Math.round(totalGold / coinCount))
+    for (let i = 0; i < coinCount; i++) {
+      host.spawnWorldDrop({
+        kind: 'gold',
+        x: e.x,
+        z: e.z,
+        amount: i === coinCount - 1 ? Math.max(1, totalGold - perCoin * (coinCount - 1)) : perCoin,
+        spread: isBoss ? 6.5 : 3.0,
+      })
+    }
   }
 
   const hpRatio = host.state.hp / Math.max(1, host.state.maxHp)
@@ -567,76 +576,5 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
       }
     }, 12000)
   }
-  host.emit()
-}
-
-export function handleNodeHarvest(host: LootHost, n: ResourceNode): void {
-  n.alive = false
-  n.mesh.visible = false
-  n.respawn = n.isEvent ? 999 : 16
-  host.spawnParticles(
-    n.x,
-    1.0,
-    n.z,
-    n.kind === 'mythril' ? 0x38bdf8 : n.kind === 'rune' ? 0x22d3ee : 0xa16207,
-    12,
-  )
-  host.audio.play('loot')
-
-  if (n.kind === 'wood') {
-    host.state.mats.wood += 2
-    host.gainXp(16)
-    host.spawnFloatingText(n.x, 1.8, n.z, '+2 🪵 Wood', 'text-emerald-300')
-  } else if (n.kind === 'iron') {
-    host.state.mats.iron += 2
-    host.gainXp(24)
-    host.spawnFloatingText(n.x, 1.8, n.z, '+2 🪨 Iron', 'text-stone-200')
-  } else if (n.kind === 'rune') {
-    host.state.mats.rune += 1
-    host.gainXp(30)
-    host.advanceQuest('runesMined', 1)
-    recordQuestEvent(host.state, { kind: 'harvest_mat', targetKey: 'rune', zoneId: 3, amount: 1 })
-    host.spawnFloatingText(n.x, 1.8, n.z, '+1 🔮 Runestone', 'text-cyan-300')
-  } else if (n.kind === 'mythril') {
-    host.state.mats.mythril += 1
-    host.gainXp(45)
-    host.advanceQuest('mythrilMined', 1)
-    recordQuestEvent(host.state, { kind: 'harvest_mat', targetKey: 'mythril', zoneId: 5, amount: 1 })
-    host.spawnFloatingText(n.x, 2.0, n.z, '+1 💎 Mythril', 'text-sky-300')
-    host.pushFeed('💎 ขุดได้ Mythril Ore — เอาไปคราฟต์หรือตั้งขายในตลาด KUB [B] ได้เลย!', 'text-sky-300')
-  } else if (n.kind === 'astralOre') {
-    const oreItem = createItemInstance('mat_astral_ore', {
-      tradable: true,
-      origin: 'farm',
-      unextractedZone5: true,
-    })
-    if (oreItem) {
-      applyIconUrlToItem(oreItem)
-      host.addItemToPlayerPack(oreItem)
-    }
-    host.gainXp(95)
-    host.spawnFloatingText(n.x, 2.1, n.z, '+1 Astral Ore (Unextracted)', 'text-purple-300 font-bold')
-    host.pushFeed(
-      'ขุดได้ Astral Ore! เดินไปที่ Extraction Shrine เพื่อเก็บเข้าคลังอย่างปลอดภัย (ห้ามใช้ [H] วาร์ป)',
-      'text-purple-300 font-semibold',
-    )
-  } else if (n.kind === 'herb') {
-    host.state.mats.herb = (host.state.mats.herb ?? 0) + 2
-    host.gainXp(18)
-    host.spawnFloatingText(n.x, 1.8, n.z, '+2 Wild Herb', 'text-emerald-300')
-  } else if (n.kind === 'coral') {
-    host.state.mats.coral = (host.state.mats.coral ?? 0) + 2
-    host.gainXp(26)
-    host.spawnFloatingText(n.x, 1.8, n.z, '+2 Sea Coral', 'text-rose-300')
-  } else if (n.kind === 'sunstone') {
-    host.state.mats.sunstone = (host.state.mats.sunstone ?? 0) + 1
-    host.gainXp(38)
-    host.spawnFloatingText(n.x, 1.9, n.z, '+1 Sunstone', 'text-amber-300')
-  } else if (n.kind === 'frostcrystal') {
-    host.state.mats.frostcrystal = (host.state.mats.frostcrystal ?? 0) + 1
-    host.gainXp(55)
-    host.spawnFloatingText(n.x, 2.0, n.z, '+1 Frostcrystal', 'text-sky-200')
-  }
-  host.persistWalletProfile()
   host.emit()
 }

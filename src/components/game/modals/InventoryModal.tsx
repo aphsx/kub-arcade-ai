@@ -1072,7 +1072,17 @@ export function InventoryModal({
                       <span className={selItem.tradable ? 'text-[#4ade80] font-bold' : 'text-[#8f99b0]'}>
                         {selItem.tradable ? 'Tradable · ตลาด KUB' : 'Soulbound'}
                       </span>
+                      {selItem.forgerName && (
+                        <span className="text-[#fbbf24] font-bold">
+                          Maker&apos;s Mark: {selItem.forgerName}
+                        </span>
+                      )}
                     </div>
+                    {selItem.craftedImplicit && (
+                      <div className="mt-1 rounded-[6px] border border-[#38bdf8]/40 bg-[#0c273b] px-2 py-1 text-[10.5px] font-semibold text-[#7dd3fc]">
+                        Core Implicit: {selItem.craftedImplicit.label}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

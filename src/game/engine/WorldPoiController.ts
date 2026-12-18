@@ -41,6 +41,14 @@ export interface WorldPoiHost {
 }
 
 export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
+  // Starter Gathering Outskirts on clean open grass outside Sunhaven East & South Gates
+  host.spawnResourceNode('wood', 66, 26, false)
+  host.spawnResourceNode('iron', 72, 34, false)
+  host.spawnResourceNode('herb', 64, 42, false)
+  host.spawnResourceNode('rune', 78, 22, false)
+  host.spawnResourceNode('wood', 28, 76, false)
+  host.spawnResourceNode('iron', 38, 82, false)
+
   const z1Wood: Array<[number, number]> = [
     [154, 152],
     [96, 98],
@@ -123,6 +131,34 @@ export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
     [252, -278],
   ]
   for (const [nx, nz] of z6Frost) host.spawnResourceNode('frostcrystal', nx, nz, false)
+
+  // Zone 7: Ashen Caldera volcanic veins along the North Road & caldera ledges
+  const z7Sunstone: Array<[number, number]> = [
+    [-22, -104],
+    [24, -118],
+    [-34, -148],
+    [32, -166],
+    [-28, -206],
+    [36, -228],
+  ]
+  for (const [nx, nz] of z7Sunstone) host.spawnResourceNode('sunstone', nx, nz, false)
+
+  const z7Mythril: Array<[number, number]> = [
+    [18, -138],
+    [-18, -176],
+    [42, -196],
+    [-44, -224],
+    [26, -252],
+  ]
+  for (const [nx, nz] of z7Mythril) host.spawnResourceNode('mythril', nx, nz, false)
+
+  const z7Iron: Array<[number, number]> = [
+    [16, -96],
+    [-26, -126],
+    [40, -146],
+    [-38, -188],
+  ]
+  for (const [nx, nz] of z7Iron) host.spawnResourceNode('iron', nx, nz, false)
 
   const astralSpots: Array<[number, number]> = [
     [-256, -184],

@@ -1,6 +1,11 @@
 {
-  "generatedAt": "2026-12-18T03:36:46.994Z",
+  "generatedAt": "2026-12-18T08:58:25.555Z",
   "files": [
+    "/models/cc0/crystals/crys_astral.glb",
+    "/models/cc0/crystals/crys_frost.glb",
+    "/models/cc0/crystals/crys_runestone.glb",
+    "/models/cc0/crystals/crys_shard.glb",
+    "/models/cc0/crystals/crys_sunstone.glb",
     "/models/cc0/graveyard-kit/bench.glb",
     "/models/cc0/graveyard-kit/fence.glb",
     "/models/cc0/kenney_nature/bridge_wood.glb",

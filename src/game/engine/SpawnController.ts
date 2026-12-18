@@ -4,6 +4,7 @@ import {
   buildTerrainConformingDisc,
   buildTerrainConformingRing,
 } from '@/game/rendering/vfx/terrainDecal'
+import { fitToBounds, type AssetLibrary } from '@/game/assets/assetLoader'
 import { getMultishotPerProjectileMul } from '@/game/combat/DamageFormula'
 import { makeUid } from '@/game/data/catalog'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
@@ -28,6 +29,7 @@ export interface SpawnHost {
   worldDrops: WorldDropEntity[]
   vfxManager: VfxManager
   audio: AudioSynth
+  assets?: AssetLibrary
   rarityBeamColor: (rarity: Rarity) => number
 }
 
@@ -224,17 +226,45 @@ export function spawnWorldDrop(
     const isHigh = opts.item.rarity === 'epic' || opts.item.rarity === 'mythic'
     const isRare = opts.item.rarity === 'rare' || isHigh
 
-    const gem = new THREE.Mesh(
-      new THREE.OctahedronGeometry(isHigh ? 0.38 : 0.3, 0),
-      new THREE.MeshStandardMaterial({
-        color: col,
-        emissive: col,
-        emissiveIntensity: 0.85,
-        metalness: 0.4,
-        roughness: 0.2,
-      }),
-    )
-    group.add(gem)
+    const matKey = opts.item.matKey
+    const dropGlbKey =
+      matKey === 'wood'
+        ? ('ks_resource_wood' as const)
+        : matKey === 'iron' || matKey === 'mythril'
+          ? ('ks_resource_iron' as const)
+          : matKey === 'herb'
+            ? ('flower_yellow' as const)
+            : matKey === 'coral'
+              ? ('kn_mushroom_red' as const)
+              : matKey === 'rune' ||
+                  matKey === 'sunstone' ||
+                  matKey === 'frostcrystal' ||
+                  matKey === 'astralOre' ||
+                  matKey === 'pureOre' ||
+                  matKey === 'pristineOre' ||
+                  opts.item.oreGrade === 'pure' ||
+                  opts.item.oreGrade === 'pristine'
+                ? ('crys_shard' as const)
+                : null
+    const shardGlb =
+      dropGlbKey && host.assets ? host.assets.clonePropOrTownV2(dropGlbKey, 1) : null
+    if (shardGlb) {
+      fitToBounds(shardGlb, 0.72, 0.78, 0.72)
+      shardGlb.position.y = -0.22
+      group.add(shardGlb)
+    } else {
+      const gem = new THREE.Mesh(
+        new THREE.OctahedronGeometry(isHigh ? 0.38 : 0.3, 0),
+        new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.85,
+          metalness: 0.4,
+          roughness: 0.2,
+        }),
+      )
+      group.add(gem)
+    }
 
     const halo = new THREE.Mesh(
       new THREE.RingGeometry(0.35, isHigh ? 0.85 : 0.6, 20),

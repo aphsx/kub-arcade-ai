@@ -166,6 +166,7 @@ export interface WalletPlayerSave {
   questSystem?: import('@/game/types').QuestSystemState
   relicArchive?: string[]
   affixEssences?: import('@/game/types').AffixEssence[]
+  forgeMastery?: import('@/game/types').ForgeMasteryState
   atlasPingPos?: { x: number; z: number; label: string } | null
   playerX?: number
   playerZ?: number

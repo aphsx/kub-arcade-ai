@@ -77,6 +77,8 @@ export type TownV2Pack =
   | 'kaykit_dungeon'
   | 'kenney_survival'
   | 'kenney_nature'
+  | 'kaykit_resources'
+  | 'crystals'
 
 export interface TownV2AssetEntry {
   url: string
@@ -437,6 +439,56 @@ export const TOWN_V2_ASSETS = {
     url: '/models/cc0/kenney_nature/grass_large.glb',
     pack: 'kenney_nature',
     fallbackKey: 'grass_large',
+  },
+  // 5. KayKit: Resource Bits (CC0 — public/models/cc0/kaykit_resources/)
+  res_stone_ore: {
+    url: '/models/cc0/kaykit_resources/res_stone_ore.glb',
+    pack: 'kaykit_resources',
+  },
+  res_gold_ore: {
+    url: '/models/cc0/kaykit_resources/res_gold_ore.glb',
+    pack: 'kaykit_resources',
+  },
+  res_logs: {
+    url: '/models/cc0/kaykit_resources/res_logs.glb',
+    pack: 'kaykit_resources',
+  },
+  res_ingot_iron: {
+    url: '/models/cc0/kaykit_resources/res_ingot_iron.glb',
+    pack: 'kaykit_resources',
+  },
+  res_ingot_gold: {
+    url: '/models/cc0/kaykit_resources/res_ingot_gold.glb',
+    pack: 'kaykit_resources',
+  },
+  res_ingot_silver: {
+    url: '/models/cc0/kaykit_resources/res_ingot_silver.glb',
+    pack: 'kaykit_resources',
+  },
+  res_crate: {
+    url: '/models/cc0/kaykit_resources/res_crate.glb',
+    pack: 'kaykit_resources',
+  },
+  // 6. Poly Pizza Crystal Pack by iPoly3D (CC0 — public/models/cc0/crystals/)
+  crys_runestone: {
+    url: '/models/cc0/crystals/crys_runestone.glb',
+    pack: 'crystals',
+  },
+  crys_sunstone: {
+    url: '/models/cc0/crystals/crys_sunstone.glb',
+    pack: 'crystals',
+  },
+  crys_frost: {
+    url: '/models/cc0/crystals/crys_frost.glb',
+    pack: 'crystals',
+  },
+  crys_astral: {
+    url: '/models/cc0/crystals/crys_astral.glb',
+    pack: 'crystals',
+  },
+  crys_shard: {
+    url: '/models/cc0/crystals/crys_shard.glb',
+    pack: 'crystals',
   },
 } as const satisfies Record<string, TownV2AssetEntry>
 

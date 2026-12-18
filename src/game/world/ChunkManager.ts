@@ -102,6 +102,10 @@ export class ChunkManager {
   public attachChunkGroup(cx: number, cz: number, group: THREE.Group): void {
     const rec = this.chunks.get(chunkKey(cx, cz))
     if (!rec) return
+    if (rec.group && rec.group !== group) {
+      rec.group.add(group)
+      return
+    }
     rec.group = group
     group.visible = rec.active
   }

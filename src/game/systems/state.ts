@@ -14,6 +14,7 @@ import type {
   ClassId,
   EquipmentSlotId,
   EquipmentState,
+  ForgeMasteryState,
   GameState,
   ItemInstance,
   PlayerMaterials,
@@ -82,6 +83,23 @@ export function createEmptyMaterials(): PlayerMaterials {
     corruptionOrb: 0,
     huntContract: 1,
     dragonwardShard: 0,
+    pureOre: 0,
+    pristineOre: 0,
+    alloyIron: 0,
+    alloyRunesteel: 0,
+    alloySunMythril: 0,
+    alloyDragonfrost: 0,
+    alloyAstralVoid: 0,
+  }
+}
+
+export function createDefaultForgeMastery(): ForgeMasteryState {
+  return {
+    blade: { level: 1, xp: 0 },
+    axe: { level: 1, xp: 0 },
+    dagger: { level: 1, xp: 0 },
+    bow: { level: 1, xp: 0 },
+    staff: { level: 1, xp: 0 },
   }
 }
 
@@ -245,6 +263,8 @@ export function createInitialGameState(): GameState {
     dashCd: 0,
     dashMaxCd: 1.7,
     dashTime: 0,
+    forgeMastery: createDefaultForgeMastery(),
+    prospectorBuffTime: 0,
     fireCd: 0,
     invuln: 0,
     eventTimer: 32,

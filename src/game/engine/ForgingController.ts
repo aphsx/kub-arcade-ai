@@ -1,0 +1,484 @@
+import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
+import { createItemInstance } from '@/game/data/catalog'
+import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
+import type { AudioSynth } from '@/game/systems/audio'
+import { recordQuestEvent } from '@/game/systems/QuestManager'
+import { createDefaultForgeMastery } from '@/game/systems/state'
+import type {
+  AlloyKey,
+  CraftedCoreKey,
+  ForgeArchetype,
+  ForgeMasteryState,
+  GameState,
+  ItemAffix,
+  ItemInstance,
+  MaterialKey,
+  Rarity,
+} from '@/game/types'
+
+export interface ForgingHost {
+  state: GameState
+  audio: AudioSynth
+  nextRng: () => number
+  addItemToPlayerPack: (item: ItemInstance, silent?: boolean) => { ok: boolean }
+  pushFeed: (msg: string, colorClass?: string) => void
+  persistWalletProfile: () => void
+  emit: () => void
+}
+
+export interface AlloySmeltSpec {
+  key: AlloyKey
+  tier: 1 | 2 | 3 | 4 | 5
+  name: string
+  thName: string
+  rarity: Rarity
+  zoneHint: string
+  gold: number
+  mats: Partial<Record<MaterialKey, number>>
+}
+
+export const ALLOY_SMELT_RECIPES: AlloySmeltSpec[] = [
+  {
+    key: 'alloyIron',
+    tier: 1,
+    name: 'Tempered Iron',
+    thName: 'เหล็กกล้าชุบแข็ง (T1)',
+    rarity: 'uncommon',
+    zoneHint: 'Z1 + Z5',
+    gold: 20,
+    mats: { wood: 4, iron: 3 },
+  },
+  {
+    key: 'alloyRunesteel',
+    tier: 2,
+    name: 'Runesteel Alloy',
+    thName: 'โลหะรูนสตีล (T2)',
+    rarity: 'rare',
+    zoneHint: 'Z2 + Z3',
+    gold: 60,
+    mats: { alloyIron: 2, rune: 3, coral: 2 },
+  },
+  {
+    key: 'alloySunMythril',
+    tier: 3,
+    name: 'Sun-Mythril Ingot',
+    thName: 'แท่งซัน-มิธริล (T3)',
+    rarity: 'epic',
+    zoneHint: 'Z4 + Z5',
+    gold: 150,
+    mats: { alloyRunesteel: 2, mythril: 3, sunstone: 3 },
+  },
+  {
+    key: 'alloyDragonfrost',
+    tier: 4,
+    name: 'Dragonfrost Alloy',
+    thName: 'โลหะเหมันต์มังกร (T4)',
+    rarity: 'epic',
+    zoneHint: 'Z6 + Z7',
+    gold: 350,
+    mats: { alloySunMythril: 2, frostcrystal: 3, core: 1 },
+  },
+  {
+    key: 'alloyAstralVoid',
+    tier: 5,
+    name: 'Astral-Void Ingot',
+    thName: 'แท่งดาราอนธการ (T5)',
+    rarity: 'mythic',
+    zoneHint: 'Z8 Frontier',
+    gold: 600,
+    mats: { alloyDragonfrost: 2, astralOre: 3 },
+  },
+]
+
+export interface CoreImplicitSpec {
+  key: CraftedCoreKey
+  name: string
+  zoneLabel: string
+  costQty: number
+  implicitLabel: string
+}
+
+export const CORE_IMPLICIT_SPECS: CoreImplicitSpec[] = [
+  {
+    key: 'coral',
+    name: 'Sea Coral Core',
+    zoneLabel: 'Z2 Coast',
+    costQty: 2,
+    implicitLabel: '+10% ASPD & +6% Move Speed',
+  },
+  {
+    key: 'sunstone',
+    name: 'Sunstone Core',
+    zoneLabel: 'Z4 Badlands',
+    costQty: 2,
+    implicitLabel: '22% chance on hit to Burn',
+  },
+  {
+    key: 'frostcrystal',
+    name: 'Frostcrystal Core',
+    zoneLabel: 'Z6 Tundra',
+    costQty: 2,
+    implicitLabel: '22% chance on hit to Slow & +10% Armor Pen',
+  },
+  {
+    key: 'core',
+    name: 'Dragonheart Core',
+    zoneLabel: 'Z7 Boss',
+    costQty: 1,
+    implicitLabel: '+14% Boss DMG & 5th-hit Flame Burst',
+  },
+  {
+    key: 'astralOre',
+    name: 'Astral Core',
+    zoneLabel: 'Z8 Frontier',
+    costQty: 2,
+    implicitLabel: '+6% Life Leech & -8% Skill CDR',
+  },
+]
+
+export type CatalystKey = 'none' | 'rune' | 'arcaneDust' | 'reforgeShards'
+export type OreBoostKey = 'none' | 'pure' | 'pristine'
+
+export interface ModularForgeInput {
+  archetype: ForgeArchetype
+  tier: 1 | 2 | 3 | 4 | 5
+  oreBoost: OreBoostKey
+  coreKey: CraftedCoreKey | null
+  catalyst: CatalystKey
+}
+
+const ARCHETYPE_TEMPLATES: Record<ForgeArchetype, Record<1 | 2 | 3 | 4 | 5, string>> = {
+  blade: {
+    1: 'wpn_knight_sword',
+    2: 'wpn_duelist_rapier',
+    3: 'wpn_runeblade',
+    4: 'wpn_vanguard_spear',
+    5: 'wpn_sunforged_blade',
+  },
+  axe: {
+    1: 'wpn_spiked_mace',
+    2: 'wpn_berserker_axe',
+    3: 'wpn_crag_morningstar',
+    4: 'wpn_titan_cleaver',
+    5: 'wpn_inferno_cleaver',
+  },
+  dagger: {
+    1: 'wpn_iron_knuckles',
+    2: 'wpn_shadow_fang',
+    3: 'wpn_shadow_claws',
+    4: 'wpn_phantom_dagger',
+    5: 'wpn_void_fang',
+  },
+  bow: {
+    1: 'wpn_elven_bow',
+    2: 'wpn_elven_bow',
+    3: 'wpn_mythril_bow',
+    4: 'wpn_mythril_bow',
+    5: 'wpn_dragon_bow',
+  },
+  staff: {
+    1: 'wpn_ember_wand',
+    2: 'wpn_arcane_staff',
+    3: 'wpn_starlight_wand',
+    4: 'wpn_astral_staff',
+    5: 'wpn_celestial_staff',
+  },
+}
+
+export const MODULAR_TIER_META: Record<
+  1 | 2 | 3 | 4 | 5,
+  { alloyKey: AlloyKey; alloyQty: number; gold: number; reqLevel: number; rarity: Rarity; baseAtk: number }
+> = {
+  1: { alloyKey: 'alloyIron', alloyQty: 2, gold: 60, reqLevel: 1, rarity: 'uncommon', baseAtk: 24 },
+  2: { alloyKey: 'alloyRunesteel', alloyQty: 2, gold: 150, reqLevel: 10, rarity: 'rare', baseAtk: 38 },
+  3: { alloyKey: 'alloySunMythril', alloyQty: 2, gold: 320, reqLevel: 22, rarity: 'epic', baseAtk: 56 },
+  4: { alloyKey: 'alloyDragonfrost', alloyQty: 2, gold: 600, reqLevel: 36, rarity: 'epic', baseAtk: 74 },
+  5: { alloyKey: 'alloyAstralVoid', alloyQty: 2, gold: 1000, reqLevel: 45, rarity: 'mythic', baseAtk: 96 },
+}
+
+export const FORGE_MASTERY_MAX_LEVEL = 50
+
+export function ensureForgeMastery(state: GameState): ForgeMasteryState {
+  if (!state.forgeMastery) {
+    state.forgeMastery = createDefaultForgeMastery()
+  }
+  return state.forgeMastery
+}
+
+export function getMasteryXpNext(level: number): number {
+  return 60 + level * 35
+}
+
+export function getMasteryPerks(level: number): {
+  materialReturnChance: number
+  masterworkBonus: number
+} {
+  const lv = Math.max(1, Math.min(FORGE_MASTERY_MAX_LEVEL, level))
+  return {
+    materialReturnChance: Math.min(0.25, lv * 0.005),
+    masterworkBonus: lv * 0.004,
+  }
+}
+
+export function getMaxSmeltCount(state: GameState, alloyKey: AlloyKey): number {
+  const spec = ALLOY_SMELT_RECIPES.find((r) => r.key === alloyKey)
+  if (!spec) return 0
+  let maxCount = spec.gold > 0 ? Math.floor(state.gold / spec.gold) : 99
+  for (const [k, qty] of Object.entries(spec.mats) as Array<[MaterialKey, number]>) {
+    if (!qty || qty <= 0) continue
+    const have = state.mats[k] ?? 0
+    maxCount = Math.min(maxCount, Math.floor(have / qty))
+  }
+  return Math.max(0, maxCount)
+}
+
+function deductGridMatStack(state: GameState, key: MaterialKey, amount: number): void {
+  let rem = amount
+  for (let i = state.gridItems.length - 1; i >= 0 && rem > 0; i--) {
+    const it = state.gridItems[i]
+    if (it.matKey !== key || it.unextractedZone5) continue
+    const q = Math.max(1, it.qty || 1)
+    if (q <= rem) {
+      rem -= q
+      state.gridItems.splice(i, 1)
+    } else {
+      it.qty = q - rem
+      rem = 0
+    }
+  }
+}
+
+export function smeltAlloy(host: ForgingHost, alloyKey: AlloyKey, requestedCount = 1): number {
+  const spec = ALLOY_SMELT_RECIPES.find((r) => r.key === alloyKey)
+  if (!spec) return 0
+  const maxCan = getMaxSmeltCount(host.state, alloyKey)
+  const count = Math.max(0, Math.min(requestedCount, maxCan))
+  if (count <= 0) {
+    host.pushFeed(`วัตถุดิบไม่พอสำหรับหลอม ${spec.name}`, 'text-rose-300')
+    return 0
+  }
+
+  host.state.gold -= spec.gold * count
+  for (const [k, qty] of Object.entries(spec.mats) as Array<[MaterialKey, number]>) {
+    if (!qty || qty <= 0) continue
+    const spend = qty * count
+    host.state.mats[k] = Math.max(0, (host.state.mats[k] ?? 0) - spend)
+    deductGridMatStack(host.state, k, spend)
+  }
+  host.state.mats[alloyKey] = (host.state.mats[alloyKey] ?? 0) + count
+  host.audio.play('forge')
+  host.pushFeed(`หลอมสำเร็จ: ${spec.name} ×${count}`, 'text-amber-300 font-semibold')
+  host.persistWalletProfile()
+  host.emit()
+  return count
+}
+
+export function canForgeModularWeapon(
+  state: GameState,
+  input: ModularForgeInput,
+): { ok: boolean; reason?: string } {
+  const meta = MODULAR_TIER_META[input.tier]
+  if (input.tier >= 2 && !input.coreKey) {
+    return { ok: false, reason: 'Tier 2+ ต้องใส่ Zone/Boss Core ใน Slot 2' }
+  }
+  if (state.gold < meta.gold) return { ok: false, reason: `ต้องการ ${meta.gold} G` }
+  if ((state.mats[meta.alloyKey] ?? 0) < meta.alloyQty) {
+    return { ok: false, reason: `ต้องการ ${meta.alloyQty}× Alloy` }
+  }
+  if (input.oreBoost === 'pure' && (state.mats.pureOre ?? 0) < 1) {
+    return { ok: false, reason: 'ต้องการ 1× Pure Ore' }
+  }
+  if (input.oreBoost === 'pristine' && (state.mats.pristineOre ?? 0) < 1) {
+    return { ok: false, reason: 'ต้องการ 1× Pristine Ore' }
+  }
+  if (input.coreKey) {
+    const coreSpec = CORE_IMPLICIT_SPECS.find((c) => c.key === input.coreKey)
+    if (!coreSpec) return { ok: false, reason: 'Core ไม่ถูกต้อง' }
+    if ((state.mats[coreSpec.key] ?? 0) < coreSpec.costQty) {
+      return { ok: false, reason: `ต้องการ ${coreSpec.costQty}× ${coreSpec.name}` }
+    }
+  }
+  if (input.catalyst === 'rune' && state.mats.rune < 2) {
+    return { ok: false, reason: 'ต้องการ 2× Runestone' }
+  }
+  if (input.catalyst === 'arcaneDust' && state.mats.arcaneDust < 8) {
+    return { ok: false, reason: 'ต้องการ 8× Arcane Dust' }
+  }
+  if (input.catalyst === 'reforgeShards' && state.mats.reforgeShards < 2) {
+    return { ok: false, reason: 'ต้องการ 2× Reforge Shards' }
+  }
+  return { ok: true }
+}
+
+function applyCatalystGuarantee(
+  item: ItemInstance,
+  catalyst: CatalystKey,
+  rng: () => number,
+): void {
+  if (!item.affixes || item.affixes.length === 0 || catalyst === 'none') return
+
+  if (catalyst === 'rune') {
+    const hasCrit = item.affixes.some((a) => a.stat === 'critPct' || a.stat === 'critDmgPct')
+    if (!hasCrit) {
+      const pickCrit = rng() < 0.5
+      item.affixes[0] = pickCrit
+        ? { id: 'critPct_t1', label: '+9% Crit Chance', tier: 1, stat: 'critPct', value: 0.09 }
+        : { id: 'critDmgPct_t1', label: '+26% Crit DMG', tier: 1, stat: 'critDmgPct', value: 0.26 }
+    }
+  } else if (catalyst === 'arcaneDust') {
+    const hasStat = item.affixes.some(
+      (a) => a.stat === 'strFlat' || a.stat === 'agiFlat' || a.stat === 'intFlat' || a.stat === 'atkPct',
+    )
+    if (!hasStat) {
+      const statPool: ItemAffix[] = [
+        { id: 'atkPct_t1', label: '+14% ATK', tier: 1, stat: 'atkPct', value: 0.14 },
+        { id: 'strFlat_t1', label: '+9 STR', tier: 1, stat: 'strFlat', value: 9 },
+        { id: 'agiFlat_t1', label: '+9 AGI', tier: 1, stat: 'agiFlat', value: 9 },
+        { id: 'intFlat_t1', label: '+9 INT', tier: 1, stat: 'intFlat', value: 9 },
+      ]
+      item.affixes[0] = statPool[Math.floor(rng() * statPool.length)]
+    }
+  } else if (catalyst === 'reforgeShards') {
+    // Upgrade 1 rolled affix to top Gold Tier (Tier 1 in AffixGenerator)
+    const idx = item.affixes.findIndex((a) => a.tier > 1)
+    const targetIdx = idx >= 0 ? idx : 0
+    const cur = item.affixes[targetIdx]
+    const boostedVal = cur.stat.endsWith('Flat')
+      ? Math.max(10, Math.round(cur.value * 1.45))
+      : Number(Math.max(cur.value * 1.45, 0.12).toFixed(3))
+    const labelBase = cur.label.replace(/^\+\d+%?\s*/, '')
+    item.affixes[targetIdx] = {
+      ...cur,
+      id: `${cur.stat}_t1`,
+      tier: 1,
+      value: boostedVal,
+      label: cur.stat.endsWith('Flat')
+        ? `+${boostedVal} ${labelBase}`
+        : `+${Math.round(boostedVal * 100)}% ${labelBase}`,
+    }
+  }
+}
+
+export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput): ItemInstance | null {
+  const check = canForgeModularWeapon(host.state, input)
+  if (!check.ok) {
+    host.pushFeed(`ไม่สามารถตีอาวุธได้: ${check.reason}`, 'text-rose-300')
+    return null
+  }
+
+  const meta = MODULAR_TIER_META[input.tier]
+  const masteryState = ensureForgeMastery(host.state)
+  const entry = masteryState[input.archetype]
+  const perks = getMasteryPerks(entry.level)
+  const rng = host.nextRng
+
+  // Deduct costs
+  host.state.gold -= meta.gold
+  host.state.mats[meta.alloyKey] = Math.max(0, (host.state.mats[meta.alloyKey] ?? 0) - meta.alloyQty)
+  if (input.oreBoost === 'pure') {
+    host.state.mats.pureOre = Math.max(0, (host.state.mats.pureOre ?? 0) - 1)
+  } else if (input.oreBoost === 'pristine') {
+    host.state.mats.pristineOre = Math.max(0, (host.state.mats.pristineOre ?? 0) - 1)
+  }
+
+  let coreSpec: CoreImplicitSpec | null = null
+  if (input.coreKey) {
+    coreSpec = CORE_IMPLICIT_SPECS.find((c) => c.key === input.coreKey) ?? null
+    if (coreSpec) {
+      host.state.mats[coreSpec.key] = Math.max(
+        0,
+        (host.state.mats[coreSpec.key] ?? 0) - coreSpec.costQty,
+      )
+    }
+  }
+  if (input.catalyst === 'rune') host.state.mats.rune -= 2
+  else if (input.catalyst === 'arcaneDust') host.state.mats.arcaneDust -= 8
+  else if (input.catalyst === 'reforgeShards') host.state.mats.reforgeShards -= 2
+
+  // Mastery Perk: Material Return chance (refunds 50% of Alloy Ingots = 1 ingot)
+  let refundedAlloy = false
+  if (rng() < perks.materialReturnChance) {
+    host.state.mats[meta.alloyKey] = (host.state.mats[meta.alloyKey] ?? 0) + 1
+    refundedAlloy = true
+  }
+
+  const tplId = ARCHETYPE_TEMPLATES[input.archetype][input.tier]
+  const item = createItemInstance(tplId, {
+    tradable: true,
+    origin: 'craft',
+    rarity: meta.rarity,
+    reqLevel: meta.reqLevel,
+    baseAtk: Math.max(meta.baseAtk, 0),
+    forgedTier: input.tier,
+    forgedArchetype: input.archetype,
+    oreGrade: input.oreBoost === 'none' ? 'normal' : input.oreBoost,
+  })
+  if (!item) return null
+
+  rollAffixesForItem(item, Math.min(4, input.tier), rng)
+  applyCatalystGuarantee(item, input.catalyst, rng)
+
+  // Apply Ore Grade Quality & Mastery Masterwork / Socket bonuses
+  const masteryBoostRoll = rng() < perks.masterworkBonus ? 4 : 0
+  let quality = item.quality ?? 100
+  if (input.oreBoost === 'pure') {
+    quality = Math.min(114, Math.floor(100 + rng() * 13) + masteryBoostRoll)
+  } else if (input.oreBoost === 'pristine') {
+    quality = Math.min(120, Math.floor(108 + rng() * 13) + masteryBoostRoll)
+    if ((item.sockets ?? 0) < 2 && rng() < 0.35 + perks.masterworkBonus) {
+      item.sockets = 2
+    }
+  } else {
+    quality = Math.min(115, quality + masteryBoostRoll)
+    if ((item.sockets ?? 0) < 2 && rng() < perks.masterworkBonus) {
+      item.sockets = (item.sockets ?? 0) + 1
+    }
+  }
+  item.quality = quality
+
+  // Clean existing bracket tags & apply Masterwork + Maker's Mark
+  const baseName = item.name.replace(/\s*\[(Fine|Masterwork)\]/g, '')
+  if (quality >= 112) {
+    item.name = `${baseName} [Masterwork]`
+    item.forgerName = host.state.playerName || 'Artisan'
+  } else if (quality >= 107) {
+    item.name = `${baseName} [Fine]`
+  }
+
+  if (coreSpec) {
+    item.craftedImplicit = { coreKey: coreSpec.key, label: coreSpec.implicitLabel }
+  }
+
+  applyIconUrlToItem(item)
+  const packRes = host.addItemToPlayerPack(item)
+  if (!packRes.ok) {
+    host.pushFeed('กระเป๋า Tetris เต็ม! เคลียร์ช่องว่างก่อนตีอาวุธ', 'text-rose-400 font-bold')
+    // Refund gold & alloy on full bag
+    host.state.gold += meta.gold
+    host.state.mats[meta.alloyKey] = (host.state.mats[meta.alloyKey] ?? 0) + meta.alloyQty
+    host.emit()
+    return null
+  }
+
+  // Grant Forge Mastery XP
+  const xpGain = 25 * input.tier
+  entry.xp += xpGain
+  let leveledUp = false
+  while (entry.level < FORGE_MASTERY_MAX_LEVEL && entry.xp >= getMasteryXpNext(entry.level)) {
+    entry.xp -= getMasteryXpNext(entry.level)
+    entry.level += 1
+    leveledUp = true
+  }
+
+  recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
+  host.audio.play(quality >= 112 ? 'levelup' : 'forge')
+
+  host.pushFeed(
+    `Artisan Forge สำเร็จ: ${item.name} (Q${quality}%${item.forgerName ? ` · By ${item.forgerName}` : ''})${refundedAlloy ? ' · คืน Alloy 50%!' : ''}${leveledUp ? ` · Mastery Lv.${entry.level}!` : ''}`,
+    quality >= 112 ? 'text-amber-300 font-bold' : 'text-emerald-300 font-semibold',
+  )
+
+  host.persistWalletProfile()
+  host.emit()
+  return item
+}

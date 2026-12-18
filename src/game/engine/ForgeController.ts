@@ -600,6 +600,8 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
   const frostNeed = r.cost.frostcrystal ?? 0
   const astralNeed = r.cost.astralOre ?? 0
   const wardShardNeed = r.cost.dragonwardShard ?? 0
+  const pureNeed = r.cost.pureOre ?? 0
+  const pristineNeed = r.cost.pristineOre ?? 0
   if (
     gold < r.cost.gold ||
     mats.wood < r.cost.wood ||
@@ -613,7 +615,9 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
     (mats.sunstone ?? 0) < sunstoneNeed ||
     (mats.frostcrystal ?? 0) < frostNeed ||
     (mats.astralOre ?? 0) < astralNeed ||
-    (mats.dragonwardShard ?? 0) < wardShardNeed
+    (mats.dragonwardShard ?? 0) < wardShardNeed ||
+    (mats.pureOre ?? 0) < pureNeed ||
+    (mats.pristineOre ?? 0) < pristineNeed
   ) {
     return
   }
@@ -630,6 +634,8 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
   host.state.mats.frostcrystal = Math.max(0, (host.state.mats.frostcrystal ?? 0) - frostNeed)
   host.state.mats.astralOre = Math.max(0, (host.state.mats.astralOre ?? 0) - astralNeed)
   host.state.mats.dragonwardShard = Math.max(0, (host.state.mats.dragonwardShard ?? 0) - wardShardNeed)
+  host.state.mats.pureOre = Math.max(0, (host.state.mats.pureOre ?? 0) - pureNeed)
+  host.state.mats.pristineOre = Math.max(0, (host.state.mats.pristineOre ?? 0) - pristineNeed)
   recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
   host.audio.play('forge')
 
@@ -893,10 +899,24 @@ export function salvageItemForGold(host: ForgeHost, itemUid: string): void {
   host.state.gold += yld.gold * qty
   host.state.mats.arcaneDust += yld.arcaneDust * qty
   host.state.mats.reforgeShards += yld.reforgeShards * qty
+  // Modular Forging 2.0 Salvage Sink: return 1 Alloy Ingot of Tier - 1 (or alloyIron for T1)
+  let alloyNote = ''
+  if (removed.forgedTier && removed.forgedTier >= 1) {
+    const returnKey =
+      removed.forgedTier >= 5
+        ? 'alloyDragonfrost'
+        : removed.forgedTier === 4
+          ? 'alloySunMythril'
+          : removed.forgedTier === 3
+            ? 'alloyRunesteel'
+            : 'alloyIron'
+    host.state.mats[returnKey] = (host.state.mats[returnKey] ?? 0) + 1
+    alloyNote = `, +1 ${returnKey.replace('alloy', '')} Alloy`
+  }
   host.audio.play('salvage')
   recordQuestEvent(host.state, { kind: 'salvage_item', amount: qty })
   host.pushFeed(
-    `ขาย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}`,
+    `ขาย ${removed.name} รับ +${yld.gold * qty} G, +${yld.arcaneDust * qty} Arcane Dust${yld.reforgeShards ? `, +${yld.reforgeShards * qty} Reforge Shards` : ''}${alloyNote}`,
     'text-[#f3d48c]',
   )
   host.persistWalletProfile()

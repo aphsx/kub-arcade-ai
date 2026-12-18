@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint",
     "fetch:vfx": "node scripts/fetch-vfx-cc0.mjs",
+    "fetch:resources": "node scripts/fetch-kaykit-resources.mjs",
     "assets:prune:dry": "node scripts/prune-unused-models.mjs --dry-run",
     "assets:optimize": "node scripts/optimize-assets.mjs"
   },

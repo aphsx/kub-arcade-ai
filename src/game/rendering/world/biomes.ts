@@ -893,12 +893,6 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
     roughness: 0.9,
     metalness: 0,
   })
-  const bridgeDarkMat = new THREE.MeshStandardMaterial({
-    map: ctx.textures.stone,
-    color: 0x8a9688,
-    roughness: 0.9,
-    metalness: 0,
-  })
   // Flat walkable stone deck: top surface at waterY + 0.15 (matches
   // getTempleBridgeDeckHeight — Math.max(deck, terrain) gives bank ramps).
   const deckTop = TEMPLE.waterY + 0.15

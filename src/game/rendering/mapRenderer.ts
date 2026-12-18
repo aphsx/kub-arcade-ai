@@ -42,6 +42,7 @@ export interface MinimapRenderData {
   discoveredWaystones?: Set<string>
   questTarget?: { x: number; z: number; label?: string } | null
   fogOfWar?: FogOfWar
+  highlightRareNodes?: boolean
 }
 
 export interface WorldMapRenderData extends MinimapRenderData {
@@ -471,10 +472,14 @@ export function drawMinimap(
     mctx.fill()
   }
 
-  // Rare Resource Nodes (only inside explored fog)
+  const hasGoblinMinerCard = Boolean(data.highlightRareNodes)
+
+  // Rare Resource Nodes (only inside explored fog; Goblin Miner Card highlights Pure & Pristine veins)
   data.resourceNodes.forEach((n) => {
     if (!n.alive) return
+    const isRareGrade = n.grade === 'pure' || n.grade === 'pristine'
     if (
+      (hasGoblinMinerCard && isRareGrade) ||
       n.kind === 'mythril' ||
       n.kind === 'rune' ||
       n.kind === 'astralOre' ||
@@ -486,23 +491,32 @@ export function drawMinimap(
       const nx = toMX(n.x)
       const ny = toMY(n.z)
       if (!inBounds(nx, ny)) return
-      if (fog && !fog.isExplored(n.x, n.z)) return
+      if (fog && !fog.isExplored(n.x, n.z) && !(hasGoblinMinerCard && isRareGrade)) return
+      if (hasGoblinMinerCard && isRareGrade) {
+        mctx.strokeStyle = n.grade === 'pristine' ? '#fbbf24' : '#22d3ee'
+        mctx.lineWidth = 1.6
+        mctx.beginPath()
+        mctx.arc(nx, ny, n.grade === 'pristine' ? 5.2 : 4.2, 0, Math.PI * 2)
+        mctx.stroke()
+      }
       mctx.fillStyle = '#161820'
       mctx.fillRect(nx - 2.8, ny - 2.8, 5.6, 5.6)
       mctx.fillStyle =
-        n.kind === 'astralOre'
-          ? '#e879f9'
-          : n.kind === 'mythril'
-            ? '#60a5fa'
-            : n.kind === 'rune'
-              ? '#22d3ee'
-              : n.kind === 'herb'
-                ? '#4ade80'
-                : n.kind === 'coral'
-                  ? '#fb7185'
-                  : n.kind === 'sunstone'
-                    ? '#fb923c'
-                    : '#bae6fd'
+        n.grade === 'pristine'
+          ? '#fbbf24'
+          : n.kind === 'astralOre'
+            ? '#e879f9'
+            : n.kind === 'mythril'
+              ? '#60a5fa'
+              : n.kind === 'rune'
+                ? '#22d3ee'
+                : n.kind === 'herb'
+                  ? '#4ade80'
+                  : n.kind === 'coral'
+                    ? '#fb7185'
+                    : n.kind === 'sunstone'
+                      ? '#fb923c'
+                      : '#bae6fd'
       mctx.fillRect(nx - 1.8, ny - 1.8, 3.6, 3.6)
     }
   })

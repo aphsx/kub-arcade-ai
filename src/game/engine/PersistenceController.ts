@@ -67,6 +67,7 @@ export class PersistenceController {
       questSystem: ensureQuestSystem(state, () => adapters.rng.nextFloat()),
       relicArchive: (state.relicArchive ?? []).slice(),
       affixEssences: (state.affixEssences ?? []).slice(),
+      forgeMastery: state.forgeMastery ? { ...state.forgeMastery } : undefined,
       atlasPingPos: state.atlasPingPos ?? null,
       playerX: playerGroup.position.x,
       playerZ: playerGroup.position.z,
