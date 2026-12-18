@@ -2,35 +2,95 @@ import * as THREE from 'three'
 
 export type VfxTextureKey =
   | 'flame'
+  | 'flameAlt'
   | 'fire'
+  | 'fireAlt'
   | 'spark'
+  | 'sparkBolt'
+  | 'sparkBurst'
   | 'star'
+  | 'starSharp'
+  | 'starBurst'
   | 'smoke'
+  | 'smokePuff'
+  | 'smokeDark'
   | 'magic'
+  | 'magicRune'
+  | 'magicFrost'
+  | 'magicArcane'
+  | 'magicHoly'
   | 'ring'
+  | 'ringThin'
+  | 'ringHalo'
+  | 'ringGlow'
   | 'flare'
   | 'slash'
+  | 'slashAlt'
   | 'slashHeavy'
+  | 'slashArc'
+  | 'scratch'
   | 'twirl'
+  | 'twirlSwirl'
+  | 'twirlVortex'
   | 'scorch'
+  | 'scorchCrater'
+  | 'scorchCrack'
   | 'trace'
+  | 'traceStreak'
+  | 'traceArrow'
   | 'softGlow'
+  | 'lightBeam'
+  | 'lightHalo'
+  | 'dirt'
+  | 'dirtChunk'
+  | 'muzzle'
+  | 'muzzleCone'
 
 const TEXTURE_URLS: Record<VfxTextureKey, string> = {
   flame: '/vfx/cc0/particles/flame_01.png',
+  flameAlt: '/vfx/cc0/particles/flame_03.png',
   fire: '/vfx/cc0/particles/fire_01.png',
+  fireAlt: '/vfx/cc0/particles/fire_02.png',
   spark: '/vfx/cc0/particles/spark_04.png',
+  sparkBolt: '/vfx/cc0/particles/spark_05.png',
+  sparkBurst: '/vfx/cc0/particles/spark_06.png',
   star: '/vfx/cc0/particles/star_07.png',
+  starSharp: '/vfx/cc0/particles/star_08.png',
+  starBurst: '/vfx/cc0/particles/star_04.png',
   smoke: '/vfx/cc0/particles/smoke_04.png',
+  smokePuff: '/vfx/cc0/particles/smoke_01.png',
+  smokeDark: '/vfx/cc0/particles/smoke_07.png',
   magic: '/vfx/cc0/particles/magic_04.png',
+  magicRune: '/vfx/cc0/particles/magic_01.png',
+  magicFrost: '/vfx/cc0/particles/magic_05.png',
+  magicArcane: '/vfx/cc0/particles/magic_02.png',
+  magicHoly: '/vfx/cc0/particles/magic_03.png',
   ring: '/vfx/cc0/particles/circle_02.png',
+  ringThin: '/vfx/cc0/particles/circle_01.png',
+  ringHalo: '/vfx/cc0/particles/circle_03.png',
+  ringGlow: '/vfx/cc0/particles/circle_05.png',
   flare: '/vfx/cc0/particles/flare_01.png',
   slash: '/vfx/cc0/particles/slash_01.png',
+  slashAlt: '/vfx/cc0/particles/slash_02.png',
   slashHeavy: '/vfx/cc0/particles/slash_03.png',
+  slashArc: '/vfx/cc0/particles/slash_04.png',
+  scratch: '/vfx/cc0/particles/scratch_01.png',
   twirl: '/vfx/cc0/particles/twirl_01.png',
+  twirlSwirl: '/vfx/cc0/particles/twirl_02.png',
+  twirlVortex: '/vfx/cc0/particles/twirl_03.png',
   scorch: '/vfx/cc0/particles/scorch_01.png',
+  scorchCrater: '/vfx/cc0/particles/scorch_02.png',
+  scorchCrack: '/vfx/cc0/particles/scorch_03.png',
   trace: '/vfx/cc0/particles/trace_01.png',
+  traceStreak: '/vfx/cc0/particles/trace_05.png',
+  traceArrow: '/vfx/cc0/particles/trace_06.png',
   softGlow: '/vfx/cc0/particles/light_02.png',
+  lightBeam: '/vfx/cc0/particles/light_01.png',
+  lightHalo: '/vfx/cc0/particles/light_03.png',
+  dirt: '/vfx/cc0/particles/dirt_01.png',
+  dirtChunk: '/vfx/cc0/particles/dirt_02.png',
+  muzzle: '/vfx/cc0/particles/muzzle_01.png',
+  muzzleCone: '/vfx/cc0/particles/muzzle_04.png',
 }
 
 function createProceduralFallbackCanvas(key: VfxTextureKey): HTMLCanvasElement {
@@ -124,6 +184,12 @@ class VfxTextureBankImpl {
     }
 
     return tex
+  }
+
+  public preloadAll(): void {
+    for (const key of Object.keys(TEXTURE_URLS) as VfxTextureKey[]) {
+      this.get(key)
+    }
   }
 
   public dispose(): void {

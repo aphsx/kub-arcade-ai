@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
+import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 interface TransientVfx {
@@ -25,7 +26,8 @@ export class CombatVfxManager {
   private readonly scene: THREE.Scene
   private readonly vfxManager?: VfxManager
   private readonly active: TransientVfx[] = []
-  private readonly shieldDome: THREE.Mesh
+  private readonly shieldDome: THREE.Group
+  private readonly shieldOuterRing: THREE.Mesh
 
   private readonly ringGeo = new THREE.RingGeometry(0.65, 1.0, 28)
   private readonly sphereGeo = new THREE.IcosahedronGeometry(1, 1)
@@ -37,18 +39,36 @@ export class CombatVfxManager {
     this.vfxManager = vfxManager
     this.ringGeo.rotateX(-Math.PI / 2)
 
-    // Persistent translucent 3D Aegis Shield Dome
-    this.shieldDome = new THREE.Mesh(
-      new THREE.SphereGeometry(1.45, 18, 14),
+    // Persistent textured 3D Aegis Shield Dome (Kenney CC0 ringHalo + magicHoly)
+    this.shieldDome = new THREE.Group()
+    const domeCore = new THREE.Mesh(
+      new THREE.SphereGeometry(1.38, 18, 14),
       new THREE.MeshBasicMaterial({
+        map: VfxTextureBank.get('ringHalo'),
         color: 0x38bdf8,
         transparent: true,
-        opacity: 0.24,
-        wireframe: false,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
     )
+    const groundHaloGeo = new THREE.PlaneGeometry(3.2, 3.2)
+    groundHaloGeo.rotateX(-Math.PI / 2)
+    this.shieldOuterRing = new THREE.Mesh(
+      groundHaloGeo,
+      new THREE.MeshBasicMaterial({
+        map: VfxTextureBank.get('magicHoly'),
+        color: 0x7dd3fc,
+        transparent: true,
+        opacity: 0.65,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    this.shieldOuterRing.position.y = -0.95
+    this.shieldDome.add(domeCore, this.shieldOuterRing)
     this.shieldDome.visible = false
     this.scene.add(this.shieldDome)
   }
@@ -270,6 +290,7 @@ export class CombatVfxManager {
       this.shieldDome.visible = true
       this.shieldDome.position.set(playerPos.x, playerPos.y + 1.15, playerPos.z)
       this.shieldDome.rotation.y += dt * 1.4
+      this.shieldOuterRing.rotation.y -= dt * 2.6
     } else {
       this.shieldDome.visible = false
     }

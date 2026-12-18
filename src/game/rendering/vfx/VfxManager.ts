@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import {
+  ApplyForce,
   BatchedRenderer,
   Bezier,
+  CircleEmitter,
   ColorOverLife,
   ColorRange,
   ConeEmitter,
@@ -9,11 +11,13 @@ import {
   ConstantValue,
   DonutEmitter,
   Gradient,
+  HemisphereEmitter,
   IntervalValue,
   ParticleSystem,
   PiecewiseBezier,
   PointEmitter,
   RenderMode,
+  RotationOverLife,
   SizeOverLife,
   SphereEmitter,
   Vector3 as QVector3,
@@ -66,6 +70,29 @@ interface ActiveShockwaveMesh {
   endRadius: number
 }
 
+interface ActiveGroundSprite {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  life: number
+  maxLife: number
+  baseScale: number
+  endScale: number
+  spinSpeed: number
+  maxOpacity: number
+  pulse: boolean
+}
+
+interface ActiveFallingMeteor {
+  mesh: THREE.Mesh
+  mat: THREE.MeshBasicMaterial
+  startPos: THREE.Vector3
+  endPos: THREE.Vector3
+  elapsed: number
+  duration: number
+  radius: number
+  onImpact?: () => void
+}
+
 interface EnhanceAuraHandle {
   target: THREE.Object3D
   plusLevel: number
@@ -74,8 +101,8 @@ interface EnhanceAuraHandle {
   phase: number
 }
 
-const MAX_CONCURRENT_BURSTS = 45
-const MAX_ACTIVE_PARTICLES = 1200
+const MAX_CONCURRENT_BURSTS = 68
+const MAX_ACTIVE_PARTICLES = 1800
 
 const SLASH_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -188,10 +215,13 @@ export class VfxManager {
   private readonly bursts: ManagedBurst[] = []
   private readonly slashes: ActiveSlashMesh[] = []
   private readonly shockwaves: ActiveShockwaveMesh[] = []
+  private readonly groundSprites: ActiveGroundSprite[] = []
+  private readonly fallingMeteors: ActiveFallingMeteor[] = []
   private readonly auras = new Map<THREE.Object3D, EnhanceAuraHandle>()
   private readonly materialCache = new Map<string, THREE.MeshBasicMaterial>()
   private readonly shockwaveGeo: THREE.PlaneGeometry
   private readonly glowGeo: THREE.SphereGeometry
+  private readonly meteorGeo: THREE.IcosahedronGeometry
   private readonly tempPos = new THREE.Vector3()
   private disposed = false
 
@@ -204,6 +234,9 @@ export class VfxManager {
     this.shockwaveGeo = new THREE.PlaneGeometry(2, 2)
     this.shockwaveGeo.rotateX(-Math.PI / 2)
     this.glowGeo = new THREE.SphereGeometry(0.18, 10, 8)
+    this.meteorGeo = new THREE.IcosahedronGeometry(0.65, 1)
+
+    VfxTextureBank.preloadAll()
   }
 
   private getParticleMaterial(texKey: VfxTextureKey, additive = true): THREE.MeshBasicMaterial {
@@ -251,6 +284,47 @@ export class VfxManager {
     system.dispose()
   }
 
+  private spawnGroundSprite(opts: {
+    pos: THREE.Vector3
+    texKey: VfxTextureKey
+    color: number
+    startRadius: number
+    endRadius?: number
+    duration: number
+    spinSpeed?: number
+    opacity?: number
+    additive?: boolean
+    pulse?: boolean
+    yOffset?: number
+  }): void {
+    if (this.disposed) return
+    const mat = new THREE.MeshBasicMaterial({
+      map: VfxTextureBank.get(opts.texKey),
+      color: opts.color,
+      transparent: true,
+      opacity: opts.opacity ?? 0.85,
+      blending: opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const mesh = new THREE.Mesh(this.shockwaveGeo, mat)
+    mesh.position.set(opts.pos.x, opts.pos.y + (opts.yOffset ?? 0.08), opts.pos.z)
+    mesh.scale.setScalar(opts.startRadius)
+    mesh.rotation.y = Math.random() * Math.PI * 2
+    this.scene.add(mesh)
+    this.groundSprites.push({
+      mesh,
+      mat,
+      life: opts.duration,
+      maxLife: opts.duration,
+      baseScale: opts.startRadius,
+      endScale: opts.endRadius ?? opts.startRadius,
+      spinSpeed: opts.spinSpeed ?? 0.9,
+      maxOpacity: opts.opacity ?? 0.85,
+      pulse: opts.pulse ?? false,
+    })
+  }
+
   private spawnQuarksBurst(opts: {
     pos: THREE.Vector3
     texKey: VfxTextureKey
@@ -261,13 +335,21 @@ export class VfxManager {
     size: [number, number]
     colorA: number
     colorB?: number
-    shape?: 'sphere' | 'donut' | 'cone' | 'point'
+    shape?: 'sphere' | 'donut' | 'cone' | 'point' | 'circle' | 'hemisphere'
     radius?: number
+    coneAngle?: number
     duration?: number
     emissionOverTime?: number
     looping?: boolean
     followTarget?: THREE.Object3D | null
     worldSpace?: boolean
+    gravity?: number
+    spin?: number
+    stretched?: boolean
+    horizontal?: boolean
+    vertical?: boolean
+    rotationX?: number
+    rotationY?: number
   }): ParticleSystem | null {
     if (this.disposed) return null
     this.enforceBudget()
@@ -276,12 +358,47 @@ export class VfxManager {
     const [rB, gB, bB] = hexToRgb01(opts.colorB ?? opts.colorA)
     const shape =
       opts.shape === 'donut'
-        ? new DonutEmitter({ radius: opts.radius ?? 1.2, donutRadius: 0.15 })
+        ? new DonutEmitter({ radius: opts.radius ?? 1.2, donutRadius: 0.18 })
         : opts.shape === 'cone'
-          ? new ConeEmitter({ radius: opts.radius ?? 0.25, angle: 0.55 })
-          : opts.shape === 'point'
-            ? new PointEmitter()
-            : new SphereEmitter({ radius: opts.radius ?? 0.35, thickness: 1 })
+          ? new ConeEmitter({ radius: opts.radius ?? 0.25, angle: opts.coneAngle ?? 0.55 })
+          : opts.shape === 'circle'
+            ? new CircleEmitter({ radius: opts.radius ?? 1.5, thickness: 1 })
+            : opts.shape === 'hemisphere'
+              ? new HemisphereEmitter({ radius: opts.radius ?? 0.6, thickness: 1 })
+              : opts.shape === 'point'
+                ? new PointEmitter()
+                : new SphereEmitter({ radius: opts.radius ?? 0.35, thickness: 1 })
+
+    const behaviors: Array<SizeOverLife | ColorOverLife | ApplyForce | RotationOverLife> = [
+      new SizeOverLife(new PiecewiseBezier([[new Bezier(1, 0.9, 0.45, 0.05), 0]])),
+      new ColorOverLife(
+        new Gradient(
+          [
+            [new QVector3(rA, gA, bA), 0],
+            [new QVector3(rB, gB, bB), 1],
+          ],
+          [
+            [1, 0],
+            [0.85, 0.45],
+            [0, 1],
+          ],
+        ),
+      ),
+    ]
+    if (opts.gravity && opts.gravity !== 0) {
+      behaviors.push(new ApplyForce(new QVector3(0, opts.gravity > 0 ? 1 : -1, 0), new ConstantValue(Math.abs(opts.gravity))))
+    }
+    if (opts.spin && opts.spin !== 0) {
+      behaviors.push(new RotationOverLife(new IntervalValue(-opts.spin, opts.spin)))
+    }
+
+    const renderMode = opts.stretched
+      ? RenderMode.StretchedBillBoard
+      : opts.horizontal
+        ? RenderMode.HorizontalBillBoard
+        : opts.vertical
+          ? RenderMode.VerticalBillBoard
+          : RenderMode.BillBoard
 
     const dur = opts.duration ?? Math.max(0.35, opts.life[1] + 0.15)
     const system = new ParticleSystem({
@@ -292,7 +409,7 @@ export class VfxManager {
       startLife: new IntervalValue(opts.life[0], opts.life[1]),
       startSpeed: new IntervalValue(opts.speed[0], opts.speed[1]),
       startSize: new IntervalValue(opts.size[0], opts.size[1]),
-      startRotation: new IntervalValue(0, Math.PI * 2),
+      startRotation: opts.stretched ? new ConstantValue(0) : new IntervalValue(0, Math.PI * 2),
       startColor: new ColorRange(new QVector4(rA, gA, bA, 1), new QVector4(rB, gB, bB, 1)),
       emissionOverTime: new ConstantValue(opts.emissionOverTime ?? 0),
       emissionBursts:
@@ -301,26 +418,14 @@ export class VfxManager {
           : [],
       shape,
       material: this.getParticleMaterial(opts.texKey, opts.additive ?? true),
-      renderMode: RenderMode.BillBoard,
-      behaviors: [
-        new SizeOverLife(new PiecewiseBezier([[new Bezier(1, 0.9, 0.45, 0.05), 0]])),
-        new ColorOverLife(
-          new Gradient(
-            [
-              [new QVector3(rA, gA, bA), 0],
-              [new QVector3(rB, gB, bB), 1],
-            ],
-            [
-              [1, 0],
-              [0.85, 0.45],
-              [0, 1],
-            ],
-          ),
-        ),
-      ],
+      renderMode,
+      rendererEmitterSettings: opts.stretched ? { speedFactor: 0.14, lengthFactor: 2.0 } : undefined,
+      behaviors,
     })
 
     system.emitter.position.copy(opts.pos)
+    if (opts.rotationY !== undefined) system.emitter.rotation.y = opts.rotationY
+    if (opts.rotationX !== undefined) system.emitter.rotation.x = opts.rotationX
     this.scene.add(system.emitter)
     this.batchedRenderer.addSystem(system)
 
@@ -554,233 +659,1002 @@ export class VfxManager {
     }
   }
 
-  public spawnMuzzleFlash(pos: THREE.Vector3, _dir: THREE.Vector3, color = 0x38bdf8): void {
+  public spawnMuzzleFlash(pos: THREE.Vector3, dir: THREE.Vector3, color = 0x38bdf8): void {
+    const yaw = Math.atan2(dir.x, dir.z)
     this.spawnQuarksBurst({
       pos,
-      texKey: 'flare',
+      texKey: 'muzzle',
       count: 6,
-      life: [0.08, 0.16],
-      speed: [1.5, 4.0],
-      size: [0.25, 0.55],
+      life: [0.09, 0.18],
+      speed: [2.2, 5.4],
+      size: [0.28, 0.58],
       colorA: color,
       colorB: 0xffffff,
       shape: 'cone',
-      radius: 0.15,
+      radius: 0.12,
+      coneAngle: 0.42,
+      rotationY: yaw,
+      stretched: true,
+    })
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'flare',
+      count: 1,
+      life: [0.08, 0.14],
+      speed: [0, 0.1],
+      size: [0.65, 0.9],
+      colorA: color,
+      colorB: 0xffffff,
+      shape: 'point',
     })
   }
 
-  public spawnProjectileTrail(obj: THREE.Object3D, color = 0x38bdf8): void {
+  public spawnProjectileTrail(
+    obj: THREE.Object3D,
+    color = 0x38bdf8,
+    texKey: VfxTextureKey = 'trace',
+  ): void {
     obj.getWorldPosition(this.tempPos)
     this.spawnQuarksBurst({
       pos: this.tempPos.clone(),
-      texKey: 'trace',
+      texKey,
       count: 0,
-      emissionOverTime: 24,
-      duration: 0.65,
-      life: [0.14, 0.24],
-      speed: [0.2, 0.6],
-      size: [0.18, 0.34],
+      emissionOverTime: 28,
+      duration: 0.85,
+      life: [0.14, 0.26],
+      speed: [0.2, 0.8],
+      size: [0.22, 0.42],
       colorA: color,
       colorB: 0xffffff,
       shape: 'point',
       followTarget: obj,
+      stretched: true,
     })
   }
 
-  public spawnDashBurst(pos: THREE.Vector3, _dir: THREE.Vector3, isPerfectDodge = false): void {
+  public spawnFireballTrail(obj: THREE.Object3D): void {
+    obj.getWorldPosition(this.tempPos)
+    this.spawnQuarksBurst({
+      pos: this.tempPos.clone(),
+      texKey: 'fire',
+      count: 0,
+      emissionOverTime: 32,
+      duration: 0.95,
+      life: [0.18, 0.34],
+      speed: [0.4, 1.4],
+      size: [0.55, 1.05],
+      colorA: 0xf97316,
+      colorB: 0xfef08a,
+      shape: 'sphere',
+      radius: 0.18,
+      followTarget: obj,
+      gravity: 2.2,
+      spin: 3.5,
+    })
+    this.spawnQuarksBurst({
+      pos: this.tempPos.clone(),
+      texKey: 'spark',
+      count: 0,
+      emissionOverTime: 22,
+      duration: 0.95,
+      life: [0.14, 0.28],
+      speed: [1.0, 2.8],
+      size: [0.18, 0.32],
+      colorA: 0xfef08a,
+      colorB: 0xf97316,
+      shape: 'point',
+      followTarget: obj,
+      stretched: true,
+    })
+  }
+
+  public spawnDashBurst(pos: THREE.Vector3, dir: THREE.Vector3, isPerfectDodge = false): void {
+    const yaw = Math.atan2(-dir.x, -dir.z)
     this.spawnQuarksBurst({
       pos,
-      texKey: isPerfectDodge ? 'star' : 'smoke',
-      additive: isPerfectDodge,
-      count: isPerfectDodge ? 22 : 10,
-      life: [0.22, isPerfectDodge ? 0.52 : 0.38],
-      speed: [2.2, isPerfectDodge ? 7.0 : 4.2],
-      size: [0.25, isPerfectDodge ? 0.6 : 0.55],
+      texKey: isPerfectDodge ? 'starBurst' : 'traceStreak',
+      additive: true,
+      count: isPerfectDodge ? 22 : 12,
+      life: [0.18, isPerfectDodge ? 0.48 : 0.32],
+      speed: [3.2, isPerfectDodge ? 8.0 : 6.0],
+      size: [0.25, isPerfectDodge ? 0.62 : 0.48],
       colorA: isPerfectDodge ? 0xfbbf24 : 0x7dd3fc,
       colorB: 0xffffff,
-      radius: 0.35,
+      shape: 'cone',
+      radius: 0.25,
+      coneAngle: 0.55,
+      rotationY: yaw,
+      stretched: true,
     })
     if (isPerfectDodge) {
-      this.spawnShockwave(pos, 3.2, 0xfbbf24, 0.36)
+      this.spawnShockwave(pos, 3.6, 0xfbbf24, 0.38)
+      this.spawnGroundSprite({
+        pos,
+        texKey: 'ringGlow',
+        color: 0xfbbf24,
+        startRadius: 0.8,
+        endRadius: 3.4,
+        duration: 0.36,
+        spinSpeed: 3.5,
+        opacity: 0.85,
+      })
     }
   }
 
   public spawnPoiseBreak(pos: THREE.Vector3): void {
-    this.spawnShockwave(pos, 4.2, 0xfbbf24, 0.48)
+    this.spawnShockwave(pos, 4.4, 0xfbbf24, 0.48)
     this.spawnQuarksBurst({
       pos: new THREE.Vector3(pos.x, pos.y + 1.1, pos.z),
-      texKey: 'star',
+      texKey: 'starBurst',
       count: 24,
       life: [0.28, 0.55],
-      speed: [4.0, 9.5],
-      size: [0.3, 0.65],
+      speed: [4.5, 10.0],
+      size: [0.32, 0.68],
       colorA: 0xfbbf24,
       colorB: 0xffffff,
       radius: 0.4,
+      stretched: true,
+    })
+  }
+
+  // =========================================================================
+  // KNIGHT SKILLS (Q: Shield Bash, E: Aegis Bulwark, R: Judgement Consecration)
+  // =========================================================================
+  public spawnShieldBash(pos: THREE.Vector3, yaw: number, radius = 4.2): void {
+    this.spawnShockwave(pos, radius, 0x60a5fa, 0.36)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringGlow',
+      color: 0x93c5fd,
+      startRadius: 0.8,
+      endRadius: radius * 0.95,
+      duration: 0.34,
+      spinSpeed: 2.2,
+      opacity: 0.8,
+    })
+    const burstPos = new THREE.Vector3(pos.x, pos.y + 1.15, pos.z)
+    // Forward directional shield slam cone
+    this.spawnQuarksBurst({
+      pos: burstPos,
+      texKey: 'muzzleCone',
+      count: 14,
+      life: [0.18, 0.32],
+      speed: [6.0, 12.0],
+      size: [0.45, 0.95],
+      colorA: 0x60a5fa,
+      colorB: 0xe0f2fe,
+      shape: 'cone',
+      radius: 0.35,
+      coneAngle: 0.68,
+      rotationY: yaw,
+      stretched: true,
+    })
+    this.spawnQuarksBurst({
+      pos: burstPos,
+      texKey: 'sparkBurst',
+      count: 16,
+      life: [0.22, 0.42],
+      speed: [4.5, 9.5],
+      size: [0.26, 0.52],
+      colorA: 0xfef08a,
+      colorB: 0x60a5fa,
+      shape: 'cone',
+      radius: 0.3,
+      coneAngle: 0.75,
+      rotationY: yaw,
+      stretched: true,
+    })
+    this.spawnQuarksBurst({
+      pos: burstPos,
+      texKey: 'lightHalo',
+      count: 1,
+      life: [0.16, 0.22],
+      speed: [0, 0.1],
+      size: [2.2, 2.6],
+      colorA: 0x93c5fd,
+      colorB: 0xffffff,
+      shape: 'point',
+    })
+  }
+
+  public spawnAegisCast(pos: THREE.Vector3): void {
+    this.spawnShockwave(pos, 3.6, 0x38bdf8, 0.42)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicHoly',
+      color: 0x38bdf8,
+      startRadius: 0.6,
+      endRadius: 2.6,
+      duration: 0.65,
+      spinSpeed: 2.4,
+      opacity: 0.9,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
+      texKey: 'starBurst',
+      count: 22,
+      life: [0.42, 0.8],
+      speed: [1.2, 3.2],
+      size: [0.26, 0.54],
+      colorA: 0x38bdf8,
+      colorB: 0xfef08a,
+      shape: 'donut',
+      radius: 1.35,
+      rotationX: Math.PI / 2,
+      gravity: 4.5,
+      spin: 2.8,
     })
   }
 
   public spawnHolyZone(pos: THREE.Vector3, radius: number, duration: number): void {
-    this.spawnShockwave(pos, radius, 0xfde047, 0.55)
-    this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
-      texKey: 'magic',
-      count: 14,
-      emissionOverTime: 16,
+    this.spawnShockwave(pos, radius, 0xfde047, 0.58)
+    // Persistent rotating holy consecration rune & outer halo on ground
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicHoly',
+      color: 0xfacc15,
+      startRadius: radius * 0.92,
+      endRadius: radius * 0.96,
       duration,
-      life: [0.5, 0.9],
-      speed: [0.8, 2.2],
-      size: [0.32, 0.6],
+      spinSpeed: 0.55,
+      opacity: 0.72,
+      pulse: true,
+      yOffset: 0.08,
+    })
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringHalo',
+      color: 0xfef08a,
+      startRadius: radius * 0.98,
+      endRadius: radius * 1.04,
+      duration,
+      spinSpeed: -0.4,
+      opacity: 0.62,
+      pulse: true,
+      yOffset: 0.1,
+    })
+    // Vertical holy light beam burst on cast
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 2.4, pos.z),
+      texKey: 'lightBeam',
+      count: 6,
+      life: [0.45, 0.75],
+      speed: [0.3, 1.0],
+      size: [2.4, 3.8],
+      colorA: 0xfde047,
+      colorB: 0xffffff,
+      shape: 'circle',
+      radius: radius * 0.3,
+      vertical: true,
+    })
+    // Rising golden motes for full duration
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.25, pos.z),
+      texKey: 'starBurst',
+      count: 14,
+      emissionOverTime: 18,
+      duration,
+      life: [0.65, 1.15],
+      speed: [0.4, 1.2],
+      size: [0.28, 0.58],
       colorA: 0xfef08a,
       colorB: 0x4ade80,
-      shape: 'donut',
-      radius: radius * 0.72,
+      shape: 'circle',
+      radius: radius * 0.82,
+      rotationX: Math.PI / 2,
+      gravity: 3.2,
+      spin: 2.0,
     })
   }
 
+  public spawnHolyZoneTick(pos: THREE.Vector3, radius: number): void {
+    this.spawnShockwave(pos, radius * 0.92, 0xfde047, 0.42)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.4, pos.z),
+      texKey: 'magic',
+      count: 12,
+      life: [0.35, 0.65],
+      speed: [0.8, 2.4],
+      size: [0.36, 0.68],
+      colorA: 0xfde047,
+      colorB: 0x86efac,
+      shape: 'donut',
+      radius: radius * 0.65,
+      rotationX: Math.PI / 2,
+      gravity: 4.0,
+    })
+  }
+
+  // =========================================================================
+  // BARBARIAN SKILLS (Q: Whirlwind, E: War Cry, R: Earthshatter)
+  // =========================================================================
   public spawnWhirlwindBurst(pos: THREE.Vector3, radius: number): void {
-    this.spawnSlashArc(new THREE.Vector3(pos.x, pos.y + 1.1, pos.z), {
+    // Dual counter-angled full-circle axe slashes
+    this.spawnSlashArc(new THREE.Vector3(pos.x, pos.y + 1.15, pos.z), {
       style: 'axe',
       radius,
-      arcAngle: Math.PI * 1.85,
+      arcAngle: Math.PI * 1.9,
+      roll: 0.16,
       color: 0xf97316,
-      duration: 0.28,
+      duration: 0.34,
+    })
+    this.spawnSlashArc(new THREE.Vector3(pos.x, pos.y + 0.9, pos.z), {
+      style: 'finisher',
+      radius: radius * 0.84,
+      arcAngle: Math.PI * 1.85,
+      yaw: Math.PI,
+      roll: -0.18,
+      flip: true,
+      color: 0xfef08a,
+      duration: 0.3,
+    })
+    // Rotating wind/fire vortex decal
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'twirlVortex',
+      color: 0xf97316,
+      startRadius: radius * 0.55,
+      endRadius: radius * 1.05,
+      duration: 0.44,
+      spinSpeed: 8.5,
+      opacity: 0.85,
     })
     this.spawnShockwave(pos, radius, 0xf97316, 0.4)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
+      texKey: 'flameAlt',
+      count: 20,
+      life: [0.24, 0.46],
+      speed: [4.2, 8.5],
+      size: [0.42, 0.82],
+      colorA: 0xf97316,
+      colorB: 0xfef08a,
+      shape: 'donut',
+      radius: radius * 0.55,
+      rotationX: Math.PI / 2,
+      spin: 5.0,
+    })
+  }
+
+  public spawnWarCry(pos: THREE.Vector3, radius: number): void {
+    this.spawnShockwave(pos, radius, 0xef4444, 0.48)
+    this.spawnShockwave(pos, radius * 0.68, 0xf97316, 0.32)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringGlow',
+      color: 0xef4444,
+      startRadius: 1.0,
+      endRadius: radius,
+      duration: 0.45,
+      spinSpeed: -3.2,
+      opacity: 0.85,
+    })
+    // Roaring upward rage flames & red sparks around Barbarian
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.4, pos.z),
+      texKey: 'flame',
+      count: 24,
+      life: [0.35, 0.7],
+      speed: [2.5, 6.2],
+      size: [0.48, 0.98],
+      colorA: 0xef4444,
+      colorB: 0xf97316,
+      shape: 'donut',
+      radius: 1.1,
+      rotationX: Math.PI / 2,
+      gravity: 6.5,
+      spin: 3.0,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 1.2, pos.z),
+      texKey: 'sparkBurst',
+      count: 20,
+      life: [0.25, 0.48],
+      speed: [5.5, 11.0],
+      size: [0.28, 0.58],
+      colorA: 0xfef08a,
+      colorB: 0xef4444,
+      shape: 'sphere',
+      radius: 0.5,
+      stretched: true,
+    })
   }
 
   public spawnEarthshatter(pos: THREE.Vector3, radius: number): void {
-    this.spawnShockwave(pos, radius, 0xf59e0b, 0.52)
+    this.spawnShockwave(pos, radius, 0xf59e0b, 0.55)
+    this.spawnShockwave(pos, radius * 0.72, 0xef4444, 0.38)
+    // Persistent cracked ground crater decals
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrack',
+      color: 0x1c1917,
+      startRadius: radius * 0.85,
+      endRadius: radius * 0.95,
+      duration: 2.2,
+      spinSpeed: 0,
+      opacity: 0.78,
+      additive: false,
+      yOffset: 0.06,
+    })
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrater',
+      color: 0xf97316,
+      startRadius: radius * 0.78,
+      endRadius: radius * 0.9,
+      duration: 1.35,
+      spinSpeed: 0,
+      opacity: 0.9,
+      yOffset: 0.09,
+    })
+    // Flying rock/dirt debris with real gravity arc
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.4, pos.z),
-      texKey: 'scorch',
+      pos: new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
+      texKey: 'dirtChunk',
+      additive: false,
+      count: 26,
+      life: [0.45, 0.85],
+      speed: [5.5, 11.5],
+      size: [0.35, 0.75],
+      colorA: 0x78350f,
+      colorB: 0x44403c,
+      shape: 'hemisphere',
+      radius: radius * 0.32,
+      gravity: -20,
+      spin: 6.5,
+    })
+    // Fiery eruption burst
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.45, pos.z),
+      texKey: 'fireAlt',
       count: 22,
-      life: [0.35, 0.65],
-      speed: [4.0, 9.0],
-      size: [0.45, 0.95],
+      life: [0.3, 0.6],
+      speed: [3.5, 8.5],
+      size: [0.65, 1.35],
       colorA: 0xf97316,
-      colorB: 0x78350f,
-      radius: radius * 0.35,
+      colorB: 0xfef08a,
+      shape: 'hemisphere',
+      radius: radius * 0.3,
+      gravity: 4.0,
+      spin: 3.5,
+    })
+  }
+
+  // =========================================================================
+  // MAGE SKILLS (Q: Arcane Fireball, E: Frost Nova + Blink, R: Meteor Storm)
+  // =========================================================================
+  public spawnFireballCast(pos: THREE.Vector3, yaw: number): void {
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'magicArcane',
+      count: 6,
+      life: [0.16, 0.28],
+      speed: [1.0, 2.8],
+      size: [0.45, 0.85],
+      colorA: 0xf97316,
+      colorB: 0xfef08a,
+      shape: 'cone',
+      radius: 0.15,
+      coneAngle: 0.45,
+      rotationY: yaw,
+      spin: 4.5,
+    })
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'flare',
+      count: 1,
+      life: [0.1, 0.16],
+      speed: [0, 0.1],
+      size: [1.1, 1.4],
+      colorA: 0xf97316,
+      colorB: 0xffffff,
+      shape: 'point',
     })
   }
 
   public spawnFireballExplosion(pos: THREE.Vector3, radius: number): void {
     this.spawnShockwave(pos, radius, 0xf97316, 0.44)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrater',
+      color: 0xf97316,
+      startRadius: radius * 0.72,
+      endRadius: radius * 0.88,
+      duration: 0.85,
+      spinSpeed: 0,
+      opacity: 0.75,
+    })
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
+      pos: new THREE.Vector3(pos.x, pos.y + 0.85, pos.z),
       texKey: 'fire',
       count: 24,
-      life: [0.28, 0.55],
-      speed: [3.0, 8.0],
-      size: [0.55, 1.25],
+      life: [0.28, 0.56],
+      speed: [3.2, 8.2],
+      size: [0.65, 1.35],
       colorA: 0xf97316,
       colorB: 0xfef08a,
       radius: radius * 0.32,
+      gravity: 3.0,
+      spin: 3.5,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
+      texKey: 'spark',
+      count: 18,
+      life: [0.2, 0.42],
+      speed: [5.5, 11.0],
+      size: [0.22, 0.45],
+      colorA: 0xfef08a,
+      colorB: 0xf97316,
+      radius: radius * 0.2,
+      stretched: true,
+      gravity: -8.0,
     })
   }
 
   public spawnFrostNova(pos: THREE.Vector3, radius: number): void {
     this.spawnShockwave(pos, radius, 0x38bdf8, 0.5)
+    // Crisp frost crystal sigil on ground
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicFrost',
+      color: 0x7dd3fc,
+      startRadius: radius * 0.35,
+      endRadius: radius * 0.98,
+      duration: 1.15,
+      spinSpeed: 0.75,
+      opacity: 0.88,
+    })
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringGlow',
+      color: 0xe0f2fe,
+      startRadius: radius * 0.25,
+      endRadius: radius * 1.05,
+      duration: 0.55,
+      spinSpeed: -1.4,
+      opacity: 0.8,
+    })
+    // Outward icy shards (stretched)
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.5, pos.z),
-      texKey: 'magic',
+      pos: new THREE.Vector3(pos.x, pos.y + 0.75, pos.z),
+      texKey: 'sparkBolt',
       count: 24,
-      life: [0.35, 0.7],
-      speed: [3.2, 7.5],
-      size: [0.35, 0.75],
+      life: [0.28, 0.52],
+      speed: [5.5, 10.5],
+      size: [0.28, 0.56],
       colorA: 0x38bdf8,
       colorB: 0xe0f2fe,
       shape: 'donut',
-      radius: radius * 0.4,
+      radius: radius * 0.28,
+      rotationX: Math.PI / 2,
+      stretched: true,
+    })
+    // Cold drifting frost mist
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.45, pos.z),
+      texKey: 'smokePuff',
+      additive: false,
+      count: 14,
+      life: [0.5, 0.95],
+      speed: [1.4, 3.8],
+      size: [0.7, 1.35],
+      colorA: 0xbae6fd,
+      colorB: 0xe0f2fe,
+      shape: 'circle',
+      radius: radius * 0.55,
+      rotationX: Math.PI / 2,
+      gravity: 0.8,
+    })
+  }
+
+  public spawnArcaneBlink(from: THREE.Vector3, to: THREE.Vector3): void {
+    this.spawnQuarksBurst({
+      pos: from,
+      texKey: 'magicArcane',
+      count: 12,
+      life: [0.24, 0.42],
+      speed: [1.2, 3.4],
+      size: [0.4, 0.75],
+      colorA: 0x38bdf8,
+      colorB: 0xc084fc,
+      radius: 0.45,
+      spin: 5.0,
+    })
+    this.spawnQuarksBurst({
+      pos: to,
+      texKey: 'twirlSwirl',
+      count: 14,
+      life: [0.22, 0.4],
+      speed: [2.0, 5.2],
+      size: [0.35, 0.7],
+      colorA: 0x7dd3fc,
+      colorB: 0xffffff,
+      radius: 0.4,
+      spin: 6.0,
+    })
+  }
+
+  /** Spawns a ground warning sigil + plummeting blazing meteor that explodes on impact. */
+  public spawnMeteorStrike(
+    pos: THREE.Vector3,
+    radius: number,
+    fallDuration = 0.48,
+    onImpact?: () => void,
+  ): void {
+    if (this.disposed) return
+    // Telegraph warning rune on ground
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicRune',
+      color: 0xf97316,
+      startRadius: radius * 0.92,
+      endRadius: radius * 0.92,
+      duration: fallDuration + 0.1,
+      spinSpeed: 2.6,
+      opacity: 0.78,
+      pulse: true,
+    })
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringThin',
+      color: 0xef4444,
+      startRadius: radius * 0.98,
+      endRadius: radius * 0.98,
+      duration: fallDuration + 0.1,
+      spinSpeed: -1.8,
+      opacity: 0.85,
+    })
+
+    // Plummeting fiery meteor core from sky
+    const startPos = new THREE.Vector3(pos.x - 4.2, pos.y + 15.5, pos.z - 2.6)
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffedd5,
+    })
+    const mesh = new THREE.Mesh(this.meteorGeo, mat)
+    mesh.position.copy(startPos)
+    this.scene.add(mesh)
+
+    this.spawnQuarksBurst({
+      pos: startPos.clone(),
+      texKey: 'fire',
+      count: 0,
+      emissionOverTime: 44,
+      duration: fallDuration,
+      life: [0.2, 0.36],
+      speed: [0.6, 2.0],
+      size: [0.85, 1.55],
+      colorA: 0xf97316,
+      colorB: 0xfef08a,
+      shape: 'sphere',
+      radius: 0.35,
+      followTarget: mesh,
+      spin: 4.0,
+    })
+    this.spawnQuarksBurst({
+      pos: startPos.clone(),
+      texKey: 'traceStreak',
+      count: 0,
+      emissionOverTime: 30,
+      duration: fallDuration,
+      life: [0.16, 0.28],
+      speed: [0.5, 1.5],
+      size: [0.45, 0.85],
+      colorA: 0xc084fc,
+      colorB: 0xf97316,
+      shape: 'point',
+      followTarget: mesh,
+      stretched: true,
+    })
+
+    this.fallingMeteors.push({
+      mesh,
+      mat,
+      startPos,
+      endPos: pos.clone(),
+      elapsed: 0,
+      duration: fallDuration,
+      radius,
+      onImpact,
     })
   }
 
   public spawnMeteorImpact(pos: THREE.Vector3, radius: number): void {
     this.spawnFireballExplosion(pos, radius)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrack',
+      color: 0x1c1917,
+      startRadius: radius * 0.82,
+      endRadius: radius * 0.9,
+      duration: 1.8,
+      spinSpeed: 0,
+      opacity: 0.72,
+      additive: false,
+      yOffset: 0.06,
+    })
     this.spawnQuarksBurst({
       pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
-      texKey: 'smoke',
+      texKey: 'smokeDark',
       additive: false,
-      count: 14,
-      life: [0.45, 0.85],
-      speed: [1.5, 4.5],
-      size: [0.7, 1.4],
+      count: 16,
+      life: [0.5, 0.95],
+      speed: [1.8, 5.0],
+      size: [0.85, 1.65],
       colorA: 0x475569,
       colorB: 0x1e293b,
-      radius: radius * 0.3,
+      radius: radius * 0.32,
+      gravity: 2.0,
+    })
+  }
+
+  // =========================================================================
+  // RANGER SKILLS (Q: Volley Fan, E: Caltrop Vault, R: Storm of Arrows)
+  // =========================================================================
+  public spawnVolleyMuzzle(pos: THREE.Vector3, yaw: number): void {
+    this.spawnShockwave(new THREE.Vector3(pos.x, pos.y - 1.1, pos.z), 2.6, 0x4ade80, 0.26)
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'muzzle',
+      count: 12,
+      life: [0.12, 0.24],
+      speed: [5.5, 11.0],
+      size: [0.35, 0.7],
+      colorA: 0x4ade80,
+      colorB: 0xfef08a,
+      shape: 'cone',
+      radius: 0.18,
+      coneAngle: 0.78,
+      rotationY: yaw,
+      stretched: true,
     })
   }
 
   public spawnArrowRainZone(pos: THREE.Vector3, radius: number, duration: number): void {
     this.spawnShockwave(pos, radius, 0x4ade80, 0.55)
-    this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 2.8, pos.z),
-      texKey: 'trace',
-      count: 12,
-      emissionOverTime: 22,
+    // Target zone ring & rune on ground
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringHalo',
+      color: 0x4ade80,
+      startRadius: radius * 0.96,
+      endRadius: radius * 1.0,
       duration,
-      life: [0.22, 0.38],
-      speed: [6.0, 10.0],
-      size: [0.25, 0.45],
+      spinSpeed: 0.9,
+      opacity: 0.7,
+      pulse: true,
+    })
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicRune',
+      color: 0xfacc15,
+      startRadius: radius * 0.72,
+      endRadius: radius * 0.75,
+      duration,
+      spinSpeed: -0.65,
+      opacity: 0.48,
+    })
+    // Actual downward-falling stretched arrow rain streaks from sky!
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 8.5, pos.z),
+      texKey: 'traceArrow',
+      count: 16,
+      emissionOverTime: 36,
+      duration,
+      life: [0.42, 0.58],
+      speed: [0.2, 0.8],
+      size: [0.35, 0.65],
       colorA: 0x4ade80,
       colorB: 0xfef08a,
-      shape: 'donut',
-      radius: radius * 0.65,
+      shape: 'circle',
+      radius: radius * 0.88,
+      rotationX: Math.PI / 2,
+      gravity: -38,
+      stretched: true,
     })
   }
 
-  public spawnCaltropBurst(pos: THREE.Vector3): void {
-    this.spawnShockwave(pos, 4.0, 0xa3e635, 0.4)
+  public spawnArrowRainTick(pos: THREE.Vector3, radius: number): void {
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
-      texKey: 'spark',
-      count: 16,
-      life: [0.25, 0.45],
-      speed: [2.5, 5.5],
-      size: [0.2, 0.4],
+      pos: new THREE.Vector3(pos.x, pos.y + 0.25, pos.z),
+      texKey: 'sparkBurst',
+      count: 14,
+      life: [0.18, 0.34],
+      speed: [2.5, 6.2],
+      size: [0.24, 0.48],
+      colorA: 0xfacc15,
+      colorB: 0x4ade80,
+      shape: 'circle',
+      radius: radius * 0.85,
+      rotationX: Math.PI / 2,
+      gravity: -10,
+      stretched: true,
+    })
+  }
+
+  public spawnCaltropBurst(pos: THREE.Vector3, vaultPos?: THREE.Vector3): void {
+    this.spawnShockwave(pos, 4.4, 0xa3e635, 0.42)
+    // Persistent caltrop hazard area on ground (3.5s matching Slow duration)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrack',
+      color: 0x84cc16,
+      startRadius: 3.4,
+      endRadius: 3.6,
+      duration: 3.4,
+      spinSpeed: 0,
+      opacity: 0.58,
+      yOffset: 0.07,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
+      texKey: 'sparkBurst',
+      count: 20,
+      life: [0.3, 0.55],
+      speed: [3.5, 7.5],
+      size: [0.22, 0.46],
       colorA: 0xa3e635,
-      colorB: 0xd9f99d,
-      radius: 1.2,
+      colorB: 0xfef08a,
+      shape: 'hemisphere',
+      radius: 1.0,
+      gravity: -16,
+      stretched: true,
+    })
+    if (vaultPos) {
+      this.spawnQuarksBurst({
+        pos: new THREE.Vector3(vaultPos.x, vaultPos.y + 0.7, vaultPos.z),
+        texKey: 'twirl',
+        count: 10,
+        life: [0.22, 0.4],
+        speed: [1.8, 4.2],
+        size: [0.42, 0.78],
+        colorA: 0x4ade80,
+        colorB: 0xd1fae5,
+        radius: 0.45,
+        spin: 6.0,
+      })
+    }
+  }
+
+  // =========================================================================
+  // ROGUE SKILLS (Q: Shadow Strike, E: Smoke Veil, R: Phantom Flurry)
+  // =========================================================================
+  public spawnShadowStrike(pos: THREE.Vector3, yaw: number, hitIndex: number): void {
+    const isFinisher = hitIndex >= 2
+    this.spawnSlashArc(pos, {
+      style: isFinisher ? 'finisher' : 'dagger',
+      radius: isFinisher ? 3.7 : 3.2,
+      arcAngle: isFinisher ? Math.PI * 0.95 : Math.PI * 0.72,
+      yaw,
+      roll: hitIndex % 2 === 0 ? 0.36 : -0.36,
+      flip: hitIndex % 2 === 1,
+      color: isFinisher ? 0xf43f5e : 0xec4899,
+      duration: isFinisher ? 0.22 : 0.16,
+    })
+    if (isFinisher) {
+      this.spawnSlashArc(pos, {
+        style: 'dagger',
+        radius: 3.5,
+        arcAngle: Math.PI * 0.85,
+        yaw,
+        roll: -0.45,
+        flip: true,
+        color: 0xc084fc,
+        duration: 0.2,
+      })
+    }
+    this.spawnQuarksBurst({
+      pos,
+      texKey: isFinisher ? 'slashArc' : 'scratch',
+      count: isFinisher ? 14 : 9,
+      life: [0.16, 0.32],
+      speed: [3.2, 7.2],
+      size: [0.35, 0.72],
+      colorA: 0xec4899,
+      colorB: 0xc084fc,
+      radius: 0.65,
+      stretched: true,
     })
   }
 
   public spawnSmokeVeil(pos: THREE.Vector3, radius: number): void {
+    // Ninja smoke bomb flash ring
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'ringGlow',
+      color: 0xa855f7,
+      startRadius: 0.6,
+      endRadius: radius * 1.15,
+      duration: 0.36,
+      spinSpeed: 4.0,
+      opacity: 0.85,
+    })
+    // Layered dark smoke bomb cloud
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.7, pos.z),
-      texKey: 'smoke',
+      pos: new THREE.Vector3(pos.x, pos.y + 0.75, pos.z),
+      texKey: 'smokeDark',
       additive: false,
-      count: 20,
-      life: [0.55, 1.05],
-      speed: [1.2, 3.5],
-      size: [0.85, 1.6],
-      colorA: 0x64748b,
+      count: 24,
+      life: [0.65, 1.2],
+      speed: [1.6, 4.4],
+      size: [0.95, 1.85],
+      colorA: 0x4c1d95,
       colorB: 0x1e293b,
-      radius: radius * 0.4,
+      radius: radius * 0.42,
+      gravity: 0.9,
+      spin: 2.2,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
+      texKey: 'twirlSwirl',
+      count: 14,
+      life: [0.4, 0.75],
+      speed: [1.4, 3.8],
+      size: [0.5, 0.95],
+      colorA: 0xc084fc,
+      colorB: 0xec4899,
+      radius: radius * 0.35,
+      spin: 5.5,
     })
   }
 
   public spawnShadowBlink(from: THREE.Vector3, to: THREE.Vector3): void {
+    const dx = to.x - from.x
+    const dz = to.z - from.z
+    const yaw = Math.atan2(dx, dz)
+    const mid = new THREE.Vector3((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5)
+
+    // Vanish shadow vortex at origin
     this.spawnQuarksBurst({
       pos: from,
-      texKey: 'twirl',
+      texKey: 'twirlVortex',
       count: 12,
-      life: [0.2, 0.36],
+      life: [0.22, 0.38],
       speed: [1.5, 4.0],
-      size: [0.35, 0.65],
+      size: [0.42, 0.8],
       colorA: 0xa855f7,
       colorB: 0x3b0764,
       radius: 0.4,
+      spin: 6.5,
+    })
+    // Crisscrossing phantom slash arc across blink path
+    this.spawnSlashArc(mid, {
+      style: 'dagger',
+      radius: 3.4,
+      arcAngle: Math.PI * 0.8,
+      yaw,
+      roll: (Math.random() - 0.5) * 1.1,
+      flip: Math.random() > 0.5,
+      color: 0xf43f5e,
+      duration: 0.18,
+    })
+    // High-speed stretched blink streak + impact burst
+    this.spawnQuarksBurst({
+      pos: mid,
+      texKey: 'traceStreak',
+      count: 10,
+      life: [0.14, 0.26],
+      speed: [6.0, 12.0],
+      size: [0.32, 0.62],
+      colorA: 0xf43f5e,
+      colorB: 0xf5d0fe,
+      shape: 'cone',
+      radius: 0.2,
+      coneAngle: 0.28,
+      rotationY: yaw,
+      stretched: true,
     })
     this.spawnQuarksBurst({
       pos: to,
-      texKey: 'slashHeavy',
+      texKey: 'slashAlt',
       count: 10,
       life: [0.16, 0.3],
-      speed: [2.5, 5.5],
-      size: [0.4, 0.75],
+      speed: [2.8, 6.0],
+      size: [0.45, 0.85],
       colorA: 0xd946ef,
       colorB: 0xffffff,
       radius: 0.45,
+      stretched: true,
     })
   }
 
@@ -930,6 +1804,41 @@ export class VfxManager {
       sw.mesh.scale.setScalar(sw.startRadius + (sw.endRadius - sw.startRadius) * p)
     }
 
+    for (let i = this.groundSprites.length - 1; i >= 0; i--) {
+      const gs = this.groundSprites[i]
+      gs.life -= clampedDt
+      if (gs.life <= 0) {
+        this.scene.remove(gs.mesh)
+        gs.mat.dispose()
+        this.groundSprites.splice(i, 1)
+        continue
+      }
+      const p = 1 - gs.life / gs.maxLife
+      const fadeIn = Math.min(1, p * 7)
+      const fadeOut = Math.min(1, (1 - p) * 3.5)
+      const pulseMul = gs.pulse ? 0.85 + 0.15 * Math.sin(p * gs.maxLife * 7.0) : 1.0
+      gs.mat.opacity = gs.maxOpacity * fadeIn * fadeOut * pulseMul
+      gs.mesh.scale.setScalar(gs.baseScale + (gs.endScale - gs.baseScale) * p)
+      gs.mesh.rotation.y += gs.spinSpeed * clampedDt
+    }
+
+    for (let i = this.fallingMeteors.length - 1; i >= 0; i--) {
+      const fm = this.fallingMeteors[i]
+      fm.elapsed += clampedDt
+      const t = Math.min(1, fm.elapsed / fm.duration)
+      const eased = t * t
+      fm.mesh.position.lerpVectors(fm.startPos, fm.endPos, eased)
+      fm.mesh.rotation.x += clampedDt * 8.0
+      fm.mesh.rotation.z += clampedDt * 6.0
+      if (t >= 1) {
+        this.scene.remove(fm.mesh)
+        fm.mat.dispose()
+        this.fallingMeteors.splice(i, 1)
+        this.spawnMeteorImpact(fm.endPos, fm.radius)
+        fm.onImpact?.()
+      }
+    }
+
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -955,9 +1864,20 @@ export class VfxManager {
       sw.mat.dispose()
     }
     this.shockwaves.length = 0
+    for (const gs of this.groundSprites) {
+      this.scene.remove(gs.mesh)
+      gs.mat.dispose()
+    }
+    this.groundSprites.length = 0
+    for (const fm of this.fallingMeteors) {
+      this.scene.remove(fm.mesh)
+      fm.mat.dispose()
+    }
+    this.fallingMeteors.length = 0
     this.scene.remove(this.batchedRenderer)
     this.shockwaveGeo.dispose()
     this.glowGeo.dispose()
+    this.meteorGeo.dispose()
     for (const mat of this.materialCache.values()) {
       mat.dispose()
     }

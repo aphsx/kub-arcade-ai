@@ -294,7 +294,15 @@ export type ModalId =
   | 'settings'
   | 'rift'
   | 'quests'
+  | 'dev'
   | null
+
+export interface DevCheatFlags {
+  godMode: boolean
+  noCooldown: boolean
+  oneHitKill: boolean
+  skillsInTown: boolean
+}
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
 export type MarketCurrency = 'KUB' | 'USDT'
@@ -1053,5 +1061,6 @@ export interface GameUISnapshot {
     poiseBroken: boolean
   } | null
   feed: FeedEntry[]
+  devCheats: DevCheatFlags
   revision: number
 }

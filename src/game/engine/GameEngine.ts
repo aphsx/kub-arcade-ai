@@ -1501,12 +1501,13 @@ export class GameEngine {
     }
 
     const cls = this.state.classId
+    const aimYaw = Math.atan2(dirX, dirZ)
     if (cls === 'knight') {
       if (slot === 0) {
         this.stepMovePlayerWithCollision(dirX * 3.2, dirZ * 3.2)
         const nx = this.playerGroup.position.x
         const nz = this.playerGroup.position.z
-        this.vfxManager.spawnShockwave(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 4.4, 0x60a5fa, 0.36)
+        this.vfxManager.spawnShieldBash(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.4)
         hitInRadius(
           nx,
           nz,
@@ -1521,7 +1522,7 @@ export class GameEngine {
       } else if (slot === 1) {
         this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
         this.state.shieldTime = 4.0
-        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.0, 0x38bdf8, 0.35)
+        this.vfxManager.spawnAegisCast(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
       } else {
         // Real 6s pulsing holy consecration field (1.0s ticks: +6% MaxHP heal + 0.75x AoE)
         this.vfxManager.spawnHolyZone(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.5, 6.0)
@@ -1544,7 +1545,7 @@ export class GameEngine {
         hitInRadius(px, pz, 5.2, 1.85, undefined, 34)
       } else if (slot === 1) {
         this.state.warCryTime = 6.0
-        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4, 0xef4444, 0.45)
+        this.vfxManager.spawnWarCry(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4)
         hitInRadius(px, pz, 6.0, 0.85, [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.35 }], 26)
       } else {
         this.stepMovePlayerWithCollision(dirX * 4.5, dirZ * 4.5)
@@ -1566,13 +1567,15 @@ export class GameEngine {
         // Traveling Fireball orb (28u/s) that explodes in 3.6u AoE + Burn on impact
         const orb = new THREE.Mesh(
           new THREE.SphereGeometry(0.38, 10, 10),
-          new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a }),
         )
         const sx = px + dirX * 1.1
         const sz = pz + dirZ * 1.1
-        orb.position.set(sx, getWalkableHeight(sx, sz) + 1.3, sz)
+        const sy = getWalkableHeight(sx, sz) + 1.3
+        orb.position.set(sx, sy, sz)
         this.scene.add(orb)
-        this.vfxManager.spawnProjectileTrail(orb, 0xf97316)
+        this.vfxManager.spawnFireballCast(new THREE.Vector3(sx, sy, sz), aimYaw)
+        this.vfxManager.spawnFireballTrail(orb)
         this.projectiles.push({
           mesh: orb,
           vx: dirX * 28,
@@ -1589,11 +1592,15 @@ export class GameEngine {
           poiseDmg: 32 * rankInfo.poiseMult,
         })
       } else if (slot === 1) {
+        const fromPos = new THREE.Vector3(px, getWalkableHeight(px, pz) + 1.0, pz)
         this.vfxManager.spawnFrostNova(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.5)
         hitInRadius(px, pz, 5.5, 1.25, [{ kind: 'freeze', dur: 2.0 }], 30)
         this.stepMovePlayerWithCollision(-dirX * 4.5, -dirZ * 4.5)
+        const nx = this.playerGroup.position.x
+        const nz = this.playerGroup.position.z
+        this.vfxManager.spawnArcaneBlink(fromPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.0, nz))
       } else {
-        // 6 staggered meteors over 4.2s (0.7s intervals)
+        // 6 staggered meteors plummeting from sky over 4.2s (0.7s intervals)
         const tx = px + dirX * Math.min(15, len)
         const tz = pz + dirZ * Math.min(15, len)
         for (let m = 0; m < 6; m++) {
@@ -1603,10 +1610,17 @@ export class GameEngine {
           const mz = tz + Math.sin(ang) * rad
           this.scheduleTimeout(() => {
             if (this.disposed || this.state.dying) return
-            this.triggerCamShake(0.28)
-            this.vfxManager.spawnMeteorImpact(new THREE.Vector3(mx, getWalkableHeight(mx, mz), mz), 4.2)
-            this.audio.play('boss')
-            hitInRadius(mx, mz, 4.2, 0.95, [{ kind: 'burn', dur: 4, dps: computed.atk * 0.45 }], 24)
+            this.vfxManager.spawnMeteorStrike(
+              new THREE.Vector3(mx, getWalkableHeight(mx, mz), mz),
+              4.2,
+              0.46,
+              () => {
+                if (this.disposed || this.state.dying) return
+                this.triggerCamShake(0.28)
+                this.audio.play('boss')
+                hitInRadius(mx, mz, 4.2, 0.95, [{ kind: 'burn', dur: 4, dps: computed.atk * 0.45 }], 24)
+              },
+            )
           }, m * 700)
         }
       }
@@ -1615,8 +1629,11 @@ export class GameEngine {
         // Piercing Volley Fan arrows
         const w = this.state.equipment.weapon || this.state.equipped
         const count = 5 + Math.max(0, (w.multishot || 1) - 1)
-        const baseAng = Math.atan2(dirX, dirZ)
-        this.vfxManager.spawnShockwave(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 2.6, 0x4ade80, 0.25)
+        const baseAng = aimYaw
+        this.vfxManager.spawnVolleyMuzzle(
+          new THREE.Vector3(px + dirX * 0.8, getWalkableHeight(px, pz) + 1.25, pz + dirZ * 0.8),
+          baseAng,
+        )
         for (let i = 0; i < count; i++) {
           const ang = baseAng + (i - (count - 1) / 2) * 0.14
           const mesh = new THREE.Mesh(
@@ -1629,6 +1646,7 @@ export class GameEngine {
           const sz = pz + Math.cos(ang)
           mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
           this.scene.add(mesh)
+          this.vfxManager.spawnProjectileTrail(mesh, 0x4ade80, 'traceArrow')
           this.projectiles.push({
             mesh,
             vx: Math.sin(ang) * 38,
@@ -1646,9 +1664,12 @@ export class GameEngine {
           })
         }
       } else if (slot === 1) {
-        this.vfxManager.spawnCaltropBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
+        const dropPos = new THREE.Vector3(px, getWalkableHeight(px, pz), pz)
         hitInRadius(px, pz, 4.8, 0.9, [{ kind: 'slow', dur: 3.5 }], 22)
         this.stepMovePlayerWithCollision(-dirX * 5.0, -dirZ * 5.0)
+        const nx = this.playerGroup.position.x
+        const nz = this.playerGroup.position.z
+        this.vfxManager.spawnCaltropBurst(dropPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz))
       } else {
         // 4.0s pulsing arrow rain zone (0.5s ticks, guaranteed crit + Armor Break)
         const tx = px + dirX * Math.min(16, len)
@@ -1676,13 +1697,11 @@ export class GameEngine {
             if (this.disposed || this.state.dying) return
             const cx = this.playerGroup.position.x + dirX * 1.6
             const cz = this.playerGroup.position.z + dirZ * 1.6
-            this.vfxManager.spawnSlashArc(new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 1.15, cz), {
-              style: 'dagger',
-              radius: 3.2,
-              yaw: Math.atan2(dirX, dirZ),
-              flip: s % 2 === 1,
-              color: 0xec4899,
-            })
+            this.vfxManager.spawnShadowStrike(
+              new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 1.15, cz),
+              aimYaw,
+              s,
+            )
             this.audio.play('swing')
             hitInRadius(cx, cz, 3.6, 0.68, s === 2 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.4 }] : undefined, 16)
           }, s * 120)
@@ -6458,6 +6477,7 @@ export class GameEngine {
         if (z.tickAcc >= z.interval) {
           z.tickAcc -= z.interval
           if (z.kind === 'holy') {
+            this.vfxManager.spawnHolyZoneTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
             this.state.hp = Math.min(this.state.maxHp, this.state.hp + Math.round(this.state.maxHp * 0.06))
             for (const e of this.enemies) {
               if (e.dead) continue
@@ -6467,6 +6487,7 @@ export class GameEngine {
               }
             }
           } else {
+            this.vfxManager.spawnArrowRainTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
             for (const e of this.enemies) {
               if (e.dead) continue
               if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
