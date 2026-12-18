@@ -789,7 +789,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       gateGroup.position.set(gate.lx, 0, gate.lz)
       gateGroup.rotation.y = gateAngle
 
-      const towerH = isSouthLow ? 3.2 : 4.4
+      const towerH = isSouthLow ? 3.0 : 4.3
       const towerW = isSouthLow ? 1.85 : 2.15
 
       for (const side of [-1, 1]) {
@@ -797,13 +797,17 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
         const glbTower = ctx.loadTownModel?.('kc_tower_mid')
         if (glbTower) {
           fitToBounds(glbTower, towerW, towerH, towerW)
+          const tSize = new THREE.Box3().setFromObject(glbTower).getSize(new THREE.Vector3())
+          if (tSize.y > 0.05) {
+            glbTower.scale.y *= towerH / tSize.y
+          }
           glbTower.position.set(0, 0, zPos)
           gateGroup.add(glbTower)
         } else {
           gateGroup.add(townBox(towerW, towerH, towerW, mat.stoneWall, 0, towerH * 0.5, zPos))
         }
 
-        // Flat stone battlement caps on gate flanking pillars (blue roofs stay on corner bastions)
+        // Stone battlement cap seated flush on top of the pillar
         gateGroup.add(
           townBox(towerW + 0.24, 0.28, towerW + 0.24, mat.stoneCap, 0, towerH + 0.14, zPos),
         )
@@ -811,7 +815,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
         const glbBanner = ctx.loadTownModel?.('kc_flag_banner_long')
         if (glbBanner) {
           fitToBounds(glbBanner, 0.85, 1.9, 0.45)
-          glbBanner.position.set(towerW * 0.42, towerH * 0.36, zPos - side * (towerW * 0.48))
+          glbBanner.position.set(towerW * 0.48, towerH * 0.34, zPos - side * (towerW * 0.48))
           gateGroup.add(glbBanner)
         } else {
           const banner = new THREE.Mesh(
@@ -821,38 +825,26 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
           banner.position.set(0, towerH * 0.55, zPos - side * (towerW * 0.52))
           gateGroup.add(banner)
         }
-        gateGroup.add(createTorch(towerW * 0.52, 1.8, zPos - side * 0.55, 0.95))
+        gateGroup.add(createTorch(towerW * 0.56, 1.8, zPos - side * 0.55, 0.95))
 
         const worldOffX = Math.sin(gateAngle) * zPos
         const worldOffZ = Math.cos(gateAngle) * zPos
         ctx.addObstacle(gate.lx + worldOffX, gate.lz + worldOffZ, towerW * 0.52)
       }
 
-      // Kenney Castle gate.glb spans across local X with passage along Z; rotate 90deg so
-      // the archway spans the gate gap (Z) and players walk cleanly through along X.
-      const glbArch = !isSouthLow ? ctx.loadTownModel?.('kc_gate') : null
-      if (glbArch) {
-        const archSpan = gate.gap + 0.55
-        fitToBounds(glbArch, archSpan, 4.3, 2.1)
-        const archSize = new THREE.Box3().setFromObject(glbArch).getSize(new THREE.Vector3())
-        if (archSize.x > 0.05 && archSize.x < archSpan) {
-          glbArch.scale.x *= archSpan / archSize.x
-        }
-        glbArch.rotation.y = Math.PI / 2
-        glbArch.position.set(0, 0, 0)
-        gateGroup.add(glbArch)
+      // Open overhead gatehouse lintel with crenellations (clear walkable passage underneath)
+      if (isSouthLow) {
+        gateGroup.add(townBox(1.1, 0.48, gate.gap + 0.5, mat.wood, 0, 2.75, 0))
       } else {
-        gateGroup.add(
-          townBox(
-            isSouthLow ? 1.1 : 1.7,
-            isSouthLow ? 0.55 : 0.9,
-            gate.gap + 0.6,
-            isSouthLow ? mat.wood : mat.stoneCap,
-            0,
-            isSouthLow ? 3.2 : 3.7,
-            0,
-          ),
-        )
+        const span = gate.gap + 0.6
+        gateGroup.add(townBox(1.55, 0.72, span, mat.stoneWall, 0, 3.65, 0))
+        gateGroup.add(townBox(1.72, 0.22, span + 0.12, mat.stoneCap, 0, 4.12, 0))
+        gateGroup.add(townBox(1.25, 0.26, span - 0.1, mat.woodDark, 0, 3.18, 0, { shadow: false }))
+        // Battlement merlons along the top of the gate lintel
+        for (const mz of [-span * 0.3, 0, span * 0.3]) {
+          gateGroup.add(townBox(0.45, 0.42, 0.8, mat.stoneCap, 0.5, 4.42, mz))
+          gateGroup.add(townBox(0.45, 0.42, 0.8, mat.stoneCap, -0.5, 4.42, mz))
+        }
       }
       ctx.scene.add(gateGroup)
 
