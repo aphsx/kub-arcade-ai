@@ -533,7 +533,8 @@ export function dressRiverbanks(ctx: WorldBuilderContext): void {
           canopyFade: false,
           castShadow: true,
         })
-        if (big && scale > 2.2) ctx.addObstacle(rx, rz, scale * 0.4)
+        // Only add collider when well clear of bank edge so players never get pinched between rock & river
+        if (big && scale > 2.4 && off > hw + 2.4) ctx.addObstacle(rx, rz, scale * 0.32)
       }
     }
 
@@ -835,269 +836,137 @@ export function buildBridgeMesh(
   ctx: WorldBuilderContext,
 ): THREE.Group {
   const g = new THREE.Group()
-  const { textures, noise, cloneAsset } = ctx
+  const { cloneAsset, loadTownModel } = ctx
   const L = BRIDGE_L
   const W = BRIDGE_W
 
-  const archY = (t: number) => 0.16 + 0.3 * (1 - 4 * t * t)
-  const tilt = (t: number) => -Math.atan((-2.4 * t) / L)
-  const deckTop = (t: number) => archY(t) + 0.1
-
   const style = index === 0 ? 'iron' : index === 1 ? 'stone' : 'timber'
 
-  const mats =
-    style === 'timber'
-      ? {
-          deck: new THREE.MeshStandardMaterial({ color: 0x7a5335, roughness: 0.85 }),
-          rail: new THREE.MeshStandardMaterial({ color: 0x5d3d24, roughness: 0.9 }),
-          stone: new THREE.MeshStandardMaterial({
-            map: textures.stone,
-            color: 0xa8b0b8,
-            roughness: 0.9,
-          }),
-          dirt: new THREE.MeshStandardMaterial({ color: 0x8f7350, roughness: 1 }),
-        }
-      : style === 'stone'
-        ? {
-            deck: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x9aa3ad,
-              roughness: 0.88,
-            }),
-            rail: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x8b95a1,
-              roughness: 0.9,
-            }),
-            stone: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x9aa3ad,
-              roughness: 0.88,
-            }),
-            dirt: new THREE.MeshStandardMaterial({ color: 0x8f7350, roughness: 1 }),
-          }
-        : {
-            deck: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x4a4258,
-              roughness: 0.82,
-              metalness: 0.15,
-            }),
-            rail: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x35304a,
-              roughness: 0.6,
-              metalness: 0.35,
-            }),
-            stone: new THREE.MeshStandardMaterial({
-              map: textures.stone,
-              color: 0x4a4258,
-              roughness: 0.85,
-            }),
-            dirt: new THREE.MeshStandardMaterial({ color: 0x6e5a48, roughness: 1 }),
-          }
+  // Build bridge span from existing open-source CC0 Kenney GLB models:
+  // - Timber (East): Kenney Nature Kit `bridge_wood.glb`
+  // - Stone (Central) & Cursed Iron-Stone (West): Kenney Castle Kit `bridge-straight.glb`
+  const buildOpenSourceSpan = (): boolean => {
+    const sample =
+      style === 'timber'
+        ? cloneAsset('bridge_wood', 1)
+        : loadTownModel?.('kc_bridge_straight', style === 'iron' ? 0x5c5273 : undefined) ??
+          cloneAsset('bridge_wood', 1)
+    if (!sample) return false
 
-  const box = (
-    w: number,
-    h: number,
-    d: number,
-    mat: THREE.Material,
-    x: number,
-    y: number,
-    z: number,
-    rx: number,
-    ry = 0,
-  ) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat)
-    m.position.set(x, y, z)
-    m.rotation.set(rx, ry, 0)
-    m.castShadow = true
-    m.receiveShadow = true
-    g.add(m)
+    sample.updateMatrixWorld(true)
+    const rawBox = new THREE.Box3().setFromObject(sample)
+    if (rawBox.isEmpty()) return false
+    const rawSize = rawBox.getSize(new THREE.Vector3())
+
+    // Align the longer horizontal axis of the GLB along local Z (bridge span direction)
+    // and the narrower horizontal axis along local X (bridge width).
+    const rotateQuarter = style === 'timber' ? rawSize.x > rawSize.z : false
+    const segW = Math.max(0.2, rotateQuarter ? rawSize.z : rawSize.x)
+    const segL = Math.max(0.2, rotateQuarter ? rawSize.x : rawSize.z)
+    const segH = Math.max(0.2, rawSize.y)
+
+    const spanCount = Math.max(2, Math.round((L + 1.2) / Math.max(2.2, (segL / segW) * W)))
+    const scaleX = (W + 0.6) / segW
+    const scaleZ = ((L + 1.6) / spanCount) / segL
+    const scaleY = style === 'timber' ? scaleX * 0.68 : Math.min(scaleX, 2.2) * 0.58
+
+    for (let i = 0; i < spanCount; i++) {
+      const piece =
+        i === 0
+          ? sample
+          : style === 'timber'
+            ? cloneAsset('bridge_wood', 1)
+            : loadTownModel?.('kc_bridge_straight', style === 'iron' ? 0x5c5273 : undefined) ??
+              cloneAsset('bridge_wood', 1)
+      if (!piece) continue
+
+      const pivot = new THREE.Group()
+      if (rotateQuarter) piece.rotation.y = Math.PI / 2
+      piece.scale.set(
+        rotateQuarter ? scaleZ : scaleX,
+        scaleY,
+        rotateQuarter ? scaleX : scaleZ,
+      )
+      piece.updateMatrixWorld(true)
+      const pBox = new THREE.Box3().setFromObject(piece)
+      const pCenter = pBox.getCenter(new THREE.Vector3())
+      // Seat deck surface flush with walkable bridge height (~0.34u) and arch gently toward center
+      const t = (i + 0.5) / spanCount - 0.5
+      const archLift = 0.24 * (1 - 4 * t * t)
+      const deckBaseY = style === 'timber' ? 0.14 : -0.18
+      piece.position.set(-pCenter.x, -pBox.min.y + deckBaseY + archLift, -pCenter.z)
+      pivot.position.set(0, 0, t * (L + 1.2))
+      pivot.add(piece)
+      g.add(pivot)
+    }
+
+    // Visual road approach ramps into both riverbanks
+    const rampMat = new THREE.MeshStandardMaterial({
+      color: style === 'iron' ? 0x4b4259 : 0x8f7350,
+      roughness: 0.96,
+    })
+    for (const end of [-1, 1]) {
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(W + 1.2, 0.14, 3.6), rampMat)
+      ramp.position.set(0, 0.06, end * (L * 0.5 + 1.8))
+      ramp.receiveShadow = true
+      g.add(ramp)
+    }
+
+    // Biome accents at bridge entrances (zero collision — purely outside deck width)
+    if (style === 'timber') {
+      for (const end of [-1, 1]) {
+        for (const side of [-1, 1]) {
+          const lan = cloneAsset('lantern', 1.45)
+          if (lan) {
+            lan.position.set(side * (W * 0.5 + 0.75), 0.22, end * (L * 0.5 - 0.6))
+            g.add(lan)
+          }
+        }
+      }
+    } else if (style === 'stone') {
+      for (const end of [-1, 1]) {
+        for (const side of [-1, 1]) {
+          buildBridgeBrazier(ctx, g, side * (W * 0.5 + 1.05), 0.12, end * (L * 0.5 + 0.5))
+        }
+      }
+    } else {
+      const gate = cloneAsset('cmetal_gate', 1.55)
+      if (gate) {
+        gate.position.set(0, 0.35, 0)
+        gate.rotation.y = Math.PI / 2
+        g.add(gate)
+      }
+      for (const end of [-1, 1]) {
+        for (const side of [-1, 1]) {
+          const lan = cloneAsset('lantern', 1.45)
+          if (lan) {
+            lan.position.set(side * (W * 0.5 + 0.75), 0.22, end * (L * 0.5 - 0.6))
+            g.add(lan)
+          }
+          const glow = new THREE.Mesh(
+            new THREE.SphereGeometry(0.16, 8, 6),
+            new THREE.MeshBasicMaterial({ color: 0x8b5cf6 }),
+          )
+          glow.position.set(side * (W * 0.5 + 0.75), 2.15, end * (L * 0.5 - 0.6))
+          g.add(glow)
+        }
+      }
+    }
+
+    void segH
+    return true
   }
 
-  // --- Deck ---
-  if (style === 'timber') {
-    // Warm multi-plank deck with visible plank gaps
-    const n = 15
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n - 0.5
-      box(
-        W * noise.srange(0.95, 1.02),
-        0.13,
-        (L / n) * 0.74,
-        mats.deck,
-        noise.srange(-0.06, 0.06),
-        archY(t) + 0.02,
-        t * L,
-        tilt(t),
-        noise.srange(-0.04, 0.04),
-      )
-    }
-    // Under-deck stringers following the arch
-    for (const sx of [-1, 1]) {
-      for (let k = 0; k < 5; k++) {
-        const t = (k + 0.5) / 5 - 0.5
-        box(0.26, 0.24, (L / 5) * 0.98, mats.rail, sx * W * 0.32, archY(t) - 0.14, t * L, tilt(t))
-      }
-    }
-    // Side posts + top rail + diagonal railing beams
-    const seg = 6
-    for (const side of [-1, 1]) {
-      const x = side * (W / 2 + 0.05)
-      for (let i = 0; i <= seg; i++) {
-        const t = i / seg - 0.5
-        box(0.16, 1.05, 0.16, mats.rail, x, deckTop(t) + 0.45, t * L, tilt(t), noise.srange(-0.15, 0.15))
-      }
-      for (let i = 0; i < seg; i++) {
-        const t = (i + 0.5) / seg - 0.5
-        box(0.1, 0.1, (L / seg) * 1.02, mats.rail, x, deckTop(t) + 0.95, t * L, tilt(t))
-        // diagonal brace between posts
-        const t0 = i / seg - 0.5
-        const t1 = (i + 1) / seg - 0.5
-        const z0 = t0 * L
-        const z1 = t1 * L
-        const y0 = deckTop(t0) + 0.15
-        const y1 = deckTop(t1) + 0.85
-        const len = Math.hypot(z1 - z0, y1 - y0)
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.09, len, 0.09), mats.rail)
-        brace.position.set(x, (y0 + y1) / 2, (z0 + z1) / 2)
-        brace.rotation.x = Math.atan2(y1 - y0, z1 - z0)
-        brace.castShadow = true
-        g.add(brace)
-      }
-    }
-    // Heavy stone masonry abutments embedded into both banks
-    for (const end of [-1, 1]) {
-      box(W + 2.6, 1.8, 2.8, mats.stone, 0, 0.32, end * (L / 2 - 0.3), tilt(end * 0.5))
-      box(W + 1.4, 0.5, 3.4, mats.stone, 0, 1.25, end * (L / 2 - 0.3), tilt(end * 0.5))
-    }
-    // Warm glowing lantern posts on each bridge end (2 per end)
-    for (const end of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        const lan = cloneAsset('lantern', 1.5)
-        if (lan) {
-          lan.position.set(side * (W / 2 + 0.6), deckTop(end * 0.46) + 0.15, end * (L / 2 - 1.0))
-          g.add(lan)
-        }
-      }
-    }
-    // Dirt road approaches blending onto the deck
-    for (const end of [-1, 1]) {
-      box(W + 2.0, 0.16, 5.4, mats.dirt, 0, 0.1, end * (L / 2 + 2.6), 0)
-      box(W + 1.2, 0.1, 2.2, mats.dirt, 0, 0.16, end * (L / 2 - 0.2), tilt(end * 0.5))
-    }
-  } else if (style === 'stone') {
-    // Central arched stone bridge: multi-segment weathered cobblestone deck
-    const n = 9
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n - 0.5
-      box(
-        W * noise.srange(0.97, 1.03),
-        0.34,
-        (L / n) * 0.96,
-        mats.deck,
-        noise.srange(-0.05, 0.05),
-        archY(t) + 0.08,
-        t * L,
-        tilt(t),
-        noise.srange(-0.03, 0.03),
-      )
-    }
-    // Castle wall-half parapets following the arch on both sides
-    const seg = 6
-    for (const side of [-1, 1]) {
-      const x = side * (W / 2 + 0.1)
-      for (let i = 0; i < seg; i++) {
-        const t = (i + 0.5) / seg - 0.5
-        box(0.42, 0.62, (L / seg) * 1.02, mats.rail, x, deckTop(t) + 0.3, t * L, tilt(t))
-        box(0.5, 0.12, (L / seg) * 1.02, mats.stone, x, deckTop(t) + 0.68, t * L, tilt(t))
-      }
-    }
-    // Corner bollards (castle wall pillars)
-    for (const end of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        const pil = cloneAsset('cwall_pillar', 1.15)
-        if (pil) {
-          pil.position.set(side * (W / 2 - 0.15), deckTop(end * 0.44), end * (L / 2 - 0.8))
-          pil.rotation.y = side * end * 0.4
-          g.add(pil)
-        }
-      }
-    }
-    // Twin flaming braziers marking the crossing ends
-    for (const end of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        buildBridgeBrazier(ctx, g, side * (W / 2 + 0.9), 0.12, end * (L / 2 + 0.4))
-      }
-    }
-    // Stone abutments + dirt approaches
-    for (const end of [-1, 1]) {
-      box(W + 2.8, 1.9, 2.6, mats.stone, 0, 0.34, end * (L / 2 - 0.3), tilt(end * 0.5))
-      box(W + 1.6, 0.45, 3.2, mats.stone, 0, 1.32, end * (L / 2 - 0.3), tilt(end * 0.5))
-      box(W + 2.0, 0.16, 5.4, mats.dirt, 0, 0.1, end * (L / 2 + 2.6), 0)
-    }
-  } else {
-    // West Cursed Iron-Stone Bridge: dark obsidian arch + iron gate frame
-    const n = 9
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n - 0.5
-      box(
-        W * noise.srange(0.96, 1.02),
-        0.3,
-        (L / n) * 0.95,
-        mats.deck,
-        noise.srange(-0.05, 0.05),
-        archY(t) + 0.06,
-        t * L,
-        tilt(t),
-        noise.srange(-0.03, 0.03),
-      )
-    }
-    // Iron-stone railings (castle narrow walls) along both edges
-    const seg = 6
-    for (const side of [-1, 1]) {
-      const x = side * (W / 2 + 0.08)
-      for (let i = 0; i < seg; i++) {
-        const t = (i + 0.5) / seg - 0.5
-        const wall = cloneAsset('cwall_narrow', 0.85)
-        if (wall) {
-          wall.position.set(x, deckTop(t) - 0.05, t * L)
-          wall.rotation.set(tilt(t), 0, 0)
-          g.add(wall)
-        } else {
-          box(0.34, 0.6, (L / seg) * 1.02, mats.rail, x, deckTop(t) + 0.28, t * L, tilt(t))
-        }
-      }
-    }
-    // Iron archway frame spanning the deck center (signals Extraction Zone)
-    const gate = cloneAsset('cmetal_gate', 1.5)
-    if (gate) {
-      gate.position.set(0, archY(0) + 0.15, 0)
-      gate.rotation.y = Math.PI / 2
-      g.add(gate)
-    }
-    // Eerie violet-glowing lantern posts at both ends
-    for (const end of [-1, 1]) {
-      for (const side of [-1, 1]) {
-        const lan = cloneAsset('lantern', 1.45)
-        if (lan) {
-          lan.position.set(side * (W / 2 + 0.55), deckTop(end * 0.46) + 0.1, end * (L / 2 - 0.9))
-          g.add(lan)
-        }
-        const glow = new THREE.Mesh(
-          new THREE.SphereGeometry(0.16, 8, 6),
-          new THREE.MeshBasicMaterial({ color: 0x8b5cf6 }),
-        )
-        glow.position.set(side * (W / 2 + 0.55), deckTop(end * 0.46) + 2.1, end * (L / 2 - 0.9))
-        g.add(glow)
-      }
-    }
-    // Obsidian abutments + dirt approaches
-    for (const end of [-1, 1]) {
-      box(W + 2.8, 1.9, 2.6, mats.stone, 0, 0.34, end * (L / 2 - 0.3), tilt(end * 0.5))
-      box(W + 2.0, 0.16, 5.4, mats.dirt, 0, 0.1, end * (L / 2 + 2.6), 0)
-    }
+  if (!buildOpenSourceSpan()) {
+    // Minimal safe fallback if GLBs have not finished loading
+    const fallbackMat = new THREE.MeshStandardMaterial({
+      color: style === 'timber' ? 0x7a5335 : style === 'iron' ? 0x4a4258 : 0x9aa3ad,
+      roughness: 0.88,
+    })
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(W, 0.28, L + 1.2), fallbackMat)
+    deck.position.set(0, 0.22, 0)
+    deck.receiveShadow = true
+    g.add(deck)
   }
 
   g.position.set(b.x, 0, b.z)

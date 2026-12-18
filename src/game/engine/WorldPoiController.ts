@@ -365,6 +365,7 @@ export function updateWorldPoiLabels(
   camera: THREE.Camera,
   visibleToUser: boolean,
 ): void {
+  camera.updateMatrixWorld()
   let nearestInteract: WorldLabelEntry | null = null
   let nearestInteractD = Infinity
   for (const l of worldLabels) {
@@ -444,8 +445,8 @@ export function updateWorldPoiLabels(
       l.el.style.opacity = isMarker ? '0.72' : '1'
     }
 
-    const rx = Math.round((v.x * 0.5 + 0.5) * window.innerWidth)
-    const ry = Math.round((-v.y * 0.5 + 0.5) * window.innerHeight)
+    const rx = Math.round((v.x * 0.5 + 0.5) * window.innerWidth * 2) * 0.5
+    const ry = Math.round((-v.y * 0.5 + 0.5) * window.innerHeight * 2) * 0.5
     const isMarkerNow = want === 1
     const prev = lastLabelPos.get(l.el)
     if (!prev || prev.x !== rx || prev.y !== ry || prev.marker !== isMarkerNow) {

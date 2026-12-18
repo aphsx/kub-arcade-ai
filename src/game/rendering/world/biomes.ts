@@ -321,23 +321,40 @@ export function buildTerrainBase(
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
   ctx.scene.add(buildSunhavenFloorMesh(ctx))
 
-  // Southern & Southwestern Ocean — animated world-space GLSL water shader
-  // (dual scrolling ripples, shallow turquoise -> deep cobalt gradient, sun glint, never stretched!)
-  const oceanGeo = new THREE.PlaneGeometry(1180, 560, 1, 1)
+  // Southern & Southwestern Ocean — depth-aware stylized GLSL water shader
+  // (baked real shoreline depth -> soft wet-sand feathering, contour-hugging surf foam, crisp FBM caustics)
+  const OCEAN_Y = -0.35
+  const OCEAN_Z = 365
+  const oceanGeo = new THREE.PlaneGeometry(1180, 560, 120, 68)
   oceanGeo.rotateX(-Math.PI / 2)
+  const oPos = oceanGeo.attributes.position
+  const oDepth = new Float32Array(oPos.count)
+  for (let i = 0; i < oPos.count; i++) {
+    const wx = oPos.getX(i)
+    const wz = oPos.getZ(i) + OCEAN_Z
+    const th = getTerrainHeight(wx, wz)
+    oDepth[i] = OCEAN_Y - th
+  }
+  oceanGeo.setAttribute('aDepth', new THREE.BufferAttribute(oDepth, 1))
+
   const oceanMat = new THREE.ShaderMaterial({
     uniforms: { uTime: ctx.instancer.uniforms.uTime },
     vertexShader: /* glsl */ `
+      attribute float aDepth;
       varying vec3 vWorld;
+      varying float vDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
+        vDepth = aDepth;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
       varying vec3 vWorld;
+      varying float vDepth;
+
       float oHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float oNoise(vec2 p) {
         vec2 i = floor(p);
@@ -349,32 +366,54 @@ export function buildTerrainBase(
           f.y
         );
       }
+      float oFbm(vec2 p) {
+        float v = 0.0;
+        v += oNoise(p) * 0.55;
+        v += oNoise(p * 2.13 + vec2(17.3, 9.2)) * 0.30;
+        v += oNoise(p * 4.41 + vec2(-11.4, 23.7)) * 0.15;
+        return v;
+      }
+
       void main() {
+        // Gentle noise-perturbed shoreline so water laps organically over sand
         vec2 p = vWorld.xz;
-        float r = length(p);
-        float deepT = smoothstep(325.0, 445.0, r);
-        vec3 shallowCol = vec3(0.16, 0.68, 0.76);
-        vec3 midCol = vec3(0.09, 0.46, 0.68);
-        vec3 deepCol = vec3(0.04, 0.22, 0.42);
-        vec3 col = mix(shallowCol, midCol, smoothstep(0.0, 0.45, deepT));
-        col = mix(col, deepCol, smoothstep(0.35, 1.0, deepT));
+        float shoreWobble = (oNoise(p * 0.22 + vec2(uTime * 0.12, -uTime * 0.08)) - 0.5) * 0.16;
+        float d = vDepth + shoreWobble;
+        if (d < -0.08) discard;
 
-        // World-space dual-layer scrolling wave ripples & caustics
-        vec2 uv1 = p * 0.16 + vec2(uTime * 0.14, -uTime * 0.09);
-        vec2 uv2 = p * 0.34 + vec2(-uTime * 0.11, uTime * 0.16);
-        float w1 = oNoise(uv1);
-        float w2 = oNoise(uv2);
-        float ripple = w1 * 0.55 + w2 * 0.45;
-        col += vec3(0.18, 0.36, 0.42) * (ripple - 0.45) * 0.42;
+        float shallowT = smoothstep(0.0, 1.25, d);
+        float deepT = smoothstep(0.85, 4.2, d);
 
-        // Animated crest glints & subtle sea-foam swells
-        float crest = smoothstep(0.68, 0.92, ripple);
-        col += vec3(0.62, 0.88, 0.96) * crest * 0.28;
-        float swell = sin(r * 0.24 - uTime * 1.45 + w1 * 3.5) * 0.5 + 0.5;
-        float foamWave = smoothstep(0.84, 0.98, swell) * (1.0 - deepT) * 0.32;
-        col = mix(col, vec3(0.88, 0.97, 1.0), foamWave);
+        vec3 shoreTint = vec3(0.32, 0.80, 0.78);
+        vec3 shallowCol = vec3(0.14, 0.62, 0.72);
+        vec3 midCol = vec3(0.07, 0.40, 0.62);
+        vec3 deepCol = vec3(0.03, 0.19, 0.38);
 
-        float alpha = mix(0.76, 0.95, deepT);
+        vec3 col = mix(shoreTint, shallowCol, shallowT);
+        col = mix(col, midCol, smoothstep(0.0, 0.55, deepT));
+        col = mix(col, deepCol, smoothstep(0.42, 1.0, deepT));
+
+        // Fine multi-octave water ripples & subtle caustic shimmer (no giant blurry blobs)
+        float n1 = oFbm(p * 0.28 + vec2(uTime * 0.16, -uTime * 0.11));
+        float n2 = oFbm(p * 0.54 + vec2(-uTime * 0.14, uTime * 0.19));
+        float caustic = smoothstep(0.56, 0.78, n1 * 0.55 + n2 * 0.45);
+        col += vec3(0.24, 0.48, 0.52) * caustic * mix(0.32, 0.14, deepT);
+
+        // Crisp sun-glint micro-sparkles on wave crests
+        float glint = smoothstep(0.76, 0.90, n2) * smoothstep(0.55, 0.80, n1);
+        col += vec3(0.75, 0.94, 1.0) * glint * 0.38;
+
+        // Animated contour-hugging shoreline surf foam bands
+        float foamNoise = oFbm(p * 0.45 - vec2(0.0, uTime * 0.22));
+        float edgeFoam = (1.0 - smoothstep(0.0, 0.26, d)) * smoothstep(0.30, 0.62, foamNoise + 0.25);
+        float waveBand = sin(d * 8.5 - uTime * 2.1 + foamNoise * 3.8) * 0.5 + 0.5;
+        float surfLine = smoothstep(0.78, 0.96, waveBand) * (1.0 - smoothstep(0.18, 1.35, d)) * smoothstep(0.35, 0.68, foamNoise);
+        float totalFoam = clamp(edgeFoam * 0.85 + surfLine * 0.65, 0.0, 0.92);
+        col = mix(col, vec3(0.92, 0.98, 1.0), totalFoam);
+
+        // Soft feathered alpha at very edge -> rich translucent water offshore
+        float alpha = smoothstep(-0.04, 0.22, d) * mix(0.68, 0.94, deepT);
+        alpha = max(alpha, totalFoam * 0.88);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -382,7 +421,7 @@ export function buildTerrainBase(
     depthWrite: false,
   })
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat)
-  oceanMesh.position.set(0, -0.35, 365)
+  oceanMesh.position.set(0, OCEAN_Y, OCEAN_Z)
   oceanMesh.renderOrder = 2
   ctx.scene.add(oceanMesh)
 

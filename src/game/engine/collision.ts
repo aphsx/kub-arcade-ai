@@ -56,9 +56,13 @@ export function resolveCollisions(
 
   if (opts?.flying) return
 
-  // Bridges: walkable over the water, rails keep entities on deck
+  // Bridges: walkable over the water; only engage deck/rails when actually inside the bridge corridor
+  // (never snap/teleport walkers from outside the railings, and overlap banks cleanly by +1.6u)
   let onDeck = false
-  const halfL = BRIDGE_L * 0.5 - 0.2
+  const deckHalfL = BRIDGE_L * 0.5 + 1.6
+  const railHalfL = BRIDGE_L * 0.5 - 0.5
+  const deckHalfW = BRIDGE_W * 0.5 + 0.15
+  const railLim = BRIDGE_W * 0.5 - 0.35
   for (const b of BRIDGES) {
     const dx = pos.x - b.x
     const dz = pos.z - b.z
@@ -66,45 +70,70 @@ export function resolveCollisions(
     const cs = Math.cos(b.rot)
     const along = dx * sn + dz * cs
     const across = dx * cs - dz * sn
-    if (Math.abs(along) < halfL && Math.abs(across) < BRIDGE_W / 2 + 1.5) {
-      const lim = BRIDGE_W / 2 - 0.35
-      const ac = Math.max(-lim, Math.min(lim, across))
-      pos.x = b.x + along * sn + ac * cs
-      pos.z = b.z + along * cs - ac * sn
+    if (Math.abs(along) < deckHalfL && Math.abs(across) <= deckHalfW) {
+      if (Math.abs(along) < railHalfL) {
+        const ac = Math.max(-railLim, Math.min(railLim, across))
+        pos.x = b.x + along * sn + ac * cs
+        pos.z = b.z + along * cs - ac * sn
+      }
       onDeck = true
+      break
     }
   }
 
-  // Ocean shoreline collision along South/SW/SE coastline — never let player or mobs walk onto water (y < -0.22)
+  // Ocean shoreline collision along South/SW/SE coastline — smooth gradient slide onto dry sand (zero bounce)
   if (!onDeck && pos.z > 40) {
-    const h = getTerrainHeight(pos.x, pos.z)
-    if (h < -0.22) {
-      const rr = Math.hypot(pos.x, pos.z) || 1
-      const push = Math.min(3.2, (-0.22 - h) * 3.5 + 0.85)
-      pos.x -= (pos.x / rr) * push
-      pos.z -= (pos.z / rr) * push
+    const WATER_LIMIT = -0.2
+    let h = getTerrainHeight(pos.x, pos.z)
+    if (h < WATER_LIMIT) {
+      const eps = 0.65
+      for (let iter = 0; iter < 4 && h < WATER_LIMIT; iter++) {
+        const gx = getTerrainHeight(pos.x + eps, pos.z) - getTerrainHeight(pos.x - eps, pos.z)
+        const gz = getTerrainHeight(pos.x, pos.z + eps) - getTerrainHeight(pos.x, pos.z - eps)
+        let glen = Math.hypot(gx, gz)
+        let ux: number
+        let uz: number
+        if (glen > 0.002) {
+          ux = gx / glen
+          uz = gz / glen
+        } else {
+          const rr = Math.hypot(pos.x, pos.z) || 1
+          ux = -pos.x / rr
+          uz = -pos.z / rr
+          glen = 0.35
+        }
+        const slope = Math.max(0.18, glen / (2 * eps))
+        const step = Math.min(0.65, (WATER_LIMIT - h) / slope + 0.03)
+        pos.x += ux * step
+        pos.z += uz * step
+        h = getTerrainHeight(pos.x, pos.z)
+      }
     }
   }
 
-  // River: push back to nearest bank when not on a bridge (full sweeping Z-band)
-  if (!onDeck && pos.z > -128 && pos.z < 68 && river.length > 0) {
+  // River: smooth signed-normal bank sliding using exact asymmetric hwL/hwR (no snapping or getting stuck)
+  if (!onDeck && pos.z > -135 && pos.z < 75 && river.length > 0) {
     let bi = 0
     let bd = Infinity
     for (let i = 0; i < river.length; i++) {
-      const d = (pos.x - river[i].x) ** 2 + (pos.z - river[i].z) ** 2
-      if (d < bd) {
-        bd = d
+      const d2 = (pos.x - river[i].x) ** 2 + (pos.z - river[i].z) ** 2
+      if (d2 < bd) {
+        bd = d2
         bi = i
       }
     }
     const p = river[bi]
-    const d = Math.sqrt(bd)
-    const lim = p.hw - 0.4 + radius * 0.4
-    if (d < lim) {
-      const sd = (pos.x - p.x) * p.nx + (pos.z - p.z) * p.nz >= 0 ? 1 : -1
-      const k = d > 0.01 ? lim / d : 0
-      pos.x = d > 0.01 ? p.x + (pos.x - p.x) * k : p.x + p.nx * sd * lim
-      pos.z = d > 0.01 ? p.z + (pos.z - p.z) * k : p.z + p.nz * sd * lim
+    const rx = pos.x - p.x
+    const rz = pos.z - p.z
+    const signedDist = rx * p.nx + rz * p.nz
+    const absDist = Math.abs(signedDist)
+    const bankHw = signedDist < 0 ? p.hwL : p.hwR
+    const lim = bankHw - 0.25 + radius * 0.35
+    if (absDist < lim) {
+      const side = signedDist >= 0 ? 1 : -1
+      const push = lim - absDist
+      pos.x += p.nx * side * push
+      pos.z += p.nz * side * push
     }
   }
 
