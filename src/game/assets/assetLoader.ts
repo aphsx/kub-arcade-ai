@@ -505,6 +505,13 @@ export class AssetLibrary {
       hit: pick('Hit_A', 'Hit_B', 'Melee_Block_Hit'),
       death: pick('Death_A', 'Death_B'),
       interact: pick('Interact', 'Use_Item', 'PickUp'),
+      // Dedicated skill animations (KayKit Adventurers CC0 rig with safe fallbacks)
+      spin: pick('Melee_2H_Attack_Spin', 'Melee_2H_Attack_Slice', 'Melee_1H_Attack_Slice_Horizontal'),
+      jump_leap: pick('Jump_Full_Long', 'Jump_Full_Short', 'Jump_Start'),
+      dodge_back: pick('Dodge_Backward', 'Jump_Full_Short', 'Running_A'),
+      block_bash: pick('Melee_Block_Attack', 'Melee_Block', 'Melee_1H_Attack_Chop'),
+      cast_raise: pick('Ranged_Magic_Raise', 'Spellcast_Raise', 'Ranged_Magic_Spellcasting', 'Cheer'),
+      cast_shoot: pick('Ranged_Magic_Shoot', 'Ranged_Magic_Spellcasting', 'Ranged_Magic_Raise'),
     }
     if (clips.length > 0) {
       this.cachedSharedAnimClips = result

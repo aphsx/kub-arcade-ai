@@ -241,6 +241,21 @@ export class GameEngine {
     oneHitKill: false,
     skillsInTown: false,
   }
+  private activeSkillMotion: {
+    dirX: number
+    dirZ: number
+    totalDist: number
+    movedDist: number
+    elapsed: number
+    duration: number
+    jumpHeight: number
+    spinTurns: number
+    backflip: boolean
+    trailColor: number
+    trailAcc: number
+    faceYaw: number
+    onArrive?: (x: number, z: number) => void
+  } | null = null
   private pendingWaystoneTarget: { zoneId: number; x: number; z: number; costGold: number; name: string } | null = null
   private lastMinimapDraw = 0
   private readonly visibleEnemiesScratch: EnemyEntity[] = []
@@ -1480,26 +1495,6 @@ export class GameEngine {
     }
   }
 
-  /** Collision-safe displacement helper used by dashes, lunges, and skill blinks. */
-  private stepMovePlayerWithCollision(dx: number, dz: number): void {
-    const dist = Math.hypot(dx, dz)
-    if (dist < 0.001) return
-    const steps = Math.max(1, Math.ceil(dist / 0.45))
-    const sx = dx / steps
-    const sz = dz / steps
-    for (let i = 0; i < steps; i++) {
-      this.playerGroup.position.x += sx
-      this.playerGroup.position.z += sz
-      resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
-        obstacleGrid: this.obstacleGrid,
-      })
-    }
-    this.playerGroup.position.y = getWalkableHeight(
-      this.playerGroup.position.x,
-      this.playerGroup.position.z,
-    )
-  }
-
   public spendRiftRerollGold(): boolean {
     if (this.state.gold < 50) return false
     this.state.gold -= 50
@@ -1681,6 +1676,40 @@ export class GameEngine {
     this.startAbyssalRift(rift.tier + 1, undefined, rift.juiced, true, carry)
   }
 
+  private startSkillMotion(opts: {
+    dirX: number
+    dirZ: number
+    distance: number
+    duration: number
+    jumpHeight?: number
+    spinTurns?: number
+    backflip?: boolean
+    trailColor?: number
+    faceYaw?: number
+    onArrive?: (x: number, z: number) => void
+  }): void {
+    if (this.activeSkillMotion && this.playerModelRoot) {
+      this.playerModelRoot.rotation.x = 0
+      this.playerModelRoot.rotation.y = 0
+    }
+    const len = Math.hypot(opts.dirX, opts.dirZ) || 1
+    this.activeSkillMotion = {
+      dirX: opts.dirX / len,
+      dirZ: opts.dirZ / len,
+      totalDist: Math.max(0, opts.distance),
+      movedDist: 0,
+      elapsed: 0,
+      duration: Math.max(0.08, opts.duration),
+      jumpHeight: opts.jumpHeight ?? 0,
+      spinTurns: opts.spinTurns ?? 0,
+      backflip: opts.backflip ?? false,
+      trailColor: opts.trailColor ?? 0x38bdf8,
+      trailAcc: 0,
+      faceYaw: opts.faceYaw ?? Math.atan2(opts.dirX, opts.dirZ),
+      onArrive: opts.onArrive,
+    }
+  }
+
   public castSkill(slot: 0 | 1 | 2): void {
     if (!this.state.started || this.state.dying || this.activeModal) return
     const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
@@ -1778,29 +1807,44 @@ export class GameEngine {
 
     const cls = this.state.classId
     const aimYaw = Math.atan2(dirX, dirZ)
+    this.playerGroup.rotation.y = aimYaw
     if (cls === 'knight') {
       if (slot === 0) {
-        this.stepMovePlayerWithCollision(dirX * 3.2, dirZ * 3.2)
-        const nx = this.playerGroup.position.x
-        const nz = this.playerGroup.position.z
-        this.vfxManager.spawnShieldBash(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.4)
-        hitInRadius(
-          nx,
-          nz,
-          4.2,
-          1.75,
-          [
-            { kind: 'stun', dur: 1.2 },
-            { kind: 'armor_break', dur: 5 },
-          ],
-          52,
-        )
+        // Shield Bash: smooth forward lunge over 0.18s with blue charge trail, slamming on arrival
+        this.setPlayerAnim('block_bash', { force: true, loop: false, lock: 0.32 })
+        this.startSkillMotion({
+          dirX,
+          dirZ,
+          distance: 3.4,
+          duration: 0.18,
+          jumpHeight: 0.25,
+          trailColor: 0x60a5fa,
+          faceYaw: aimYaw,
+          onArrive: (nx, nz) => {
+            if (this.disposed || this.state.dying) return
+            this.triggerCamShake(0.18)
+            this.vfxManager.spawnShieldBash(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.4)
+            hitInRadius(
+              nx,
+              nz,
+              4.2,
+              1.75,
+              [
+                { kind: 'stun', dur: 1.2 },
+                { kind: 'armor_break', dur: 5 },
+              ],
+              52,
+            )
+          },
+        })
       } else if (slot === 1) {
+        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.42 })
         this.state.shieldHp = Math.round(this.state.maxHp * 0.3)
         this.state.shieldTime = 4.0
         this.vfxManager.spawnAegisCast(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
       } else {
         // Real 6s pulsing holy consecration field (1.0s ticks: +6% MaxHP heal + 0.75x AoE)
+        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.5 })
         this.vfxManager.spawnHolyZone(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.5, 6.0)
         this.activeSkillZones.push({
           kind: 'holy',
@@ -1817,29 +1861,55 @@ export class GameEngine {
       }
     } else if (cls === 'barbarian') {
       if (slot === 0) {
+        // Whirlwind: full 360 spinning cleave animation + slight forward drift
+        this.setPlayerAnim('spin', { force: true, loop: false, lock: 0.42 })
+        this.startSkillMotion({
+          dirX,
+          dirZ,
+          distance: 1.1,
+          duration: 0.36,
+          spinTurns: 1.5,
+          trailColor: 0xf97316,
+          faceYaw: aimYaw,
+        })
         this.vfxManager.spawnWhirlwindBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.2)
         hitInRadius(px, pz, 5.2, 1.85, undefined, 34)
       } else if (slot === 1) {
+        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.44 })
         this.state.warCryTime = 6.0
         this.vfxManager.spawnWarCry(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4)
         hitInRadius(px, pz, 6.0, 0.85, [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.35 }], 26)
       } else {
-        this.stepMovePlayerWithCollision(dirX * 4.5, dirZ * 4.5)
-        const nx = this.playerGroup.position.x
-        const nz = this.playerGroup.position.z
-        this.triggerCamShake(0.42)
-        this.vfxManager.spawnEarthshatter(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 6.0)
-        for (const e of this.enemies) {
-          if (e.dead) continue
-          if (Math.hypot(e.x - nx, e.z - nz) <= 6.0 + e.r) {
-            const massivePoise = e.role === 'boss' ? e.maxPoise * 0.6 : e.maxPoise * 1.1
-            this.applyHitToEnemy(e, 3.2 * rankInfo.dmgMult, true, forceCrit, massivePoise)
-            if (!e.dead) applyStatusToEnemy(e, 'stun', 1.4)
-          }
-        }
+        // Earthshatter: true airborne Leap Slam (2.6u parabolic arc over 0.34s) slamming on landing!
+        this.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.46 })
+        this.startSkillMotion({
+          dirX,
+          dirZ,
+          distance: 4.8,
+          duration: 0.34,
+          jumpHeight: 2.6,
+          trailColor: 0xf97316,
+          faceYaw: aimYaw,
+          onArrive: (nx, nz) => {
+            if (this.disposed || this.state.dying) return
+            this.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.28 })
+            this.triggerCamShake(0.45)
+            this.audio.play('boss')
+            this.vfxManager.spawnEarthshatter(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 6.0)
+            for (const e of this.enemies) {
+              if (e.dead) continue
+              if (Math.hypot(e.x - nx, e.z - nz) <= 6.0 + e.r) {
+                const massivePoise = e.role === 'boss' ? e.maxPoise * 0.6 : e.maxPoise * 1.1
+                this.applyHitToEnemy(e, 3.2 * rankInfo.dmgMult, true, forceCrit, massivePoise)
+                if (!e.dead) applyStatusToEnemy(e, 'stun', 1.4)
+              }
+            }
+          },
+        })
       }
     } else if (cls === 'mage') {
       if (slot === 0) {
+        this.setPlayerAnim('cast_shoot', { force: true, loop: false, lock: 0.34 })
         // Traveling Fireball orb (28u/s) that explodes in 3.6u AoE + Burn on impact
         const orb = new THREE.Mesh(
           new THREE.SphereGeometry(0.38, 10, 10),
@@ -1868,14 +1938,26 @@ export class GameEngine {
           poiseDmg: 32 * rankInfo.poiseMult,
         })
       } else if (slot === 1) {
+        // Frost Nova + smooth backward Arcane Glide over 0.2s (no instant teleport!)
+        this.setPlayerAnim('dodge_back', { force: true, loop: false, lock: 0.3 })
         const fromPos = new THREE.Vector3(px, getWalkableHeight(px, pz) + 1.0, pz)
         this.vfxManager.spawnFrostNova(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.5)
         hitInRadius(px, pz, 5.5, 1.25, [{ kind: 'freeze', dur: 2.0 }], 30)
-        this.stepMovePlayerWithCollision(-dirX * 4.5, -dirZ * 4.5)
-        const nx = this.playerGroup.position.x
-        const nz = this.playerGroup.position.z
-        this.vfxManager.spawnArcaneBlink(fromPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.0, nz))
+        this.startSkillMotion({
+          dirX: -dirX,
+          dirZ: -dirZ,
+          distance: 4.5,
+          duration: 0.2,
+          jumpHeight: 0.55,
+          trailColor: 0x38bdf8,
+          faceYaw: aimYaw,
+          onArrive: (nx, nz) => {
+            if (this.disposed || this.state.dying) return
+            this.vfxManager.spawnArcaneBlink(fromPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.0, nz))
+          },
+        })
       } else {
+        this.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.52 })
         // 6 staggered meteors plummeting from sky over 4.2s (0.7s intervals)
         const tx = px + dirX * Math.min(15, len)
         const tz = pz + dirZ * Math.min(15, len)
@@ -1902,6 +1984,7 @@ export class GameEngine {
       }
     } else if (cls === 'ranger') {
       if (slot === 0) {
+        this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
         // Piercing Volley Fan arrows
         const w = this.state.equipment.weapon || this.state.equipped
         const count = 5 + Math.max(0, (w.multishot || 1) - 1)
@@ -1940,13 +2023,31 @@ export class GameEngine {
           })
         }
       } else if (slot === 1) {
+        // Caltrop Vault: true airborne backflip (1.8u jump + 360 pitch flip over 0.32s)!
+        this.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.36 })
         const dropPos = new THREE.Vector3(px, getWalkableHeight(px, pz), pz)
+        this.vfxManager.spawnCaltropBurst(dropPos)
         hitInRadius(px, pz, 4.8, 0.9, [{ kind: 'slow', dur: 3.5 }], 22)
-        this.stepMovePlayerWithCollision(-dirX * 5.0, -dirZ * 5.0)
-        const nx = this.playerGroup.position.x
-        const nz = this.playerGroup.position.z
-        this.vfxManager.spawnCaltropBurst(dropPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz))
+        this.startSkillMotion({
+          dirX: -dirX,
+          dirZ: -dirZ,
+          distance: 5.0,
+          duration: 0.32,
+          jumpHeight: 1.8,
+          backflip: true,
+          trailColor: 0x4ade80,
+          faceYaw: aimYaw,
+          onArrive: (nx, nz) => {
+            if (this.disposed || this.state.dying) return
+            this.vfxManager.spawnDashBurst(
+              new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 0.5, nz),
+              new THREE.Vector3(-dirX, 0, -dirZ),
+              false,
+            )
+          },
+        })
       } else {
+        this.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.44 })
         // 4.0s pulsing arrow rain zone (0.5s ticks, guaranteed crit + Armor Break)
         const tx = px + dirX * Math.min(16, len)
         const tz = pz + dirZ * Math.min(16, len)
@@ -1966,11 +2067,20 @@ export class GameEngine {
       }
     } else if (cls === 'rogue') {
       if (slot === 0) {
-        // 3 rapid timed slashes over 0.36s
+        // 3 rapid timed slashes over 0.36s with smooth forward micro-lunge
         this.state.comboPoints = Math.min(5, this.state.comboPoints + 2)
+        this.startSkillMotion({
+          dirX,
+          dirZ,
+          distance: 1.6,
+          duration: 0.24,
+          trailColor: 0xec4899,
+          faceYaw: aimYaw,
+        })
         for (let s = 0; s < 3; s++) {
           this.scheduleTimeout(() => {
             if (this.disposed || this.state.dying) return
+            this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.45 })
             const cx = this.playerGroup.position.x + dirX * 1.6
             const cz = this.playerGroup.position.z + dirZ * 1.6
             this.vfxManager.spawnShadowStrike(
@@ -1983,27 +2093,44 @@ export class GameEngine {
           }, s * 120)
         }
       } else if (slot === 1) {
+        this.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
         this.state.stealthTime = 2.5
         this.perfectDodgeBuff = Math.max(this.perfectDodgeBuff, 2.5)
         this.vfxManager.spawnSmokeVeil(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.2)
       } else {
-        // 7 rapid timed blink-strikes over 1.05s with skill invulnerability
+        // 7 rapid timed dash-strikes crisscrossing the zone over 1.05s with skill invulnerability
         this.skillInvulnTimer = Math.max(this.skillInvulnTimer, 1.1)
         this.state.invuln = Math.max(this.state.invuln, 1.1)
         const bonus = 1 + this.state.comboPoints * 0.25
         this.state.comboPoints = 0
+        const anchorX = px
+        const anchorZ = pz
         for (let s = 0; s < 7; s++) {
           this.scheduleTimeout(() => {
             if (this.disposed || this.state.dying) return
-            const cx = this.playerGroup.position.x
-            const cz = this.playerGroup.position.z
+            this.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.6 })
             const ang = (s / 7) * Math.PI * 2
-            const from = new THREE.Vector3(cx + Math.cos(ang) * 2.2, getWalkableHeight(cx, cz) + 1, cz + Math.sin(ang) * 2.2)
-            const to = new THREE.Vector3(cx - Math.cos(ang) * 2.2, getWalkableHeight(cx, cz) + 1, cz - Math.sin(ang) * 2.2)
+            const curX = this.playerGroup.position.x
+            const curZ = this.playerGroup.position.z
+            const targetX = s === 6 ? anchorX : anchorX + Math.cos(ang) * 2.4
+            const targetZ = s === 6 ? anchorZ : anchorZ + Math.sin(ang) * 2.4
+            const ddx = targetX - curX
+            const ddz = targetZ - curZ
+            const dLen = Math.hypot(ddx, ddz) || 1
+            const from = new THREE.Vector3(curX, getWalkableHeight(curX, curZ) + 1, curZ)
+            const to = new THREE.Vector3(targetX, getWalkableHeight(targetX, targetZ) + 1, targetZ)
             this.vfxManager.spawnShadowBlink(from, to)
+            this.startSkillMotion({
+              dirX: ddx / dLen,
+              dirZ: ddz / dLen,
+              distance: Math.min(3.8, dLen),
+              duration: 0.11,
+              trailColor: 0xf43f5e,
+              faceYaw: Math.atan2(ddx, ddz),
+            })
             this.audio.play('swing')
-            hitInRadius(cx, cz, 6.2, 0.45 * bonus, s === 6 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.45 }] : undefined, 14)
-          }, s * 150)
+            hitInRadius(anchorX, anchorZ, 6.2, 0.45 * bonus, s === 6 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.45 }] : undefined, 14)
+          }, s * 145)
         }
       }
     }
@@ -3132,20 +3259,29 @@ export class GameEngine {
       }
     } else {
       this.setPlayerAnim('melee_blade', { force: true, loop: false, lock: 0.36 })
-      this.stepMovePlayerWithCollision(dirX * 2.2, dirZ * 2.2)
-      const nx = this.playerGroup.position.x
-      const nz = this.playerGroup.position.z
       this.audio.play('crit')
-      this.vfxManager.spawnSlashArc(new THREE.Vector3(nx, this.playerGroup.position.y + 1.15, nz), {
-        style: 'finisher',
-        radius: 3.3,
-        yaw,
-        color: 0x38bdf8,
+      this.startSkillMotion({
+        dirX,
+        dirZ,
+        distance: 2.3,
+        duration: 0.16,
+        jumpHeight: 0.2,
+        trailColor: 0x38bdf8,
+        faceYaw: yaw,
+        onArrive: (nx, nz) => {
+          if (this.disposed || this.state.dying) return
+          this.vfxManager.spawnSlashArc(new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.15, nz), {
+            style: 'finisher',
+            radius: 3.3,
+            yaw,
+            color: 0x38bdf8,
+          })
+          const targets = this.enemiesInMeleeArc(3.4, 0.15, 4)
+          for (const e of targets) {
+            this.applyHitToEnemy(e, 1.85, true, false, 46)
+          }
+        },
       })
-      const targets = this.enemiesInMeleeArc(3.4, 0.15, 4)
-      for (const e of targets) {
-        this.applyHitToEnemy(e, 1.85, true, false, 46)
-      }
     }
     this.emit()
   }
@@ -7036,9 +7172,63 @@ export class GameEngine {
         this.playerKbZ = 0
       }
 
-      // Snap player Y cleanly to walkable terrain OR bridge deck (+0.05 lift prevents feet clipping)
+      // Smooth Skill Motion update (lunge, leap slam, airborne backflip, whirlwind spin, phantom dash)
+      let skillJumpY = 0
+      const motion = this.activeSkillMotion
+      if (motion && !this.state.dying) {
+        motion.elapsed += dt
+        const rawT = Math.min(1, motion.elapsed / motion.duration)
+        const distProgress = motion.jumpHeight >= 1.5 ? rawT : 1 - Math.pow(1 - rawT, 2.2)
+        const targetDist = motion.totalDist * distProgress
+        const stepDist = Math.max(0, targetDist - motion.movedDist)
+        if (stepDist > 0.0001) {
+          motion.movedDist += stepDist
+          this.playerGroup.position.x += motion.dirX * stepDist
+          this.playerGroup.position.z += motion.dirZ * stepDist
+          resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+            obstacleGrid: this.obstacleGrid,
+          })
+        }
+        if (motion.jumpHeight > 0) {
+          skillJumpY = 4 * motion.jumpHeight * rawT * (1 - rawT)
+        }
+        if (this.playerModelRoot) {
+          if (motion.backflip) {
+            this.playerModelRoot.rotation.x = -rawT * Math.PI * 2
+          }
+          if (motion.spinTurns !== 0) {
+            this.playerModelRoot.rotation.y = rawT * Math.PI * 2 * motion.spinTurns
+          }
+        }
+        motion.trailAcc += dt
+        if (motion.trailAcc >= 0.035 && motion.totalDist > 0.5) {
+          motion.trailAcc = 0
+          this.vfxManager.spawnMotionTrail(
+            new THREE.Vector3(
+              this.playerGroup.position.x,
+              getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.95 + skillJumpY,
+              this.playerGroup.position.z,
+            ),
+            new THREE.Vector3(motion.dirX, 0, motion.dirZ),
+            motion.trailColor,
+          )
+        }
+        if (rawT >= 1) {
+          const cb = motion.onArrive
+          const ax = this.playerGroup.position.x
+          const az = this.playerGroup.position.z
+          this.activeSkillMotion = null
+          if (this.playerModelRoot) {
+            this.playerModelRoot.rotation.x = 0
+            this.playerModelRoot.rotation.y = 0
+          }
+          cb?.(ax, az)
+        }
+      }
+
+      // Snap player Y cleanly to walkable terrain OR bridge deck (+0.05 lift + active skill jump arc)
       this.playerGroup.position.y =
-        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05 + skillJumpY
 
       // 3D Enemy Cursor Lock-On FIRST, Height-aware terrain raymarch SECOND
       if (this.touchMode) {
@@ -7046,7 +7236,9 @@ export class GameEngine {
       } else {
         this.updateCursorAimPoint()
       }
-      if (!this.state.dying && dashing) {
+      if (!this.state.dying && this.activeSkillMotion) {
+        this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
+      } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !attacking) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)

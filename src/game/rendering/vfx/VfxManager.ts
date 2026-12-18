@@ -748,6 +748,25 @@ export class VfxManager {
     })
   }
 
+  public spawnMotionTrail(pos: THREE.Vector3, dir: THREE.Vector3, color = 0x38bdf8): void {
+    const yaw = Math.atan2(-dir.x, -dir.z)
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'traceStreak',
+      count: 4,
+      life: [0.12, 0.22],
+      speed: [1.5, 4.2],
+      size: [0.28, 0.55],
+      colorA: color,
+      colorB: 0xffffff,
+      shape: 'cone',
+      radius: 0.22,
+      coneAngle: 0.42,
+      rotationY: yaw,
+      stretched: true,
+    })
+  }
+
   public spawnDashBurst(pos: THREE.Vector3, dir: THREE.Vector3, isPerfectDodge = false): void {
     const yaw = Math.atan2(-dir.x, -dir.z)
     this.spawnQuarksBurst({
