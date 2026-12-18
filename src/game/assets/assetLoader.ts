@@ -323,21 +323,17 @@ export class AssetLibrary {
       )
 
       const loadRestChars = Promise.all(restCharEntries.map(loadCharEntry))
+      const loadTownV2 = this.preloadTownV2IfPresent(
+        (deltaTotal) => {
+          total += deltaTotal
+        },
+        () => {
+          done += 1
+          emitProgress('Loading world assets')
+        },
+      )
 
-      await Promise.all([loadProps, loadRestChars])
-
-      // Tier 2 (Idle Stream): stream optional town_v2 / cc0 expansion packs in background
-      // so Play is never blocked on distant non-critical structures.
-      const startTier2 = () => {
-        void this.preloadTownV2IfPresent()
-      }
-      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-        ;(window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(
-          startTier2,
-        )
-      } else {
-        setTimeout(startTier2, 250)
-      }
+      await Promise.all([loadProps, loadRestChars, loadTownV2])
 
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),

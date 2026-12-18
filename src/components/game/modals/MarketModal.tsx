@@ -1,6 +1,19 @@
 'use client'
 
-import { ArrowRightLeft, Check, Copy, ExternalLink, RefreshCw, Scale } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  Scale,
+  ShieldCheck,
+  X,
+} from 'lucide-react'
 import { useState } from 'react'
 import { formatEther, formatUnits } from 'viem'
 import type { SerializedOnChainListing } from '@/app/api/market/listings/route'
@@ -11,7 +24,7 @@ import { formatKubPrice, shortAddress } from '@/config/economy'
 import { ITEM_TEMPLATES, createItemInstance } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
-import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
+import type { ListingStepperState, OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
 import type {
   GameUISnapshot,
   ItemInstance,
@@ -54,6 +67,9 @@ interface MarketOnChainContracts {
   busyLabel: string | null
   errorMessage: string | null
   lastTx: LastTxRecord | null
+  listingStepper?: ListingStepperState | null
+  onRetryListingStep?: () => Promise<LastTxRecord | null>
+  onDismissListingStepper?: () => void
   onRefresh: () => Promise<void>
   onListNft: (
     tokenId: string,
@@ -390,6 +406,147 @@ export function MarketModal({
             >
               {onChainWallet.txBusyLabel ? 'รอ…' : 'แลกเลย'}
             </button>
+          </div>
+        )}
+        {/* Off-Chain vs On-Chain Boundary Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-bold">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border border-[#161820] bg-[#1b2b42] text-[#60a5fa]">
+              <Link2 className="h-3 w-3" />
+              <span>KUB Relic NFT · On-Chain V1 (P2P Tradable)</span>
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border border-[#161820] bg-[#262a36] text-[#cbd5e1]">
+              <ShieldCheck className="h-3 w-3 text-[#ffd624]" />
+              <span>Frontier Gear · Off-Chain (+1..+15)</span>
+            </span>
+          </div>
+          <span className="font-mono-code text-[#9aa5bd]">KUB Mainnet · Chain 96</span>
+        </div>
+
+        {/* Inline 3-Step Visual Tx Stepper (Mint -> Approve -> List) */}
+        {onChainMarket?.listingStepper && (
+          <div className="rpg-slot p-3 space-y-2 border-2 border-[#2ca4ff]/60 bg-[#181d28]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm truncate">
+                วางขาย {onChainMarket.listingStepper.itemName} ({onChainMarket.listingStepper.priceInput}{' '}
+                {onChainMarket.listingStepper.currency})
+              </div>
+              {!onChainMarket.listingStepper.active && onChainMarket.onDismissListingStepper && (
+                <button
+                  type="button"
+                  onClick={onChainMarket.onDismissListingStepper}
+                  className="text-[#9aa5bd] hover:text-white p-0.5"
+                  aria-label="ปิดสถานะธุรกรรม"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10.5px]">
+              {(
+                [
+                  {
+                    num: 1 as const,
+                    label: '1. สร้าง Relic บน KUB Chain',
+                    done: onChainMarket.listingStepper.mintDone,
+                    skipped: false,
+                  },
+                  {
+                    num: 2 as const,
+                    label: onChainMarket.listingStepper.approveSkipped
+                      ? '2. อนุญาตตลาด (ข้ามอัตโนมัติ)'
+                      : '2. อนุญาต Marketplace (ครั้งเดียว)',
+                    done: onChainMarket.listingStepper.approveDone,
+                    skipped: onChainMarket.listingStepper.approveSkipped,
+                  },
+                  {
+                    num: 3 as const,
+                    label: '3. วางขายบนตลาด (List)',
+                    done: onChainMarket.listingStepper.listDone,
+                    skipped: false,
+                  },
+                ]
+              ).map((s) => {
+                const isCurrent =
+                  onChainMarket.listingStepper!.active &&
+                  onChainMarket.listingStepper!.step === s.num &&
+                  !s.done
+                const isFailed =
+                  Boolean(onChainMarket.listingStepper!.error) &&
+                  onChainMarket.listingStepper!.step === s.num &&
+                  !s.done
+                return (
+                  <div
+                    key={s.num}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border-2 border-[#161820] font-bold ${
+                      s.done
+                        ? 'bg-emerald-950/60 text-emerald-300'
+                        : isFailed
+                          ? 'bg-rose-950/70 text-rose-300'
+                          : isCurrent
+                            ? 'bg-sky-950/70 text-sky-200'
+                            : 'bg-[#202532] text-[#8f99b0]'
+                    }`}
+                  >
+                    {s.done ? (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    ) : isFailed ? (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                    ) : isCurrent ? (
+                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+                    ) : (
+                      <span className="h-3.5 w-3.5 shrink-0 inline-flex items-center justify-center rounded-full border border-current text-[9px]">
+                        {s.num}
+                      </span>
+                    )}
+                    <span className="truncate">{s.label}</span>
+                  </div>
+                )
+              })}
+            </div>
+
+            {onChainMarket.listingStepper.explorerUrl && (
+              <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300 font-bold">
+                <span>วางขายสำเร็จบน KUB Mainnet (96)!</span>
+                <a
+                  href={onChainMarket.listingStepper.explorerUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[#60a5fa] hover:underline font-mono-code"
+                >
+                  <span>ดูบน KubScan</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            )}
+
+            {onChainMarket.listingStepper.error && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border-2 border-[#161820] bg-rose-950/60 px-2.5 py-2 text-[11px]">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-rose-300">
+                    {onChainMarket.listingStepper.error.title}
+                  </div>
+                  <div className="text-rose-200/90 text-[10.5px]">
+                    {onChainMarket.listingStepper.error.detail}
+                  </div>
+                </div>
+                {onChainMarket.listingStepper.error.retryable && onChainMarket.onRetryListingStep && (
+                  <button
+                    type="button"
+                    disabled={Boolean(onChainMarket.busyLabel)}
+                    onClick={() => void onChainMarket.onRetryListingStep?.()}
+                    className="stud-btn stud-btn-gold px-2.5 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 shrink-0"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>
+                      ลองใหม่ขั้นที่ {onChainMarket.listingStepper.step}
+                      {onChainMarket.listingStepper.mintDone ? ' (ไม่ Mint ซ้ำ)' : ''}
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>

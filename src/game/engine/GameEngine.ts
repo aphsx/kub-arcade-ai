@@ -931,14 +931,11 @@ export class GameEngine {
 
   /**
    * Captures newly added non-chunk scene children from an unchunked zone builder into a
-   * single Group registered with ChunkManager coarse distance culling.
+   * single Group registered with ChunkManager coarse distance culling using exact Box3 bounds.
    * Never reparents `chunk_*` groups so terrain chunks remain strictly managed by ChunkManager.
    */
   private buildCullableZone(
     name: string,
-    centerX: number,
-    centerZ: number,
-    cullRadius: number,
     buildFn: () => void,
   ): void {
     const beforeSet = new Set(this.scene.children)
@@ -953,48 +950,28 @@ export class GameEngine {
       group.add(child)
     }
     this.scene.add(group)
-    this.chunkManager.registerCullableGroup(group, centerX, centerZ, cullRadius)
+    group.updateMatrixWorld(true)
+    const box = new THREE.Box3().setFromObject(group)
+    if (!box.isEmpty()) {
+      const center = box.getCenter(new THREE.Vector3())
+      const size = box.getSize(new THREE.Vector3())
+      const halfDiag = Math.hypot(size.x, size.z) * 0.5
+      this.chunkManager.registerCullableGroup(group, center.x, center.z, Math.max(180, halfDiag + 140))
+    }
   }
 
   private async populateWorldStructuresSliced(builderCtx: WorldBuilderContext): Promise<void> {
     const steps: Array<() => void> = [
       () => buildTerrainProps(builderCtx),
-      () =>
-        this.buildCullableZone('sunhaven', 0, 0, 175, () =>
-          buildSunhavenCitadel(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('emerald_meadow', 0, -135, 220, () =>
-          buildEmeraldMeadow(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('sunlit_coast', 110, 155, 220, () =>
-          buildSunlitCoast(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('whispering_ruins', -155, -125, 210, () =>
-          buildWhisperingRuins(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('sunscarred_badlands', 180, -135, 220, () =>
-          buildSunscarredBadlands(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('ironcrag_mines', 260, 10, 220, () =>
-          buildIroncragMines(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('frostpeak_tundra', -230, 80, 230, () =>
-          buildFrostpeakTundra(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('wyvern_sanctum', CALDERA_CENTER.x, CALDERA_CENTER.z, 220, () =>
-          buildWyvernSanctum(builderCtx),
-        ),
-      () =>
-        this.buildCullableZone('obsidian_frontier', -120, -320, 240, () =>
-          buildObsidianFrontier(builderCtx),
-        ),
+      () => this.buildCullableZone('sunhaven', () => buildSunhavenCitadel(builderCtx)),
+      () => this.buildCullableZone('emerald_meadow', () => buildEmeraldMeadow(builderCtx)),
+      () => this.buildCullableZone('sunlit_coast', () => buildSunlitCoast(builderCtx)),
+      () => this.buildCullableZone('whispering_ruins', () => buildWhisperingRuins(builderCtx)),
+      () => this.buildCullableZone('sunscarred_badlands', () => buildSunscarredBadlands(builderCtx)),
+      () => this.buildCullableZone('ironcrag_mines', () => buildIroncragMines(builderCtx)),
+      () => this.buildCullableZone('frostpeak_tundra', () => buildFrostpeakTundra(builderCtx)),
+      () => this.buildCullableZone('wyvern_sanctum', () => buildWyvernSanctum(builderCtx)),
+      () => this.buildCullableZone('obsidian_frontier', () => buildObsidianFrontier(builderCtx)),
       () => this.spawnUpgradedWorldPois(),
       () => {
         this.groundDecalTex = growWilds(
@@ -1511,7 +1488,7 @@ export class GameEngine {
     this.emit()
   }
 
-  /** Binds wallet address as player identity, loads wallet-scoped save & recalculates market ownership. */
+  /** Binds wallet address as player identity, migrates Guest progress to fresh wallets, or loads wallet save. */
   public syncWalletIdentity(address: string | null): void {
     const prev = this.state.walletAddress?.toLowerCase() ?? null
     const next = address?.toLowerCase() ?? null
@@ -1531,6 +1508,25 @@ export class GameEngine {
         }
         this.applyWalletSave(saved)
         this.buildPlayerMesh()
+        this.pushFeed(
+          `โหลดโปรไฟล์กระเป๋า ${shortAddress(address)} เรียบร้อย (ข้อมูล Guest แยกเก็บไว้ปลอดภัย)`,
+          'text-sky-300 font-bold',
+        )
+      } else if (!prev) {
+        // Smart Guest -> Fresh Wallet migration: preserve active Guest progress
+        const hasGuestProgress =
+          this.state.level > 1 ||
+          this.state.xp > 0 ||
+          this.state.gold > 0 ||
+          this.state.gridItems.length > 0 ||
+          this.discoveredWaystones.size > 1
+        if (hasGuestProgress) {
+          this.persistence.flushSave()
+          this.pushFeed(
+            'เชื่อมต่อกระเป๋า KUB สำเร็จ — โอนความคืบหน้าตัวละคร Guest เข้ากระเป๋าเรียบร้อย!',
+            'text-emerald-300 font-bold',
+          )
+        }
       }
     }
     this.emit()

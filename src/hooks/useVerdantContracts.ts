@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseEther, parseUnits, type Address, type Hash } from 'viem'
 import { useConnection, usePublicClient, useWalletClient } from 'wagmi'
 import type { SerializedOnChainListing } from '@/app/api/market/listings/route'
@@ -18,6 +18,7 @@ import {
   VERDANT_MARKETPLACE_ABI,
   VERDANT_RELIC_NFT_ABI,
 } from '@/config/contracts'
+import { decodeKubError, type DecodedKubError } from '@/config/kubErrors'
 import type { ForgeRecipe, ItemInstance, Rarity } from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import { ensureUsdtAllowance, formatWeb3Error, writeKubLegacyContract } from '@/lib/kubTx'
@@ -35,11 +36,36 @@ export interface OwnedOnChainRelic {
   name: string
 }
 
+export interface ListingStepperState {
+  itemName: string
+  priceInput: string
+  currency: 'KUB' | 'USDT'
+  step: 1 | 2 | 3
+  mintDone: boolean
+  approveSkipped: boolean
+  approveDone: boolean
+  listDone: boolean
+  mintedTokenId: string | null
+  txHash: string | null
+  explorerUrl: string | null
+  error: DecodedKubError | null
+  active: boolean
+}
+
+export interface UseVerdantContractsOptions {
+  marketOpen?: boolean
+  forgeOpen?: boolean
+  inGame?: boolean
+}
+
 const EMPTY_RELICS: OwnedOnChainRelic[] = []
 const EMPTY_LISTINGS: SerializedOnChainListing[] = []
 const EMPTY_TXS: SerializedMarketTx[] = []
 
-export function useVerdantContracts() {
+export function useVerdantContracts(options?: UseVerdantContractsOptions) {
+  const marketOpen = Boolean(options?.marketOpen)
+  const forgeOpen = Boolean(options?.forgeOpen)
+
   const { address, chainId, status } = useConnection()
   const publicClient = usePublicClient({ chainId: ACTIVE_KUB_CHAIN.id })
   const { data: walletClient } = useWalletClient({ chainId: ACTIVE_KUB_CHAIN.id })
@@ -47,19 +73,33 @@ export function useVerdantContracts() {
 
   const [busyLabel, setBusyLabel] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [decodedError, setDecodedError] = useState<DecodedKubError | null>(null)
   const [lastTx, setLastTx] = useState<LastTxRecord | null>(null)
+  const [listingStepper, setListingStepper] = useState<ListingStepperState | null>(null)
+  const lastListingCtxRef = useRef<{
+    item: ItemInstance | null
+    priceInput: string
+    currency: 'KUB' | 'USDT'
+    mintedTokenId: string | null
+  } | null>(null)
 
   const contractsReady = Boolean(GAME_CONTRACTS.RELIC_NFT && GAME_CONTRACTS.MARKETPLACE)
   const isConnectedOnChain =
     status === 'connected' && Boolean(address) && chainId === ACTIVE_KUB_CHAIN.id
 
-  // 1. Owned ERC-721 Relics (single RPC view call: tokensOfOwner)
+  // 1. Owned ERC-721 Relics (single RPC view call: tokensOfOwner — gated to Market/Forge open)
   const myRelicsQuery = useQuery({
     queryKey: ['verdant-my-relics', ACTIVE_KUB_CHAIN.id, GAME_CONTRACTS.RELIC_NFT, address],
     enabled: Boolean(
-      contractsReady && isConnectedOnChain && address && publicClient && GAME_CONTRACTS.RELIC_NFT,
+      contractsReady &&
+        isConnectedOnChain &&
+        address &&
+        publicClient &&
+        GAME_CONTRACTS.RELIC_NFT &&
+        (marketOpen || forgeOpen),
     ),
     staleTime: 20_000,
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<OwnedOnChainRelic[]> => {
       if (!publicClient || !address || !GAME_CONTRACTS.RELIC_NFT) return []
       const [tokenIds, items] = await publicClient.readContract({
@@ -86,12 +126,13 @@ export function useVerdantContracts() {
     },
   })
 
-  // 2. Active Marketplace Listings (live from KUB Mainnet via cached API, auto-refreshes every 10s)
+  // 2. Active Marketplace Listings (ZERO idle calls: strictly gated when MarketModal is open)
   const listingsQuery = useQuery({
     queryKey: ['verdant-market-listings', ACTIVE_KUB_CHAIN.id, GAME_CONTRACTS.MARKETPLACE],
-    enabled: contractsReady,
-    staleTime: 4_000,
-    refetchInterval: 10_000,
+    enabled: Boolean(contractsReady && marketOpen),
+    staleTime: 12_000,
+    refetchInterval: marketOpen ? 15_000 : false,
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<SerializedOnChainListing[]> => {
       const res = await fetch('/api/market/listings', { cache: 'no-store' })
       if (!res.ok) return []
@@ -100,12 +141,13 @@ export function useVerdantContracts() {
     },
   })
 
-  // 3. All On-Chain Marketplace Transactions (ItemListed, ItemSold, ListingCancelled, BossSealPurchased)
+  // 3. On-Chain Marketplace Transactions (ZERO idle calls: strictly gated when MarketModal is open)
   const txsQuery = useQuery({
     queryKey: ['verdant-market-txs', ACTIVE_KUB_CHAIN.id, GAME_CONTRACTS.MARKETPLACE],
-    enabled: contractsReady,
-    staleTime: 6_000,
-    refetchInterval: 15_000,
+    enabled: Boolean(contractsReady && marketOpen),
+    staleTime: 12_000,
+    refetchInterval: marketOpen ? 20_000 : false,
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<SerializedMarketTx[]> => {
       const res = await fetch('/api/market/txs', { cache: 'no-store' })
       if (!res.ok) return []
@@ -121,6 +163,15 @@ export function useVerdantContracts() {
       queryClient.invalidateQueries({ queryKey: ['verdant-market-txs'] }),
     ])
   }, [queryClient])
+
+  // Trigger an immediate refresh when MarketModal transitions closed -> open
+  const prevMarketOpenRef = useRef(false)
+  useEffect(() => {
+    if (marketOpen && !prevMarketOpenRef.current && contractsReady) {
+      void refreshAll()
+    }
+    prevMarketOpenRef.current = marketOpen
+  }, [marketOpen, contractsReady, refreshAll])
 
   const recordTx = useCallback((hash: Hash, label: string): LastTxRecord => {
     const rec: LastTxRecord = {
@@ -449,63 +500,118 @@ export function useVerdantContracts() {
       }
 
       setErrorMessage(null)
+      setDecodedError(null)
+      const cleanName = `${item.name}${item.plus ? ` +${item.plus}` : ''}${
+        item.qty > 1 ? ` x${item.qty}` : ''
+      }`.slice(0, 60)
+
+      const existingMintedId =
+        lastListingCtxRef.current?.item?.uid === item.uid
+          ? lastListingCtxRef.current.mintedTokenId
+          : null
+
+      lastListingCtxRef.current = {
+        item,
+        priceInput,
+        currency,
+        mintedTokenId: existingMintedId,
+      }
+
+      let currentStep: 1 | 2 | 3 = existingMintedId ? 2 : 1
+      let mintedTokenId: bigint | null = existingMintedId ? BigInt(existingMintedId) : null
+      let approveSkipped = false
+      let approveDone = false
+
+      setListingStepper({
+        itemName: cleanName,
+        priceInput,
+        currency,
+        step: currentStep,
+        mintDone: Boolean(existingMintedId),
+        approveSkipped: false,
+        approveDone: false,
+        listDone: false,
+        mintedTokenId: existingMintedId,
+        txHash: null,
+        explorerUrl: null,
+        error: null,
+        active: true,
+      })
+
       try {
-        // 1. Mint item as ERC-721 NFT on VerdantRelicNFT
-        const tplHash =
-          ITEM_TEMPLATE_IDS[item.templateId] ??
-          (Array.from(item.templateId).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 60000, 200) ||
-            201)
-        const rarityIdx = RARITY_TO_INDEX[item.rarity] ?? 0
-        const atk = Math.max(0, Math.min(65000, Math.round(item.baseAtk || 0)))
-        const def = Math.max(0, Math.min(65000, Math.round(item.baseDef || 0)))
-        const critBps = Math.max(0, Math.min(10000, Math.round((item.baseCrit || 0) * 10000)))
-        const multishot = Math.max(1, Math.min(10, Math.round(item.multishot || 1)))
-        const cleanName = `${item.name}${item.plus ? ` +${item.plus}` : ''}${
-          item.qty > 1 ? ` x${item.qty}` : ''
-        }`.slice(0, 60)
+        // 1. Mint item as ERC-721 NFT on VerdantRelicNFT (skip if already minted on retry)
+        if (!mintedTokenId) {
+          currentStep = 1
+          const tplHash =
+            ITEM_TEMPLATE_IDS[item.templateId] ??
+            (Array.from(item.templateId).reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) % 60000, 200) ||
+              201)
+          const rarityIdx = RARITY_TO_INDEX[item.rarity] ?? 0
+          const atk = Math.max(0, Math.min(65000, Math.round(item.baseAtk || 0)))
+          const def = Math.max(0, Math.min(65000, Math.round(item.baseDef || 0)))
+          const critBps = Math.max(0, Math.min(10000, Math.round((item.baseCrit || 0) * 10000)))
+          const multishot = Math.max(1, Math.min(10, Math.round(item.multishot || 1)))
 
-        setBusyLabel(`Step 1/3: Minting ${cleanName} NFT — กด Confirm ใน Wallet`)
-        await writeKubLegacyContract({
-          publicClient,
-          walletClient,
-          account: address as Address,
-          address: GAME_CONTRACTS.RELIC_NFT,
-          abi: VERDANT_RELIC_NFT_ABI,
-          functionName: 'forgeMint',
-          args: [
-            tplHash,
-            rarityIdx,
-            atk,
-            def,
-            critBps,
-            multishot,
-            Boolean(item.plus && item.plus > 0),
-            false,
-            cleanName,
-          ],
-        })
+          setBusyLabel(`Step 1/3: สร้าง Relic ${cleanName} บน KUB Chain — กด Confirm ใน Wallet`)
+          await writeKubLegacyContract({
+            publicClient,
+            walletClient,
+            account: address as Address,
+            address: GAME_CONTRACTS.RELIC_NFT,
+            abi: VERDANT_RELIC_NFT_ABI,
+            functionName: 'forgeMint',
+            args: [
+              tplHash,
+              rarityIdx,
+              atk,
+              def,
+              critBps,
+              multishot,
+              Boolean(item.plus && item.plus > 0),
+              false,
+              cleanName,
+            ],
+          })
 
-        // Fetch newly minted tokenId owned by player (highest tokenId in tokensOfOwner)
-        const [ownedIds] = await publicClient.readContract({
-          address: GAME_CONTRACTS.RELIC_NFT,
-          abi: VERDANT_RELIC_NFT_ABI,
-          functionName: 'tokensOfOwner',
-          args: [address],
-        })
-        const tokenId = ownedIds.length > 0 ? ownedIds[ownedIds.length - 1] : null
-        if (!tokenId) {
-          throw new Error('Minted NFT not found yet — refresh and list from Owned NFTs.')
+          // Fetch newly minted tokenId owned by player (highest tokenId in tokensOfOwner)
+          const [ownedIds] = await publicClient.readContract({
+            address: GAME_CONTRACTS.RELIC_NFT,
+            abi: VERDANT_RELIC_NFT_ABI,
+            functionName: 'tokensOfOwner',
+            args: [address],
+          })
+          mintedTokenId = ownedIds.length > 0 ? ownedIds[ownedIds.length - 1] : null
+          if (!mintedTokenId) {
+            throw new Error('Minted NFT not found yet — refresh and list from Owned NFTs.')
+          }
+          if (lastListingCtxRef.current) {
+            lastListingCtxRef.current.mintedTokenId = mintedTokenId.toString()
+          }
         }
 
-        // 2. Ensure Marketplace approval (1-time)
+        // 2. Smart isApprovedForAll check & skip (1-time approval)
+        currentStep = 2
+        setListingStepper((prev) =>
+          prev
+            ? {
+                ...prev,
+                step: 2,
+                mintDone: true,
+                mintedTokenId: mintedTokenId!.toString(),
+              }
+            : prev,
+        )
         const approved = await publicClient.readContract({
           address: GAME_CONTRACTS.RELIC_NFT,
           abi: VERDANT_RELIC_NFT_ABI,
           functionName: 'isApprovedForAll',
           args: [address, GAME_CONTRACTS.MARKETPLACE],
         })
-        if (!approved) {
-          setBusyLabel('Step 2/3: Approve Marketplace (ครั้งแรกครั้งเดียว) — กด Confirm ใน Wallet')
+        if (approved) {
+          approveSkipped = true
+          approveDone = true
+        } else {
+          setBusyLabel('Step 2/3: อนุญาต Marketplace (ทำครั้งเดียว) — กด Confirm ใน Wallet')
           await writeKubLegacyContract({
             publicClient,
             walletClient,
@@ -515,10 +621,23 @@ export function useVerdantContracts() {
             functionName: 'setApprovalForAll',
             args: [GAME_CONTRACTS.MARKETPLACE, true],
           })
+          approveDone = true
         }
 
         // 3. List NFT on VerdantMarketplace
-        setBusyLabel(`Step 3/3: ตั้งขาย #${tokenId.toString()} (${priceInput} ${currency}) — กด Confirm ใน Wallet`)
+        currentStep = 3
+        setListingStepper((prev) =>
+          prev
+            ? {
+                ...prev,
+                step: 3,
+                mintDone: true,
+                approveSkipped,
+                approveDone,
+              }
+            : prev,
+        )
+        setBusyLabel(`Step 3/3: วางขาย #${mintedTokenId.toString()} (${priceInput} ${currency}) — กด Confirm ใน Wallet`)
         const { hash } = await writeKubLegacyContract({
           publicClient,
           walletClient,
@@ -526,13 +645,46 @@ export function useVerdantContracts() {
           address: GAME_CONTRACTS.MARKETPLACE,
           abi: VERDANT_MARKETPLACE_ABI,
           functionName: 'listItem',
-          args: [tokenId, rawPrice, currency === 'USDT' ? 1 : 0],
+          args: [mintedTokenId, rawPrice, currency === 'USDT' ? 1 : 0],
         })
         const rec = recordTx(hash, `Listed ${cleanName} (${priceInput} ${currency})`)
+        lastListingCtxRef.current = null
+        setListingStepper((prev) =>
+          prev
+            ? {
+                ...prev,
+                step: 3,
+                mintDone: true,
+                approveSkipped,
+                approveDone: true,
+                listDone: true,
+                txHash: hash,
+                explorerUrl: rec.explorerUrl,
+                error: null,
+                active: false,
+              }
+            : prev,
+        )
         void refreshAll()
         return rec
       } catch (err) {
-        setErrorMessage(formatWeb3Error(err))
+        const decoded = decodeKubError(err)
+        setDecodedError(decoded)
+        setErrorMessage(`${decoded.title}: ${decoded.detail}`)
+        setListingStepper((prev) =>
+          prev
+            ? {
+                ...prev,
+                step: currentStep,
+                mintDone: Boolean(mintedTokenId),
+                approveSkipped,
+                approveDone,
+                mintedTokenId: mintedTokenId ? mintedTokenId.toString() : prev.mintedTokenId,
+                error: decoded,
+                active: false,
+              }
+            : prev,
+        )
         return null
       } finally {
         setBusyLabel(null)
@@ -540,6 +692,17 @@ export function useVerdantContracts() {
     },
     [address, publicClient, walletClient, isConnectedOnChain, recordTx, refreshAll],
   )
+
+  const retryListingStep = useCallback(async (): Promise<LastTxRecord | null> => {
+    const ctx = lastListingCtxRef.current
+    if (!ctx?.item) return null
+    return mintAndListInventoryItem(ctx.item, ctx.priceInput, ctx.currency)
+  }, [mintAndListInventoryItem])
+
+  const dismissListingStepper = useCallback(() => {
+    setListingStepper(null)
+    lastListingCtxRef.current = null
+  }, [])
 
   return {
     contractsReady,
@@ -552,8 +715,15 @@ export function useVerdantContracts() {
     isTxsLoading: txsQuery.isFetching,
     busyLabel,
     errorMessage,
+    decodedError,
     lastTx,
-    clearError: () => setErrorMessage(null),
+    listingStepper,
+    retryListingStep,
+    dismissListingStepper,
+    clearError: () => {
+      setErrorMessage(null)
+      setDecodedError(null)
+    },
     refreshAll,
     forgeMintNft,
     enhanceNft,

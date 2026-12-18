@@ -1,17 +1,20 @@
 'use client'
 
 import {
+  Download,
   Gamepad2,
   Keyboard,
   MonitorSmartphone,
   RotateCcw,
   Settings,
   Sliders,
+  Upload,
   Volume2,
   VolumeX,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import type { AudioVolumes } from '@/game/systems/audio'
 import { ModalFrame } from './ModalFrame'
 
@@ -41,6 +44,8 @@ interface SettingsModalProps {
   onChangeAudioVolumes?: (patch: Partial<AudioVolumes>) => void
   onChangeZoom: (zoom: number) => void
   onResetZoom: () => void
+  onExportSaveJson?: () => string | null
+  onImportSaveJson?: (raw: string) => boolean
 }
 
 const CONTROL_MODE_OPTIONS: Array<{
@@ -88,7 +93,46 @@ export function SettingsModal({
   onChangeAudioVolumes,
   onChangeZoom,
   onResetZoom,
+  onExportSaveJson,
+  onImportSaveJson,
 }: SettingsModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const [saveNotice, setSaveNotice] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const handleExportSave = () => {
+    const json = onExportSaveJson?.()
+    if (!json) {
+      setSaveNotice({ ok: false, text: 'ไม่พบข้อมูลเซฟให้ส่งออก' })
+      return
+    }
+    try {
+      const blob = new Blob([json], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `verdant-realms-save-v2-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      setSaveNotice({ ok: true, text: 'ส่งออกไฟล์เซฟ (.json) สำเร็จ!' })
+    } catch {
+      setSaveNotice({ ok: false, text: 'ไม่สามารถดาวน์โหลดไฟล์เซฟได้' })
+    }
+  }
+
+  const handleImportFile = async (file: File | null) => {
+    if (!file) return
+    try {
+      const raw = await file.text()
+      const ok = onImportSaveJson?.(raw) ?? false
+      setSaveNotice(
+        ok
+          ? { ok: true, text: 'นำเข้าไฟล์เซฟสำเร็จ! ตัวละครและไอเทมถูกโหลดแล้ว' }
+          : { ok: false, text: 'ไฟล์เซฟไม่ถูกต้องหรือไม่รองรับ (ต้องเป็น SAVE_SCHEMA_VERSION v2)' },
+      )
+    } catch {
+      setSaveNotice({ ok: false, text: 'อ่านไฟล์เซฟไม่สำเร็จ' })
+    }
+  }
   return (
     <ModalFrame
       open={open}
@@ -270,7 +314,59 @@ export function SettingsModal({
           </div>
         </section>
 
-        {/* Section 3: Quick Controls Guide */}
+        {/* Section 3: Save Backup (Export / Import JSON v2) */}
+        {(onExportSaveJson || onImportSaveJson) && (
+          <section className="rpg-frame p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
+                สำรองข้อมูลเซฟ (JSON Save Backup · v2)
+              </div>
+              <span className="font-mono-code text-[10px] text-[#9aa5bd]">Track A Local Save</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportSave}
+                className="stud-btn stud-btn-blue px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export Save (.json)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="stud-btn stud-btn-green px-3 py-1.5 text-[11px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Import Save (.json)</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null
+                  void handleImportFile(f)
+                  e.target.value = ''
+                }}
+              />
+            </div>
+            {saveNotice && (
+              <div
+                className={`text-[11px] font-bold px-2.5 py-1.5 rounded-[6px] border-2 border-[#161820] ${
+                  saveNotice.ok
+                    ? 'bg-emerald-950/70 text-emerald-300'
+                    : 'bg-rose-950/70 text-rose-300'
+                }`}
+              >
+                {saveNotice.text}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Section 4: Quick Controls Guide */}
         <section className="rpg-frame p-3.5 space-y-2">
           <div className="font-display text-xs font-extrabold text-[#ffd624] stud-text-stroke-sm">
             วิธีควบคุม

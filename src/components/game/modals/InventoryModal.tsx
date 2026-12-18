@@ -1158,6 +1158,19 @@ export function InventoryModal({
                       })}
                     </div>
                   )}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span
+                      className={`font-mono-code text-[9px] font-bold px-1.5 py-0.5 rounded border border-[#161820] ${
+                        selItem.uid.startsWith('nft-')
+                          ? 'bg-[#1b2b42] text-[#60a5fa]'
+                          : 'bg-[#232836] text-[#cbd5e1]'
+                      }`}
+                    >
+                      {selItem.uid.startsWith('nft-')
+                        ? 'KUB Relic NFT · On-Chain V1'
+                        : 'Frontier Gear · Off-Chain'}
+                    </span>
+                  </div>
                   {selItem.mythicPassive && (
                     <div className="text-[#fbbf24] font-bold text-[10px]">
                       Mythic Passive: {selItem.mythicPassive}

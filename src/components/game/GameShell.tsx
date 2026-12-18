@@ -101,7 +101,11 @@ export function GameShell() {
   const [cameraZoom, setCameraZoom] = useState(26)
   const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({ master: 0.85, sfx: 0.9, music: 0.65 })
   const kubWallet = useKubWallet()
-  const verdantContracts = useVerdantContracts()
+  const verdantContracts = useVerdantContracts({
+    marketOpen: snapshot?.activeModal === 'market',
+    forgeOpen: snapshot?.activeModal === 'forge',
+    inGame: Boolean(snapshot?.started),
+  })
 
   const effectiveTouchMode =
     settings.controlMode === 'touch'
@@ -400,6 +404,8 @@ export function GameShell() {
                 onChangeAudioVolumes={handleChangeAudioVolumes}
                 onChangeZoom={handleChangeZoom}
                 onResetZoom={handleResetZoom}
+                onExportSaveJson={() => engineRef.current?.exportSaveJson() ?? null}
+                onImportSaveJson={(raw) => engineRef.current?.importSaveJson(raw) ?? false}
               />
             )}
 
@@ -512,6 +518,9 @@ export function GameShell() {
                   busyLabel: verdantContracts.busyLabel,
                   errorMessage: verdantContracts.errorMessage,
                   lastTx: verdantContracts.lastTx,
+                  listingStepper: verdantContracts.listingStepper,
+                  onRetryListingStep: verdantContracts.retryListingStep,
+                  onDismissListingStepper: verdantContracts.dismissListingStepper,
                   onRefresh: verdantContracts.refreshAll,
                   onListNft: verdantContracts.listNft,
                   onMintAndListItem: async (item, priceInput, currency) => {
