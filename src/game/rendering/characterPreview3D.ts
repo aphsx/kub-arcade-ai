@@ -289,23 +289,28 @@ export class CharacterPreview3D {
     this.canvas = canvas
     this.options = { ...DEFAULT_OPTIONS, ...options }
 
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: this.options.bgAlpha,
-      preserveDrawingBuffer: true,
-      powerPreference: 'high-performance',
-    })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.08
-    this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFShadowMap
-    if (this.options.bgAlpha) {
-      this.renderer.setClearColor(0x000000, 0)
-    } else {
-      this.renderer.setClearColor(this.options.bgColor ?? 0x171412, 1)
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: this.options.bgAlpha,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      })
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      this.renderer.outputColorSpace = THREE.SRGBColorSpace
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+      this.renderer.toneMappingExposure = 1.08
+      this.renderer.shadowMap.enabled = true
+      this.renderer.shadowMap.type = THREE.PCFShadowMap
+      if (this.options.bgAlpha) {
+        this.renderer.setClearColor(0x000000, 0)
+      } else {
+        this.renderer.setClearColor(this.options.bgColor ?? 0x171412, 1)
+      }
+    } catch (err) {
+      console.warn('[CharacterPreview3D] WebGLRenderer unavailable:', err)
+      this.renderer = null
     }
 
     this.scene = new THREE.Scene()
@@ -729,11 +734,8 @@ export class CharacterPreview3D {
 
     if (this.renderer) {
       this.renderer.dispose()
-      try {
-        this.renderer.forceContextLoss()
-      } catch {
-        // Ignore WebGL context loss error
-      }
+      // Do NOT call forceContextLoss(): React reuses the same <canvas> across
+      // StrictMode double-mounts and InventoryModal close/reopen cycles.
       this.renderer = null
     }
     this.scene = null
