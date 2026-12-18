@@ -230,6 +230,18 @@ export class SnapshotStore {
   public readonly getLatestFullSnapshot = (): GameUISnapshot => this.latestFullSnapshot
 
   /**
+   * Zero-clone fast path for high-frequency HUD/regen/cooldown ticks:
+   * updates ONLY scalar HUD fields on `latestFullSnapshot` and schedules a <=12 Hz
+   * `hudChannel` notification without calling `buildGameUISnapshot()` or cloning arrays.
+   */
+  public publishHudFast(patch: Partial<GameUISnapshot>): void {
+    const cur = this.latestFullSnapshot
+    const merged: GameUISnapshot = { ...cur, ...patch }
+    this.latestFullSnapshot = merged
+    this.scheduleHudPublish(merged)
+  }
+
+  /**
    * Publishes a freshly built snapshot into the 2 channels:
    * - Always checks `hudChannel` (throttled <= 12 Hz, skipped if shallow-equal).
    * - Notifies `uiChannel` ONLY when structural UI signature changed (or `forceUi` is true).

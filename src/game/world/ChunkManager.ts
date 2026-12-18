@@ -192,6 +192,7 @@ export class ChunkManager {
 
   /**
    * Updates active flags, lazy chunk terrain, coarse landmark culling, and group visibility around the player.
+   * Uses ~7u chunk-border hysteresis so walking along a chunk edge never oscillates chunks on/off.
    * Returns true if the active chunk set changed this frame.
    */
   public updateActiveChunks(playerX: number, playerZ: number, cameraZoom = 26): boolean {
@@ -210,8 +211,25 @@ export class ChunkManager {
       }
     }
 
-    const { cx, cz } = worldToChunk(playerX, playerZ)
     const radius = cameraZoom > 34 ? 2 : 1 // Strict 3x3 at default zoom; 5x5 only when zoomed out > 34
+    const raw = worldToChunk(playerX, playerZ)
+    let cx = raw.cx
+    let cz = raw.cz
+
+    // Border hysteresis (~7u margin) prevents oscillation when walking along a chunk boundary
+    if (!Number.isNaN(this.lastPlayerCx) && radius === this.lastRadius) {
+      const HYST = 7
+      const prevCenterX = chunkCenter(this.lastPlayerCx)
+      const prevCenterZ = chunkCenter(this.lastPlayerCz)
+      const halfChunk = CHUNK_SIZE * 0.5
+      if (Math.abs(playerX - prevCenterX) < halfChunk + HYST) {
+        cx = this.lastPlayerCx
+      }
+      if (Math.abs(playerZ - prevCenterZ) < halfChunk + HYST) {
+        cz = this.lastPlayerCz
+      }
+    }
+
     if (cx === this.lastPlayerCx && cz === this.lastPlayerCz && radius === this.lastRadius) {
       return false
     }
@@ -230,6 +248,10 @@ export class ChunkManager {
       }
     }
     return true
+  }
+
+  public getCullableLandmarks(): readonly CullableLandmark[] {
+    return this.cullableLandmarks
   }
 
   public isWorldPointActive(x: number, z: number): boolean {

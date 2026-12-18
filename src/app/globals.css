@@ -581,11 +581,14 @@ dialog.rpg-dialog::backdrop {
 /* Proximity POI prompts — hidden until the player walks near */
 .world-poi {
   position: fixed;
+  left: 0;
+  top: 0;
   z-index: 12;
   display: none;
   align-items: center;
   gap: 8px;
   transform: translate(-50%, -110%);
+  will-change: transform;
   white-space: nowrap;
   pointer-events: none;
   border: 0;

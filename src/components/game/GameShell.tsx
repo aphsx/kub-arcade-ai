@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
-import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
+import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { SnapshotStore } from '@/game/engine/SnapshotStore'
 import type { AudioVolumes } from '@/game/systems/audio'
 import type { GameUISnapshot, MapLayerFlags, ModalId, StatKey } from '@/game/types'
@@ -16,6 +16,7 @@ import { StartScreen } from './StartScreen'
 const DEFAULT_GAME_SETTINGS: GameSettings = {
   controlMode: 'auto',
   touchScale: 1,
+  showPerfStats: false,
 }
 
 const loadAtlasModal = () => import('./modals/AtlasModal')
@@ -85,6 +86,7 @@ export function GameShell() {
             parsed.touchScale === 0.85 || parsed.touchScale === 1 || parsed.touchScale === 1.15
               ? parsed.touchScale
               : 1,
+          showPerfStats: Boolean(parsed.showPerfStats),
         }
       }
     } catch {
@@ -100,6 +102,17 @@ export function GameShell() {
   })
   const [cameraZoom, setCameraZoom] = useState(26)
   const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({ master: 0.85, sfx: 0.9, music: 0.65 })
+  const [perfStats, setPerfStats] = useState<PerfStatsSnapshot | null>(null)
+
+  useEffect(() => {
+    if (!settings.showPerfStats) return
+    const id = window.setInterval(() => {
+      if (engineRef.current) {
+        setPerfStats(engineRef.current.getPerfStats())
+      }
+    }, 350)
+    return () => window.clearInterval(id)
+  }, [settings.showPerfStats])
   const kubWallet = useKubWallet()
   const verdantContracts = useVerdantContracts({
     marketOpen: snapshot?.activeModal === 'market',
@@ -639,6 +652,23 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
+          {settings.showPerfStats && perfStats && (
+            <div className="fixed bottom-2 left-2 z-50 pointer-events-none px-2.5 py-1 rounded-[6px] border-2 border-[#161820] bg-[#161820]/90 font-mono-code text-[10.5px] font-bold text-[#e2e8f0] shadow-[0_2px_0_#0b0d12] flex items-center gap-2">
+              <span className={perfStats.fps >= 55 ? 'text-[#4ade80]' : 'text-[#fbbf24]'}>
+                {perfStats.fps} FPS
+              </span>
+              <span className="text-[#64748b]">|</span>
+              <span>avg {perfStats.avgMs.toFixed(1)}ms</span>
+              <span className="text-[#64748b]">|</span>
+              <span className={perfStats.maxSpikeMs <= 20 ? 'text-[#4ade80]' : 'text-[#fb7185]'}>
+                spike {perfStats.maxSpikeMs.toFixed(1)}ms
+              </span>
+              <span className="text-[#64748b]">|</span>
+              <span>calls {perfStats.drawCalls}</span>
+              <span className="text-[#64748b]">|</span>
+              <span className="text-[#38bdf8]">progs {perfStats.programs}</span>
+            </div>
+          )}
         </>
       )}
     </>

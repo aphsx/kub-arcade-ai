@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  Activity,
   Download,
   Gamepad2,
   Keyboard,
@@ -24,11 +25,13 @@ export type TouchScaleSetting = 0.85 | 1 | 1.15
 export interface GameSettings {
   controlMode: ControlModeSetting
   touchScale: TouchScaleSetting
+  showPerfStats: boolean
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   controlMode: 'auto',
   touchScale: 1,
+  showPerfStats: false,
 }
 
 interface SettingsModalProps {
@@ -311,6 +314,22 @@ export function SettingsModal({
               onChange={(e) => onChangeZoom(Number(e.target.value))}
               className="w-full accent-[#ffd624] cursor-pointer"
             />
+          </div>
+
+          <div className="pt-2 border-t-2 border-[#161820]/60 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#e2e8f0]">
+              <Activity className="h-3.5 w-3.5 text-[#38bdf8]" />
+              <span>Show Perf Stats (FPS / Spike / Draw / Shaders)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ showPerfStats: !settings.showPerfStats })}
+              className={`stud-btn px-3 py-1 text-[11px] font-extrabold stud-text-stroke-sm ${
+                settings.showPerfStats ? 'stud-btn-green' : 'stud-btn-slate'
+              }`}
+            >
+              {settings.showPerfStats ? 'ON' : 'OFF'}
+            </button>
           </div>
         </section>
 

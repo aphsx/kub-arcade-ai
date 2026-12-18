@@ -355,6 +355,9 @@ export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
   }
 }
 
+const TMP_POI_PROJ = new THREE.Vector3()
+const lastLabelPos = new WeakMap<HTMLElement, { x: number; y: number; marker: boolean }>()
+
 export function updateWorldPoiLabels(
   worldLabels: WorldLabelEntry[],
   playerX: number,
@@ -389,7 +392,7 @@ export function updateWorldPoiLabels(
       else if ((l.showLevel || 0) > 0 && d <= l.softRadius + leavePad) want = 1
     }
 
-    const v = l.pos.clone().project(camera)
+    const v = TMP_POI_PROJ.copy(l.pos).project(camera)
     const onScreen =
       visibleToUser && want > 0 && v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.15
 
@@ -441,7 +444,15 @@ export function updateWorldPoiLabels(
       l.el.style.opacity = isMarker ? '0.72' : '1'
     }
 
-    l.el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`
-    l.el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`
+    const rx = Math.round((v.x * 0.5 + 0.5) * window.innerWidth)
+    const ry = Math.round((-v.y * 0.5 + 0.5) * window.innerHeight)
+    const isMarkerNow = want === 1
+    const prev = lastLabelPos.get(l.el)
+    if (!prev || prev.x !== rx || prev.y !== ry || prev.marker !== isMarkerNow) {
+      lastLabelPos.set(l.el, { x: rx, y: ry, marker: isMarkerNow })
+      l.el.style.transform = isMarkerNow
+        ? `translate3d(${rx}px,${ry}px,0) translate(-50%,-50%)`
+        : `translate3d(${rx}px,${ry}px,0) translate(-50%,-110%)`
+    }
   }
 }

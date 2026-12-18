@@ -166,6 +166,14 @@ export interface GameEngineDomRefs {
   dashFillEl: HTMLDivElement | null
 }
 
+export interface PerfStatsSnapshot {
+  fps: number
+  avgMs: number
+  maxSpikeMs: number
+  drawCalls: number
+  programs: number
+}
+
 export interface PreviewHelpers {
   cloneChar: (key: string) => ClonedCharacter | null
   cloneWeaponModel: (key: string) => THREE.Object3D | null
@@ -190,9 +198,26 @@ export class GameEngine {
   public readonly adapters: GameAdapters = createDefaultAdapters()
   private readonly obstacleGrid = new SpatialHashGrid<WorldObstacle>(8)
   private readonly chunkManager = new ChunkManager()
-  private readonly lightBudget = new LightBudgetManager(6, 55)
+  private readonly lightBudget = new LightBudgetManager(58)
   public readonly snapshotStore: SnapshotStore
   private readonly persistence: PersistenceController
+
+  // Reusable per-frame hosts (eliminates 60Hz object allocations in animate())
+  private readonly cachedFrameSimHost: FrameSim.FrameSimHost
+  private readonly cachedZoneHazardHost: Parameters<typeof FrameSim.stepZoneHazardsAndDiscoveries>[0]
+  private readonly cachedVfxCamHost: Parameters<typeof FrameSim.stepVfxAndCamera>[0]
+  private readonly cachedBossCtx: BossControllerContext
+  private readonly cachedAiCtx: Parameters<typeof updateEnemiesAi>[2]
+
+  // Minimap dirty tracking + rolling 2s Perf Stats
+  private lastMiniX = Number.NaN
+  private lastMiniZ = Number.NaN
+  private lastMiniYaw = Number.NaN
+  private lastMiniEventSec = -1
+  private isPlayerMovingFast = false
+  private readonly frameTimesMs: number[] = []
+  private readonly frameTimestampsMs: number[] = []
+  private lastFrameTimestamp = 0
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly devCheats: DevCheatFlags = {
@@ -454,6 +479,8 @@ export class GameEngine {
     this.ambientPoints.frustumCulled = false
     this.scene.add(this.ambientPoints)
 
+    this.lightBudget.attachToScene(this.scene)
+
     this.snapshotStore = new SnapshotStore(this.getSnapshot())
     this.persistence = new PersistenceController({
       state: this.state,
@@ -461,7 +488,85 @@ export class GameEngine {
       adapters: this.adapters,
     })
 
+    this.cachedFrameSimHost = this.getFrameSimHost()
+    this.cachedBossCtx = this.createBossControllerContext()
+    this.cachedAiCtx = {
+      ...this.cachedBossCtx,
+      inSafe: true,
+      playerDying: false,
+      playerInvuln: 0,
+      playerRadius: PLAYER_RADIUS,
+      river: this.river,
+      worldObstacles: this.worldObstacles,
+      obstacleGrid: this.obstacleGrid,
+      chunkManager: this.chunkManager,
+      enemyPosScratch: this.enemyPosScratch,
+      clearEnemyPendingAttack: (enemy) => this.clearEnemyPendingAttack(enemy),
+      alertNearbyAllies: (source, radius) => this.alertNearbyAllies(source, radius),
+      triggerPerfectDodge: (label) => this.triggerPerfectDodge(label),
+      damagePlayer: (rawDmg) => this.damagePlayer(rawDmg),
+      spawnEnemyProjectile: (enemy, dirX, dirZ, speed, dmg, colorHex, radius) =>
+        this.spawnEnemyProjectile(enemy, dirX, dirZ, speed, dmg, colorHex, radius),
+      spawnEnemyMeleeTelegraph: (enemy, range, arcAngle, colorHex) =>
+        this.spawnEnemyMeleeTelegraph(enemy, range, arcAngle, colorHex),
+      onBossRegen: (enemy) => {
+        this.state.bossActive = enemy
+        this.emitHud()
+      },
+    }
+    this.cachedZoneHazardHost = this.bindHost((self) => ({
+      state: self.state,
+      playerGroup: self.playerGroup,
+      adapters: self.adapters,
+      audio: self.audio,
+      discoveredWaystones: self.discoveredWaystones,
+      get lavaBurnAcc() { return self.lavaBurnAcc },
+      set lavaBurnAcc(v) { self.lavaBurnAcc = v },
+      damagePlayer: (a) => self.damagePlayer(a),
+      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+      pushFeed: (m, c) => self.pushFeed(m, c),
+      persistWalletProfile: () => self.persistWalletProfile(),
+      emit: () => self.emit(),
+    }))
+    this.cachedVfxCamHost = this.bindHost((self) => ({
+      scene: self.scene,
+      camera: self.camera,
+      playerGroup: self.playerGroup,
+      enemies: self.enemies,
+      particles: self.particles,
+      slashArcs: self.slashArcs,
+      vfxManager: self.vfxManager,
+      camZoom: self.camZoom,
+      camZoomMin: CAM_ZOOM_MIN,
+      camZoomMax: CAM_ZOOM_MAX,
+      camFollow: self.camFollow,
+      get camFollowReady() { return self.camFollowReady },
+      set camFollowReady(v) { self.camFollowReady = v },
+      get camShake() { return self.camShake },
+      set camShake(v) { self.camShake = v },
+    }))
+
     this.bindEvents()
+  }
+
+  public getPerfStats(): PerfStatsSnapshot {
+    const n = this.frameTimesMs.length
+    let sum = 0
+    let maxSpike = 0
+    for (let i = 0; i < n; i++) {
+      const ms = this.frameTimesMs[i]
+      sum += ms
+      if (ms > maxSpike) maxSpike = ms
+    }
+    const avgMs = n > 0 ? sum / n : 16.6
+    const fps = avgMs > 0.1 ? Math.min(240, Math.round(1000 / avgMs)) : 60
+    return {
+      fps,
+      avgMs: Math.round(avgMs * 10) / 10,
+      maxSpikeMs: Math.round(maxSpike * 10) / 10,
+      drawCalls: this.renderer.info.render.calls,
+      programs: this.renderer.info.programs?.length ?? 0,
+    }
   }
 
   public setDomRefs(refs: Partial<GameEngineDomRefs>): void {
@@ -480,6 +585,63 @@ export class GameEngine {
     return () => {
       this.listeners.delete(listener)
     }
+  }
+
+  /**
+   * Zero-clone fast path for high-frequency HUD/regen/timer ticks:
+   * pushes only scalar HUD metrics directly into `SnapshotStore.hudChannel` (<=12 Hz)
+   * without running `buildGameUISnapshot()` or cloning inventory/market arrays.
+   */
+  private emitHud(): void {
+    if (this.disposed) return
+    const s = this.state
+    const pos = this.playerGroup.position
+    this.snapshotStore.publishHudFast({
+      hp: s.hp,
+      maxHp: s.maxHp,
+      resource: Math.round(s.resource),
+      maxResource: s.maxResource,
+      comboPoints: s.comboPoints,
+      shieldHp: Math.round(s.shieldHp),
+      skillCds: [s.skillCds[0], s.skillCds[1], s.skillCds[2]],
+      potionCd: s.potionCd ?? 0,
+      rmbHeavyCd: s.rmbHeavyCd ?? 0,
+      comboStep: this.comboStep,
+      perfectDodgeBuff: this.perfectDodgeBuff,
+      foodBuffTime: s.foodBuffTime,
+      oilBuffTime: s.oilBuffTime ?? 0,
+      shrineBuffTime: s.shrineBuffTime,
+      restBuffTime: s.restBuffTime,
+      homeRecallCd: s.homeRecallCd,
+      recallChannelTime: s.recallChannelTime,
+      xp: s.xp,
+      xpNext: s.xpNext,
+      level: s.level,
+      gold: s.gold,
+      playerX: pos.x,
+      playerZ: pos.z,
+      roadSprintActive: this.roadSprintActive,
+      nearHome: this.isNearHome(),
+      activeEvent: s.activeEvent
+        ? {
+            zoneId: s.activeEvent.zoneId,
+            name: s.activeEvent.name,
+            x: s.activeEvent.x,
+            z: s.activeEvent.z,
+            timeLeft: s.activeEvent.timeLeft,
+          }
+        : null,
+      bossInfo: s.bossActive
+        ? {
+            name: s.bossActive.name,
+            hp: Math.max(0, Math.round(s.bossActive.hp)),
+            maxHp: s.bossActive.maxHp,
+            poise: Math.max(0, Math.round(s.bossActive.poiseCurrent)),
+            maxPoise: s.bossActive.maxPoise,
+            poiseBroken: s.bossActive.poiseBrokenTimer > 0,
+          }
+        : null,
+    })
   }
 
   private emit(hudOnly = false): void {
@@ -811,24 +973,38 @@ export class GameEngine {
     this.previewReady = true
 
     // 3. Populate GLB-dependent world structures cooperatively (<= 8ms frame slices),
-    //    registering coarse landmark cull groups & PointLight budget without freezing UI.
+    //    absorb all world PointLights into the fixed 6-light pool, and pre-warm shaders/textures.
     this.buildPlayerMesh()
     await this.populateWorldStructuresSliced(builderCtx)
     if (this.disposed) return
 
-    this.lightBudget.registerFromSubtree(this.scene)
+    const flickerMap = new WeakMap<THREE.Object3D, number>()
+    for (let i = this.animatedProps.length - 1; i >= 0; i--) {
+      const p = this.animatedProps[i]
+      if (p.kind === 'light') {
+        flickerMap.set(p.mesh, p.phase || 0)
+        this.animatedProps.splice(i, 1)
+      }
+    }
+    this.lightBudget.absorbFromSubtree(this.scene, flickerMap)
+    const nowInit = performance.now()
     this.lightBudget.update(
       this.playerGroup.position.x,
       this.playerGroup.position.z,
-      performance.now(),
+      nowInit,
+      nowInit * 0.001,
       true,
     )
+
+    // Pre-warm shaders & key world textures before unlocking gameplay so first zone entry has 0 hitch
+    await this.prewarmShadersAndTextures()
+    if (this.disposed) return
 
     this.assetsReady = true
     this.assetStatusText = ''
     this.emit()
 
-    // Trickle-build remaining lazy terrain chunks (2 per idle slice) in background
+    // Trickle-build remaining lazy terrain chunks (max 1 per idle slice with >10ms budget)
     this.scheduleTerrainTrickle()
 
     // 4. Populate frontier enemies & bake 3D item icons in non-blocking slices
@@ -916,21 +1092,73 @@ export class GameEngine {
     })
   }
 
-  private scheduleTerrainTrickle(): void {
-    const runSlice = () => {
-      if (this.disposed) return
-      const remaining = this.chunkManager.trickleBuildPendingTerrain(2)
-      if (remaining > 0) {
-        if ('requestIdleCallback' in window) {
-          ;(window as unknown as { requestIdleCallback: (cb: () => void) => void }).requestIdleCallback(
-            runSlice,
-          )
-        } else {
-          this.scheduleTimeout(runSlice, 32)
+  private async prewarmShadersAndTextures(): Promise<void> {
+    if (this.disposed) return
+    const landmarks = this.chunkManager.getCullableLandmarks()
+    const prevVis = landmarks.map((lm) => lm.group.visible)
+    for (const lm of landmarks) lm.group.visible = true
+
+    try {
+      if (typeof this.renderer.compileAsync === 'function') {
+        await this.renderer.compileAsync(this.scene, this.camera)
+      } else {
+        this.renderer.compile(this.scene, this.camera)
+      }
+    } catch {
+      try {
+        this.renderer.compile(this.scene, this.camera)
+      } catch {
+        // Ignore shader pre-warm failures on restricted WebGL drivers
+      }
+    }
+
+    for (let i = 0; i < landmarks.length; i++) {
+      landmarks[i].group.visible = prevVis[i]
+    }
+
+    // Pre-upload core world textures so first-sight zone transitions don't stall
+    const coreTextures: Array<THREE.Texture | null | undefined> = [
+      this.textures.grass,
+      this.textures.dirt,
+      this.textures.stone,
+      this.textures.ripple,
+      this.groundDecalTex,
+    ]
+    for (const tex of coreTextures) {
+      if (tex) {
+        try {
+          this.renderer.initTexture(tex)
+        } catch {
+          // Ignore texture pre-init errors
         }
       }
     }
-    this.scheduleTimeout(runSlice, 120)
+  }
+
+  private scheduleTerrainTrickle(): void {
+    const runSlice = (deadline?: { timeRemaining?: () => number }) => {
+      if (this.disposed) return
+      const hasIdleBudget =
+        !deadline || typeof deadline.timeRemaining !== 'function' || deadline.timeRemaining() > 10
+
+      // Build at most 1 chunk per idle slice, and skip while player is actively sprinting/moving fast
+      let remaining = 1
+      if (hasIdleBudget && !this.isPlayerMovingFast) {
+        remaining = this.chunkManager.trickleBuildPendingTerrain(1)
+      }
+      if (remaining > 0) {
+        if ('requestIdleCallback' in window) {
+          ;(
+            window as unknown as {
+              requestIdleCallback: (cb: (d: { timeRemaining: () => number }) => void) => void
+            }
+          ).requestIdleCallback(runSlice)
+        } else {
+          this.scheduleTimeout(() => runSlice(), 48)
+        }
+      }
+    }
+    this.scheduleTimeout(() => runSlice(), 180)
   }
 
   /**
@@ -2970,6 +3198,15 @@ export class GameEngine {
     if (this.disposed) return
     this.rafId = window.requestAnimationFrame(this.animate)
 
+    const rawFrameMs = this.lastFrameTimestamp > 0 ? now - this.lastFrameTimestamp : 16.6
+    this.lastFrameTimestamp = now
+    this.frameTimesMs.push(rawFrameMs)
+    this.frameTimestampsMs.push(now)
+    while (this.frameTimestampsMs.length > 0 && now - this.frameTimestampsMs[0] > 2000) {
+      this.frameTimestampsMs.shift()
+      this.frameTimesMs.shift()
+    }
+
     let dt = Math.min(0.05, (now - this.lastTime) / 1000)
     this.lastTime = now
     const tSec = now * 0.001
@@ -2982,7 +3219,7 @@ export class GameEngine {
       this.playerGroup.position.z,
       this.camZoom,
     )
-    this.lightBudget.update(this.playerGroup.position.x, this.playerGroup.position.z, now)
+    this.lightBudget.update(this.playerGroup.position.x, this.playerGroup.position.z, now, tSec)
     this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
 
     // Environmental props animation
@@ -3378,32 +3615,17 @@ export class GameEngine {
         this.emit()
       }
 
-      FrameSim.stepZoneHazardsAndDiscoveries(
-        this.bindHost((self) => ({
-          state: self.state,
-          playerGroup: self.playerGroup,
-          adapters: self.adapters,
-          audio: self.audio,
-          discoveredWaystones: self.discoveredWaystones,
-          get lavaBurnAcc() { return self.lavaBurnAcc },
-          set lavaBurnAcc(v) { self.lavaBurnAcc = v },
-          damagePlayer: (a) => self.damagePlayer(a),
-          spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
-          pushFeed: (m, c) => self.pushFeed(m, c),
-          persistWalletProfile: () => self.persistWalletProfile(),
-          emit: () => self.emit(),
-        })),
-        curZone.id,
-        dt,
-      )
+      this.isPlayerMovingFast = mx !== 0 || mz !== 0 || dashing
 
-      FrameSim.stepAmbientAtmosphere(this.getFrameSimHost(), curZone.id, dt, tSec)
+      FrameSim.stepZoneHazardsAndDiscoveries(this.cachedZoneHazardHost, curZone.id, dt)
+
+      FrameSim.stepAmbientAtmosphere(this.cachedFrameSimHost, curZone.id, dt, tSec)
 
       if (curZone.id === 0 && this.state.hp < this.state.maxHp) {
         this.state.hp = Math.min(this.state.maxHp, this.state.hp + 18 * dt)
         if (now - this.lastHealHudTick > 140 || this.state.hp >= this.state.maxHp) {
           this.lastHealHudTick = now
-          this.emit()
+          this.emitHud()
         }
       } else if (
         curZone.id !== 0 &&
@@ -3415,7 +3637,7 @@ export class GameEngine {
         this.state.hp = Math.min(this.state.maxHp, this.state.hp + this.state.maxHp * 0.03 * dt)
         if (now - this.lastHealHudTick > 250 || this.state.hp >= this.state.maxHp) {
           this.lastHealHudTick = now
-          this.emit()
+          this.emitHud()
         }
       }
 
@@ -3429,9 +3651,8 @@ export class GameEngine {
         this.state.fireCd = Math.max(0.14, 1 / aps)
       }
 
-      const frameHost = this.getFrameSimHost()
-      FrameSim.stepChestsAndNodes(frameHost, dt)
-      FrameSim.stepProjectiles(frameHost, dt)
+      FrameSim.stepChestsAndNodes(this.cachedFrameSimHost, dt)
+      FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position
@@ -3448,9 +3669,11 @@ export class GameEngine {
         if (isVis) visibleEnemies.push(e)
       }
 
-      // Follow-player shadow frustum (snapped to 2u grid to prevent shadow shimmer)
-      const snapX = Math.round(pPos.x * 0.5) * 2
-      const snapZ = Math.round(pPos.z * 0.5) * 2
+      // Follow-player shadow frustum snapped to exact shadow-map texel grid (92 / 1024)
+      // so shadows move in crisp texel increments without shimmering/crawling while walking
+      const shadowTexel = (46 * 2) / 1024
+      const snapX = Math.round(pPos.x / shadowTexel) * shadowTexel
+      const snapZ = Math.round(pPos.z / shadowTexel) * shadowTexel
       this.sunLight.target.position.set(snapX, 0, snapZ)
       this.sunLight.position.set(snapX + 42, 68, snapZ + 36)
 
@@ -3469,36 +3692,16 @@ export class GameEngine {
               .slice(0, 30)
 
       // Enemy AI — delegated to AiController + BossController + ChunkManager (capped <= 30 active ticks)
-      updateEnemiesAi(aiEnemies, dt, {
-        ...this.createBossControllerContext(),
-        inSafe: curZone.id === 0,
-        playerDying: this.state.dying,
-        playerInvuln: this.state.invuln,
-        playerRadius: PLAYER_RADIUS,
-        river: this.river,
-        worldObstacles: this.worldObstacles,
-        obstacleGrid: this.obstacleGrid,
-        chunkManager: this.chunkManager,
-        enemyPosScratch: this.enemyPosScratch,
-        clearEnemyPendingAttack: (enemy) => this.clearEnemyPendingAttack(enemy),
-        alertNearbyAllies: (source, radius) => this.alertNearbyAllies(source, radius),
-        triggerPerfectDodge: (label) => this.triggerPerfectDodge(label),
-        damagePlayer: (rawDmg) => this.damagePlayer(rawDmg),
-        spawnEnemyProjectile: (enemy, dirX, dirZ, speed, dmg, colorHex, radius) =>
-          this.spawnEnemyProjectile(enemy, dirX, dirZ, speed, dmg, colorHex, radius),
-        spawnEnemyMeleeTelegraph: (enemy, range, arcAngle, colorHex) =>
-          this.spawnEnemyMeleeTelegraph(enemy, range, arcAngle, colorHex),
-        onBossRegen: (enemy) => {
-          this.state.bossActive = enemy
-          this.emit()
-        },
-      })
+      this.cachedAiCtx.inSafe = curZone.id === 0
+      this.cachedAiCtx.playerDying = this.state.dying
+      this.cachedAiCtx.playerInvuln = this.state.invuln
+      updateEnemiesAi(aiEnemies, dt, this.cachedAiCtx)
 
       // Zone 7 Lava Hazard for ground enemies: melt damage + shove out of the
       // basin (flying enemies like the Elder Wyvern hover safely overhead)
-      FrameSim.stepEnemySeparationAndLava(frameHost, visibleEnemies, dt, dashing)
-      FrameSim.stepAoeWarnings(frameHost, dt)
-      FrameSim.stepWorldDrops(frameHost, dt, tSec, now)
+      FrameSim.stepEnemySeparationAndLava(this.cachedFrameSimHost, visibleEnemies, dt, dashing)
+      FrameSim.stepAoeWarnings(this.cachedFrameSimHost, dt)
+      FrameSim.stepWorldDrops(this.cachedFrameSimHost, dt, tSec, now)
 
       // Tick enemy hit-flash timers
       if (this.enemyFlashTimers.size > 0) {
@@ -3520,7 +3723,7 @@ export class GameEngine {
         const sec = Math.max(0, Math.ceil(this.state.activeEvent.timeLeft))
         if (sec !== this.lastEventSec) {
           this.lastEventSec = sec
-          this.emit()
+          this.emitHud()
         }
         if (this.state.activeEvent.timeLeft <= 0) this.clearWorldEvent()
       } else {
@@ -3532,26 +3735,7 @@ export class GameEngine {
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
     this.playerMixer?.update(dt)
-    FrameSim.stepVfxAndCamera(
-      this.bindHost((self) => ({
-        scene: self.scene,
-        camera: self.camera,
-        playerGroup: self.playerGroup,
-        enemies: self.enemies,
-        particles: self.particles,
-        slashArcs: self.slashArcs,
-        vfxManager: self.vfxManager,
-        camZoom: self.camZoom,
-        camZoomMin: CAM_ZOOM_MIN,
-        camZoomMax: CAM_ZOOM_MAX,
-        camFollow: self.camFollow,
-        get camFollowReady() { return self.camFollowReady },
-        set camFollowReady(v) { self.camFollowReady = v },
-        get camShake() { return self.camShake },
-        set camShake(v) { self.camShake = v },
-      })),
-      dt,
-    )
+    FrameSim.stepVfxAndCamera(this.cachedVfxCamHost, dt)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
     const px = this.playerGroup.position.x
@@ -3563,25 +3747,37 @@ export class GameEngine {
       this.camera,
       this.state.started && !this.state.paused && !this.activeModal,
     )
-    FrameSim.stepCompassAndBeacon(this.getFrameSimHost())
+    FrameSim.stepCompassAndBeacon(this.cachedFrameSimHost)
 
-    // Throttle minimap redraws to ~12 Hz (every 85ms) instead of 60 Hz
-    if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 85) {
-      this.lastMinimapDraw = now
-      const qsMini = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
-      const questTarget = resolveQuestTargetCoords(qsMini)
-      drawMinimap(this.domRefs.minimapCanvas, {
-        river: this.river,
-        resourceNodes: this.resourceNodes,
-        enemies: this.enemies,
-        questIndex: this.state.questIndex,
-        activeEvent: this.state.activeEvent,
-        playerX: this.playerGroup.position.x,
-        playerZ: this.playerGroup.position.z,
-        playerYaw: this.playerGroup.rotation.y,
-        discoveredWaystones: this.discoveredWaystones,
-        questTarget,
-      })
+    // Throttle minimap redraws to ~15 FPS (every 66ms) and skip when stationary & unchanged
+    if (this.state.started && this.domRefs.minimapCanvas && now - this.lastMinimapDraw >= 66) {
+      const yaw = this.playerGroup.rotation.y
+      const movedMini =
+        Number.isNaN(this.lastMiniX) ||
+        Math.hypot(px - this.lastMiniX, pz - this.lastMiniZ) >= 0.5 ||
+        Math.abs(yaw - this.lastMiniYaw) >= 0.04 ||
+        this.lastEventSec !== this.lastMiniEventSec
+      if (movedMini || now - this.lastMinimapDraw >= 320) {
+        this.lastMinimapDraw = now
+        this.lastMiniX = px
+        this.lastMiniZ = pz
+        this.lastMiniYaw = yaw
+        this.lastMiniEventSec = this.lastEventSec
+        const qsMini = ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())
+        const questTarget = resolveQuestTargetCoords(qsMini)
+        drawMinimap(this.domRefs.minimapCanvas, {
+          river: this.river,
+          resourceNodes: this.resourceNodes,
+          enemies: this.enemies,
+          questIndex: this.state.questIndex,
+          activeEvent: this.state.activeEvent,
+          playerX: px,
+          playerZ: pz,
+          playerYaw: yaw,
+          discoveredWaystones: this.discoveredWaystones,
+          questTarget,
+        })
+      }
     }
 
     this.renderer.render(this.scene, this.camera)
