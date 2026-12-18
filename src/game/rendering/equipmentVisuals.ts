@@ -604,28 +604,32 @@ export function buildItemIconMesh(
 
   const plus = 'plus' in item ? item.plus : 0
 
-  const addOrientedWeapon = (modelKey: string): boolean => {
+  const addOrientedWeapon = (modelKey: string, meshKey?: string | null): boolean => {
     let wObj: THREE.Object3D | null = null
+    const lookupKey = meshKey || modelKey
     if (cloneModelFn) {
       try {
-        wObj = cloneModelFn(modelKey)
+        wObj = cloneModelFn(lookupKey) || (lookupKey !== modelKey ? cloneModelFn(modelKey) : null)
       } catch {
         wObj = null
       }
     }
     if (wObj) {
+      const isKayKitBit = lookupKey.startsWith('wpn_')
       tintAttachmentHierarchy(
         wObj,
         item.visualColor,
         item.emissiveColor,
         item.rarity,
-        0.55,
+        isKayKitBit ? 0.28 : 0.55,
         plus ? Math.min(0.25, plus * 0.05) : 0,
       )
       if (modelKey === 'bow') {
-        wObj.rotation.set(0.18, Math.PI * 0.42, -Math.PI * 0.24)
+        wObj.rotation.set(0.18, 0.32, Math.PI * 0.26)
       } else if (modelKey === 'shield') {
-        wObj.rotation.set(-0.12, Math.PI * 0.35, -0.08)
+        wObj.rotation.set(-0.08, Math.PI * 0.2, -0.06)
+      } else if (modelKey === 'fist') {
+        wObj.rotation.set(0.5, Math.PI * 0.35, -0.18)
       } else {
         wObj.rotation.set(0.12, Math.PI * 0.2, -Math.PI * 0.22)
       }
@@ -638,11 +642,11 @@ export function buildItemIconMesh(
   }
 
   if (item.weaponModel) {
-    if (!addOrientedWeapon(item.weaponModel)) {
+    if (!addOrientedWeapon(item.weaponModel, item.meshKey)) {
       root.add(buildFallbackWeapon(item.weaponModel, item))
     }
   } else if (item.offhandModel === 'shield') {
-    if (!addOrientedWeapon('shield')) {
+    if (!addOrientedWeapon('shield', item.meshKey)) {
       root.add(buildFallbackShield(item))
     }
   } else if (item.offhandModel === 'quiver') {
@@ -691,12 +695,18 @@ export function applyWeaponAttachTransform(
     if (isFallback) {
       obj.rotation.set(Math.PI / 2, 0, Math.PI)
     } else {
-      obj.rotation.set(0, 0, Math.PI)
+      // KayKit Fantasy Weapons Bits bows have length along X and limb curve along -Z;
+      // Ry(-PI/2) maps bow length to Z and limb curve to +X to match handslot.l.
+      obj.rotation.set(0, -Math.PI / 2, 0)
     }
-  } else if (weaponModel === 'staff') {
-    obj.rotation.set(0, 0, 0.85)
-  } else if (weaponModel === 'axe') {
+  } else if (weaponModel === 'staff' || weaponModel === 'polearm') {
+    obj.rotation.set(0, 0, 0.72)
+  } else if (weaponModel === 'axe' || weaponModel === 'hammer') {
     obj.rotation.set(0, 0, 0)
+  } else if (weaponModel === 'wand') {
+    obj.rotation.set(0, 0, 0.35)
+  } else if (weaponModel === 'fist') {
+    obj.rotation.set(0, Math.PI / 2, 0)
   } else {
     // blade / sword / dagger: forward along handslot.r +Y with a slight heroic upward tilt
     obj.rotation.set(0, 0, 0.25)
@@ -840,9 +850,10 @@ export function applyEquipmentToCharacter(
 
     if (weaponBone) {
       let wObj: THREE.Object3D | null = null
+      const meshKey = eq.weapon.meshKey || wModel
       if (cloneModelFn) {
         try {
-          wObj = cloneModelFn(wModel)
+          wObj = cloneModelFn(meshKey) || (meshKey !== wModel ? cloneModelFn(wModel) : null)
         } catch {
           wObj = null
         }
@@ -854,12 +865,13 @@ export function applyEquipmentToCharacter(
         const plusLvl = eq.weapon.plus || 0
         const auraHex = getEnhanceAuraColor(plusLvl)
         const plusGlow = plusLvl ? Math.min(0.45, plusLvl * 0.045) : 0
+        const isKayKitBit = meshKey.startsWith('wpn_')
         tintAttachmentHierarchy(
           wObj,
           eq.weapon.visualColor,
           auraHex ?? eq.weapon.emissiveColor,
           eq.weapon.rarity,
-          0.55,
+          isKayKitBit ? 0.28 : 0.55,
           plusGlow,
         )
       }
@@ -906,9 +918,10 @@ export function applyEquipmentToCharacter(
     if (offBone) {
       if (eq.offhand.offhandModel === 'shield') {
         let sObj: THREE.Object3D | null = null
+        const shieldMeshKey = eq.offhand.meshKey || 'shield'
         if (cloneModelFn) {
           try {
-            sObj = cloneModelFn('shield')
+            sObj = cloneModelFn(shieldMeshKey) || cloneModelFn('shield')
           } catch {
             sObj = null
           }
@@ -916,12 +929,13 @@ export function applyEquipmentToCharacter(
         if (!sObj) {
           sObj = buildFallbackShield(eq.offhand)
         } else {
+          const isKayKitBit = shieldMeshKey.startsWith('wpn_')
           tintAttachmentHierarchy(
             sObj,
             eq.offhand.visualColor,
             eq.offhand.emissiveColor,
             eq.offhand.rarity,
-            0.55,
+            isKayKitBit ? 0.25 : 0.55,
             0,
           )
         }

@@ -262,6 +262,12 @@ export class AssetLibrary {
       'axe',
       'staff',
       'shield',
+      'wpn_sword_a',
+      'wpn_axe_a',
+      'wpn_staff_a',
+      'wpn_bow_a',
+      'wpn_dagger_a',
+      'wpn_shield_a',
     ])
 
     this.preloadPromise = (async () => {

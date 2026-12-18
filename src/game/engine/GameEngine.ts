@@ -1327,6 +1327,7 @@ export class GameEngine {
 
   private getProjectileStyleForWeapon(weaponModel: WeaponModelKey | null): ProjectileStyle {
     if (weaponModel === 'staff') return { color: 0xc084fc, speed: 25, size: 0.44, shape: 'orb' }
+    if (weaponModel === 'wand') return { color: 0x38bdf8, speed: 30, size: 0.34, shape: 'orb' }
     return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' }
   }
 
@@ -1449,9 +1450,10 @@ export class GameEngine {
     if (!tpl) return { ...item }
     return {
       ...item,
-      weaponModel: item.weaponModel ?? tpl.weaponModel ?? null,
-      weaponScale: item.weaponScale ?? tpl.weaponScale ?? 1,
-      offhandModel: item.offhandModel ?? tpl.offhandModel ?? null,
+      weaponModel: tpl.weaponModel ?? item.weaponModel ?? null,
+      weaponScale: tpl.weaponScale ?? item.weaponScale ?? 1,
+      offhandModel: tpl.offhandModel ?? item.offhandModel ?? null,
+      meshKey: item.meshKey ?? tpl.meshKey ?? null,
     }
   }
 

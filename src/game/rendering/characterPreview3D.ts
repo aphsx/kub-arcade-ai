@@ -544,7 +544,7 @@ export class CharacterPreview3D {
     const preferred =
       wModel === 'bow'
         ? ['Ranged_Bow_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
-        : wModel === 'axe'
+        : wModel === 'axe' || wModel === 'hammer' || wModel === 'polearm'
           ? ['Melee_2H_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
           : ['Idle_A', 'Idle_B', 'Idle', 'idle']
     return findClip(this.animClips, preferred) || this.animClips[0] || null

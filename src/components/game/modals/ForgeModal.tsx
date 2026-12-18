@@ -1,8 +1,9 @@
 'use client'
 
-import { ExternalLink, Hammer, RefreshCw, ShieldCheck, Wrench } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { ExternalLink, Hammer, RefreshCw, ShieldCheck, Swords, Wrench } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
@@ -65,7 +66,7 @@ function recipeToIconItem(recipe: ForgeRecipe): Partial<ItemInstance> {
       icon: '🔑',
     }
   }
-  const tplId = RECIPE_TEMPLATE_MAP[recipe.id]
+  const tplId = recipe.templateId || RECIPE_TEMPLATE_MAP[recipe.id]
   const tpl = tplId ? ITEM_TEMPLATES[tplId] : undefined
   if (tpl) {
     return {
@@ -74,9 +75,12 @@ function recipeToIconItem(recipe: ForgeRecipe): Partial<ItemInstance> {
       rarity: recipe.rarity,
       icon: tpl.icon,
       iconUrl: tpl.iconUrl,
+      weaponModel: tpl.weaponModel,
+      offhandModel: tpl.offhandModel,
+      meshKey: tpl.meshKey,
     }
   }
-  return { name: recipe.name, rarity: recipe.rarity, icon: '🏹' }
+  return { name: recipe.name, rarity: recipe.rarity, icon: '⚔️' }
 }
 
 function relicToIconItem(relic: OwnedOnChainRelic): Partial<ItemInstance> {
@@ -158,6 +162,23 @@ export function ForgeModal({
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
   const [useProtection, setUseProtection] = useState(false)
   const [synthPicked, setSynthPicked] = useState<string[]>([])
+  const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('all')
+
+  const filteredRecipes = useMemo(() => {
+    return FORGE_RECIPES.filter((r) => {
+      if (craftFilter === 'all') return true
+      const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
+      if (craftFilter === 'my_class') {
+        if (tpl?.slot === 'weapon') return hasClassWeaponMastery(snapshot.classId, tpl)
+        return r.classId === snapshot.classId
+      }
+      if (craftFilter === 'weapon') return r.type === 'weapon' || tpl?.slot === 'weapon'
+      if (craftFilter === 'armor') {
+        return tpl?.slot === 'head' || tpl?.slot === 'body' || tpl?.slot === 'cloak' || tpl?.slot === 'offhand' || tpl?.slot === 'accessory'
+      }
+      return r.type === 'seal' || r.type === 'material' || r.type === 'consumable'
+    })
+  }, [craftFilter, snapshot.classId])
   const forgeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -659,9 +680,40 @@ export function ForgeModal({
             </div>
           )}
 
+          {/* Stud UI Recipe Filter Bar */}
+          <div className="flex flex-wrap items-center gap-1.5 pb-1">
+            {(
+              [
+                ['all', 'ทั้งหมด'],
+                ['my_class', 'สายอาชีพฉัน'],
+                ['weapon', 'อาวุธ'],
+                ['armor', 'เกราะ/โล่'],
+                ['utility', 'ไอเทมอื่น'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setCraftFilter(key)}
+                className={`stud-btn px-2.5 py-1 text-[10px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 ${
+                  craftFilter === key ? 'stud-btn-gold' : 'stud-btn-slate'
+                }`}
+              >
+                {key === 'weapon' && <Swords className="h-3 w-3" />}
+                <span>{label}</span>
+              </button>
+            ))}
+            <span className="ml-auto font-mono-code text-[10px] font-bold text-[#9aa5bd]">
+              {filteredRecipes.length} สูตร
+            </span>
+          </div>
+
           <div className="space-y-2.5">
-            {FORGE_RECIPES.map((r) => {
+            {filteredRecipes.map((r) => {
               const st = RARITY_STYLE[r.rarity]
+              const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
+              const wMeta = tpl?.weaponModel ? WEAPON_ARCHETYPE_META[tpl.weaponModel] : null
+              const isClassMastery = tpl?.slot === 'weapon' ? hasClassWeaponMastery(snapshot.classId, tpl) : false
               const dustNeed = r.cost.arcaneDust ?? 0
               const herbNeed = r.cost.herb ?? 0
               const coralNeed = r.cost.coral ?? 0
@@ -713,6 +765,16 @@ export function ForgeModal({
                         >
                           {st.label}
                         </span>
+                        {wMeta && (
+                          <span className="font-mono-code text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] bg-[#2a3142] text-[#e2e8f0] leading-none">
+                            {wMeta.label} · {wMeta.styleTag}
+                          </span>
+                        )}
+                        {isClassMastery && (
+                          <span className="font-mono-code text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] bg-[#15803d] text-[#dcfce7] leading-none">
+                            Mastery +25%
+                          </span>
+                        )}
                         <span
                           className={`font-mono-code text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] leading-none ${
                             r.tradable

@@ -205,9 +205,14 @@ function findTemplateForRelicName(rawName: string, rarity: ItemInstance['rarity'
   // Keyword fallback so crafted/renamed NFTs still render a matching 3D weapon/gear icon
   const keywordModel: Array<[RegExp, (t: (typeof allTemplates)[number]) => boolean]> = [
     [/bow/, (t) => t.weaponModel === 'bow'],
-    [/blade|sword|dagger|katana/, (t) => t.weaponModel === 'blade'],
+    [/dagger|sai|fang|kris/, (t) => t.weaponModel === 'dagger'],
+    [/claw|knuckle|fist/, (t) => t.weaponModel === 'fist'],
+    [/hammer|mace|morningstar/, (t) => t.weaponModel === 'hammer'],
+    [/spear|halberd/, (t) => t.weaponModel === 'polearm'],
+    [/wand/, (t) => t.weaponModel === 'wand'],
+    [/blade|sword|katana|rapier/, (t) => t.weaponModel === 'blade'],
     [/axe|cleaver/, (t) => t.weaponModel === 'axe'],
-    [/staff|wand|scepter/, (t) => t.weaponModel === 'staff'],
+    [/staff|scepter/, (t) => t.weaponModel === 'staff'],
     [/shield|buckler|aegis/, (t) => t.offhandModel === 'shield'],
     [/quiver/, (t) => t.offhandModel === 'quiver'],
     [/tome|grimoire|book/, (t) => t.offhandModel === 'tome'],

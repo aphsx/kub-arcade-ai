@@ -7,21 +7,45 @@ import type { ClassId, EnemyType, ItemInstance, PlayerStats, WeaponModelKey } fr
 
 export const MAX_PLAYER_LEVEL = 50
 
-export const BASE_WEAPON_APS: Record<WeaponModelKey | 'dagger' | 'unarmed', number> = {
+export const BASE_WEAPON_APS: Record<WeaponModelKey | 'unarmed', number> = {
   bow: 1.55,
   staff: 1.3,
+  wand: 1.75,
   axe: 1.05,
+  hammer: 0.98,
+  polearm: 1.22,
   blade: 1.4,
   dagger: 2.0,
+  fist: 2.25,
   unarmed: 1.6,
 }
 
-export function isDaggerItem(item: Pick<ItemInstance, 'templateId' | 'name' | 'weaponScale'> | null | undefined): boolean {
+export interface WeaponArchetypeMeta {
+  label: string
+  thLabel: string
+  styleTag: string
+  masteryClasses: ClassId[]
+}
+
+export const WEAPON_ARCHETYPE_META: Record<WeaponModelKey, WeaponArchetypeMeta> = {
+  blade: { label: 'Sword', thLabel: 'ดาบ', styleTag: 'Melee Cleave', masteryClasses: ['knight'] },
+  axe: { label: 'Battleaxe', thLabel: 'ขวานศึก', styleTag: 'Heavy Cleave', masteryClasses: ['barbarian'] },
+  hammer: { label: 'Warhammer', thLabel: 'ค้อน/กระบอง', styleTag: 'Poise Breaker', masteryClasses: ['barbarian', 'knight'] },
+  polearm: { label: 'Polearm', thLabel: 'หอก/ง้าว', styleTag: 'Long Reach', masteryClasses: ['knight', 'barbarian'] },
+  bow: { label: 'Bow', thLabel: 'ธนู', styleTag: 'Long Ranged', masteryClasses: ['ranger'] },
+  staff: { label: 'Staff', thLabel: 'คทาเวท', styleTag: 'Arcane Burst', masteryClasses: ['mage'] },
+  wand: { label: 'Wand', thLabel: 'ไม้กายสิทธิ์', styleTag: 'Rapid Arcane', masteryClasses: ['mage'] },
+  dagger: { label: 'Dagger', thLabel: 'มีดสั้น', styleTag: 'High Crit', masteryClasses: ['rogue'] },
+  fist: { label: 'Fist Claws', thLabel: 'สนับมือ/กรงเล็บ', styleTag: 'Ultra-Fast Flurry', masteryClasses: ['rogue'] },
+}
+
+export function isDaggerItem(item: Pick<ItemInstance, 'weaponModel' | 'templateId' | 'name' | 'weaponScale'> | null | undefined): boolean {
   if (!item) return false
+  if (item.weaponModel === 'dagger') return true
   const scale = item.weaponScale ?? 1
   return (
-    scale <= 0.75 ||
-    /dagger|knife|fang|kris/i.test(`${item.templateId || ''} ${item.name || ''}`)
+    (item.weaponModel === 'blade' && scale <= 0.75) ||
+    /dagger|knife|fang|kris|\bsai\b/i.test(`${item.templateId || ''} ${item.name || ''}`)
   )
 }
 
@@ -37,15 +61,15 @@ export function hasClassWeaponMastery(
   const dagger = isDaggerItem(weapon)
   switch (classId) {
     case 'knight':
-      return weapon.weaponModel === 'blade' && !dagger
+      return (weapon.weaponModel === 'blade' && !dagger) || weapon.weaponModel === 'polearm' || weapon.weaponModel === 'hammer'
     case 'barbarian':
-      return weapon.weaponModel === 'axe'
+      return weapon.weaponModel === 'axe' || weapon.weaponModel === 'hammer' || weapon.weaponModel === 'polearm'
     case 'mage':
-      return weapon.weaponModel === 'staff'
+      return weapon.weaponModel === 'staff' || weapon.weaponModel === 'wand'
     case 'ranger':
       return weapon.weaponModel === 'bow'
     case 'rogue':
-      return weapon.weaponModel === 'blade' && dagger
+      return weapon.weaponModel === 'dagger' || weapon.weaponModel === 'fist' || (weapon.weaponModel === 'blade' && dagger)
     default:
       return false
   }
@@ -72,10 +96,16 @@ export function calcPrimaryStatAtk(
   stats: PlayerStats,
 ): number {
   const model = weapon?.weaponModel ?? null
-  if (model === 'staff' || (!model && classId === 'mage')) {
+  if (model === 'staff' || model === 'wand' || (!model && classId === 'mage')) {
     return softScaleStat(stats.int) * 1.6
   }
-  if (model === 'bow' || (model === 'blade' && isDaggerItem(weapon)) || (!model && (classId === 'ranger' || classId === 'rogue'))) {
+  if (
+    model === 'bow' ||
+    model === 'dagger' ||
+    model === 'fist' ||
+    (model === 'blade' && isDaggerItem(weapon)) ||
+    (!model && (classId === 'ranger' || classId === 'rogue'))
+  ) {
     return softScaleStat(stats.agi) * 1.35
   }
   return softScaleStat(stats.str) * 1.45
@@ -129,10 +159,11 @@ export function calcAttackSpeed(
   equipAspdPct = 0,
 ): number {
   let key: keyof typeof BASE_WEAPON_APS = 'unarmed'
-  if (weapon?.weaponModel === 'bow') key = 'bow'
-  else if (weapon?.weaponModel === 'staff') key = 'staff'
-  else if (weapon?.weaponModel === 'axe') key = 'axe'
-  else if (weapon?.weaponModel === 'blade') key = isDaggerItem(weapon) ? 'dagger' : 'blade'
+  if (weapon?.weaponModel === 'blade') {
+    key = isDaggerItem(weapon) ? 'dagger' : 'blade'
+  } else if (weapon?.weaponModel && weapon.weaponModel in BASE_WEAPON_APS) {
+    key = weapon.weaponModel
+  }
 
   const baseAps = BASE_WEAPON_APS[key]
   const safeAgi = Math.max(0, agi)

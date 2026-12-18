@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
@@ -996,6 +997,24 @@ export function InventoryModal({
                           {selItem.bricked ? 'BRICKED' : 'CORRUPTED'}
                         </span>
                       )}
+                      {selItem.weaponModel && WEAPON_ARCHETYPE_META[selItem.weaponModel] && (
+                        <span className="font-mono-code text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[5px] bg-[#262d3d] border-2 border-[#161820] text-[#e2e8f0]">
+                          {WEAPON_ARCHETYPE_META[selItem.weaponModel].label} · {WEAPON_ARCHETYPE_META[selItem.weaponModel].styleTag}
+                        </span>
+                      )}
+                      {selItem.slot === 'weapon' && selItem.weaponModel && (() => {
+                        const mastery = hasClassWeaponMastery(snapshot.classId, selItem)
+                        const meta = WEAPON_ARCHETYPE_META[selItem.weaponModel]
+                        return mastery ? (
+                          <span className="font-mono-code text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded-[5px] bg-[#15803d] border-2 border-[#161820] text-[#dcfce7]">
+                            Mastery +25%
+                          </span>
+                        ) : meta ? (
+                          <span className="font-mono-code text-[9px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#1e232e] border border-[#334155] text-[#9aa5bd]">
+                            Mastery: {meta.masteryClasses.map((c) => CLASS_LABELS[c] || c).join('/')}
+                          </span>
+                        ) : null
+                      })()}
                     </div>
                     <div className="font-mono-code text-[10px] text-[#b4bed4] mt-0.5 flex items-center gap-2 flex-wrap">
                       <span>

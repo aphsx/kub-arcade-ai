@@ -81,6 +81,20 @@ export function resolveWeaponCombatProfile(
       arcAngle: 0,
     }
   }
+  if (model === 'wand') {
+    return {
+      mode: 'ranged',
+      range: 15,
+      minDot: -1,
+      maxTargets: 1,
+      dmgMul: 0.92,
+      cdMult: 0.78,
+      attack: 'shoot_magic',
+      attackLock: 0.28,
+      idle: 'idle',
+      arcAngle: 0,
+    }
+  }
   if (model === 'axe') {
     return {
       mode: 'melee',
@@ -93,6 +107,62 @@ export function resolveWeaponCombatProfile(
       attackLock: 0.5,
       idle: 'idle_2h',
       arcAngle: Math.PI * 1.05,
+    }
+  }
+  if (model === 'hammer') {
+    return {
+      mode: 'melee',
+      range: 3.25,
+      minDot: 0.08,
+      maxTargets: 4,
+      dmgMul: 1.48,
+      cdMult: 1.35,
+      attack: 'melee_axe',
+      attackLock: 0.52,
+      idle: 'idle_2h',
+      arcAngle: Math.PI * 0.95,
+    }
+  }
+  if (model === 'polearm') {
+    return {
+      mode: 'melee',
+      range: 4.35,
+      minDot: 0.22,
+      maxTargets: 4,
+      dmgMul: 1.26,
+      cdMult: 1.12,
+      attack: 'melee_axe',
+      attackLock: 0.42,
+      idle: 'idle_2h',
+      arcAngle: Math.PI * 0.72,
+    }
+  }
+  if (model === 'dagger') {
+    return {
+      mode: 'melee',
+      range: 2.55,
+      minDot: 0.32,
+      maxTargets: 2,
+      dmgMul: 0.88,
+      cdMult: 0.72,
+      attack: 'melee',
+      attackLock: 0.24,
+      idle: 'idle',
+      arcAngle: Math.PI * 0.55,
+    }
+  }
+  if (model === 'fist') {
+    return {
+      mode: 'melee',
+      range: 2.35,
+      minDot: 0.35,
+      maxTargets: 2,
+      dmgMul: 0.82,
+      cdMult: 0.62,
+      attack: 'melee',
+      attackLock: 0.2,
+      idle: 'idle',
+      arcAngle: Math.PI * 0.5,
     }
   }
   if (model === 'blade') {

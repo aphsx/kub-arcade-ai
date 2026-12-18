@@ -18,7 +18,16 @@ export type ItemCategory =
   | 'consumable'
   | 'goods'
 
-export type WeaponModelKey = 'bow' | 'blade' | 'axe' | 'staff'
+export type WeaponModelKey =
+  | 'bow'
+  | 'blade'
+  | 'axe'
+  | 'staff'
+  | 'dagger'
+  | 'hammer'
+  | 'polearm'
+  | 'wand'
+  | 'fist'
 export type OffhandModelKey = 'shield' | 'quiver' | 'tome'
 export type ClassId = 'knight' | 'barbarian' | 'mage' | 'ranger' | 'rogue'
 export type MaterialKey =
@@ -335,6 +344,8 @@ export interface ItemTemplate {
   weaponModel: WeaponModelKey | null
   weaponScale: number
   offhandModel: OffhandModelKey | null
+  /** Optional specific KayKit 3D mesh key (e.g. 'wpn_sword_e', 'wpn_shield_c') overriding default archetype mesh */
+  meshKey?: string | null
   stackable: boolean
   maxStack: number
   healAmount: number
