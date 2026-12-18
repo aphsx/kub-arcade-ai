@@ -674,7 +674,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     bx: number,
     bz: number,
     isSouthLow: boolean,
-    edgeIdx: number,
+    _edgeIdx: number,
   ) => {
     const dx = bx - ax
     const dz = bz - az
@@ -697,14 +697,21 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     g.rotation.y = angle
 
     // Upgrade perimeter walls with town_v2 Kenney Castle GLBs normalized via fitToBounds
+    // Kenney Castle wall.glb runs lengthwise along local +X; rotate 90deg so it aligns with segment Z.
     const wallKey: TownV2AssetKey = isSouthLow ? 'kc_wall_half' : 'kc_wall'
-    const segCount = Math.max(1, Math.round(len / 3.2))
+    const segCount = Math.max(1, Math.round(len / 3.0))
     const segLen = len / segCount
     let placedGlbWall = false
     for (let s = 0; s < segCount; s++) {
       const m = ctx.loadTownModel?.(wallKey)
       if (!m) break
-      fitToBounds(m, thick, h, segLen + 0.12)
+      fitToBounds(m, segLen + 0.22, h, thick)
+      // Guarantee seamless wall-to-wall contact along local X before rotating into segment Z
+      const fittedSize = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3())
+      if (fittedSize.x > 0.05 && fittedSize.x < segLen + 0.14) {
+        m.scale.x *= (segLen + 0.16) / fittedSize.x
+      }
+      m.rotation.y = Math.PI / 2
       m.position.set(0, 0, -len * 0.5 + segLen * (s + 0.5))
       g.add(m)
       placedGlbWall = true
@@ -740,12 +747,6 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
 
       const worldZ = rz + TOWN_OFFSET_Z
       const groundY = getTerrainHeight(rx, worldZ)
-
-      const skirt = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), dirtDecalMat)
-      skirt.rotation.x = -Math.PI / 2
-      skirt.rotation.z = (edgeIdx + i) * 1.1
-      skirt.position.set(rx, groundY + 0.02, worldZ)
-      rawCtx.scene.add(skirt)
 
       const rScale = isSouthLow
         ? 0.55 + hash2D(i, 3.3) * 0.45
@@ -788,11 +789,11 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       gateGroup.position.set(gate.lx, 0, gate.lz)
       gateGroup.rotation.y = gateAngle
 
-      const towerH = isSouthLow ? 3.5 : 5.2
-      const towerW = isSouthLow ? 2.0 : 2.7
+      const towerH = isSouthLow ? 3.2 : 4.4
+      const towerW = isSouthLow ? 1.85 : 2.15
 
       for (const side of [-1, 1]) {
-        const zPos = side * (halfGap + towerW * 0.42)
+        const zPos = side * (halfGap + towerW * 0.44)
         const glbTower = ctx.loadTownModel?.('kc_tower_mid')
         if (glbTower) {
           fitToBounds(glbTower, towerW, towerH, towerW)
@@ -802,25 +803,15 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
           gateGroup.add(townBox(towerW, towerH, towerW, mat.stoneWall, 0, towerH * 0.5, zPos))
         }
 
-        if (!isSouthLow) {
-          const roof = new THREE.Mesh(
-            new THREE.ConeGeometry(towerW * 0.78, 2.2, 4),
-            mat.towerRoof,
-          )
-          roof.position.set(0, towerH + 1.1, zPos)
-          roof.rotation.y = Math.PI / 4
-          roof.castShadow = true
-          gateGroup.add(roof)
-        } else {
-          gateGroup.add(
-            townBox(towerW + 0.2, 0.25, towerW + 0.2, mat.stoneCap, 0, towerH + 0.12, zPos),
-          )
-        }
+        // Flat stone battlement caps on gate flanking pillars (blue roofs stay on corner bastions)
+        gateGroup.add(
+          townBox(towerW + 0.24, 0.28, towerW + 0.24, mat.stoneCap, 0, towerH + 0.14, zPos),
+        )
 
         const glbBanner = ctx.loadTownModel?.('kc_flag_banner_long')
         if (glbBanner) {
-          fitToBounds(glbBanner, 0.9, 2.0, 0.5)
-          glbBanner.position.set(0.35, towerH * 0.42, zPos - side * (towerW * 0.52))
+          fitToBounds(glbBanner, 0.85, 1.9, 0.45)
+          glbBanner.position.set(towerW * 0.42, towerH * 0.36, zPos - side * (towerW * 0.48))
           gateGroup.add(glbBanner)
         } else {
           const banner = new THREE.Mesh(
@@ -830,16 +821,24 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
           banner.position.set(0, towerH * 0.55, zPos - side * (towerW * 0.52))
           gateGroup.add(banner)
         }
-        gateGroup.add(createTorch(towerW * 0.55, 1.8, zPos - side * 0.6, 1.0))
+        gateGroup.add(createTorch(towerW * 0.52, 1.8, zPos - side * 0.55, 0.95))
 
         const worldOffX = Math.sin(gateAngle) * zPos
         const worldOffZ = Math.cos(gateAngle) * zPos
         ctx.addObstacle(gate.lx + worldOffX, gate.lz + worldOffZ, towerW * 0.52)
       }
 
+      // Kenney Castle gate.glb spans across local X with passage along Z; rotate 90deg so
+      // the archway spans the gate gap (Z) and players walk cleanly through along X.
       const glbArch = !isSouthLow ? ctx.loadTownModel?.('kc_gate') : null
       if (glbArch) {
-        fitToBounds(glbArch, 1.8, 4.3, gate.gap + 0.6)
+        const archSpan = gate.gap + 0.55
+        fitToBounds(glbArch, archSpan, 4.3, 2.1)
+        const archSize = new THREE.Box3().setFromObject(glbArch).getSize(new THREE.Vector3())
+        if (archSize.x > 0.05 && archSize.x < archSpan) {
+          glbArch.scale.x *= archSpan / archSize.x
+        }
+        glbArch.rotation.y = Math.PI / 2
         glbArch.position.set(0, 0, 0)
         gateGroup.add(glbArch)
       } else {
@@ -1172,14 +1171,20 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
   const marketLocal = lmLocal(marketLm)
   const mktG = new THREE.Group()
 
-  const createMarketStall = (x: number, z: number, rotY: number, canopyHex: number) => {
+  const createMarketStall = (
+    x: number,
+    z: number,
+    rotY: number,
+    canopyHex: number,
+    assetKey: 'stall_r' | 'stall_g',
+  ) => {
     const st = new THREE.Group()
     st.position.set(x, 0, z)
     st.rotation.y = rotY
-    const glbTent = ctx.loadTownModel?.('ks_tent_canvas')
-    if (glbTent) {
-      fitToBounds(glbTent, 2.7 * P, 2.4 * P, 1.9 * P)
-      st.add(glbTent)
+    const glbStall = ctx.cloneAsset(assetKey, 1)
+    if (glbStall) {
+      fitToBounds(glbStall, 3.0 * P, 2.75 * P, 2.1 * P)
+      st.add(glbStall)
       return st
     }
     st.add(townBox(2.5 * P, 0.9 * P, 1.2 * P, mat.wood, 0, 0.45 * P, 0))
@@ -1202,22 +1207,28 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     return st
   }
 
-  mktG.add(createMarketStall(-1.6 * P, -1.0 * P, 0.2, 0x2e8b7d))
-  mktG.add(createMarketStall(1.5 * P, 0.8 * P, -0.5, 0xd6983a))
+  mktG.add(createMarketStall(-1.6 * P, -1.1 * P, 0.25, 0x2e8b7d, 'stall_g'))
+  mktG.add(createMarketStall(1.6 * P, 0.85 * P, -0.55, 0xd6983a, 'stall_r'))
 
-  // Wooden Cart
+  // Wooden Cart (town GLB with procedural fallback)
   const cart = new THREE.Group()
   cart.position.set(-1.3 * P, 0, 2.1 * P)
   cart.rotation.y = 0.6
-  cart.add(townBox(1.6 * P, 0.55 * P, 1.0 * P, mat.wood, 0, 0.6 * P, 0))
-  for (const wz of [-0.55 * P, 0.55 * P]) {
-    const wMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.4 * P, 0.4 * P, 0.12 * P, 10),
-      mat.woodDark,
-    )
-    wMesh.rotation.x = Math.PI / 2
-    wMesh.position.set(0, 0.4 * P, wz)
-    cart.add(wMesh)
+  const glbCart = ctx.cloneAsset('cart', 1)
+  if (glbCart) {
+    fitToBounds(glbCart, 1.9 * P, 1.3 * P, 1.35 * P)
+    cart.add(glbCart)
+  } else {
+    cart.add(townBox(1.6 * P, 0.55 * P, 1.0 * P, mat.wood, 0, 0.6 * P, 0))
+    for (const wz of [-0.55 * P, 0.55 * P]) {
+      const wMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.4 * P, 0.4 * P, 0.12 * P, 10),
+        mat.woodDark,
+      )
+      wMesh.rotation.x = Math.PI / 2
+      wMesh.position.set(0, 0.4 * P, wz)
+      cart.add(wMesh)
+    }
   }
   mktG.add(cart)
 
@@ -1456,4 +1467,65 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
   addCappedTownLight(campG, '#ff8c24', 2.4, 10, 0, 1.2, 0, 0.9)
   ctx.scene.add(campG)
   ctx.addObstacle(SUNHAVEN_CAMPFIRE_POS.x, SUNHAVEN_CAMPFIRE_POS.z - TOWN_OFFSET_Z, 0.95)
+
+  // =========================================================================
+  // 10. CITADEL COURTYARD GREENERY, BANNERS & ACCENT PROPS (NON-BLOCKING)
+  // =========================================================================
+  const hedgeSpots: ReadonlyArray<{ x: number; z: number; rotY: number; w: number }> = [
+    // Perimeter interior hedges softening bare stone pockets
+    { x: -19.5, z: -5.0, rotY: 1.35, w: 3.0 },
+    { x: -19.0, z: 9.2, rotY: 0.95, w: 3.0 },
+    { x: 19.2, z: -4.2, rotY: -1.4, w: 2.8 },
+    { x: 18.8, z: 10.2, rotY: -1.2, w: 2.8 },
+    { x: 7.6, z: -21.0, rotY: 0.1, w: 2.8 },
+    { x: -16.5, z: 17.8, rotY: 0.55, w: 2.6 },
+    // Flanking planters near the guild & cottages
+    { x: 9.2, z: -8.6, rotY: -0.55, w: 2.2 },
+    { x: -5.4, z: 16.4, rotY: 0.45, w: 2.1 },
+  ]
+  for (const hs of hedgeSpots) {
+    const hMesh = ctx.cloneAsset('hedge', 1)
+    if (!hMesh) continue
+    fitToBounds(hMesh, hs.w, 1.15, 1.1)
+    hMesh.position.set(cx + hs.x, 0, cz + hs.z)
+    hMesh.rotation.y = hs.rotY
+    ctx.scene.add(hMesh)
+  }
+
+  // Ceremonial banners flanking Guild House & Storage House
+  const bannerSpots: ReadonlyArray<{ x: number; z: number; rotY: number }> = [
+    { x: 10.2, z: -9.8, rotY: -0.55 },
+    { x: 16.4, z: -13.1, rotY: -0.55 },
+    { x: -15.8, z: -10.8, rotY: 0.45 },
+  ]
+  for (const bs of bannerSpots) {
+    const bMesh = ctx.cloneAsset('banner', 1)
+    if (!bMesh) continue
+    fitToBounds(bMesh, 1.0, 2.7, 0.7)
+    bMesh.position.set(cx + bs.x, 0, cz + bs.z)
+    bMesh.rotation.y = bs.rotY
+    ctx.scene.add(bMesh)
+  }
+
+  // Warm flower clusters tucked beside fountain benches & cottage porches
+  const flowerSpots: ReadonlyArray<{ x: number; z: number; key: 'flower_yellow' | 'flower_purple' }> = [
+    { x: -5.8, z: -2.4, key: 'flower_yellow' },
+    { x: 5.8, z: -2.4, key: 'flower_purple' },
+    { x: -5.8, z: 2.4, key: 'flower_purple' },
+    { x: 5.8, z: 2.4, key: 'flower_yellow' },
+    { x: -6.8, z: 12.6, key: 'flower_yellow' },
+    { x: 9.4, z: 14.8, key: 'flower_purple' },
+  ]
+  for (let i = 0; i < flowerSpots.length; i++) {
+    const fs = flowerSpots[i]
+    rawCtx.instancer.add({
+      key: fs.key,
+      x: cx + fs.x,
+      y: 0.02,
+      z: cz + fs.z + TOWN_OFFSET_Z,
+      rotY: i * 1.1,
+      scale: 1.35,
+      castShadow: false,
+    })
+  }
 }
