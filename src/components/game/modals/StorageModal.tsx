@@ -40,6 +40,7 @@ interface StorageModalProps {
   onMovePackItem?: (uid: string, gx: number, gy: number, rotated: boolean) => void
   onMoveStorageItem?: (uid: string, gx: number, gy: number, rotated: boolean) => void
   onDepositAll: (keepConsumables: boolean) => void
+  onDepositAllMaterials?: () => void
   onWithdrawAll: () => void
   onAutoPackPack: () => void
   onAutoPackStorage: () => void
@@ -261,6 +262,7 @@ export function StorageModal({
   onMovePackItem,
   onMoveStorageItem,
   onDepositAll,
+  onDepositAllMaterials,
   onWithdrawAll,
   onAutoPackPack,
   onAutoPackStorage,
@@ -600,6 +602,17 @@ export function StorageModal({
                 </span>
               </div>
               <div className="flex items-center gap-1 shrink-0">
+                {onDepositAllMaterials && (
+                  <button
+                    type="button"
+                    onClick={onDepositAllMaterials}
+                    disabled={gridItems.length === 0}
+                    className="stud-btn stud-btn-gold px-2 py-1 text-[10px] font-extrabold whitespace-nowrap stud-text-stroke-sm cursor-pointer"
+                    title="ย้ายแร่และวัตถุดิบที่ปลดล็อกแล้วทั้งหมดเข้าคลังบ้าน (รวม stack อัตโนมัติ)"
+                  >
+                    เก็บแร่ทั้งหมดเข้าคลัง
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onDepositAll(true)}

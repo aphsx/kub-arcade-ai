@@ -625,6 +625,7 @@ export function GameShell() {
                   engineRef.current?.moveStorageItem(uid, gx, gy, rot)
                 }
                 onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
+                onDepositAllMaterials={() => engineRef.current?.depositAllMaterialsToVault()}
                 onWithdrawAll={() => engineRef.current?.withdrawAllFromStorage()}
                 onAutoPackPack={() => engineRef.current?.autoPackPack()}
                 onAutoPackStorage={() => engineRef.current?.autoPackStorage()}

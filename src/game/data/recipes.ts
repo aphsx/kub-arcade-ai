@@ -581,4 +581,15 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
     templateId: 'card_goblin_miner',
     tier: 2,
   },
+  {
+    id: 'alch_pure_whetstone',
+    name: 'Pure Whetstone ×2',
+    desc: 'หินลับคมบริสุทธิ์ (15 นาที): +12% ATK & +10% Crit DMG — ขายบนตลาด KUB ได้!',
+    rarity: 'rare',
+    tradable: true,
+    cost: { gold: 45, wood: 0, iron: 0, rune: 0, mythril: 0, core: 0, pureOre: 1, alloyIron: 1, herb: 2 },
+    type: 'consumable',
+    templateId: 'oil_pure_whetstone',
+    tier: 2,
+  },
 ]

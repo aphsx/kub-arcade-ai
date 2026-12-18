@@ -1,4 +1,11 @@
 import { formatKubPrice, sanitizeMarketPrice, shortAddress, suggestKubPrice } from '@/config/economy'
+import {
+  consumeMaterial,
+  getTotalMaterialCount,
+  grantPhysicalMaterial,
+  isPhysicalMaterialKey,
+  syncPhysicalMatsMirror,
+} from '@/game/systems/materialLedger'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
@@ -76,7 +83,25 @@ export function completeMarketBuyOnChain(
     origin: 'market',
   }
   applyIconUrlToItem(copy)
-  if (copy.matKey) {
+  if (copy.matKey && isPhysicalMaterialKey(copy.matKey)) {
+    const grant = grantPhysicalMaterial(host.state, copy.matKey, Math.max(1, copy.qty || 1), {
+      origin: 'market',
+      tradable: true,
+    })
+    if (grant.addedToBag === 0 && grant.overflowToVault === 0) {
+      host.pushFeed(
+        `กระเป๋าและคลังบ้านเต็ม! ไม่พอรับ ${copy.name} — เคลียร์ช่องก่อนซื้อ`,
+        'text-[#e5989b]',
+      )
+      return false
+    }
+    if (grant.overflowToVault > 0) {
+      host.pushFeed(
+        `กระเป๋าเต็ม — ส่ง ${copy.name} ×${grant.overflowToVault} เข้าคลังบ้าน (Home Vault) แล้ว`,
+        'text-cyan-300',
+      )
+    }
+  } else if (copy.matKey) {
     host.state.mats[copy.matKey] = (host.state.mats[copy.matKey] ?? 0) + (copy.qty || 1)
   } else {
     const res = host.addItemToPlayerPack(copy, true)
@@ -155,6 +180,7 @@ export function listGridItem(
   }
 
   const [removed] = host.state.gridItems.splice(idx, 1)
+  syncPhysicalMatsMirror(host.state)
   const suggest = suggestKubPrice(removed.suggestPrice, removed.qty, removed.plus)
   const price = sanitizeMarketPrice(
     Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : suggest,
@@ -200,7 +226,7 @@ export function listPouchMaterial(
     host.pushFeed('เชื่อม KUB Wallet ก่อนตั้งขาย เพื่อให้คนซื้อโอนเงินเข้ากระเป๋าคุณได้', 'text-[#e5989b]')
     return
   }
-  const have = host.state.mats[matKey] || 0
+  const have = getTotalMaterialCount(host.state, matKey)
   if (have <= 0) return
   const qty = Math.max(1, Math.min(have, Math.floor(rawQty) || 1))
   const fallback = unitSuggest * qty
@@ -208,7 +234,7 @@ export function listPouchMaterial(
     Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : fallback,
     currency,
   )
-  host.state.mats[matKey] = Math.max(0, (host.state.mats[matKey] ?? 0) - qty)
+  if (!consumeMaterial(host.state, matKey, qty)) return
   const inst = createItemInstance(tplId, { qty, tradable: true, origin: 'farm' })
   if (!inst) return
   applyIconUrlToItem(inst)

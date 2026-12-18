@@ -4,6 +4,10 @@ import type { GameAdapters } from '@/game/adapters'
 import { getZoneAt } from '@/game/data/zones'
 import type { CombatVfxManager } from '@/game/rendering/combatVfx'
 import type { AudioSynth } from '@/game/systems/audio'
+import {
+  migrateLegacyPhysicalMats,
+  syncPhysicalMatsMirror,
+} from '@/game/systems/materialLedger'
 import { ensureQuestSystem, recordQuestEvent } from '@/game/systems/QuestManager'
 import { computePlayerStats, getPlayerMaxHp } from '@/game/systems/stats'
 import { STORAGE_TIERS } from '@/game/systems/tetris'
@@ -112,6 +116,10 @@ export function buildGameUISnapshot(ctx: {
     affixEssences: (s.affixEssences ?? []).slice(),
     forgeMastery: s.forgeMastery ? { ...s.forgeMastery } : undefined,
     prospectorBuffTime: s.prospectorBuffTime ?? 0,
+    gatherStreak: s.gatherStreak ?? 0,
+    gatherStreakTime: s.gatherStreakTime ?? 0,
+    veinSurge: s.veinSurge ? { ...s.veinSurge } : null,
+    nearbyNodeTarget: s.nearbyNodeTarget ? { ...s.nearbyNodeTarget } : null,
     atlasPingPos: s.atlasPingPos ?? null,
     playerX: pos.x,
     playerZ: pos.z,
@@ -237,6 +245,7 @@ export function applyWalletSaveToState(
     s.marketHistory = saved.marketHistory.map((h) => ({ ...h }))
   }
   ctx.syncAllItemIconUrls()
+  migrateLegacyPhysicalMats(s)
   s.maxHp = getPlayerMaxHp(s)
   s.hp = Math.min(s.hp, s.maxHp) || s.maxHp
 }
@@ -260,13 +269,11 @@ export function extractZone5Loot(ctx: {
       extracted += qty
       if (it.matKey === 'astralOre' || it.templateId === 'mat_astral_ore') {
         astralOreExtracted += qty
-        ctx.state.mats.astralOre += qty
-        ctx.state.gridItems.splice(i, 1)
-      } else {
-        it.unextractedZone5 = false
       }
+      it.unextractedZone5 = false
     }
   }
+  syncPhysicalMatsMirror(ctx.state)
   if (extracted <= 0) {
     ctx.pushFeed('แท่น Extraction พร้อมใช้งาน — ไม่มีไอเทม Zone 8 ค้างในกระเป๋า', 'text-[#94a3b8]')
     return

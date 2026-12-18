@@ -26,6 +26,13 @@ import {
 } from '@/game/economy/ItemUtilitySystem'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
+import {
+  consumeMaterial,
+  getTotalMaterialCount,
+  grantPhysicalMaterial,
+  syncPhysicalMatsMirror,
+  type PhysicalMaterialKey,
+} from '@/game/systems/materialLedger'
 import { recordQuestEvent } from '@/game/systems/QuestManager'
 import { syncEquippedWeaponRef } from '@/game/systems/state'
 import { getPlayerAtk, getPlayerDef, getPlayerMaxHp } from '@/game/systems/stats'
@@ -66,7 +73,7 @@ export async function enhanceSlot(
     return
   }
   if (
-    host.state.mats.iron < rule.ironCost ||
+    getTotalMaterialCount(host.state, 'iron') < rule.ironCost ||
     host.state.gold < rule.goldCost ||
     host.state.mats.arcaneDust < rule.dustCost
   ) {
@@ -88,7 +95,7 @@ export async function enhanceSlot(
     }
   }
 
-  host.state.mats.iron -= rule.ironCost
+  consumeMaterial(host.state, 'iron', rule.ironCost)
   host.state.gold -= rule.goldCost
   host.state.mats.arcaneDust -= rule.dustCost
 
@@ -592,50 +599,18 @@ export function socketCardIntoEquipped(
 export function craftRecipe(host: ForgeHost, recipeId: string): void {
   const r = FORGE_RECIPES.find((x) => x.id === recipeId)
   if (!r) return
-  const { gold, mats } = host.state
-  const dustNeed = r.cost.arcaneDust ?? 0
-  const herbNeed = r.cost.herb ?? 0
-  const coralNeed = r.cost.coral ?? 0
-  const sunstoneNeed = r.cost.sunstone ?? 0
-  const frostNeed = r.cost.frostcrystal ?? 0
-  const astralNeed = r.cost.astralOre ?? 0
-  const wardShardNeed = r.cost.dragonwardShard ?? 0
-  const pureNeed = r.cost.pureOre ?? 0
-  const pristineNeed = r.cost.pristineOre ?? 0
-  if (
-    gold < r.cost.gold ||
-    mats.wood < r.cost.wood ||
-    mats.iron < r.cost.iron ||
-    mats.rune < r.cost.rune ||
-    mats.mythril < r.cost.mythril ||
-    mats.core < r.cost.core ||
-    mats.arcaneDust < dustNeed ||
-    (mats.herb ?? 0) < herbNeed ||
-    (mats.coral ?? 0) < coralNeed ||
-    (mats.sunstone ?? 0) < sunstoneNeed ||
-    (mats.frostcrystal ?? 0) < frostNeed ||
-    (mats.astralOre ?? 0) < astralNeed ||
-    (mats.dragonwardShard ?? 0) < wardShardNeed ||
-    (mats.pureOre ?? 0) < pureNeed ||
-    (mats.pristineOre ?? 0) < pristineNeed
-  ) {
-    return
+  const { gold } = host.state
+  const costEntries = Object.entries(r.cost) as Array<['gold' | import('@/game/types').MaterialKey, number]>
+  if (gold < r.cost.gold) return
+  for (const [k, need] of costEntries) {
+    if (k === 'gold' || !need || need <= 0) continue
+    if (getTotalMaterialCount(host.state, k) < need) return
   }
   host.state.gold -= r.cost.gold
-  host.state.mats.wood -= r.cost.wood
-  host.state.mats.iron -= r.cost.iron
-  host.state.mats.rune -= r.cost.rune
-  host.state.mats.mythril -= r.cost.mythril
-  host.state.mats.core -= r.cost.core
-  host.state.mats.arcaneDust -= dustNeed
-  host.state.mats.herb = Math.max(0, (host.state.mats.herb ?? 0) - herbNeed)
-  host.state.mats.coral = Math.max(0, (host.state.mats.coral ?? 0) - coralNeed)
-  host.state.mats.sunstone = Math.max(0, (host.state.mats.sunstone ?? 0) - sunstoneNeed)
-  host.state.mats.frostcrystal = Math.max(0, (host.state.mats.frostcrystal ?? 0) - frostNeed)
-  host.state.mats.astralOre = Math.max(0, (host.state.mats.astralOre ?? 0) - astralNeed)
-  host.state.mats.dragonwardShard = Math.max(0, (host.state.mats.dragonwardShard ?? 0) - wardShardNeed)
-  host.state.mats.pureOre = Math.max(0, (host.state.mats.pureOre ?? 0) - pureNeed)
-  host.state.mats.pristineOre = Math.max(0, (host.state.mats.pristineOre ?? 0) - pristineNeed)
+  for (const [k, need] of costEntries) {
+    if (k === 'gold' || !need || need <= 0) continue
+    consumeMaterial(host.state, k, need)
+  }
   recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
   host.audio.play('forge')
 
@@ -670,7 +645,7 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
       ? createItemInstance(tplId, {
           tradable: r.tradable,
           origin: r.tradable ? 'craft' : 'soulbound',
-          qty: r.id === 'alch_hp_potion' ? 3 : 1,
+          qty: r.id === 'alch_hp_potion' ? 3 : r.id === 'alch_pure_whetstone' ? 2 : 1,
         })
       : null
     if (item) {
@@ -860,6 +835,10 @@ export function consumeItem(host: ForgeHost, itemUid: string): void {
     host.state.oilBuffType = 'frost'
     host.state.oilBuffTime = 600
     host.pushFeed('เคลือบอาวุธด้วย Frost Oil! โจมตีติด Slow 10 นาที', 'text-sky-300 font-semibold')
+  } else if (item.templateId === 'oil_pure_whetstone') {
+    host.state.oilBuffType = 'whetstone'
+    host.state.oilBuffTime = 900
+    host.pushFeed('ลับคมอาวุธด้วย Pure Whetstone! +12% ATK & +10% Crit DMG นาน 15 นาที', 'text-cyan-300 font-bold')
   } else {
     host.pushFeed(`ดื่ม ${item.name} ฟื้นฟู +${heal} HP`, 'text-[#7ee2b4]')
   }
@@ -874,6 +853,7 @@ export function dropItem(host: ForgeHost, itemUid: string): void {
   const idx = host.state.gridItems.findIndex((x) => x.uid === itemUid)
   if (idx < 0) return
   const [removed] = host.state.gridItems.splice(idx, 1)
+  syncPhysicalMatsMirror(host.state)
   host.pushFeed(`ทิ้งไอเทม ${removed.name} ออกจากกระเป๋าแล้ว`, 'text-[#9e9384]')
   host.emit()
 }
@@ -902,7 +882,7 @@ export function salvageItemForGold(host: ForgeHost, itemUid: string): void {
   // Modular Forging 2.0 Salvage Sink: return 1 Alloy Ingot of Tier - 1 (or alloyIron for T1)
   let alloyNote = ''
   if (removed.forgedTier && removed.forgedTier >= 1) {
-    const returnKey =
+    const returnKey: PhysicalMaterialKey =
       removed.forgedTier >= 5
         ? 'alloyDragonfrost'
         : removed.forgedTier === 4
@@ -910,9 +890,10 @@ export function salvageItemForGold(host: ForgeHost, itemUid: string): void {
           : removed.forgedTier === 3
             ? 'alloyRunesteel'
             : 'alloyIron'
-    host.state.mats[returnKey] = (host.state.mats[returnKey] ?? 0) + 1
+    grantPhysicalMaterial(host.state, returnKey, 1, { origin: 'craft', tradable: true })
     alloyNote = `, +1 ${returnKey.replace('alloy', '')} Alloy`
   }
+  syncPhysicalMatsMirror(host.state)
   host.audio.play('salvage')
   recordQuestEvent(host.state, { kind: 'salvage_item', amount: qty })
   host.pushFeed(

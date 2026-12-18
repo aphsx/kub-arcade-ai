@@ -852,7 +852,7 @@ export class GameEngine {
       get worldObstacles() { return self.worldObstacles },
       get obstacleGrid() { return self.obstacleGrid },
       get shrineStates() { return self.shrineStates },
-      spawnResourceNode: (k, x, z, e) => self.spawnResourceNode(k, x, z, e),
+      spawnResourceNode: (k, x, z, e, st) => self.spawnResourceNode(k, x, z, e, undefined, st),
       attachToChunk: (o, x, z) => self.attachToChunk(o, x, z),
       registerWorldLabel: (o) => self.registerWorldLabel(o),
       openAtlas: () => self.openModal('atlas'),
@@ -1565,6 +1565,7 @@ export class GameEngine {
   private getGatheringHost(): GatheringCtrl.GatheringHost {
     return this.bindHost((self) => ({
       get state() { return self.state },
+      get scene() { return self.scene },
       get playerGroup() { return self.playerGroup },
       get resourceNodes() { return self.resourceNodes },
       get spatialGrid() { return self.obstacleGrid },
@@ -1574,14 +1575,25 @@ export class GameEngine {
       spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
       spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
       triggerCamShake: (a) => self.triggerCamShake(a),
+      setHitStop: (sec) => { self.hitStopTimer = Math.max(self.hitStopTimer, sec) },
+      alertEnemiesNear: (x, z, r) => {
+        for (const e of self.enemies) {
+          if (e.dead) continue
+          if (Math.hypot(e.x - x, e.z - z) <= r) {
+            e.aiState = 'chase'
+          }
+        }
+      },
       gainXp: (a) => self.gainXp(a),
       advanceQuest: (k, a) => self.advanceQuest(k, a),
       pushFeed: (m, c) => self.pushFeed(m, c),
       addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
       spawnWorldDrop: (o) => self.spawnWorldDrop(o),
       spawnEnemy: (t, x, z, hx, hz, ev) => self.spawnEnemy(t, x, z, hx, hz, ev),
+      spawnSurgeNode: (kind, x, z) => self.spawnResourceNode(kind, x, z, false, 'pristine', false, true),
       persistWalletProfile: () => self.persistWalletProfile(),
       emit: () => self.emit(),
+      emitHud: () => self.emitHud(),
       nextRng: () => self.adapters.rng.nextFloat(),
     }))
   }
@@ -1612,16 +1624,20 @@ export class GameEngine {
     z: number,
     isEvent = false,
     forcedGrade?: import('@/game/types').OreGrade,
+    isStarterNode = false,
+    isSurgeNode = false,
   ): ResourceNode {
     const { cx, cz } = worldToChunk(x, z)
-    const parent = !isEvent
-      ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
-      : this.scene
+    const parent =
+      !isEvent && !isSurgeNode
+        ? (this.chunkManager.getOrCreateChunkGroup(this.scene, cx, cz) ?? this.scene)
+        : this.scene
     const grade = GatheringCtrl.rollNodeGrade(
       x,
       z,
       () => this.adapters.rng.nextFloat(),
       forcedGrade,
+      { isStarterNode },
     )
     const node = createResourceNodeEntity(
       parent,
@@ -1632,6 +1648,8 @@ export class GameEngine {
       isEvent,
       grade,
       this.assets,
+      isStarterNode,
+      isSurgeNode,
     )
     this.resourceNodes.push(node)
     return node
@@ -2107,6 +2125,10 @@ export class GameEngine {
   }
   public depositAllToStorage(keepConsumables = true): void {
     StorageCtrl.depositAllToStorage(this.getControllerHost(), keepConsumables)
+  }
+
+  public depositAllMaterialsToVault(): void {
+    StorageCtrl.depositAllMaterials(this.getControllerHost())
   }
   public autoPackStorage(): void { StorageCtrl.autoPackStorage(this.getControllerHost()) }
   public withdrawAllFromStorage(): void { StorageCtrl.withdrawAllFromStorage(this.getControllerHost()) }

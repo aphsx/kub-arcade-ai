@@ -2,6 +2,12 @@ import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { createItemInstance } from '@/game/data/catalog'
 import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
 import type { AudioSynth } from '@/game/systems/audio'
+import {
+  consumeMaterial,
+  getTotalMaterialCount,
+  grantPhysicalMaterial,
+  type PhysicalMaterialKey,
+} from '@/game/systems/materialLedger'
 import { recordQuestEvent } from '@/game/systems/QuestManager'
 import { createDefaultForgeMastery } from '@/game/systems/state'
 import type {
@@ -226,26 +232,10 @@ export function getMaxSmeltCount(state: GameState, alloyKey: AlloyKey): number {
   let maxCount = spec.gold > 0 ? Math.floor(state.gold / spec.gold) : 99
   for (const [k, qty] of Object.entries(spec.mats) as Array<[MaterialKey, number]>) {
     if (!qty || qty <= 0) continue
-    const have = state.mats[k] ?? 0
+    const have = getTotalMaterialCount(state, k)
     maxCount = Math.min(maxCount, Math.floor(have / qty))
   }
   return Math.max(0, maxCount)
-}
-
-function deductGridMatStack(state: GameState, key: MaterialKey, amount: number): void {
-  let rem = amount
-  for (let i = state.gridItems.length - 1; i >= 0 && rem > 0; i--) {
-    const it = state.gridItems[i]
-    if (it.matKey !== key || it.unextractedZone5) continue
-    const q = Math.max(1, it.qty || 1)
-    if (q <= rem) {
-      rem -= q
-      state.gridItems.splice(i, 1)
-    } else {
-      it.qty = q - rem
-      rem = 0
-    }
-  }
 }
 
 export function smeltAlloy(host: ForgingHost, alloyKey: AlloyKey, requestedCount = 1): number {
@@ -261,13 +251,17 @@ export function smeltAlloy(host: ForgingHost, alloyKey: AlloyKey, requestedCount
   host.state.gold -= spec.gold * count
   for (const [k, qty] of Object.entries(spec.mats) as Array<[MaterialKey, number]>) {
     if (!qty || qty <= 0) continue
-    const spend = qty * count
-    host.state.mats[k] = Math.max(0, (host.state.mats[k] ?? 0) - spend)
-    deductGridMatStack(host.state, k, spend)
+    consumeMaterial(host.state, k, qty * count)
   }
-  host.state.mats[alloyKey] = (host.state.mats[alloyKey] ?? 0) + count
+  const grant = grantPhysicalMaterial(host.state, alloyKey as PhysicalMaterialKey, count, {
+    origin: 'craft',
+    tradable: true,
+  })
   host.audio.play('forge')
-  host.pushFeed(`หลอมสำเร็จ: ${spec.name} ×${count}`, 'text-amber-300 font-semibold')
+  host.pushFeed(
+    `หลอมสำเร็จ: ${spec.name} ×${count}${grant.overflowToVault > 0 ? ` (ส่งเข้าคลังบ้าน ×${grant.overflowToVault})` : ''}`,
+    'text-amber-300 font-semibold',
+  )
   host.persistWalletProfile()
   host.emit()
   return count
@@ -282,29 +276,29 @@ export function canForgeModularWeapon(
     return { ok: false, reason: 'Tier 2+ ต้องใส่ Zone/Boss Core ใน Slot 2' }
   }
   if (state.gold < meta.gold) return { ok: false, reason: `ต้องการ ${meta.gold} G` }
-  if ((state.mats[meta.alloyKey] ?? 0) < meta.alloyQty) {
+  if (getTotalMaterialCount(state, meta.alloyKey) < meta.alloyQty) {
     return { ok: false, reason: `ต้องการ ${meta.alloyQty}× Alloy` }
   }
-  if (input.oreBoost === 'pure' && (state.mats.pureOre ?? 0) < 1) {
+  if (input.oreBoost === 'pure' && getTotalMaterialCount(state, 'pureOre') < 1) {
     return { ok: false, reason: 'ต้องการ 1× Pure Ore' }
   }
-  if (input.oreBoost === 'pristine' && (state.mats.pristineOre ?? 0) < 1) {
+  if (input.oreBoost === 'pristine' && getTotalMaterialCount(state, 'pristineOre') < 1) {
     return { ok: false, reason: 'ต้องการ 1× Pristine Ore' }
   }
   if (input.coreKey) {
     const coreSpec = CORE_IMPLICIT_SPECS.find((c) => c.key === input.coreKey)
     if (!coreSpec) return { ok: false, reason: 'Core ไม่ถูกต้อง' }
-    if ((state.mats[coreSpec.key] ?? 0) < coreSpec.costQty) {
+    if (getTotalMaterialCount(state, coreSpec.key) < coreSpec.costQty) {
       return { ok: false, reason: `ต้องการ ${coreSpec.costQty}× ${coreSpec.name}` }
     }
   }
-  if (input.catalyst === 'rune' && state.mats.rune < 2) {
+  if (input.catalyst === 'rune' && getTotalMaterialCount(state, 'rune') < 2) {
     return { ok: false, reason: 'ต้องการ 2× Runestone' }
   }
-  if (input.catalyst === 'arcaneDust' && state.mats.arcaneDust < 8) {
+  if (input.catalyst === 'arcaneDust' && getTotalMaterialCount(state, 'arcaneDust') < 8) {
     return { ok: false, reason: 'ต้องการ 8× Arcane Dust' }
   }
-  if (input.catalyst === 'reforgeShards' && state.mats.reforgeShards < 2) {
+  if (input.catalyst === 'reforgeShards' && getTotalMaterialCount(state, 'reforgeShards') < 2) {
     return { ok: false, reason: 'ต้องการ 2× Reforge Shards' }
   }
   return { ok: true }
@@ -372,33 +366,33 @@ export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput):
   const perks = getMasteryPerks(entry.level)
   const rng = host.nextRng
 
-  // Deduct costs
+  // Deduct costs seamlessly from Bag + Home Vault
   host.state.gold -= meta.gold
-  host.state.mats[meta.alloyKey] = Math.max(0, (host.state.mats[meta.alloyKey] ?? 0) - meta.alloyQty)
+  consumeMaterial(host.state, meta.alloyKey, meta.alloyQty)
   if (input.oreBoost === 'pure') {
-    host.state.mats.pureOre = Math.max(0, (host.state.mats.pureOre ?? 0) - 1)
+    consumeMaterial(host.state, 'pureOre', 1)
   } else if (input.oreBoost === 'pristine') {
-    host.state.mats.pristineOre = Math.max(0, (host.state.mats.pristineOre ?? 0) - 1)
+    consumeMaterial(host.state, 'pristineOre', 1)
   }
 
   let coreSpec: CoreImplicitSpec | null = null
   if (input.coreKey) {
     coreSpec = CORE_IMPLICIT_SPECS.find((c) => c.key === input.coreKey) ?? null
     if (coreSpec) {
-      host.state.mats[coreSpec.key] = Math.max(
-        0,
-        (host.state.mats[coreSpec.key] ?? 0) - coreSpec.costQty,
-      )
+      consumeMaterial(host.state, coreSpec.key, coreSpec.costQty)
     }
   }
-  if (input.catalyst === 'rune') host.state.mats.rune -= 2
-  else if (input.catalyst === 'arcaneDust') host.state.mats.arcaneDust -= 8
-  else if (input.catalyst === 'reforgeShards') host.state.mats.reforgeShards -= 2
+  if (input.catalyst === 'rune') consumeMaterial(host.state, 'rune', 2)
+  else if (input.catalyst === 'arcaneDust') consumeMaterial(host.state, 'arcaneDust', 8)
+  else if (input.catalyst === 'reforgeShards') consumeMaterial(host.state, 'reforgeShards', 2)
 
   // Mastery Perk: Material Return chance (refunds 50% of Alloy Ingots = 1 ingot)
   let refundedAlloy = false
   if (rng() < perks.materialReturnChance) {
-    host.state.mats[meta.alloyKey] = (host.state.mats[meta.alloyKey] ?? 0) + 1
+    grantPhysicalMaterial(host.state, meta.alloyKey as PhysicalMaterialKey, 1, {
+      origin: 'craft',
+      tradable: true,
+    })
     refundedAlloy = true
   }
 
@@ -455,7 +449,11 @@ export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput):
     host.pushFeed('กระเป๋า Tetris เต็ม! เคลียร์ช่องว่างก่อนตีอาวุธ', 'text-rose-400 font-bold')
     // Refund gold & alloy on full bag
     host.state.gold += meta.gold
-    host.state.mats[meta.alloyKey] = (host.state.mats[meta.alloyKey] ?? 0) + meta.alloyQty
+    grantPhysicalMaterial(host.state, meta.alloyKey as PhysicalMaterialKey, meta.alloyQty, {
+      origin: 'craft',
+      tradable: true,
+      preferVault: true,
+    })
     host.emit()
     return null
   }

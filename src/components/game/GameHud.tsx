@@ -19,6 +19,7 @@ import {
   Map as MapIcon,
   MapPin,
   Mountain,
+  Pickaxe,
   ScrollText,
   Settings,
   Shield,
@@ -403,22 +404,67 @@ export function GameHud({
           </div>
         )}
 
-        {/* Weapon Oil Buff Pill */}
+        {/* Weapon Oil / Pure Whetstone Buff Pill */}
         {snapshot.oilBuffTime > 0 && snapshot.oilBuffType && (
           <div
             className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
-            style={{ background: 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)' }}
+            style={{
+              background:
+                snapshot.oilBuffType === 'whetstone'
+                  ? 'linear-gradient(180deg, #0284c7 0%, #0369a1 100%)'
+                  : 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)',
+            }}
           >
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
             <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
               <Droplet className="h-3 w-3 text-[#f0abfc] drop-shadow-[0_2px_0_#161820]" />
-              Oil: {snapshot.oilBuffType.toUpperCase()}
+              {snapshot.oilBuffType === 'whetstone'
+                ? 'Whetstone (+12% ATK/+10% CDMG)'
+                : `Oil: ${snapshot.oilBuffType.toUpperCase()}`}
             </span>
             <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
               {Math.floor(snapshot.oilBuffTime / 60)}:
               {String(Math.ceil(snapshot.oilBuffTime % 60)).padStart(2, '0')}
             </span>
           </div>
+        )}
+
+        {/* Gathering Momentum Streak Buff Pill (x1..x5) */}
+        {(snapshot.gatherStreak ?? 0) > 0 && (snapshot.gatherStreakTime ?? 0) > 0 && (
+          <div
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
+            style={{ background: 'linear-gradient(180deg, #0d9488 0%, #115e59 100%)' }}
+            title={`Gathering Momentum: +${(snapshot.gatherStreak ?? 0) * 3}% Rare Vein Odds · +${(snapshot.gatherStreak ?? 0) * 4}% Move Speed`}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
+              <Pickaxe className="h-3 w-3 text-[#5eead4] drop-shadow-[0_2px_0_#161820]" />
+              Momentum x{snapshot.gatherStreak}
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-[#ffd624] stud-text-stroke-sm">
+              {Math.ceil(snapshot.gatherStreakTime ?? 0)}s
+            </span>
+          </div>
+        )}
+
+        {/* Rotating Zone Vein Surge Badge */}
+        {snapshot.veinSurge && (
+          <button
+            type="button"
+            onClick={() => onOpenModal('atlas')}
+            className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px] cursor-pointer hover:brightness-110"
+            style={{ background: 'linear-gradient(180deg, #d97706 0%, #92400e 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
+            <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm truncate">
+              <Pickaxe className="h-3 w-3 text-[#fef08a] animate-pulse shrink-0 drop-shadow-[0_2px_0_#161820]" />
+              Surge: Z{snapshot.veinSurge.zoneId}
+            </span>
+            <span className="relative z-10 font-mono-code font-extrabold text-[#fef08a] stud-text-stroke-sm shrink-0">
+              {Math.floor(snapshot.veinSurge.timeLeft / 60)}:
+              {String(Math.ceil(snapshot.veinSurge.timeLeft % 60)).padStart(2, '0')}
+            </span>
+          </button>
         )}
 
         {/* Perfect Dodge Buff Pill */}
@@ -1121,6 +1167,43 @@ export function GameHud({
               </div>
             )
           })()}
+
+          {/* Compact World Node Target Indicator (within 4.5u or actively striking) */}
+          {snapshot.nearbyNodeTarget && (
+            <div className="flex items-center gap-2 px-3 py-1 rounded-[9px] border-[3px] border-[#161820] bg-[#1f2430]/95 shadow-[0_3px_0_#161820] text-[11px] font-display">
+              <Pickaxe className="h-3.5 w-3.5 text-[#fbbf24] shrink-0 drop-shadow-[0_2px_0_#161820]" />
+              <span className="font-extrabold text-white stud-text-stroke-sm">
+                {snapshot.nearbyNodeTarget.label}
+              </span>
+              <span
+                className={`px-1.5 py-0.5 rounded-[5px] border border-[#161820] font-mono-code text-[9.5px] font-extrabold uppercase ${
+                  snapshot.nearbyNodeTarget.grade === 'pristine'
+                    ? 'bg-[#b45309] text-[#fef08a]'
+                    : snapshot.nearbyNodeTarget.grade === 'pure'
+                      ? 'bg-[#0e7490] text-[#cffafe]'
+                      : 'bg-[#334155] text-[#e2e8f0]'
+                }`}
+              >
+                {snapshot.nearbyNodeTarget.grade}
+              </span>
+              <span className="flex items-center gap-0.5 font-mono-code">
+                {Array.from({ length: snapshot.nearbyNodeTarget.hitsRequired }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`w-2 h-2 rounded-full border border-[#161820] ${
+                      idx < snapshot.nearbyNodeTarget!.hitsDone ? 'bg-[#fbbf24]' : 'bg-[#475569]'
+                    }`}
+                  />
+                ))}
+              </span>
+              {snapshot.nearbyNodeTarget.weakSpotActive && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#f59e0b] text-[#161820] font-mono-code text-[9.5px] font-black animate-pulse">
+                  <Zap className="h-3 w-3" />
+                  RMB CRIT SHATTER
+                </span>
+              )}
+            </div>
+          )}
 
           <div
             className={`${

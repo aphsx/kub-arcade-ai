@@ -10,6 +10,7 @@ import {
   recordQuestEvent,
   resolveQuestTargetCoords,
 } from '@/game/systems/QuestManager'
+import { syncPhysicalMatsMirror } from '@/game/systems/materialLedger'
 import { computePlayerStats } from '@/game/systems/stats'
 import type {
   AnimController,
@@ -588,13 +589,7 @@ export function stepWorldDrops(host: FrameSimHost, dt: number, tSec: number, now
         if (itemFits) {
           const res = host.addItemToPlayerPack(d.item, true)
           if (res.ok) {
-            // Sync normal material drops to pouch so Forge / Smelt / Enhance see them immediately,
-            // while keeping them visible as stackable items in Tetris inventory!
-            // Zone 8 unextracted items stay strictly in gridItems until Extraction Shrine.
-            if (d.item.matKey && !d.item.unextractedZone5) {
-              host.state.mats[d.item.matKey] =
-                (host.state.mats[d.item.matKey] ?? 0) + Math.max(1, d.item.qty || 1)
-            }
+            syncPhysicalMatsMirror(host.state)
             host.persistWalletProfile()
             host.audio.play(d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot')
             host.spawnParticles(d.x, 1.1, d.z, host.rarityBeamColor(d.item.rarity), 12)

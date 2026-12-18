@@ -20,7 +20,13 @@ export interface WorldPoiHost {
       color: number
     }
   >
-  spawnResourceNode: (kind: ResourceKind, x: number, z: number, isEvent?: boolean) => unknown
+  spawnResourceNode: (
+    kind: ResourceKind,
+    x: number,
+    z: number,
+    isEvent?: boolean,
+    isStarterNode?: boolean,
+  ) => unknown
   attachToChunk: (obj: THREE.Object3D, x: number, z: number) => void
   registerWorldLabel: (opts: {
     kind: 'landmark' | 'interact'
@@ -41,13 +47,13 @@ export interface WorldPoiHost {
 }
 
 export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
-  // Starter Gathering Outskirts on clean open grass outside Sunhaven East & South Gates
-  host.spawnResourceNode('wood', 66, 26, false)
-  host.spawnResourceNode('iron', 72, 34, false)
-  host.spawnResourceNode('herb', 64, 42, false)
-  host.spawnResourceNode('rune', 78, 22, false)
-  host.spawnResourceNode('wood', 28, 76, false)
-  host.spawnResourceNode('iron', 38, 82, false)
+  // Starter Gathering Outskirts on clean open grass outside Sunhaven East & South Gates (capped 95% Normal / 5% Pure / 0% Pristine)
+  host.spawnResourceNode('wood', 66, 26, false, true)
+  host.spawnResourceNode('iron', 72, 34, false, true)
+  host.spawnResourceNode('herb', 64, 42, false, true)
+  host.spawnResourceNode('rune', 78, 22, false, true)
+  host.spawnResourceNode('wood', 28, 76, false, true)
+  host.spawnResourceNode('iron', 38, 82, false, true)
 
   const z1Wood: Array<[number, number]> = [
     [154, 152],

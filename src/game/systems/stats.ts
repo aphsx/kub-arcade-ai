@@ -252,6 +252,17 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     out.moveSpdPct += 0.12
   }
 
+  // Active Gathering 2.5: Gathering Momentum (+4% Move Speed per stack, max +20%)
+  if ((state.gatherStreakTime ?? 0) > 0 && (state.gatherStreak ?? 0) > 0) {
+    out.moveSpdPct += Math.min(5, state.gatherStreak ?? 0) * 0.04
+  }
+
+  // Evergreen Pure Whetstone Weapon Buff (+12% ATK & +10% Crit DMG for 15 min)
+  if ((state.oilBuffTime ?? 0) > 0 && state.oilBuffType === 'whetstone') {
+    out.atkPct += 0.12
+    out.critDmgPct += 0.1
+  }
+
   return out
 }
 

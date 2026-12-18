@@ -7,6 +7,7 @@ import {
   applyShieldAttachTransform,
   applyWeaponAttachTransform,
 } from '@/game/rendering/equipmentVisuals'
+import { getZoneAt } from '@/game/data/zones'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
   EnemyEntity,
@@ -144,6 +145,23 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
   },
 }
 
+export function getHitsRequiredForNode(
+  kind: ResourceKind,
+  grade: OreGrade,
+  x = 0,
+  z = 0,
+): number {
+  if (kind === 'astralOre') return 5
+  if (grade === 'pristine') {
+    const zone = getZoneAt(x, z)
+    return zone.id >= 5 ? 6 : 5
+  }
+  if (kind === 'wood' || kind === 'herb' || kind === 'coral') {
+    return 2
+  }
+  return grade === 'pure' ? 4 : 3
+}
+
 export function getHitsRequiredForGrade(grade: OreGrade): number {
   return grade === 'pristine' ? 5 : grade === 'pure' ? 4 : 3
 }
@@ -200,9 +218,12 @@ export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
 
 export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void {
   node.grade = grade
-  const hits = getHitsRequiredForGrade(grade)
+  const hits = getHitsRequiredForNode(node.kind, grade, node.x, node.z)
   node.hitsRequired = hits
   node.hitsLeft = hits
+  node.hitCount = 0
+  node.weakSpotTimer = 0
+  node.midBurstDone = false
   if (node.auraMesh) {
     node.mesh.remove(node.auraMesh)
     node.auraMesh = null
@@ -223,9 +244,11 @@ export function createResourceNodeEntity(
   isEvent = false,
   grade: OreGrade = 'normal',
   assets?: AssetLibrary,
+  isStarterNode = false,
+  isSurgeNode = false,
 ): ResourceNode {
   const g = new THREE.Group()
-  const hitsRequired = getHitsRequiredForGrade(grade)
+  const hitsRequired = getHitsRequiredForNode(kind, grade, x, z)
   let maxHp = hitsRequired * 20
 
   const glbSpec = NODE_GLB_SPECS[kind]
@@ -486,6 +509,11 @@ export function createResourceNodeEntity(
     grade,
     hitsLeft: hitsRequired,
     hitsRequired,
+    hitCount: 0,
+    weakSpotTimer: 0,
+    midBurstDone: false,
+    isStarterNode,
+    isSurgeNode,
     wobbleTimer: 0,
     auraMesh,
     mesh: g,

@@ -1,6 +1,6 @@
 'use client'
 
-import { Compass, LocateFixed, Lock, Navigation, ScrollText, Sparkles, ZoomIn, ZoomOut } from 'lucide-react'
+import { Compass, LocateFixed, Lock, Navigation, Pickaxe, ScrollText, Sparkles, ZoomIn, ZoomOut } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { WAYSTONES, WORLD_HALF, ZONES } from '@/game/data/zones'
 import type { GameUISnapshot, MapLayerFlags, MapViewTransform } from '@/game/types'
@@ -476,6 +476,15 @@ export function AtlasModal({
                       />
                     ) : (
                       <Lock className="h-3 w-3 text-[#94a3b8] shrink-0" />
+                    )}
+                    {snapshot.veinSurge?.zoneId === z.id && (
+                      <span
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#f59e0b] text-[#161820] font-mono-code text-[9px] font-black animate-pulse shrink-0"
+                        title="Zone Vein Surge Active (Pure/Pristine ×2 + 2 Motherlodes)"
+                      >
+                        <Pickaxe className="w-2.5 h-2.5" />
+                        SURGE
+                      </span>
                     )}
                     <span className="font-display text-xs font-extrabold truncate text-white stud-text-stroke-sm">
                       Z{z.id} · {z.th}

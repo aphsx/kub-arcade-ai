@@ -717,12 +717,33 @@ export interface ResourceNode {
   grade: OreGrade
   hitsLeft: number
   hitsRequired: number
+  hitCount: number
+  weakSpotTimer: number
+  midBurstDone: boolean
+  isStarterNode?: boolean
+  isSurgeNode?: boolean
   wobbleTimer: number
   auraMesh?: THREE.Object3D | null
   mesh: THREE.Group
   alive: boolean
   respawn: number
   isEvent: boolean
+}
+
+export interface ZoneVeinSurgeState {
+  zoneId: number
+  zoneName: string
+  timeLeft: number
+}
+
+export interface NearbyNodeTargetInfo {
+  id: string
+  kind: ResourceKind
+  label: string
+  grade: OreGrade
+  hitsDone: number
+  hitsRequired: number
+  weakSpotActive: boolean
 }
 
 export interface TreasureChest {
@@ -1011,7 +1032,7 @@ export interface GameState {
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
   oilBuffTime?: number
-  oilBuffType?: 'flame' | 'bleed' | 'frost' | null
+  oilBuffType?: 'flame' | 'bleed' | 'frost' | 'whetstone' | null
   potionCd?: number
   potionMaxCd?: number
   rmbHeavyCd?: number
@@ -1058,6 +1079,14 @@ export interface GameState {
   forgeMastery?: ForgeMasteryState
   /** Prospector Ring haste buff after harvesting (seconds remaining) */
   prospectorBuffTime?: number
+  /** Active Gathering 2.5: Gathering Momentum streak (1..5, 30s) */
+  gatherStreak?: number
+  gatherStreakTime?: number
+  /** Active Gathering 2.5: Rotating Zone Vein Surge (Z1..Z7) */
+  veinSurge?: ZoneVeinSurgeState | null
+  veinSurgeCooldown?: number
+  /** Active Gathering 2.5: Compact target pill for nearby/struck resource node */
+  nearbyNodeTarget?: NearbyNodeTargetInfo | null
   atlasPingPos?: { x: number; z: number; label: string } | null
   dashCd: number
   dashMaxCd: number
@@ -1098,7 +1127,7 @@ export interface GameUISnapshot {
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
   oilBuffTime: number
-  oilBuffType: 'flame' | 'bleed' | 'frost' | null
+  oilBuffType: 'flame' | 'bleed' | 'frost' | 'whetstone' | null
   potionCd: number
   potionMaxCd: number
   rmbHeavyCd: number
@@ -1148,6 +1177,14 @@ export interface GameUISnapshot {
   forgeMastery?: ForgeMasteryState
   /** Prospector Ring haste buff after harvesting (seconds remaining) */
   prospectorBuffTime?: number
+  /** Active Gathering 2.5: Gathering Momentum streak (1..5, 30s) */
+  gatherStreak?: number
+  gatherStreakTime?: number
+  /** Active Gathering 2.5: Rotating Zone Vein Surge (Z1..Z7) */
+  veinSurge?: ZoneVeinSurgeState | null
+  veinSurgeCooldown?: number
+  /** Active Gathering 2.5: Compact target pill for nearby/struck resource node */
+  nearbyNodeTarget?: NearbyNodeTargetInfo | null
   atlasPingPos?: { x: number; z: number; label: string } | null
   playerX?: number
   playerZ?: number

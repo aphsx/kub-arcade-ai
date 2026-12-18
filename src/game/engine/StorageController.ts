@@ -1,4 +1,8 @@
 import type { AudioSynth } from '@/game/systems/audio'
+import {
+  depositAllMaterialsToVault,
+  syncPhysicalMatsMirror,
+} from '@/game/systems/materialLedger'
 import { addItemToGrid, autoPackGrid, canPlace, getStorageTier, STORAGE_TIERS } from '@/game/systems/tetris'
 import type { GameState, ItemInstance } from '@/game/types'
 
@@ -46,6 +50,7 @@ export function depositItemToStorage(
     }
   }
   host.state.gridItems.splice(idx, 1)
+  syncPhysicalMatsMirror(host.state)
   host.audio.play('loot')
   host.persistWalletProfile()
   host.emit()
@@ -81,6 +86,7 @@ export function withdrawItemFromStorage(
     }
   }
   host.state.storageItems.splice(idx, 1)
+  syncPhysicalMatsMirror(host.state)
   host.audio.play('loot')
   host.persistWalletProfile()
   host.emit()
@@ -147,6 +153,26 @@ export function depositAllToStorage(host: StorageHost, keepConsumables = true): 
     host.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเก็บเพิ่ม', 'text-[#e5989b]')
   } else {
     host.pushFeed('ไม่มีไอเทมในกระเป๋าที่ต้องฝาก', 'text-[#c8bba6]')
+  }
+}
+
+export function depositAllMaterials(host: StorageHost): void {
+  const { movedItems, skippedFull } = depositAllMaterialsToVault(host.state)
+  if (movedItems > 0) {
+    host.audio.play('loot')
+    host.pushFeed(
+      `เก็บแร่และวัตถุดิบทั้งหมดเข้าคลังบ้านแล้ว (${movedItems} กอง${skippedFull > 0 ? ` · เหลือ ${skippedFull} กองเพราะคลังเต็ม` : ''})`,
+      'text-[#7ee2b4] font-semibold',
+    )
+    host.persistWalletProfile()
+    host.emit()
+  } else {
+    host.pushFeed(
+      skippedFull > 0
+        ? 'คลังบ้านเต็ม! อัปเกรดคลังก่อนเก็บแร่เพิ่ม'
+        : 'ไม่มีแร่/วัตถุดิบที่เก็บได้ในกระเป๋า (ไอเทม Zone 8 ต้อง Extract ก่อน)',
+      'text-slate-300',
+    )
   }
 }
 

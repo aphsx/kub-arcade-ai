@@ -30,6 +30,7 @@ import {
   type ModularForgeInput,
   type OreBoostKey,
 } from '@/game/engine/ForgingController'
+import { getMaterialBreakdown } from '@/game/systems/materialLedger'
 import type {
   AlloyKey,
   CraftedCoreKey,
@@ -153,10 +154,25 @@ function relicToIconItem(relic: OwnedOnChainRelic): Partial<ItemInstance> {
   return { name: relic.name, rarity: relic.rarity, icon: '⚔️', plus: relic.plusLevel }
 }
 
-function CostChip({ label, need, have }: { label: string; need: number; have: number }) {
+function CostChip({
+  label,
+  need,
+  have,
+  bag,
+  vault,
+}: {
+  label: string
+  need: number
+  have: number
+  bag?: number
+  vault?: number
+}) {
   const ok = have >= need
+  const tip =
+    bag !== undefined && vault !== undefined ? `เป้ ${bag} · คลัง ${vault} (รวม ${have})` : `มี ${have}`
   return (
     <span
+      title={tip}
       className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[10px] font-extrabold ${
         ok ? 'bg-[#1e232e] text-[#cfd7e8]' : 'bg-[#3a1620] text-[#ff8aa1]'
       }`}
@@ -359,14 +375,19 @@ export function ForgeModal({
                   </div>
                   <div className="flex flex-wrap gap-1">
                     <CostChip label="G" need={spec.gold} have={snapshot.gold} />
-                    {(Object.entries(spec.mats) as Array<[MaterialKey, number]>).map(([mk, need]) => (
-                      <CostChip
-                        key={mk}
-                        label={MAT_LABELS[mk] ?? mk}
-                        need={need}
-                        have={snapshot.mats[mk] ?? 0}
-                      />
-                    ))}
+                    {(Object.entries(spec.mats) as Array<[MaterialKey, number]>).map(([mk, need]) => {
+                      const bd = getMaterialBreakdown(snapshot, mk)
+                      return (
+                        <CostChip
+                          key={mk}
+                          label={MAT_LABELS[mk] ?? mk}
+                          need={need}
+                          have={bd.total}
+                          bag={bd.bag}
+                          vault={bd.vault}
+                        />
+                      )
+                    })}
                   </div>
                   <div className="flex items-center gap-1.5 pt-1">
                     <button
