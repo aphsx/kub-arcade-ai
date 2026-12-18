@@ -10,6 +10,8 @@ Turn a single item name or brief (e.g., *"ค้อน"*, *"Royal Knight Sword"*
 ## Pack Files
 
 - [references/extractIcon.mjs](references/extractIcon.mjs) — Reusable Node + `sharp` post-processor (corner flood-fill background removal that preserves interior highlights, 1px halo cleanup, tight alpha crop, square padding, and `.webp`/`.png` export).
+- [assets/showcase-styles.png](assets/showcase-styles.png) — Visual reference of the 4 borderless art styles (`1. flat-vector` → `2. glossy-toy` → `3. stylized-rpg` → `4. realistic-3d`).
+- [assets/showcase-sheet.png](assets/showcase-sheet.png) — Visual reference of the 3 output modes (`1. transparent` · `2. outline` · `3. card`).
 
 ---
 
