@@ -647,7 +647,7 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
             rarity: r.rarity,
             item: { templateId: 'mat_seal', matKey: 'seal', name: r.name, rarity: r.rarity, icon: '🔑' },
             pills: [
-              { label: 'SEAL', value: `${host.state.mats.seal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.png' },
+              { label: 'SEAL', value: `${host.state.mats.seal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.webp' },
             ],
             buttonLabel: 'เก็บเข้ากระเป๋า!',
           },

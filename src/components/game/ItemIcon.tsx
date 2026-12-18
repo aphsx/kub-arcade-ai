@@ -25,7 +25,7 @@ export function ItemIcon({
       <span className="relative inline-flex items-center justify-center pointer-events-none select-none">
         {showBurst && (
           <img
-            src="/stud-ui/machines/burst.png"
+            src="/stud-ui/machines/burst.webp"
             alt=""
             draggable={false}
             className="absolute inset-0 w-[145%] h-[145%] max-w-none -translate-x-[15%] -translate-y-[15%] object-contain opacity-65 pointer-events-none"

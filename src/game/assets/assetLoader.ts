@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import {
@@ -13,6 +14,7 @@ import {
   type TownV2AssetEntry,
   type TownV2AssetKey,
 } from './assetManifest'
+import { GLB_CACHE_VER, getCached, setCached } from './clientCache'
 import type { AnimController } from '@/game/types'
 
 /**
@@ -195,7 +197,7 @@ export function makeAnimController(
 
 /** Singleton-friendly cacheable GLTF loader for Kenney props and KayKit characters/rigs. */
 export class AssetLibrary {
-  private readonly loader = new GLTFLoader()
+  private readonly loader: GLTFLoader
   private readonly propTemplates: Partial<Record<PropAssetKey, THREE.Group | null>> = {}
   private readonly townV2Templates: Partial<Record<TownV2AssetKey, THREE.Group | null>> = {}
   private readonly townV2InFlight = new Map<TownV2AssetKey, Promise<THREE.Group | null>>()
@@ -209,10 +211,31 @@ export class AssetLibrary {
   public sharedRigAnimations: THREE.AnimationClip[] = []
   public ready = false
 
-  private loadGLTF(url: string): Promise<GLTF> {
-    return new Promise((resolve, reject) => {
-      this.loader.load(url, resolve, undefined, reject)
-    })
+  constructor() {
+    this.loader = new GLTFLoader()
+    this.loader.setMeshoptDecoder(MeshoptDecoder)
+  }
+
+  private async loadGLTF(url: string): Promise<GLTF> {
+    const cacheKey = `${GLB_CACHE_VER}:${url}`
+    const resourcePath = url.slice(0, url.lastIndexOf('/') + 1)
+
+    const cachedBuf = await getCached<ArrayBuffer>(cacheKey)
+    if (cachedBuf instanceof ArrayBuffer && cachedBuf.byteLength > 0) {
+      try {
+        return await this.loader.parseAsync(cachedBuf, resourcePath)
+      } catch {
+        // Corrupt or stale cached buffer: fall through to fresh network fetch
+      }
+    }
+
+    const res = await fetch(url)
+    if (!res.ok) {
+      throw new Error(`Failed to fetch GLB ${url}: HTTP ${res.status}`)
+    }
+    const buf = await res.arrayBuffer()
+    void setCached(cacheKey, buf)
+    return await this.loader.parseAsync(buf, resourcePath)
   }
 
   public preloadAll(

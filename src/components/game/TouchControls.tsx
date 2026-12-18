@@ -325,7 +325,7 @@ export function TouchControls({
         >
           <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
           <img
-            src="/stud-ui/icons_ink/stopwatch_ink.png"
+            src="/stud-ui/icons_ink/stopwatch_ink.webp"
             alt=""
             draggable={false}
             className="relative z-10 w-6 h-6 object-contain pointer-events-none"

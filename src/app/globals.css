@@ -104,7 +104,7 @@ body {
   background-color: #363c4a;
   background-image:
     linear-gradient(180deg, rgba(62, 68, 82, 0.86) 0%, rgba(44, 49, 61, 0.94) 100%),
-    url('/stud-ui/textures/stud_square.png');
+    url('/stud-ui/textures/stud_square.webp');
   background-size: 100% 100%, 22px 22px;
   box-shadow:
     0 4px 0 #161820,
@@ -265,7 +265,7 @@ dialog.rpg-dialog::backdrop {
 
 /* Stud UI Core Helpers */
 .stud-bg-pattern {
-  background-image: url('/stud-ui/textures/stud_square.png');
+  background-image: url('/stud-ui/textures/stud_square.webp');
   background-repeat: repeat;
   background-size: 26px 26px;
 }
@@ -400,7 +400,7 @@ dialog.rpg-dialog::backdrop {
   background-color: #363c4a;
   background-image:
     linear-gradient(180deg, rgba(62, 68, 82, 0.88) 0%, rgba(44, 49, 61, 0.95) 100%),
-    url('/stud-ui/textures/stud_square.png');
+    url('/stud-ui/textures/stud_square.webp');
   background-size: 100% 100%, 24px 24px;
   border: 3px solid #161820;
   box-shadow:
@@ -416,7 +416,7 @@ dialog.rpg-dialog::backdrop {
   background-color: #3e4452;
   background-image:
     linear-gradient(180deg, rgba(62, 68, 82, 0.88) 0%, rgba(46, 51, 63, 0.94) 100%),
-    url('/stud-ui/textures/stud_square.png');
+    url('/stud-ui/textures/stud_square.webp');
   background-repeat: repeat, repeat;
   background-size: 100% 100%, 26px 26px;
   border: 4px solid #161820;

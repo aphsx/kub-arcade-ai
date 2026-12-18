@@ -101,13 +101,13 @@ export function RewardOverlay() {
           {/* Spinning Light Rays */}
           <div className="relative w-36 h-36 flex items-center justify-center">
             <img
-              src="/stud-ui/textures/rays_light.png"
+              src="/stud-ui/textures/rays_light.webp"
               alt=""
               draggable={false}
               className="spin-slow pointer-events-none absolute inset-0 w-full h-full object-contain opacity-65"
             />
             <img
-              src="/stud-ui/textures/sparkle.png"
+              src="/stud-ui/textures/sparkle.webp"
               alt=""
               draggable={false}
               className="pointer-events-none absolute -top-1 -right-1 w-8 h-8 object-contain opacity-90"
@@ -127,7 +127,7 @@ export function RewardOverlay() {
                 />
               ) : (
                 <img
-                  src={reward.fallbackIconSrc || '/stud-ui/icons_ink/trophy_ink.png'}
+                  src={reward.fallbackIconSrc || '/stud-ui/icons_ink/trophy_ink.webp'}
                   alt=""
                   draggable={false}
                   className="relative z-10 w-16 h-16 object-contain pointer-events-none drop-shadow-[0_3px_0_rgba(22,24,32,0.55)]"

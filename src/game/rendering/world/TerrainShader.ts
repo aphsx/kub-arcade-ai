@@ -16,8 +16,34 @@ import {
 } from '@/game/world/ChunkManager'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import { TEMPLE_BRIDGES, WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
+import { getCached, setCached, SPLAT_CACHE_VER } from '@/game/assets/clientCache'
 import { smoothstep, type SeededNoise } from './noise'
 import { riverEdgeDistance } from './river'
+
+export interface CachedTerrainSplats {
+  dataA: Uint8Array
+  dataB: Uint8Array
+  dataC: Uint8Array
+}
+
+const SPLAT_RES = 384
+const SPLAT_BYTES = SPLAT_RES * SPLAT_RES * 4
+
+export async function loadCachedTerrainSplats(): Promise<CachedTerrainSplats | null> {
+  const hit = await getCached<CachedTerrainSplats>(SPLAT_CACHE_VER)
+  if (
+    hit &&
+    hit.dataA instanceof Uint8Array &&
+    hit.dataB instanceof Uint8Array &&
+    hit.dataC instanceof Uint8Array &&
+    hit.dataA.byteLength === SPLAT_BYTES &&
+    hit.dataB.byteLength === SPLAT_BYTES &&
+    hit.dataC.byteLength === SPLAT_BYTES
+  ) {
+    return hit
+  }
+  return null
+}
 
 /**
  * Generates triple 384x384 RGBA Splatmap DataTextures covering all terrain weights across 960x960:
@@ -38,14 +64,23 @@ export function buildChunkedTerrainSplatMeshes(
   ) => number,
   chunkManager?: ChunkManager,
   uTime?: { value: number },
+  preloadedSplats?: CachedTerrainSplats | null,
 ): THREE.Mesh[] {
   const span = WORLD_HALF * 2 + 24
   const halfSpan = span * 0.5
-  const S = 384
+  const S = SPLAT_RES
   const step = span / (S - 1)
-  const dataA = new Uint8Array(S * S * 4)
-  const dataB = new Uint8Array(S * S * 4)
-  const dataC = new Uint8Array(S * S * 4)
+  const hasCached = Boolean(
+    preloadedSplats &&
+      preloadedSplats.dataA.byteLength === SPLAT_BYTES &&
+      preloadedSplats.dataB.byteLength === SPLAT_BYTES &&
+      preloadedSplats.dataC.byteLength === SPLAT_BYTES,
+  )
+  const dataA = hasCached ? preloadedSplats!.dataA : new Uint8Array(SPLAT_BYTES)
+  const dataB = hasCached ? preloadedSplats!.dataB : new Uint8Array(SPLAT_BYTES)
+  const dataC = hasCached ? preloadedSplats!.dataC : new Uint8Array(SPLAT_BYTES)
+
+  if (!hasCached) {
   const heightGrid = new Float32Array(S * S)
 
   // Pass 1: sample heightmap once per splat texel (eliminates 3x redundant calls per pixel)
@@ -216,6 +251,8 @@ export function buildChunkedTerrainSplatMeshes(
       dataC[idx + 2] = Math.min(255, Math.round(trail * 255))
       dataC[idx + 3] = Math.min(255, Math.round(wetRim * 255))
     }
+  }
+  void setCached(SPLAT_CACHE_VER, { dataA, dataB, dataC })
   }
 
   const splatTexA = new THREE.DataTexture(dataA, S, S, THREE.RGBAFormat)

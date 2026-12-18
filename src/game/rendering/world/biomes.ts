@@ -34,7 +34,11 @@ import {
   dressRiverbanks,
 } from './river'
 import { buildSunhavenCitadelV2, buildSunhavenFloorMesh } from './sunhavenCitadel'
-import { buildChunkedTerrainSplatMeshes, createLavaMaterial } from './TerrainShader'
+import {
+  buildChunkedTerrainSplatMeshes,
+  createLavaMaterial,
+  type CachedTerrainSplats,
+} from './TerrainShader'
 import { computeForestDensity } from './wilds'
 
 export const TREE_KEYS: PropAssetKey[] = [
@@ -299,7 +303,10 @@ function buildTudorHouse(
  * Builds the zero-GLB terrain base (chunked splatmap meshes, Sunhaven stone floor,
  * ocean, and river) so the live 3D world can render on frame 1 while GLBs download.
  */
-export function buildTerrainBase(ctx: WorldBuilderContext): void {
+export function buildTerrainBase(
+  ctx: WorldBuilderContext,
+  preloadedSplats?: CachedTerrainSplats | null,
+): void {
   buildChunkedTerrainSplatMeshes(
     ctx.scene,
     ctx.textures,
@@ -308,6 +315,7 @@ export function buildTerrainBase(ctx: WorldBuilderContext): void {
     (x, z, pre) => computeForestDensity(ctx.noise, ctx.river, x, z, [], pre),
     ctx.chunkManager,
     ctx.instancer.uniforms.uTime,
+    preloadedSplats,
   )
 
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
+import { getCachedMany, ICON_CACHE_VER, setCached } from './clientCache'
 import {
   buildItemIconMesh,
   disposeObjectResources,
@@ -235,14 +236,15 @@ export function bakeAllTemplateIcons(cloneModelFn?: CloneModelFn): Record<string
   if (!ensureRenderer()) return iconCache
   for (const tpl of Object.values(ITEM_TEMPLATES)) {
     if (getStudIconUrl(tpl)) continue
-    bakeItemIcon(tpl, cloneModelFn)
+    const url = bakeItemIcon(tpl, cloneModelFn)
+    if (url) void setCached(`${ICON_CACHE_VER}:${tpl.templateId}`, url)
   }
   return iconCache
 }
 
 /**
- * Non-blocking background icon baker: bakes 3D item icons in small per-frame
- * slices so startup never stalls waiting on 60+ GPU readbacks + PNG encodes.
+ * Non-blocking background icon baker: hydrates cached 3D icons from IndexedDB first
+ * and only GPU-bakes uncached templates in small per-frame slices.
  */
 export function bakeTemplateIconsDeferred(
   cloneModelFn?: CloneModelFn,
@@ -250,29 +252,56 @@ export function bakeTemplateIconsDeferred(
   isCancelled?: () => boolean,
   batchSize = 4,
 ): void {
-  if (!ensureRenderer()) return
-  const queue = Object.values(ITEM_TEMPLATES).filter(
+  const candidates = Object.values(ITEM_TEMPLATES).filter(
     (tpl) => !iconCache[tpl.templateId] && !getStudIconUrl(tpl),
   )
-  if (queue.length === 0) {
+  if (candidates.length === 0) {
     onBatchComplete?.()
     return
   }
 
-  let idx = 0
-  const runSlice = () => {
+  const keys = candidates.map((tpl) => `${ICON_CACHE_VER}:${tpl.templateId}`)
+  void getCachedMany<string>(keys).then((cachedMap) => {
     if (isCancelled?.()) return
-    const end = Math.min(idx + batchSize, queue.length)
-    for (; idx < end; idx++) {
-      bakeItemIcon(queue[idx], cloneModelFn)
+    let hydratedAny = false
+    const queue: typeof candidates = []
+    for (const tpl of candidates) {
+      const hit = cachedMap.get(`${ICON_CACHE_VER}:${tpl.templateId}`)
+      if (hit && typeof hit === 'string') {
+        iconCache[tpl.templateId] = hit
+        tpl.iconUrl = hit
+        hydratedAny = true
+      } else {
+        queue.push(tpl)
+      }
     }
-    if (idx < queue.length) {
-      window.setTimeout(runSlice, 0)
-    } else {
+
+    if (queue.length === 0) {
+      onBatchComplete?.()
+      return
+    }
+    if (hydratedAny) {
       onBatchComplete?.()
     }
-  }
-  window.setTimeout(runSlice, 0)
+    if (!ensureRenderer()) return
+
+    let idx = 0
+    const runSlice = () => {
+      if (isCancelled?.()) return
+      const end = Math.min(idx + batchSize, queue.length)
+      for (; idx < end; idx++) {
+        const tpl = queue[idx]
+        const url = bakeItemIcon(tpl, cloneModelFn)
+        if (url) void setCached(`${ICON_CACHE_VER}:${tpl.templateId}`, url)
+      }
+      if (idx < queue.length) {
+        window.setTimeout(runSlice, 0)
+      } else {
+        onBatchComplete?.()
+      }
+    }
+    window.setTimeout(runSlice, 0)
+  })
 }
 
 export function getBakedIconUrl(templateId?: string | null): string | null {
@@ -282,21 +311,21 @@ export function getBakedIconUrl(templateId?: string | null): string | null {
 }
 
 const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
-  con_hp_potion: '/stud-ui/icons_ink/potion_ink.png',
-  con_mega_potion: '/stud-ui/icons_ink/potion_ink.png',
-  mat_wood: '/stud-ui/icons_ink/torch_ink.png',
-  mat_iron: '/stud-ui/icons_ink/gear_ink.png',
-  mat_rune: '/stud-ui/icons_ink/orb_ink.png',
+  con_hp_potion: '/stud-ui/icons_ink/potion_ink.webp',
+  con_mega_potion: '/stud-ui/icons_ink/potion_ink.webp',
+  mat_wood: '/stud-ui/icons_ink/torch_ink.webp',
+  mat_iron: '/stud-ui/icons_ink/gear_ink.webp',
+  mat_rune: '/stud-ui/icons_ink/orb_ink.webp',
   mat_mythril: '/stud-ui/icons_ink/gem_ink.png',
-  mat_core: '/stud-ui/icons_ink/chest_ink.png',
-  mat_seal: '/stud-ui/icons_ink/key_ink.png',
-  acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.png',
-  acc_kub_signet: '/stud-ui/icons_ink/key_ink.png',
-  acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.png',
+  mat_core: '/stud-ui/icons_ink/chest_ink.webp',
+  mat_seal: '/stud-ui/icons_ink/key_ink.webp',
+  acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.webp',
+  acc_kub_signet: '/stud-ui/icons_ink/key_ink.webp',
+  acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.webp',
 }
 
 // gem_ink.png does not exist in icons_ink; map mat_mythril to gear_ink or orb_ink
-STUD_INK_ICON_BY_TEMPLATE.mat_mythril = '/stud-ui/icons_ink/orb_ink.png'
+STUD_INK_ICON_BY_TEMPLATE.mat_mythril = '/stud-ui/icons_ink/orb_ink.webp'
 
 export function getStudIconUrl(item: Partial<ItemInstance> | string | null | undefined): string | null {
   if (!item) return null
@@ -305,12 +334,12 @@ export function getStudIconUrl(item: Partial<ItemInstance> | string | null | und
     return STUD_INK_ICON_BY_TEMPLATE[tplId]
   }
   if (typeof item !== 'string') {
-    if (item.category === 'consumable') return '/stud-ui/icons_ink/potion_ink.png'
-    if (item.matKey === 'core') return '/stud-ui/icons_ink/chest_ink.png'
-    if (item.matKey === 'rune') return '/stud-ui/icons_ink/orb_ink.png'
-    if (item.matKey === 'iron') return '/stud-ui/icons_ink/gear_ink.png'
-    if (item.matKey === 'wood') return '/stud-ui/icons_ink/torch_ink.png'
-    if (item.matKey === 'seal') return '/stud-ui/icons_ink/key_ink.png'
+    if (item.category === 'consumable') return '/stud-ui/icons_ink/potion_ink.webp'
+    if (item.matKey === 'core') return '/stud-ui/icons_ink/chest_ink.webp'
+    if (item.matKey === 'rune') return '/stud-ui/icons_ink/orb_ink.webp'
+    if (item.matKey === 'iron') return '/stud-ui/icons_ink/gear_ink.webp'
+    if (item.matKey === 'wood') return '/stud-ui/icons_ink/torch_ink.webp'
+    if (item.matKey === 'seal') return '/stud-ui/icons_ink/key_ink.webp'
   }
   return null
 }

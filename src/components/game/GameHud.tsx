@@ -176,6 +176,7 @@ interface GameHudProps {
   onClaimHuntContract?: () => void
   onToggleCompass?: () => void
   onPingQuestOnAtlas?: (questId?: string) => void
+  onPrefetchModal?: (modal: ModalId) => void
   latestMarketTx?: { kind?: string; itemName?: string; priceFormatted?: string; currency?: string } | null
 }
 
@@ -206,6 +207,7 @@ export function GameHud({
   onClaimHuntContract,
   onToggleCompass,
   onPingQuestOnAtlas,
+  onPrefetchModal,
   latestMarketTx,
 }: GameHudProps) {
   const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
@@ -303,6 +305,7 @@ export function GameHud({
           {/* Live 3D Character Head Portrait -> Opens Inventory [I] */}
           <button
             type="button"
+            onPointerEnter={() => onPrefetchModal?.('inventory')}
             onClick={() => onOpenModal('inventory')}
             title="เปิดหน้าต่างตัวละคร & กระเป๋า [I]"
             className="stud-card relative w-12 h-12 sm:w-14 sm:h-14 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer hover:brightness-110 active:translate-y-[1px] transition"
@@ -760,6 +763,7 @@ export function GameHud({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onPointerEnter={() => onPrefetchModal?.('quests')}
               onClick={() => onOpenModal('quests')}
               title="เปิดหน้าต่างเควส & ใบสั่งเผาของ [J]"
               className="relative stud-btn stud-btn-gold px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
@@ -773,6 +777,7 @@ export function GameHud({
             </button>
             <button
               type="button"
+              onPointerEnter={() => onPrefetchModal?.('atlas')}
               onClick={() => onOpenModal('atlas')}
               title="เปิดแผนที่โลก & วาร์ป [Q]"
               className="stud-btn stud-btn-blue px-2 py-1 text-[10.5px] font-extrabold stud-text-stroke-sm inline-flex items-center gap-1"
@@ -784,6 +789,7 @@ export function GameHud({
             {IS_DEV_CHEATS_ENABLED && (
               <button
                 type="button"
+                onPointerEnter={() => onPrefetchModal?.('dev')}
                 onClick={() => onOpenModal('dev')}
                 title="Dev Sandbox & Cheats (กด ` หรือ F9)"
                 aria-label="Open Dev Sandbox"
@@ -796,6 +802,7 @@ export function GameHud({
             )}
             <button
               type="button"
+              onPointerEnter={() => onPrefetchModal?.('settings')}
               onClick={() => onOpenModal('settings')}
               title="ตั้งค่าเกม (จอยสติก iPad / เสียง / กล้อง)"
               aria-label="Open Settings"
@@ -1188,6 +1195,7 @@ export function GameHud({
         <div className="rpg-frame px-2 py-1.5 flex items-center gap-1.5 sm:gap-2">
           <button
             type="button"
+            onPointerEnter={() => onPrefetchModal?.('inventory')}
             onClick={() => onOpenModal('inventory')}
             className={`${
               touchMode ? 'hidden md:flex' : 'flex'
@@ -1242,7 +1250,7 @@ export function GameHud({
               >
                 <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
                 <img
-                  src="/stud-ui/icons_ink/sneaker_ink.png"
+                  src="/stud-ui/icons_ink/sneaker_ink.webp"
                   alt=""
                   draggable={false}
                   className="relative z-10 w-7 h-7 object-contain pointer-events-none"
@@ -1266,7 +1274,7 @@ export function GameHud({
                   style={{ height: '100%' }}
                 />
                 <img
-                  src="/stud-ui/icons_ink/stopwatch_ink.png"
+                  src="/stud-ui/icons_ink/stopwatch_ink.webp"
                   alt=""
                   draggable={false}
                   className="relative z-10 w-7 h-7 object-contain pointer-events-none"
@@ -1421,6 +1429,7 @@ export function GameHud({
 
           <button
             type="button"
+            onPointerEnter={() => onPrefetchModal?.('inventory')}
             onClick={() => onOpenModal('inventory')}
             className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
             style={{ background: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)' }}
@@ -1428,7 +1437,7 @@ export function GameHud({
           >
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
             <img
-              src="/stud-ui/icons_ink/chest_ink.png"
+              src="/stud-ui/icons_ink/chest_ink.webp"
               alt=""
               draggable={false}
               className="relative z-10 w-7 h-7 object-contain pointer-events-none"
@@ -1448,6 +1457,9 @@ export function GameHud({
 
           <button
             type="button"
+            onPointerEnter={() => {
+              if (snapshot.nearHome) onPrefetchModal?.('storage')
+            }}
             onClick={() => (snapshot.nearHome ? onOpenModal('storage') : onRecallHome())}
             disabled={!snapshot.nearHome && recallCdSec > 0}
             className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition disabled:opacity-60"
@@ -1482,6 +1494,7 @@ export function GameHud({
 
           <button
             type="button"
+            onPointerEnter={() => onPrefetchModal?.('market')}
             onClick={() => onOpenModal('market')}
             className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
             style={{ background: 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)' }}
@@ -1489,7 +1502,7 @@ export function GameHud({
           >
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
             <img
-              src="/stud-ui/icons_ink/basket_ink.png"
+              src="/stud-ui/icons_ink/basket_ink.webp"
               alt=""
               draggable={false}
               className="relative z-10 w-7 h-7 object-contain pointer-events-none"

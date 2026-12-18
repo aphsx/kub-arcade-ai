@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { AudioVolumes } from '@/game/systems/audio'
@@ -8,21 +8,52 @@ import type { GameUISnapshot, MapLayerFlags } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
-import { AtlasModal } from './modals/AtlasModal'
-import { DevCheatModal } from './modals/DevCheatModal'
-import { ForgeModal } from './modals/ForgeModal'
-import { InventoryModal } from './modals/InventoryModal'
-import { MarketModal } from './modals/MarketModal'
-import { QuestModal } from './modals/QuestModal'
-import { RiftGateModal } from './modals/RiftGateModal'
-import {
-  DEFAULT_GAME_SETTINGS,
-  type GameSettings,
-  SettingsModal,
-} from './modals/SettingsModal'
-import { StorageModal } from './modals/StorageModal'
+import type { GameSettings } from './modals/SettingsModal'
 import { RewardOverlay } from './RewardOverlay'
 import { StartScreen } from './StartScreen'
+
+const DEFAULT_GAME_SETTINGS: GameSettings = {
+  controlMode: 'auto',
+  touchScale: 1,
+}
+
+const loadAtlasModal = () => import('./modals/AtlasModal')
+const loadDevCheatModal = () => import('./modals/DevCheatModal')
+const loadForgeModal = () => import('./modals/ForgeModal')
+const loadInventoryModal = () => import('./modals/InventoryModal')
+const loadMarketModal = () => import('./modals/MarketModal')
+const loadQuestModal = () => import('./modals/QuestModal')
+const loadRiftGateModal = () => import('./modals/RiftGateModal')
+const loadSettingsModal = () => import('./modals/SettingsModal')
+const loadStorageModal = () => import('./modals/StorageModal')
+
+const AtlasModal = lazy(() => loadAtlasModal().then((m) => ({ default: m.AtlasModal })))
+const DevCheatModal = lazy(() => loadDevCheatModal().then((m) => ({ default: m.DevCheatModal })))
+const ForgeModal = lazy(() => loadForgeModal().then((m) => ({ default: m.ForgeModal })))
+const InventoryModal = lazy(() => loadInventoryModal().then((m) => ({ default: m.InventoryModal })))
+const MarketModal = lazy(() => loadMarketModal().then((m) => ({ default: m.MarketModal })))
+const QuestModal = lazy(() => loadQuestModal().then((m) => ({ default: m.QuestModal })))
+const RiftGateModal = lazy(() => loadRiftGateModal().then((m) => ({ default: m.RiftGateModal })))
+const SettingsModal = lazy(() => loadSettingsModal().then((m) => ({ default: m.SettingsModal })))
+const StorageModal = lazy(() => loadStorageModal().then((m) => ({ default: m.StorageModal })))
+
+const MODAL_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  atlas: loadAtlasModal,
+  dev: loadDevCheatModal,
+  forge: loadForgeModal,
+  inventory: loadInventoryModal,
+  market: loadMarketModal,
+  quests: loadQuestModal,
+  rift: loadRiftGateModal,
+  settings: loadSettingsModal,
+  storage: loadStorageModal,
+}
+
+export function prefetchGameModal(modalId: string | null): void {
+  if (!modalId) return
+  const loader = MODAL_PREFETCHERS[modalId]
+  if (loader) void loader()
+}
 
 export function GameShell() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -286,246 +317,265 @@ export function GameShell() {
             onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
             onToggleCompass={() => engineRef.current?.toggleCompass()}
             onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
+            onPrefetchModal={prefetchGameModal}
             latestMarketTx={verdantContracts.txs[0] ?? null}
           />
 
-          <QuestModal
-            open={snapshot.activeModal === 'quests'}
-            snapshot={snapshot}
-            onClose={() => engineRef.current?.closeModal()}
-            onClaimQuest={(id) => engineRef.current?.claimSagaQuest(id)}
-            onTogglePinQuest={(id) => engineRef.current?.togglePinQuest(id)}
-            onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
-            onRerollHuntBoard={() => engineRef.current?.rerollHuntBoard()}
-            onActivateHuntContract={(offerId, juiced) =>
-              engineRef.current?.activateHuntContract(offerId, juiced)
-            }
-            onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
-            onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
-          />
-
-          <SettingsModal
-            open={snapshot.activeModal === 'settings'}
-            onClose={() => engineRef.current?.closeModal()}
-            settings={settings}
-            effectiveTouchMode={effectiveTouchMode}
-            soundEnabled={snapshot.soundEnabled}
-            audioVolumes={audioVolumes}
-            cameraZoom={cameraZoom}
-            onUpdateSettings={handleUpdateSettings}
-            onToggleSound={() => engineRef.current?.toggleSound()}
-            onChangeAudioVolumes={handleChangeAudioVolumes}
-            onChangeZoom={handleChangeZoom}
-            onResetZoom={handleResetZoom}
-          />
-
-          <RiftGateModal
-            open={snapshot.activeModal === 'rift'}
-            snapshot={snapshot}
-            onClose={() => engineRef.current?.closeModal()}
-            onEnterRift={(tier, mutators, juiced) =>
-              engineRef.current?.startAbyssalRift(tier, mutators, juiced, false)
-            }
-            onRerollMutatorsCost={() => engineRef.current?.spendRiftRerollGold() ?? false}
-          />
-
-          <ForgeModal
-            open={snapshot.activeModal === 'forge'}
-            snapshot={snapshot}
-            onChainForge={{
-              contractsReady: verdantContracts.contractsReady,
-              isConnectedOnChain: verdantContracts.isConnectedOnChain,
-              myRelics: verdantContracts.myRelics,
-              busyLabel: verdantContracts.busyLabel,
-              errorMessage: verdantContracts.errorMessage,
-              lastTx: verdantContracts.lastTx,
-              onEnhanceNft: verdantContracts.enhanceNft,
-            }}
-            onClose={() => engineRef.current?.closeModal()}
-            onEnhance={() => engineRef.current?.enhanceWeapon()}
-            onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
-            onRepairAll={() => engineRef.current?.repairAllEquipped()}
-            onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
-            onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
-            onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
-            onAwakenGear={(targetUid, fodderUid) => engineRef.current?.awakenGear(targetUid, fodderUid)}
-            onExtractEssence={(itemUid, affixIdx) =>
-              engineRef.current?.extractAffixEssence(itemUid, affixIdx)
-            }
-            onImbueEssence={(targetUid, essenceId, replaceIdx) =>
-              engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
-            }
-            onCraft={(id) => engineRef.current?.craftRecipe(id)}
-          />
-
-          <InventoryModal
-            open={snapshot.activeModal === 'inventory'}
-            snapshot={snapshot}
-            previewHelpers={previewHelpers}
-            onClose={() => engineRef.current?.closeModal()}
-            onEquipFromGrid={(uid, slot) => engineRef.current?.equipFromGrid(uid, slot)}
-            onUnequipToGrid={(slot, gx, gy, rot) =>
-              engineRef.current?.unequipToGrid(slot, gx, gy, rot)
-            }
-            onMoveGridItem={(uid, gx, gy, rot) =>
-              engineRef.current?.moveGridItem(uid, gx, gy, rot)
-            }
-            onAutoPack={() => engineRef.current?.autoPackPack()}
-            onUseItem={(uid) => engineRef.current?.useItem(uid)}
-            onDropItem={(uid) => engineRef.current?.dropItem(uid)}
-            onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
-            onSalvageAllJunk={() => engineRef.current?.salvageAllJunk()}
-            onSocketCard={(cardUid, slotId) => engineRef.current?.socketCardIntoEquipped(cardUid, slotId)}
-            onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
-            onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
-            onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
-            onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
-            onToggleLockItem={(uid) => engineRef.current?.toggleItemLock(uid)}
-            onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
-            onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
-            onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
-            onRespecStats={() => engineRef.current?.respecStats()}
-            onChooseMasteryPerk={(k) => engineRef.current?.chooseMasteryPerk(k)}
-            onOpenMarket={() => engineRef.current?.openModal('market')}
-          />
-
-          <MarketModal
-            open={snapshot.activeModal === 'market'}
-            snapshot={snapshot}
-            onChainWallet={{
-              isConnected: kubWallet.isConnected,
-              isOnActiveChain: kubWallet.isOnActiveChain,
-              isMainnet: kubWallet.isMainnet,
-              kubBalanceFormatted: kubWallet.kubBalanceFormatted,
-              kubBalanceNumber: kubWallet.kubBalanceNumber,
-              usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
-              usdtBalanceNumber: kubWallet.usdtBalanceNumber,
-              nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
-              chainId: kubWallet.chain.id,
-              kubUsdtRate: kubWallet.kubUsdtRate,
-              txBusyLabel: kubWallet.txBusyLabel,
-              errorMessage: kubWallet.errorMessage,
-              lastTx: kubWallet.lastTx,
-              onOpenWallet: handleOpenWallet,
-              onSwapKubToUsdt: kubWallet.executeSwapKubToUsdt,
-            }}
-            onChainMarket={{
-              contractsReady: verdantContracts.contractsReady,
-              isConnectedOnChain: verdantContracts.isConnectedOnChain,
-              walletAddress: kubWallet.address,
-              myRelics: verdantContracts.myRelics,
-              listings: verdantContracts.listings,
-              isListingsLoading: verdantContracts.isListingsLoading,
-              txs: verdantContracts.txs,
-              isTxsLoading: verdantContracts.isTxsLoading,
-              busyLabel: verdantContracts.busyLabel,
-              errorMessage: verdantContracts.errorMessage,
-              lastTx: verdantContracts.lastTx,
-              onRefresh: verdantContracts.refreshAll,
-              onListNft: verdantContracts.listNft,
-              onMintAndListItem: async (item, priceInput, currency) => {
-                const rec = await verdantContracts.mintAndListInventoryItem(
-                  item,
-                  priceInput,
-                  currency,
-                )
-                if (rec) {
-                  engineRef.current?.consumeGridItemAfterOnChainList(
-                    item.uid,
-                    rec.label,
-                    item.matKey,
-                  )
+          <Suspense fallback={null}>
+            {snapshot.activeModal === 'quests' && (
+              <QuestModal
+                open
+                snapshot={snapshot}
+                onClose={() => engineRef.current?.closeModal()}
+                onClaimQuest={(id) => engineRef.current?.claimSagaQuest(id)}
+                onTogglePinQuest={(id) => engineRef.current?.togglePinQuest(id)}
+                onPingQuestOnAtlas={(id) => engineRef.current?.pingQuestOnAtlas(id)}
+                onRerollHuntBoard={() => engineRef.current?.rerollHuntBoard()}
+                onActivateHuntContract={(offerId, juiced) =>
+                  engineRef.current?.activateHuntContract(offerId, juiced)
                 }
-                return rec
-              },
-              onBuyNft: async (listing) => {
-                const rec = await verdantContracts.buyNft(listing)
-                if (rec) {
-                  engineRef.current?.receiveBoughtOnChainRelic(listing.relic)
+                onClaimHuntContract={() => engineRef.current?.claimHuntContract()}
+                onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
+              />
+            )}
+
+            {snapshot.activeModal === 'settings' && (
+              <SettingsModal
+                open
+                onClose={() => engineRef.current?.closeModal()}
+                settings={settings}
+                effectiveTouchMode={effectiveTouchMode}
+                soundEnabled={snapshot.soundEnabled}
+                audioVolumes={audioVolumes}
+                cameraZoom={cameraZoom}
+                onUpdateSettings={handleUpdateSettings}
+                onToggleSound={() => engineRef.current?.toggleSound()}
+                onChangeAudioVolumes={handleChangeAudioVolumes}
+                onChangeZoom={handleChangeZoom}
+                onResetZoom={handleResetZoom}
+              />
+            )}
+
+            {snapshot.activeModal === 'rift' && (
+              <RiftGateModal
+                open
+                snapshot={snapshot}
+                onClose={() => engineRef.current?.closeModal()}
+                onEnterRift={(tier, mutators, juiced) =>
+                  engineRef.current?.startAbyssalRift(tier, mutators, juiced, false)
                 }
-                return rec
-              },
-              onCancelNftListing: verdantContracts.cancelNftListing,
-              onBuyBossSealUsdt: verdantContracts.buyBossSealWithUsdt,
-            }}
-            onClose={() => engineRef.current?.closeModal()}
-            onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
-            onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
-            onBuyListingOnChain={handleBuyListingOnChain}
-            onListGridItem={(uid, price, currency) =>
-              engineRef.current?.listGridItem(uid, price, currency)
-            }
-            onListPouchMaterial={(matKey, tplId, qty, price, suggest, currency) =>
-              engineRef.current?.listPouchMaterial(matKey, tplId, qty, price, suggest, currency)
-            }
-            onCancelListing={(id) => engineRef.current?.cancelListing(id)}
-            onPostBuyOrder={(tplId, qty, price, currency) =>
-              engineRef.current?.postBuyOrder(tplId, qty, price, currency)
-            }
-            onCancelBuyOrder={(id) => engineRef.current?.cancelBuyOrder(id)}
-            onFulfillBuyOrder={(id) => engineRef.current?.fulfillBuyOrder(id)}
-          />
+                onRerollMutatorsCost={() => engineRef.current?.spendRiftRerollGold() ?? false}
+              />
+            )}
 
-          <AtlasModal
-            open={snapshot.activeModal === 'atlas'}
-            snapshot={snapshot}
-            onClose={() => engineRef.current?.closeModal()}
-            onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
-            onOpenQuests={() => engineRef.current?.openModal('quests')}
-            onDrawMap={handleDrawAtlasMap}
-          />
+            {snapshot.activeModal === 'forge' && (
+              <ForgeModal
+                open
+                snapshot={snapshot}
+                onChainForge={{
+                  contractsReady: verdantContracts.contractsReady,
+                  isConnectedOnChain: verdantContracts.isConnectedOnChain,
+                  myRelics: verdantContracts.myRelics,
+                  busyLabel: verdantContracts.busyLabel,
+                  errorMessage: verdantContracts.errorMessage,
+                  lastTx: verdantContracts.lastTx,
+                  onEnhanceNft: verdantContracts.enhanceNft,
+                }}
+                onClose={() => engineRef.current?.closeModal()}
+                onEnhance={() => engineRef.current?.enhanceWeapon()}
+                onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
+                onRepairAll={() => engineRef.current?.repairAllEquipped()}
+                onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
+                onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
+                onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
+                onAwakenGear={(targetUid, fodderUid) => engineRef.current?.awakenGear(targetUid, fodderUid)}
+                onExtractEssence={(itemUid, affixIdx) =>
+                  engineRef.current?.extractAffixEssence(itemUid, affixIdx)
+                }
+                onImbueEssence={(targetUid, essenceId, replaceIdx) =>
+                  engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
+                }
+                onCraft={(id) => engineRef.current?.craftRecipe(id)}
+              />
+            )}
 
-          <StorageModal
-            open={snapshot.activeModal === 'storage'}
-            snapshot={snapshot}
-            onClose={() => engineRef.current?.closeModal()}
-            onDepositItem={(uid, gx, gy, rot) =>
-              engineRef.current?.depositItemToStorage(uid, gx, gy, rot)
-            }
-            onWithdrawItem={(uid, gx, gy, rot) =>
-              engineRef.current?.withdrawItemFromStorage(uid, gx, gy, rot)
-            }
-            onMovePackItem={(uid, gx, gy, rot) =>
-              engineRef.current?.moveGridItem(uid, gx, gy, rot)
-            }
-            onMoveStorageItem={(uid, gx, gy, rot) =>
-              engineRef.current?.moveStorageItem(uid, gx, gy, rot)
-            }
-            onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
-            onWithdrawAll={() => engineRef.current?.withdrawAllFromStorage()}
-            onAutoPackPack={() => engineRef.current?.autoPackPack()}
-            onAutoPackStorage={() => engineRef.current?.autoPackStorage()}
-            onUpgradeStorage={() => engineRef.current?.upgradeStorage()}
-            onRestAtHome={() => engineRef.current?.restAtHome()}
-            onDepositGold={(amt) => engineRef.current?.depositVaultGold(amt)}
-            onWithdrawGold={(amt) => engineRef.current?.withdrawVaultGold(amt)}
-            onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
-            onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
-          />
+            {snapshot.activeModal === 'inventory' && (
+              <InventoryModal
+                open
+                snapshot={snapshot}
+                previewHelpers={previewHelpers}
+                onClose={() => engineRef.current?.closeModal()}
+                onEquipFromGrid={(uid, slot) => engineRef.current?.equipFromGrid(uid, slot)}
+                onUnequipToGrid={(slot, gx, gy, rot) =>
+                  engineRef.current?.unequipToGrid(slot, gx, gy, rot)
+                }
+                onMoveGridItem={(uid, gx, gy, rot) =>
+                  engineRef.current?.moveGridItem(uid, gx, gy, rot)
+                }
+                onAutoPack={() => engineRef.current?.autoPackPack()}
+                onUseItem={(uid) => engineRef.current?.useItem(uid)}
+                onDropItem={(uid) => engineRef.current?.dropItem(uid)}
+                onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
+                onSalvageAllJunk={() => engineRef.current?.salvageAllJunk()}
+                onSocketCard={(cardUid, slotId) => engineRef.current?.socketCardIntoEquipped(cardUid, slotId)}
+                onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
+                onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
+                onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
+                onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
+                onToggleLockItem={(uid) => engineRef.current?.toggleItemLock(uid)}
+                onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
+                onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
+                onAllocateStat={(k) => engineRef.current?.allocateStat(k)}
+                onRespecStats={() => engineRef.current?.respecStats()}
+                onChooseMasteryPerk={(k) => engineRef.current?.chooseMasteryPerk(k)}
+                onOpenMarket={() => engineRef.current?.openModal('market')}
+              />
+            )}
 
-          {IS_DEV_CHEATS_ENABLED && (
-            <DevCheatModal
-              open={snapshot.activeModal === 'dev'}
-              snapshot={snapshot}
-              onClose={() => engineRef.current?.closeModal()}
-              onToggleCheat={(k) => engineRef.current?.devToggleCheat(k)}
-              onSetLevel={(lv) => engineRef.current?.devSetLevel(lv)}
-              onAddMastery={(d) => engineRef.current?.devAddMastery(d)}
-              onAddStatPoints={(amt) => engineRef.current?.devAddStatPoints(amt)}
-              onFullRestore={() => engineRef.current?.devFullRestore()}
-              onSwitchClass={(cid) => engineRef.current?.devSwitchClass(cid)}
-              onAddGold={(amt) => engineRef.current?.devAddGold(amt)}
-              onAddAllMaterials={(amt) => engineRef.current?.devAddAllMaterials(amt)}
-              onUnlockAllWaystones={() => engineRef.current?.devUnlockAllWaystones()}
-              onTeleportZone={(zid) => engineRef.current?.devTeleportZone(zid)}
-              onSpawnItem={(tplId, opts) => engineRef.current?.devSpawnItem(tplId, opts)}
-              onEquipMythicKit={() => engineRef.current?.devEquipMythicKit()}
-              onSetWeaponPlus={(lv) => engineRef.current?.devSetEquippedWeaponPlus(lv)}
-              onSpawnEnemy={(t) => engineRef.current?.devSpawnEnemy(t)}
-              onKillNearbyEnemies={() => engineRef.current?.devKillNearbyEnemies()}
-              onOpenForgeAnywhere={() => engineRef.current?.openModal('forge')}
-            />
-          )}
+            {snapshot.activeModal === 'market' && (
+              <MarketModal
+                open
+                snapshot={snapshot}
+                onChainWallet={{
+                  isConnected: kubWallet.isConnected,
+                  isOnActiveChain: kubWallet.isOnActiveChain,
+                  isMainnet: kubWallet.isMainnet,
+                  kubBalanceFormatted: kubWallet.kubBalanceFormatted,
+                  kubBalanceNumber: kubWallet.kubBalanceNumber,
+                  usdtBalanceFormatted: kubWallet.usdtBalanceFormatted,
+                  usdtBalanceNumber: kubWallet.usdtBalanceNumber,
+                  nativeSymbol: kubWallet.chain.nativeCurrency.symbol,
+                  chainId: kubWallet.chain.id,
+                  kubUsdtRate: kubWallet.kubUsdtRate,
+                  txBusyLabel: kubWallet.txBusyLabel,
+                  errorMessage: kubWallet.errorMessage,
+                  lastTx: kubWallet.lastTx,
+                  onOpenWallet: handleOpenWallet,
+                  onSwapKubToUsdt: kubWallet.executeSwapKubToUsdt,
+                }}
+                onChainMarket={{
+                  contractsReady: verdantContracts.contractsReady,
+                  isConnectedOnChain: verdantContracts.isConnectedOnChain,
+                  walletAddress: kubWallet.address,
+                  myRelics: verdantContracts.myRelics,
+                  listings: verdantContracts.listings,
+                  isListingsLoading: verdantContracts.isListingsLoading,
+                  txs: verdantContracts.txs,
+                  isTxsLoading: verdantContracts.isTxsLoading,
+                  busyLabel: verdantContracts.busyLabel,
+                  errorMessage: verdantContracts.errorMessage,
+                  lastTx: verdantContracts.lastTx,
+                  onRefresh: verdantContracts.refreshAll,
+                  onListNft: verdantContracts.listNft,
+                  onMintAndListItem: async (item, priceInput, currency) => {
+                    const rec = await verdantContracts.mintAndListInventoryItem(
+                      item,
+                      priceInput,
+                      currency,
+                    )
+                    if (rec) {
+                      engineRef.current?.consumeGridItemAfterOnChainList(
+                        item.uid,
+                        rec.label,
+                        item.matKey,
+                      )
+                    }
+                    return rec
+                  },
+                  onBuyNft: async (listing) => {
+                    const rec = await verdantContracts.buyNft(listing)
+                    if (rec) {
+                      engineRef.current?.receiveBoughtOnChainRelic(listing.relic)
+                    }
+                    return rec
+                  },
+                  onCancelNftListing: verdantContracts.cancelNftListing,
+                  onBuyBossSealUsdt: verdantContracts.buyBossSealWithUsdt,
+                }}
+                onClose={() => engineRef.current?.closeModal()}
+                onChangeTab={(tab) => engineRef.current?.setMarketTab(tab)}
+                onChangeFilter={(partial) => engineRef.current?.setMarketFilter(partial)}
+                onBuyListingOnChain={handleBuyListingOnChain}
+                onListGridItem={(uid, price, currency) =>
+                  engineRef.current?.listGridItem(uid, price, currency)
+                }
+                onListPouchMaterial={(matKey, tplId, qty, price, suggest, currency) =>
+                  engineRef.current?.listPouchMaterial(matKey, tplId, qty, price, suggest, currency)
+                }
+                onCancelListing={(id) => engineRef.current?.cancelListing(id)}
+                onPostBuyOrder={(tplId, qty, price, currency) =>
+                  engineRef.current?.postBuyOrder(tplId, qty, price, currency)
+                }
+                onCancelBuyOrder={(id) => engineRef.current?.cancelBuyOrder(id)}
+                onFulfillBuyOrder={(id) => engineRef.current?.fulfillBuyOrder(id)}
+              />
+            )}
+
+            {snapshot.activeModal === 'atlas' && (
+              <AtlasModal
+                open
+                snapshot={snapshot}
+                onClose={() => engineRef.current?.closeModal()}
+                onTeleport={(zoneId) => engineRef.current?.teleportToZone(zoneId)}
+                onOpenQuests={() => engineRef.current?.openModal('quests')}
+                onDrawMap={handleDrawAtlasMap}
+              />
+            )}
+
+            {snapshot.activeModal === 'storage' && (
+              <StorageModal
+                open
+                snapshot={snapshot}
+                onClose={() => engineRef.current?.closeModal()}
+                onDepositItem={(uid, gx, gy, rot) =>
+                  engineRef.current?.depositItemToStorage(uid, gx, gy, rot)
+                }
+                onWithdrawItem={(uid, gx, gy, rot) =>
+                  engineRef.current?.withdrawItemFromStorage(uid, gx, gy, rot)
+                }
+                onMovePackItem={(uid, gx, gy, rot) =>
+                  engineRef.current?.moveGridItem(uid, gx, gy, rot)
+                }
+                onMoveStorageItem={(uid, gx, gy, rot) =>
+                  engineRef.current?.moveStorageItem(uid, gx, gy, rot)
+                }
+                onDepositAll={(keep) => engineRef.current?.depositAllToStorage(keep)}
+                onWithdrawAll={() => engineRef.current?.withdrawAllFromStorage()}
+                onAutoPackPack={() => engineRef.current?.autoPackPack()}
+                onAutoPackStorage={() => engineRef.current?.autoPackStorage()}
+                onUpgradeStorage={() => engineRef.current?.upgradeStorage()}
+                onRestAtHome={() => engineRef.current?.restAtHome()}
+                onDepositGold={(amt) => engineRef.current?.depositVaultGold(amt)}
+                onWithdrawGold={(amt) => engineRef.current?.withdrawVaultGold(amt)}
+                onSalvageItem={(uid) => engineRef.current?.salvageItemForGold(uid)}
+                onSellItem={(uid) => engineRef.current?.openMarketForItem(uid)}
+              />
+            )}
+
+            {IS_DEV_CHEATS_ENABLED && snapshot.activeModal === 'dev' && (
+              <DevCheatModal
+                open
+                snapshot={snapshot}
+                onClose={() => engineRef.current?.closeModal()}
+                onToggleCheat={(k) => engineRef.current?.devToggleCheat(k)}
+                onSetLevel={(lv) => engineRef.current?.devSetLevel(lv)}
+                onAddMastery={(d) => engineRef.current?.devAddMastery(d)}
+                onAddStatPoints={(amt) => engineRef.current?.devAddStatPoints(amt)}
+                onFullRestore={() => engineRef.current?.devFullRestore()}
+                onSwitchClass={(cid) => engineRef.current?.devSwitchClass(cid)}
+                onAddGold={(amt) => engineRef.current?.devAddGold(amt)}
+                onAddAllMaterials={(amt) => engineRef.current?.devAddAllMaterials(amt)}
+                onUnlockAllWaystones={() => engineRef.current?.devUnlockAllWaystones()}
+                onTeleportZone={(zid) => engineRef.current?.devTeleportZone(zid)}
+                onSpawnItem={(tplId, opts) => engineRef.current?.devSpawnItem(tplId, opts)}
+                onEquipMythicKit={() => engineRef.current?.devEquipMythicKit()}
+                onSetWeaponPlus={(lv) => engineRef.current?.devSetEquippedWeaponPlus(lv)}
+                onSpawnEnemy={(t) => engineRef.current?.devSpawnEnemy(t)}
+                onKillNearbyEnemies={() => engineRef.current?.devKillNearbyEnemies()}
+                onOpenForgeAnywhere={() => engineRef.current?.openModal('forge')}
+              />
+            )}
+          </Suspense>
 
           <RewardOverlay />
         </>

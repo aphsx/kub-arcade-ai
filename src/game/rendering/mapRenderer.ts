@@ -1,3 +1,4 @@
+import { ATLAS_CACHE_VER, getCached, setCached } from '@/game/assets/clientCache'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { SUNHAVEN_CITADEL, SUNHAVEN_LANDMARKS } from '@/game/world/town/sunhavenLandmarks'
 import {
@@ -73,6 +74,37 @@ function getBakedMinimapCanvas(river: RiverPoint[]): HTMLCanvasElement | null {
  * - Winding Southern Ocean Coastline & Northern Mountain Ridges
  * - Curved CatmullRom spline roads, Great River + 3 Bridges, 7-sided Sunhaven Citadel
  */
+/**
+ * Hydrates the 1024x1024 Topographic Atlas canvas from IndexedDB on reload
+ * so CPU heightmap/biome sampling is skipped completely.
+ */
+export async function warmTopographicAtlasFromCache(): Promise<boolean> {
+  if (cachedTopoCanvas || typeof document === 'undefined') return Boolean(cachedTopoCanvas)
+  const blob = await getCached<Blob>(ATLAS_CACHE_VER)
+  if (!(blob instanceof Blob) || blob.size === 0) return false
+  try {
+    const bmp = await createImageBitmap(blob)
+    if (cachedTopoCanvas) {
+      bmp.close()
+      return true
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = bmp.width || 1024
+    canvas.height = bmp.height || 1024
+    const ctx = canvas.getContext('2d')
+    if (!ctx) {
+      bmp.close()
+      return false
+    }
+    ctx.drawImage(bmp, 0, 0)
+    bmp.close()
+    cachedTopoCanvas = canvas
+    return true
+  } catch {
+    return false
+  }
+}
+
 function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | null {
   if (cachedTopoCanvas) return cachedTopoCanvas
   if (typeof document === 'undefined') return null
@@ -342,6 +374,17 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
   ctx.restore()
 
   cachedTopoCanvas = canvas
+  try {
+    canvas.toBlob(
+      (b) => {
+        if (b) void setCached(ATLAS_CACHE_VER, b)
+      },
+      'image/webp',
+      0.9,
+    )
+  } catch {
+    // Ignore canvas serialization errors
+  }
   return canvas
 }
 

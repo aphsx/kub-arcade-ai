@@ -55,7 +55,8 @@ import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
-import { drawMinimap, drawWorldMapCanvas } from '@/game/rendering/mapRenderer'
+import { drawMinimap, drawWorldMapCanvas, warmTopographicAtlasFromCache } from '@/game/rendering/mapRenderer'
+import { loadCachedTerrainSplats } from '@/game/rendering/world/TerrainShader'
 import { RecallChannelVfx } from '@/game/rendering/recallVfx'
 import {
   buildEmeraldMeadow,
@@ -753,10 +754,16 @@ export class GameEngine {
   }
 
   public async bootstrap(): Promise<void> {
-    // 1. Immediately build zero-GLB terrain + sky + river and start the 3D render loop
-    //    so the sunlit 3D world renders behind StartScreen on frame 1 (zero dark screen).
+    // 1. Hydrate cached terrain splatmaps & topographic atlas from IndexedDB (fast ~3-8ms on reload)
+    //    before building zero-GLB terrain + sky + river so frame 1 skips 147,456 CPU splat samples.
+    const [cachedSplats] = await Promise.all([
+      loadCachedTerrainSplats(),
+      warmTopographicAtlasFromCache(),
+    ])
+    if (this.disposed) return
+
     const builderCtx = this.createWorldBuilderContext()
-    buildTerrainBase(builderCtx)
+    buildTerrainBase(builderCtx, cachedSplats)
     this.playerGroup.position.set(HUB_SPAWN.x, 0, HUB_SPAWN.z)
     this.snapCamFollow()
     window.addEventListener('storage', this.onStorageSync)
@@ -2004,7 +2011,7 @@ export class GameEngine {
         pills.push({ label: '', value: `+${q.rewardKub} KUB`, colorClass: 'text-[#4ade80]', iconSrc: '/stud-ui/icons_ink/kub_coin.svg' })
       }
       if (q.rewardSeal) {
-        pills.push({ label: 'Boss Seal', value: `+${q.rewardSeal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.png' })
+        pills.push({ label: 'Boss Seal', value: `+${q.rewardSeal}`, colorClass: 'text-[#ff8aa1]', iconSrc: '/stud-ui/icons_ink/key_ink.webp' })
       }
       window.dispatchEvent(
         new CustomEvent('vr:reward-popup', {
@@ -2014,7 +2021,7 @@ export class GameEngine {
             title: q.title,
             subtitle: 'ภารกิจสำเร็จ! รับรางวัลเรียบร้อยแล้ว',
             rarity: q.rewardSeal ? 'rare' : 'uncommon',
-            fallbackIconSrc: '/stud-ui/icons_ink/trophy_ink.png',
+            fallbackIconSrc: '/stud-ui/icons_ink/trophy_ink.webp',
             pills,
             buttonLabel: 'รับรางวัล!',
           },

@@ -192,13 +192,13 @@ export function ForgeModal({
 
   const pouchCards = [
     { label: 'Gold', value: `${snapshot.gold.toLocaleString()} G`, icon: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
-    { label: 'Timber', value: String(snapshot.mats.wood), icon: '/stud-ui/icons_ink/torch_ink.png', color: 'text-[#ffa629]' },
-    { label: 'Iron', value: String(snapshot.mats.iron), icon: '/stud-ui/icons_ink/gear_ink.png', color: 'text-[#e2e8f0]' },
-    { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#60a5fa]' },
-    { label: 'Mythril', value: String(snapshot.mats.mythril), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#93c5fd]' },
-    { label: 'Core', value: String(snapshot.mats.core), icon: '/stud-ui/icons_ink/chest_ink.png', color: 'text-[#ff8aa1]' },
-    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/orb_ink.png', color: 'text-[#c084fc]' },
-    { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.png', color: 'text-[#e879f9]' },
+    { label: 'Timber', value: String(snapshot.mats.wood), icon: '/stud-ui/icons_ink/torch_ink.webp', color: 'text-[#ffa629]' },
+    { label: 'Iron', value: String(snapshot.mats.iron), icon: '/stud-ui/icons_ink/gear_ink.webp', color: 'text-[#e2e8f0]' },
+    { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#60a5fa]' },
+    { label: 'Mythril', value: String(snapshot.mats.mythril), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#93c5fd]' },
+    { label: 'Core', value: String(snapshot.mats.core), icon: '/stud-ui/icons_ink/chest_ink.webp', color: 'text-[#ff8aa1]' },
+    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#c084fc]' },
+    { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
   ]
 
   return (
