@@ -766,6 +766,20 @@ export interface EnemyEntity {
   eliteAffixes?: EliteAffixKind[]
   eliteAffixCd?: number
   archetypeCd?: number
+  /** Smooth animated dash/charge/burrow motion (replaces instant teleports) */
+  motion?: {
+    kind: 'charge' | 'lunge' | 'burrow' | 'blink_dash'
+    startX: number
+    startZ: number
+    targetX: number
+    targetZ: number
+    elapsed: number
+    duration: number
+    jumpHeight: number
+    burrowDepth: number
+    trailColor: number
+    trailAcc: number
+  } | null
   /** Active status effects (Burn, Bleed, Freeze, Slow, Stun, Armor Break) */
   statuses?: ActiveStatusEffect[]
   /** Whether spawned by a temporary world event or rift */

@@ -95,8 +95,12 @@ export function updateEnemiesAi(
       e.kbZ = 0
     }
 
-    // Hard Crowd Control (Stun / Freeze): cancels windup telegraphs and halts movement/attacks
+    // Hard Crowd Control (Stun / Freeze): cancels windup telegraphs & active motion
     if (hasEnemyStatus(e, 'stun') || hasEnemyStatus(e, 'freeze')) {
+      if (e.motion) {
+        e.motion = null
+        e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+      }
       if (e.aiState === 'windup') {
         ctx.clearEnemyPendingAttack(e)
         e.aiState = 'chase'
@@ -110,6 +114,51 @@ export function updateEnemiesAi(
       flying: e.flying,
       avoidSafeZone: true,
       obstacleGrid: ctx.obstacleGrid,
+    }
+
+    // Active smooth motion (charge, shadow dash, burrow tunnel) — prevents instant teleporting
+    if (e.motion) {
+      const m = e.motion
+      m.elapsed += dt
+      const rawT = Math.min(1, m.elapsed / Math.max(0.05, m.duration))
+      const easeT = m.kind === 'burrow' ? rawT : 1 - Math.pow(1 - rawT, 2.1)
+      const nextX = m.startX + (m.targetX - m.startX) * easeT
+      const nextZ = m.startZ + (m.targetZ - m.startZ) * easeT
+      ctx.enemyPosScratch.set(nextX, 0, nextZ)
+      resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+      e.x = ctx.enemyPosScratch.x
+      e.z = ctx.enemyPosScratch.z
+
+      const arcY = m.jumpHeight > 0 ? 4 * m.jumpHeight * rawT * (1 - rawT) : 0
+      const burrowY = m.burrowDepth !== 0 ? m.burrowDepth * Math.sin(rawT * Math.PI) : 0
+      const groundY = getWalkableHeight(e.x, e.z)
+      e.mesh.position.set(e.x, groundY + 0.05 + arcY + burrowY, e.z)
+
+      const mdx = m.targetX - m.startX
+      const mdz = m.targetZ - m.startZ
+      if (mdx * mdx + mdz * mdz > 0.01) {
+        e.mesh.rotation.y = Math.atan2(mdx, mdz)
+      }
+      if (eAnim && !eAnim.locked()) {
+        eAnim.play('sprint', { speed: m.kind === 'blink_dash' ? 1.85 : 1.55 })
+      }
+      m.trailAcc += dt
+      if (m.trailAcc >= 0.045) {
+        m.trailAcc = 0
+        ctx.spawnParticles(
+          e.x,
+          m.kind === 'burrow' ? 0.35 : 1.0 + arcY,
+          e.z,
+          m.trailColor,
+          m.kind === 'burrow' ? 5 : 4,
+        )
+      }
+      if (rawT >= 1) {
+        e.motion = null
+        e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+        ctx.spawnParticles(e.x, 1.0, e.z, m.trailColor, 8)
+      }
+      continue
     }
 
     const moveToward = (
@@ -345,10 +394,20 @@ export function updateEnemiesAi(
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
           ctx.spawnParticles(e.x, 1.2, e.z, 0xa855f7, 10)
-          e.x = pPos.x + dirX * 2.4
-          e.z = pPos.z + dirZ * 2.4
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-          ctx.spawnParticles(e.x, 1.2, e.z, 0xc084fc, 12)
+          e.motion = {
+            kind: 'blink_dash',
+            startX: e.x,
+            startZ: e.z,
+            targetX: pPos.x + dirX * 2.4,
+            targetZ: pPos.z + dirZ * 2.4,
+            elapsed: 0,
+            duration: 0.24,
+            jumpHeight: 0.45,
+            burrowDepth: 0,
+            trailColor: 0xc084fc,
+            trailAcc: 0,
+          }
+          continue
         } else if (affix === 'frost_aura' && dist <= 7.0) {
           e.eliteAffixCd = 6.5
           ctx.spawnGroundRingAoe({
@@ -373,6 +432,9 @@ export function updateEnemiesAi(
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
           e.mesh.rotation.y = Math.atan2(dirX, dirZ)
+          const chargeDist = Math.min(4.6, dist * 0.65)
+          const targetX = e.x + dirX * chargeDist
+          const targetZ = e.z + dirZ * chargeDist
           ctx.spawnGroundRingAoe({
             x: pPos.x,
             z: pPos.z,
@@ -385,27 +447,47 @@ export function updateEnemiesAi(
             hitLabel: 'พุ่งชน!',
             sourceId: e.id,
           })
-          e.x += dirX * Math.min(4.2, dist * 0.55)
-          e.z += dirZ * Math.min(4.2, dist * 0.55)
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
+          e.motion = {
+            kind: 'charge',
+            startX: e.x,
+            startZ: e.z,
+            targetX,
+            targetZ,
+            elapsed: 0,
+            duration: 0.36,
+            jumpHeight: 0.55,
+            burrowDepth: 0,
+            trailColor: 0xf97316,
+            trailAcc: 0,
+          }
+          continue
         } else if ((arch === 'ambusher' || arch === 'assassin' || arch === 'teleporter') && dist >= 4.5 && dist <= 12) {
           e.archetypeCd = 6.2
           const dirX = dx / (dist || 1)
           const dirZ = dz / (dist || 1)
           ctx.spawnParticles(e.x, 1.1, e.z, 0x94a3b8, 8)
-          e.x = pPos.x + dirX * 2.1
-          e.z = pPos.z + dirZ * 2.1
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
-          ctx.spawnParticles(e.x, 1.1, e.z, 0xc084fc, 8)
+          e.motion = {
+            kind: 'blink_dash',
+            startX: e.x,
+            startZ: e.z,
+            targetX: pPos.x + dirX * 2.1,
+            targetZ: pPos.z + dirZ * 2.1,
+            elapsed: 0,
+            duration: 0.24,
+            jumpHeight: 0.35,
+            burrowDepth: 0,
+            trailColor: 0xc084fc,
+            trailAcc: 0,
+          }
+          continue
         } else if (arch === 'burrower' && dist >= 4.0 && dist <= 12) {
           e.archetypeCd = 6.8
+          const targetX = pPos.x + (Math.random() - 0.5) * 2.5
+          const targetZ = pPos.z + (Math.random() - 0.5) * 2.5
           ctx.spawnParticles(e.x, 0.5, e.z, 0xa16207, 12)
-          e.x = pPos.x + (Math.random() - 0.5) * 2.5
-          e.z = pPos.z + (Math.random() - 0.5) * 2.5
-          e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
           ctx.spawnGroundRingAoe({
-            x: e.x,
-            z: e.z,
+            x: targetX,
+            z: targetZ,
             r: 3.1,
             timer: 0.75,
             dmg: Math.round(e.dmg * 1.3),
@@ -414,6 +496,20 @@ export function updateEnemiesAi(
             hitLabel: 'โผล่จากใต้ดิน!',
             sourceId: e.id,
           })
+          e.motion = {
+            kind: 'burrow',
+            startX: e.x,
+            startZ: e.z,
+            targetX,
+            targetZ,
+            elapsed: 0,
+            duration: 0.55,
+            jumpHeight: 0,
+            burrowDepth: -2.2,
+            trailColor: 0xa16207,
+            trailAcc: 0,
+          }
+          continue
         }
       }
 
