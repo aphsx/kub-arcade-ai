@@ -16,22 +16,24 @@ Load only what you need for the user's project:
 
 ---
 
-## Step 0: Mandatory Pre-Flight Questions (Ask Before Coding)
+## Step 0: Mandatory Pre-Flight Questions (Always Include Concrete Examples!)
 
-**STOP — before writing or modifying any code, ask the user these three brief, independent design choices:**
+**STOP — before writing or modifying any code**, ask the user these three brief, independent design choices using `ask_question`. **Never ask vague/abstract labels** — always include concrete visual references and examples:
 
 1. **Lighting & Color Look (`mode`):**
-   - **`'faithful'`** — Neutral studio lighting, original colors/textures (closest to the real 3D model).
-   - **`'stylized-icon'`** — Punchy 3-point RPG lighting with boosted saturation & contrast.
-   - **`'glossy-toy'`** — Bright, hyper-vibrant, candy-glossy toy/arcade lighting & shading (high saturation + warm rim glow, zero dark mud).
+   - **`'faithful'`** — *Example: e-commerce 3D viewer / realistic RPG (Diablo, Elden Ring).* Neutral studio lighting, original colors/textures, closest to the raw 3D model.
+   - **`'stylized-icon'`** — *Example: World of Warcraft / Hearthstone / stylized fantasy RPG.* Punchy 3-point lighting with boosted saturation & contrast (`sat 1.35`, `con 1.14`).
+   - **`'glossy-toy'`** — *Example: Brawl Stars / Roblox Simulator / casual arcade.* Bright, hyper-vibrant candy-glossy lighting (`sat 1.50`, `bri 1.10`, warm key/fill + bright rim, zero dark mud).
 2. **Outline & Shadow Style (`outlineStyle` — independent of lighting):**
-   - **`'none'`** — No outline (clean cutout).
-   - **`'ink'`** — Medium cartoon ink outline (`~4.5px`, `#161820`) + hard offset drop shadow.
-   - **`'sticker'`** — Ultra-thick die-cut vinyl sticker outline (`~8.2%` of size, `#16102b`, 3 concentric rings) + soft blurred outer drop shadow.
-3. **Output Pass Depth (`passDepth`):**
-   - **Pass 1:** Transparent auto-framed 3D cutout only.
-   - **Pass 2:** Cutout + chosen `outlineStyle` & shadow (transparent background — best for inventory/UI slots).
-   - **Pass 3:** Full composited icon card (gradient background, optional sunburst rays, card border, top-left sparkle — best for NFT metadata, tooltips, or share cards).
+   - **`'none'`** — *Example: clean borderless 3D render.* Strictly zero outline and zero drop shadow.
+   - **`'ink'`** — *Example: comic / RPG inventory sprite.* Medium `#161820` cartoon ink outline (`~4.5px`) + hard offset drop shadow.
+   - **`'sticker'`** — *Example: die-cut vinyl sticker badge.* Ultra-thick `#16102b` dark-indigo contour (`~8.2%` of size, 3 concentric rings) + soft blurred outer drop shadow.
+3. **Output Pass Depth (`passDepth`) — Strict Output Fidelity:**
+   - **Pass 1:** Transparent auto-framed 3D cutout ONLY (no outline, no card background).
+   - **Pass 2:** Transparent cutout + chosen `outlineStyle` & shadow ONLY (no card background — best for React/CSS inventory slots).
+   - **Pass 3:** Full composited icon card WITH background (rarity gradient + optional sunburst rays + card border + sparkle — best for NFT metadata, tooltips, or share cards).
+
+**STRICT OUTPUT FIDELITY:** Only render a background card if the user chose **Pass 3**, and only render an outline if the user chose **`ink`** or **`sticker`**. Never leak unwanted borders or backgrounds into the output.
 
 Proceed only after the user confirms their choices (or asks for defaults).
 

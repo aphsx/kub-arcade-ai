@@ -30,6 +30,7 @@ const getFlag = (name, fallback) => {
 
 const size = Number(getFlag('--size', '256'))
 const padRatio = Number(getFlag('--pad-ratio', '0.08'))
+const tolerance = Number(getFlag('--tolerance', '10'))
 const transparent = args.includes('--transparent')
 
 fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true })
@@ -62,18 +63,33 @@ const h = info.height
 const visited = new Uint8Array(w * h)
 const queue = []
 
-const isNearWhiteBg = (idx) => {
-  const r = data[idx]
-  const g = data[idx + 1]
-  const b = data[idx + 2]
-  return r > 232 && g > 232 && b > 232 && Math.abs(r - g) < 18 && Math.abs(g - b) < 18
+// Sample the 4 corners to auto-detect background color (supports white, chroma-green, magenta, or dark bg)
+const cornerOffsets = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + (w - 1)) * 4]
+let bgR = 0
+let bgG = 0
+let bgB = 0
+for (const off of cornerOffsets) {
+  bgR += data[off]
+  bgG += data[off + 1]
+  bgB += data[off + 2]
+}
+bgR /= 4
+bgG /= 4
+bgB /= 4
+
+const tolSq = tolerance * tolerance
+const isBgPixel = (idx) => {
+  const dr = data[idx] - bgR
+  const dg = data[idx + 1] - bgG
+  const db = data[idx + 2] - bgB
+  return dr * dr + dg * dg + db * db <= tolSq
 }
 
 const enqueue = (x, y) => {
   if (x < 0 || x >= w || y < 0 || y >= h) return
   const p = y * w + x
   if (visited[p]) return
-  if (isNearWhiteBg(p * 4)) {
+  if (isBgPixel(p * 4)) {
     visited[p] = 1
     queue.push(p)
   }
@@ -101,7 +117,8 @@ while (head < queue.length) {
   enqueue(x, y - 1)
 }
 
-// 2. Clean 1px anti-aliased light halo touching transparent pixels
+// 2. Soften only 1px anti-aliased fringe very close to detected background color
+const softTolSq = (tolerance * 1.7) * (tolerance * 1.7)
 for (let y = 1; y < h - 1; y++) {
   for (let x = 1; x < w - 1; x++) {
     const p = y * w + x
@@ -112,11 +129,12 @@ for (let y = 1; y < h - 1; y++) {
       data[(p - w) * 4 + 3] === 0 ||
       data[(p + w) * 4 + 3] === 0
     if (touchesTransparent) {
-      const r = data[p * 4]
-      const g = data[p * 4 + 1]
-      const b = data[p * 4 + 2]
-      if (r > 185 && g > 185 && b > 185) {
-        data[p * 4 + 3] = 0
+      const dr = data[p * 4] - bgR
+      const dg = data[p * 4 + 1] - bgG
+      const db = data[p * 4 + 2] - bgB
+      const dSq = dr * dr + dg * dg + db * db
+      if (dSq <= softTolSq) {
+        data[p * 4 + 3] = Math.round((Math.sqrt(dSq) / (tolerance * 1.7)) * 180)
       }
     }
   }

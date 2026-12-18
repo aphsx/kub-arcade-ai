@@ -13,40 +13,43 @@ Turn a single item name or brief (e.g., *"ค้อน"*, *"Royal Knight Sword"*
 
 ---
 
-## Step 0: Interactive Pre-Flight Loop (Ask Only Missing Options)
+## Step 0: Interactive Pre-Flight Loop (Always Include Concrete Examples!)
 
-**STOP — before generating any image**, use `ask_question` (multiple-choice) to ask only the options the user hasn't already specified:
+**STOP — before generating any image**, use `ask_question` (multiple-choice) to ask only the options the user hasn't already specified. **Never ask vague/abstract labels** — always include concrete visual references and examples in every choice:
 
 1. **Lighting & Art Style (`look`):**
-   - **`glossy-toy`** — Chunky, bright, candy-glossy 3D toy/arcade shading (warm key/fill, smooth bevels, bright specular highlights).
-   - **`stylized-rpg`** — Crisp stylized 3D/painted fantasy RPG look (rich materials, punchy contrast).
-   - **`realistic-3d`** — Neutral studio PBR 3D render.
-   - **`flat-vector`** — Clean 2D flat/cel-shaded vector badge.
-2. **Outline & Background (`frame`):**
-   - **`transparent-clean`** — Transparent background, no outline.
-   - **`transparent-ink`** — Transparent background + crisp medium `#161820` cartoon ink outline (best for inventory slots).
-   - **`transparent-sticker`** — Transparent background + ultra-thick `#16102b` die-cut sticker border + soft outer shadow.
-   - **`rarity-card`** — Full icon card (rarity gradient + sunburst rays + top-left sparkle + rounded border). Ask rarity (`Common` / `Uncommon` / `Rare` / `Epic` / `Legendary`) if not given.
-3. **Output Format & Target Path:**
-   - Default for web games: **`.webp` (`160×160` or `256×256`)** for transparent icons.
-   - Default for showcase / NFT / master assets: **`.png` (`512×512`)**.
+   - **`glossy-toy`** — *Example: Brawl Stars / Roblox Simulator / Candy Crush items.* Chunky rounded proportions, hyper-vibrant candy colors, smooth plastic/gold specular sheen, warm bright highlights, zero gritty texture.
+   - **`stylized-rpg`** — *Example: World of Warcraft / Hearthstone / Hades inventory icons.* Hand-painted 3D fantasy look, sculpted metal/leather/gem details, punchy 3-point lighting, rich contrast.
+   - **`realistic-3d`** — *Example: Diablo / Elden Ring / e-commerce 3D product thumbnails.* Neutral studio PBR lighting, realistic brushed metal & leather textures, accurate proportions.
+   - **`flat-vector`** — *Example: Duolingo / modern mobile UI badges.* Clean 2D cel-shaded shapes, crisp color blocks, minimal gradients, instant readability at small sizes.
+2. **Outline & Background (`frame`) — Strict Output Fidelity:**
+   - **`transparent-clean`** — *Example: floating 3D render with ZERO outline and ZERO background.* Clean transparent cutout only (no ink border, no sticker rim, no drop shadow).
+   - **`transparent-ink`** — *Example: classic RPG inventory sprite.* Transparent background + crisp medium `#161820` cartoon ink outline (`~4–5px`) + hard bottom drop shadow. Best when placed inside your own CSS rarity slots.
+   - **`transparent-sticker`** — *Example: die-cut vinyl sticker / arcade badge.* Transparent background + ultra-thick `#16102b` dark-indigo outer contour (`~8%` width) + soft outer ambient shadow.
+   - **`rarity-card`** — *Example: full gacha / NFT / collectible card.* Solid rounded gradient card background + radial sunburst rays + top-left 4-point sparkle + outer border frame. *(If chosen, also ask rarity: `Common` slate / `Uncommon` emerald / `Rare` sapphire / `Epic` purple / `Legendary` gold.)*
+3. **Output Format & Size:**
+   - **`PNG 512×512`** — *Best for:* master assets, Marketplace/NFT cards, high-DPI UI.
+   - **`WebP 256×256`** — *Best for:* web game HUDs, inventory grids, fast loading (~70% smaller than PNG).
+   - **`WebP 160×160`** — *Best for:* compact RPG hotbars and dense item lists.
 
-*(If the user says "just make it" or gives defaults, use `glossy-toy` + `transparent-ink` + `256×256 .png`.)*
+*(If the user says "just make it" without choosing, default to `glossy-toy` + `transparent-clean` + `WebP 256×256`.)*
 
 ---
 
-## Step 1: Build the Generation Prompt
+## Step 1: Build the Generation Prompt (Strict Fidelity Rule)
 
-Construct a deterministic, single-subject prompt using these strict framing rules:
+**STRICT OUTPUT FIDELITY:** Show **ONLY** what the user asked for:
+- If the user chose **`transparent-clean`**: explicitly prompt *"NO outline, NO dark border, NO sticker contour, NO drop shadow, NO background card"* — output must be a clean, borderless transparent object.
+- If the user chose **`transparent-ink`** or **`transparent-sticker`**: output ONLY the transparent object with that exact outline style — **NEVER** add a background card or gradient behind it.
+- If the user chose **`rarity-card`**: output the full composited card with the requested rarity background, sunburst, sparkle, and frame.
+
+Construct a deterministic, single-subject prompt using these framing rules:
 
 - **Angle & Framing:**
   - Weapons/tools (swords, daggers, staves, axes, wands): angled diagonally at **45°** (tip top-right, handle bottom-left), centered with ~12% margin.
-  - Props/consumables/armor (potions, chests, trophies, orbs, shields, helmets): **¾ isometric front view**, centered with ~12% margin.
-- **Background Rule (Critical for Clean Cutouts):**
-  - For any `transparent-*` frame, ALWAYS request: *"isolated cleanly on a flat solid pure white (`#FFFFFF`) background with no floor, no gradient, no text, and no watermarks."*
-  - For `rarity-card`, specify the exact 2-stop gradient hexes, subtle white radial sunburst rays, crisp top-left 4-point sparkle, and thick `#161820` rounded border frame.
-- **Outline Rule:**
-  - Only include outline instructions matching the user's `frame` choice (`none` = no outline; `ink` = medium `#161820` ink outline; `sticker` = ultra-thick `#16102b` die-cut vinyl sticker contour).
+  - Props/consumables/armor (potions, chests, trophies, hats, orbs, shields): **¾ isometric front view**, centered with ~12% margin.
+- **Background Rule (for Clean Cutouts):**
+  - For any `transparent-*` frame, ALWAYS prompt: *"isolated cleanly on a flat solid pure white (`#FFFFFF`) background with no floor, no gradient, no card frame, no text, and no watermarks."*
 - **Never** include text, numbers, logos, or watermarks.
 
 Generate the image using your available image-generation tool/subagent.
