@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { GAME_VERSION, GAME_VERSION_FULL, VERSION_CODENAME } from '@/game/config/version'
+import { GAME_VERSION, GAME_VERSION_FULL, GAME_VERSION_SHORT, VERSION_CODENAME } from '@/game/config/version'
 
 interface VersionBadgeProps {
   /** Compact mode for Touch HUD so it stays clear of bottom-right combat buttons */
@@ -26,7 +26,7 @@ export function VersionBadge({ compact = false, className = '' }: VersionBadgePr
         title={`${GAME_VERSION_FULL} (${VERSION_CODENAME})`}
         className={`pointer-events-none select-none font-mono-code text-[9px] font-bold tracking-tight text-white/60 stud-text-stroke-sm ${className}`}
       >
-        {GAME_VERSION}
+        {GAME_VERSION_SHORT}
       </div>
     )
   }
