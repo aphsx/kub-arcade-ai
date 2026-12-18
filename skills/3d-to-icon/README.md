@@ -25,14 +25,14 @@ This skill enforces a battle-tested, zero-leak architecture out of the box.
 ## Installation
 
 ### Claude Code / Cursor / Antigravity / Codex
-Copy the `threejs-3d-to-2d-stylized-icon-baker/` folder into your project or global skills directory:
+Copy the `3d-to-icon/` folder into your project or global skills directory:
 
 ```bash
 # Project-level (recommended for team repos)
-cp -r threejs-3d-to-2d-stylized-icon-baker .agents/skills/
+cp -r 3d-to-icon .agents/skills/
 
 # Or Claude Code global skills
-cp -r threejs-3d-to-2d-stylized-icon-baker ~/.claude/skills/
+cp -r 3d-to-icon ~/.claude/skills/
 ```
 
 ## Example Prompts After Installing

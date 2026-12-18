@@ -1,5 +1,5 @@
 ---
-name: threejs-3d-to-2d-stylized-icon-baker
+name: 3d-to-icon
 description: Build a runtime 3D-to-2D icon baker for Three.js and React Three Fiber apps that turns .glb/.gltf 3D models into crisp 2D inventory icons, item portraits, and UI thumbnails using a single shared offscreen WebGLRenderer, multi-pass Canvas2D compositing (tight alpha crop, cartoon ink outline, drop shadow, rarity card frames), and versioned IndexedDB caching—without hitting browser WebGL context limits.
 ---
 
