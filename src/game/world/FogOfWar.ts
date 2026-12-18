@@ -36,7 +36,7 @@ export class FogOfWar {
     this.texDirty = true
     this.storageDirty = false
     // Sunhaven Citadel starts revealed so the safe town is always visible
-    this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 54, false)
+    this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 40, false)
   }
 
   public bindAccount(walletAddress: string | null): void {
@@ -70,7 +70,7 @@ export class FogOfWar {
       }
       this.exploredCount = count
       // Ensure town is always revealed
-      this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 54, false)
+      this.reveal(TOWN_CENTER.x, TOWN_CENTER.z, 40, false)
       this.canvasDirty = true
       this.texDirty = true
       this.storageDirty = false
@@ -105,11 +105,11 @@ export class FogOfWar {
   }
 
   /** Reveals a soft-edged circular region around world position (wx, wz). */
-  public reveal(wx: number, wz: number, radius = 28, markStorageDirty = true): boolean {
+  public reveal(wx: number, wz: number, radius = 19, markStorageDirty = true): boolean {
     const cx = ((wx + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE
     const cy = ((wz + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE
     const cellRadius = (radius / WORLD_SPAN) * FOG_GRID_SIZE
-    const innerRadius = cellRadius * 0.62
+    const innerRadius = cellRadius * 0.56
     const featherSpan = Math.max(0.5, cellRadius - innerRadius)
 
     const minX = Math.max(0, Math.floor(cx - cellRadius))

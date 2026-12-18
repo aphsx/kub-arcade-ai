@@ -1868,7 +1868,7 @@ export class GameEngine {
     this.playerGroup.rotation.y = Math.PI // face north into the plaza (fountain / forge / market)
     this.snapCamFollow()
     this.fogOfWar.loadFromStorage()
-    this.fogOfWar.reveal(this.playerGroup.position.x, this.playerGroup.position.z, 34, false)
+    this.fogOfWar.reveal(this.playerGroup.position.x, this.playerGroup.position.z, 22, false)
     this.lastFogX = this.playerGroup.position.x
     this.lastFogZ = this.playerGroup.position.z
     this.state.started = true
@@ -3710,7 +3710,7 @@ export class GameEngine {
         const distSq = ex * ex + ez * ez
         const maxVis = e.role === 'boss' || e.isRift ? 92 : 66
         const inRange = distSq <= maxVis * maxVis
-        const inFog = distSq > 22 * 22 && !this.fogOfWar.isExplored(e.x, e.z, 48)
+        const inFog = distSq > 16 * 16 && !this.fogOfWar.isExplored(e.x, e.z, 48)
         const isVis = inRange && !inFog
         if (e.mesh.visible !== isVis) e.mesh.visible = isVis
         if (isVis) visibleEnemies.push(e)
@@ -3800,11 +3800,11 @@ export class GameEngine {
     if (this.state.started) {
       if (
         Number.isNaN(this.lastFogX) ||
-        Math.hypot(px - this.lastFogX, pz - this.lastFogZ) >= 2.5
+        Math.hypot(px - this.lastFogX, pz - this.lastFogZ) >= 2.0
       ) {
         this.lastFogX = px
         this.lastFogZ = pz
-        this.fogOfWar.reveal(px, pz, 28)
+        this.fogOfWar.reveal(px, pz, 19)
       }
       this.fogOfWar.syncThreeTexture()
       if (this.fogMistMesh) {
