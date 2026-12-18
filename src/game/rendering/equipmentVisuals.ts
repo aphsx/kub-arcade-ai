@@ -473,8 +473,8 @@ function buildProceduralTome(offhandItem: ItemTemplate): THREE.Group {
   runeCore.position.set(0, 0, 0.08)
   group.add(runeCore)
 
-  group.position.set(0.06, 0.18, 0.16)
-  group.rotation.set(-0.35, 0.4, 0.15)
+  group.position.set(0.02, 0.08, 0.06)
+  group.rotation.set(-0.35, 0, -Math.PI / 2)
   return group
 }
 
@@ -674,6 +674,45 @@ export function buildItemIconMesh(
   return root
 }
 
+/**
+ * Align a KayKit (or procedural fallback) weapon mesh to the KayKit Adventurers
+ * `handslot.r` / `handslot.l` bone convention:
+ * - `handslot.r` +Y points forward along the grip axis (in Idle/Walk/Melee_2H_Idle)
+ *   and +X points down, so +Z rotation pitches the tip upward.
+ * - `handslot.l` in Ranged_Bow_* clips has +Z vertical up and -X pointing forward,
+ *   while `bow_withString.gltf` has its length along Z and curved limb along +X.
+ */
+export function applyWeaponAttachTransform(
+  obj: THREE.Object3D,
+  weaponModel: string,
+  isFallback = false,
+): void {
+  if (weaponModel === 'bow') {
+    if (isFallback) {
+      obj.rotation.set(Math.PI / 2, 0, Math.PI)
+    } else {
+      obj.rotation.set(0, 0, Math.PI)
+    }
+  } else if (weaponModel === 'staff') {
+    obj.rotation.set(0, 0, 0.85)
+  } else if (weaponModel === 'axe') {
+    obj.rotation.set(0, 0, 0)
+  } else {
+    // blade / sword / dagger: forward along handslot.r +Y with a slight heroic upward tilt
+    obj.rotation.set(0, 0, 0.25)
+  }
+}
+
+/**
+ * Align a KayKit (or fallback) shield mesh to `handslot.l`:
+ * - Shield local +Y (top) maps to handslot.l +X (world up in Idle/Walk/Run/Attack)
+ * - Shield local +Z (armored front face) stays on handslot.l +Z (outward left)
+ */
+export function applyShieldAttachTransform(obj: THREE.Object3D): void {
+  obj.rotation.set(0, 0, -Math.PI / 2)
+  obj.position.set(0, 0, 0.06)
+}
+
 /** Attach weapons/shields/procedural gear and tint armor on a KayKit Adventurer skeleton. */
 export function applyEquipmentToCharacter(
   modelRoot: THREE.Object3D | null,
@@ -828,15 +867,7 @@ export function applyEquipmentToCharacter(
       wObj.userData.isEquipAttachment = true
       wObj.scale.multiplyScalar(eq.weapon.weaponScale || 1.0)
 
-      if (!isFallback) {
-        if (wModel === 'bow') {
-          wObj.rotation.set(0, Math.PI / 2, 0)
-        } else {
-          wObj.rotation.set(Math.PI / 2, 0, 0)
-        }
-      } else if (wModel !== 'bow') {
-        wObj.rotation.set(Math.PI / 2, 0, 0)
-      }
+      applyWeaponAttachTransform(wObj, wModel, isFallback)
 
       weaponBone.add(wObj)
       if (vfxManager && (eq.weapon.plus || 0) >= 7) {
@@ -893,8 +924,8 @@ export function applyEquipmentToCharacter(
             0.55,
             0,
           )
-          sObj.rotation.set(0, Math.PI / 2, 0)
         }
+        applyShieldAttachTransform(sObj)
         sObj.userData.isEquipAttachment = true
         offBone.add(sObj)
       } else if (eq.offhand.offhandModel === 'tome') {

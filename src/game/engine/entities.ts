@@ -2,6 +2,10 @@ import * as THREE from 'three'
 import { ENEMY_REGISTRY, getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
 import { makeUid } from '@/game/data/catalog'
+import {
+  applyShieldAttachTransform,
+  applyWeaponAttachTransform,
+} from '@/game/rendering/equipmentVisuals'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
   EnemyEntity,
@@ -352,17 +356,20 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     if (!isDragonRig && packed.isFallback !== false) {
       const rHand = model.getObjectByName('handslot.r') || model.getObjectByName('handslotr')
       const lHand = model.getObjectByName('handslot.l') || model.getObjectByName('handslotl')
-      if (def.weaponKey && rHand) {
-        const w = assets.cloneWeaponModel(def.weaponKey)
-        if (w) {
-          w.rotation.set(Math.PI / 2, 0, 0)
-          rHand.add(w)
+      if (def.weaponKey) {
+        const wHand = def.weaponKey === 'bow' ? lHand || rHand : rHand || lHand
+        if (wHand) {
+          const w = assets.cloneWeaponModel(def.weaponKey)
+          if (w) {
+            applyWeaponAttachTransform(w, def.weaponKey, false)
+            wHand.add(w)
+          }
         }
       }
       if (def.shield && lHand) {
         const sh = assets.cloneWeaponModel('shield')
         if (sh) {
-          sh.rotation.set(0, Math.PI / 2, 0)
+          applyShieldAttachTransform(sh)
           lHand.add(sh)
         }
       }

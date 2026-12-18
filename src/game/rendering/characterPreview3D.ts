@@ -526,8 +526,7 @@ export class CharacterPreview3D {
     if (this.animClips.length > 0) {
       this.mixer = new THREE.AnimationMixer(modelRoot)
       this.mixer.addEventListener('finished', this.onMixerFinished)
-      const idleClip =
-        findClip(this.animClips, ['Idle_A', 'Idle_B', 'Idle', 'idle']) || this.animClips[0]
+      const idleClip = this.pickIdleClip()
       if (idleClip) {
         this.idleAction = this.mixer.clipAction(idleClip)
         this.idleAction.setLoop(THREE.LoopRepeat, Infinity)
@@ -540,6 +539,17 @@ export class CharacterPreview3D {
     }
   }
 
+  private pickIdleClip(): THREE.AnimationClip | null {
+    const wModel = this.equipment?.weapon?.weaponModel
+    const preferred =
+      wModel === 'bow'
+        ? ['Ranged_Bow_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
+        : wModel === 'axe'
+          ? ['Melee_2H_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
+          : ['Idle_A', 'Idle_B', 'Idle', 'idle']
+    return findClip(this.animClips, preferred) || this.animClips[0] || null
+  }
+
   public updateEquipment(
     equipment: Partial<EquipmentState> | null,
     cloneWeaponFn?: CloneModelFn | null,
@@ -549,6 +559,16 @@ export class CharacterPreview3D {
     if (cloneWeaponFn) this.cloneWeaponFn = cloneWeaponFn
 
     applyEquipmentToCharacter(this.modelRoot, this.equipment, this.cloneWeaponFn || undefined)
+
+    if (this.mixer && this.animClips.length > 0) {
+      const nextIdle = this.pickIdleClip()
+      if (nextIdle && (!this.idleAction || this.idleAction.getClip() !== nextIdle)) {
+        if (this.idleAction) this.idleAction.fadeOut(0.16)
+        this.idleAction = this.mixer.clipAction(nextIdle)
+        this.idleAction.setLoop(THREE.LoopRepeat, Infinity)
+        this.idleAction.reset().fadeIn(0.16).play()
+      }
+    }
 
     this.pulseTimer = this.pulseDuration
     this.ringFlare = 1.0

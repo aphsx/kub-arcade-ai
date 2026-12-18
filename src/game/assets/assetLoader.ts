@@ -232,6 +232,8 @@ export class AssetLibrary {
       'ranger',
       'rogue',
       'rig_general',
+      'animMelee',
+      'animRanged',
       'bow',
       'blade',
       'axe',
@@ -273,7 +275,11 @@ export class AssetLibrary {
       // Phase 1 (Priority): load only the 5 hero classes + idle rig + starter weapons first
       // so StartScreen 3D previews appear immediately without queuing behind 70+ world props.
       await Promise.all(priorityCharEntries.map(loadCharEntry))
-      this.sharedRigAnimations = [...(this.charGLTFs.rig_general?.animations || [])]
+      this.sharedRigAnimations = [
+        ...(this.charGLTFs.rig_general?.animations || []),
+        ...(this.charGLTFs.animMelee?.animations || []),
+        ...(this.charGLTFs.animRanged?.animations || []),
+      ]
       onStartCharsReady?.()
 
       // Phase 2 (Parallel): load remaining enemy rigs, props, and optional CC0 packs concurrently.
