@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D-to-2D Stylized Knife Icon Baker — Skill Demo</title>
+  <style>
+    :root {
+      --ink: #161820;
+      --bg: #1c202a;
+      --panel: #2b303e;
+      --panel-dark: #20242f;
+      --text: #ffffff;
+      --muted: #9aa5bd;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 0%, #2b3245 0%, #161922 70%);
+      color: var(--text);
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      padding: 24px;
+    }
+    .wrap {
+      max-width: 1060px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 3px solid var(--ink);
+      border-radius: 12px;
+      padding: 16px 20px;
+      box-shadow: 0 4px 0 var(--ink);
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 900;
+      letter-spacing: 0.02em;
+      text-shadow: -1.5px -1.5px 0 var(--ink), 1.5px -1.5px 0 var(--ink), -1.5px 1.5px 0 var(--ink), 1.5px 1.5px 0 var(--ink), 0 2px 0 var(--ink);
+    }
+    .sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button {
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 800;
+      font-size: 0.8rem;
+      color: #fff;
+      cursor: pointer;
+      background: linear-gradient(180deg, #5c667a 0%, #414858 100%);
+      box-shadow: inset 0 2px 0 rgba(255,255,255,0.28), inset 0 -3px 0 rgba(0,0,0,0.25), 0 2px 0 var(--ink);
+      text-shadow: -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 1px 1px 0 var(--ink);
+      transition: transform 0.08s ease, filter 0.1s ease;
+    }
+    button:hover { filter: brightness(1.08); }
+    button:active { transform: translateY(1px); }
+    button.active {
+      background: linear-gradient(180deg, #ffd624 0%, #eb9e00 100%);
+    }
+    .stats {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      background: var(--panel-dark);
+      border: 2px solid var(--ink);
+      border-radius: 8px;
+      padding: 6px 12px;
+      color: #4ade80;
+    }
+    .grid-top {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 780px) {
+      .grid-top { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 3px solid var(--ink);
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 4px 0 var(--ink);
+    }
+    .card-title {
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .turntable {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 10px;
+      border: 3px solid var(--ink);
+      background: radial-gradient(circle at 50% 45%, #343d52 0%, #1b1f29 100%);
+      overflow: hidden;
+      position: relative;
+    }
+    .turntable canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+    .passes {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    .pass-box {
+      background: var(--panel-dark);
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .checker {
+      width: 144px;
+      height: 144px;
+      border-radius: 10px;
+      border: 2px solid #2e3444;
+      background-image:
+        linear-gradient(45deg, #272c38 25%, transparent 25%),
+        linear-gradient(-45deg, #272c38 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #272c38 75%),
+        linear-gradient(-45deg, transparent 75%, #272c38 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .checker img { width: 128px; height: 128px; object-fit: contain; image-rendering: auto; }
+    .pass-label { font-weight: 800; font-size: 0.85rem; }
+    .pass-desc { font-size: 0.72rem; color: var(--muted); text-align: center; }
+    .rarities {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+    }
+    .rarity-item {
+      background: var(--panel-dark);
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .rarity-item img {
+      width: 128px;
+      height: 128px;
+      border-radius: 14px;
+      box-shadow: 0 4px 0 var(--ink);
+    }
+    .rarity-item a {
+      font-size: 0.72rem;
+      color: #60a5fa;
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .rarity-item a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <h1>3D-to-2D Stylized Knife Icon Baker</h1>
+        <div class="sub">Procedural 3D Fantasy Dagger &rarr; Single-Context WebGL Pass 1 &rarr; Canvas2D Pass 2 &amp; Pass 3 Rarity Cards</div>
+      </div>
+      <div class="controls">
+        <button id="btnStylized" class="active">Stylized Game Icon</button>
+        <button id="btnFaithful">Faithful 3D Mode</button>
+        <span class="stats" id="statsBadge">WebGL Bakes: 0 | Canvas2D Composites: 0</span>
+      </div>
+    </div>
+
+    <div class="grid-top">
+      <div class="card">
+        <div class="card-title">Live 3D Knife Model (Drag to Rotate)</div>
+        <div class="turntable" id="turntable"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Multi-Pass Breakdown (Single Shared Offscreen WebGLRenderer)</div>
+        <div class="passes">
+          <div class="pass-box">
+            <div class="checker"><img id="imgPass1" alt="Pass 1" /></div>
+            <div class="pass-label">Pass 1: Raw Cutout</div>
+            <div class="pass-desc">Box3 auto-framed 3D render on transparent canvas</div>
+          </div>
+          <div class="pass-box">
+            <div class="checker"><img id="imgPass2" alt="Pass 2" /></div>
+            <div class="pass-label">Pass 2: Ink + Shadow</div>
+            <div class="pass-desc">Tight alpha crop + saturation boost + 16-step #161820 outline</div>
+          </div>
+          <div class="pass-box">
+            <div class="checker"><img id="imgPass3" alt="Pass 3" /></div>
+            <div class="pass-label">Pass 3: Full Icon Card</div>
+            <div class="pass-desc">Gradient card + sunburst rays + sparkle + rarity border</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">Pass 3 Rarity Presets (All 5 Reuse Pass 1 — Zero Extra WebGL Calls)</div>
+      <div class="rarities" id="rarityGrid"></div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.170.0"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three'
+
+    // =========================================================================
+    // 1. Procedural 3D Fantasy Dagger (Clean-Room, Zero External GLB Needed)
+    // =========================================================================
+    function createProceduralKnife3D() {
+      const knife = new THREE.Group()
+
+      // Blade (beveled extruded diamond cross-section)
+      const bladeShape = new THREE.Shape()
+      bladeShape.moveTo(0, 0)
+      bladeShape.lineTo(0.16, 0.12)
+      bladeShape.lineTo(0.13, 0.92)
+      bladeShape.lineTo(0, 1.32)
+      bladeShape.lineTo(-0.13, 0.92)
+      bladeShape.lineTo(-0.16, 0.12)
+      bladeShape.closePath()
+
+      const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+        depth: 0.04,
+        bevelEnabled: true,
+        bevelThickness: 0.032,
+        bevelSize: 0.025,
+        bevelSegments: 2,
+      })
+      bladeGeo.center()
+      const bladeMat = new THREE.MeshStandardMaterial({
+        color: 0xd9e6f7,
+        metalness: 0.65,
+        roughness: 0.24,
+      })
+      const blade = new THREE.Mesh(bladeGeo, bladeMat)
+      blade.position.y = 0.72
+      knife.add(blade)
+
+      // Center fuller ridge (bright metallic highlight)
+      const fullerGeo = new THREE.BoxGeometry(0.045, 0.85, 0.115)
+      const fullerMat = new THREE.MeshStandardMaterial({
+        color: 0x5c7394,
+        metalness: 0.55,
+        roughness: 0.35,
+      })
+      const fuller = new THREE.Mesh(fullerGeo, fullerMat)
+      fuller.position.y = 0.62
+      knife.add(fuller)
+
+      // Ornate Gold Crossguard
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xf5b82e,
+        metalness: 0.55,
+        roughness: 0.28,
+      })
+      const guardCenter = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.11, 0.16), goldMat)
+      guardCenter.position.y = 0.04
+      knife.add(guardCenter)
+
+      const wingGeo = new THREE.ConeGeometry(0.08, 0.24, 5)
+      const leftWing = new THREE.Mesh(wingGeo, goldMat)
+      leftWing.position.set(-0.31, 0.09, 0)
+      leftWing.rotation.z = 1.15
+      knife.add(leftWing)
+
+      const rightWing = new THREE.Mesh(wingGeo, goldMat)
+      rightWing.position.set(0.31, 0.09, 0)
+      rightWing.rotation.z = -1.15
+      knife.add(rightWing)
+
+      // Glowing Cyan Gem in Crossguard
+      const gemGeo = new THREE.OctahedronGeometry(0.085, 0)
+      const gemMat = new THREE.MeshStandardMaterial({
+        color: 0x22e6ff,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+        metalness: 0.1,
+      })
+      const gem = new THREE.Mesh(gemGeo, gemMat)
+      gem.position.set(0, 0.04, 0.06)
+      gem.scale.set(1, 1.2, 0.65)
+      knife.add(gem)
+
+      // Leather-Wrapped Grip
+      const gripMat = new THREE.MeshStandardMaterial({
+        color: 0x6b3a24,
+        roughness: 0.82,
+        metalness: 0.05,
+      })
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.078, 0.44, 10), gripMat)
+      grip.position.y = -0.22
+      knife.add(grip)
+
+      // Gold grip rings
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 6, 14), goldMat)
+        ring.rotation.x = Math.PI / 2
+        ring.position.y = -0.1 - i * 0.11
+        knife.add(ring)
+      }
+
+      // Gold Pommel
+      const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 1), goldMat)
+      pommel.position.y = -0.49
+      knife.add(pommel)
+
+      // Classic RPG diagonal icon pose
+      knife.rotation.set(0.12, 0.25, -Math.PI / 4)
+      return knife
+    }
+
+    // =========================================================================
+    // 2. SharedOffscreenRenderer + Multi-Pass Baker (from SKILL.md)
+    // =========================================================================
+    let webglBakeCount = 0
+    let canvasCompositeCount = 0
+
+    class SharedOffscreenRenderer {
+      constructor(idleDisposeMs = 6000) {
+        this.renderer = null
+        this.canvas = null
+        this.idleTimer = null
+        this.queueTail = Promise.resolve()
+        this.idleDisposeMs = idleDisposeMs
+      }
+      cancelIdleTimer() {
+        if (this.idleTimer !== null) {
+          clearTimeout(this.idleTimer)
+          this.idleTimer = null
+        }
+      }
+      scheduleIdleDispose() {
+        this.cancelIdleTimer()
+        this.idleTimer = setTimeout(() => {
+          this.idleTimer = null
+          this.dispose()
+        }, this.idleDisposeMs)
+      }
+      ensureContext(width, height) {
+        this.cancelIdleTimer()
+        if (!this.renderer || !this.canvas) {
+          this.canvas = document.createElement('canvas')
+          this.canvas.width = width
+          this.canvas.height = height
+          this.renderer = new THREE.WebGLRenderer({
+            canvas: this.canvas,
+            antialias: true,
+            alpha: true,
+            preserveDrawingBuffer: true,
+            powerPreference: 'low-power',
+          })
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+          this.renderer.setClearColor(0x000000, 0)
+          this.renderer.outputColorSpace = THREE.SRGBColorSpace
+          this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+          this.renderer.toneMappingExposure = 1.22
+        }
+        this.renderer.setSize(width, height, false)
+        return { renderer: this.renderer, canvas: this.canvas }
+      }
+      enqueue(width, height, job) {
+        const run = async () => {
+          const ctx = this.ensureContext(width, height)
+          try {
+            return job(ctx.renderer, ctx.canvas)
+          } finally {
+            this.scheduleIdleDispose()
+          }
+        }
+        const next = this.queueTail.then(run, run)
+        this.queueTail = next.then(() => undefined, () => undefined)
+        return next
+      }
+      dispose() {
+        this.cancelIdleTimer()
+        if (this.renderer) {
+          try {
+            const gl = this.renderer.getContext()
+            this.renderer.dispose()
+            gl?.getExtension('WEBGL_lose_context')?.loseContext()
+          } catch {}
+          this.renderer = null
+        }
+        this.canvas = null
+      }
+    }
+
+    const sharedRenderer = new SharedOffscreenRenderer(6000)
+
+    function cloneForBake(source) {
+      const cloned = source.clone(true)
+      cloned.traverse((node) => {
+        if (!node.isMesh) return
+        if (node.geometry) node.geometry = node.geometry.clone()
+        if (node.material) {
+          node.material = Array.isArray(node.material)
+            ? node.material.map((m) => m.clone())
+            : node.material.clone()
+        }
+      })
+      return cloned
+    }
+
+    function disposeBakedTree(root) {
+      root.traverse((node) => {
+        if (!node.isMesh) return
+        node.geometry?.dispose()
+        if (node.material) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material]
+          for (const m of mats) m?.dispose()
+        }
+      })
+    }
+
+    async function renderPass1Cutout(source, size, mode) {
+      const renderSize = Math.max(size, 180)
+      return sharedRenderer.enqueue(renderSize, renderSize, (renderer, glCanvas) => {
+        webglBakeCount += 1
+        const scene = new THREE.Scene()
+        const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40)
+
+        if (mode === 'faithful') {
+          const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(2, 3.2, 3); scene.add(key)
+          const fill = new THREE.DirectionalLight(0xeef4ff, 0.9); fill.position.set(-2.2, 1.5, 1.8); scene.add(fill)
+          const rim = new THREE.DirectionalLight(0xffffff, 0.7); rim.position.set(-1.2, 2, -2.5); scene.add(rim)
+          scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.85))
+        } else {
+          const key = new THREE.DirectionalLight(0xffffff, 2.7); key.position.set(2.2, 3.6, 3.0); scene.add(key)
+          const fill = new THREE.DirectionalLight(0xc4dcff, 1.25); fill.position.set(-2.4, 1.4, 1.6); scene.add(fill)
+          const rim = new THREE.DirectionalLight(0xfff1c2, 1.8); rim.position.set(-1.5, 2.5, -2.5); scene.add(rim)
+          scene.add(new THREE.AmbientLight(0xffffff, 1.35))
+        }
+
+        const root = cloneForBake(source)
+        scene.add(root)
+        try {
+          root.updateMatrixWorld(true)
+          const box = new THREE.Box3().setFromObject(root)
+          const bSize = box.getSize(new THREE.Vector3())
+          const center = box.getCenter(new THREE.Vector3())
+          const maxDim = Math.max(bSize.x, bSize.y, bSize.z, 0.2)
+          const dist = maxDim * 1.65
+          camera.position.set(center.x + dist * 0.42, center.y + dist * 0.28, center.z + dist * 0.96)
+          camera.near = Math.max(0.02, dist / 40)
+          camera.far = dist * 12
+          camera.updateProjectionMatrix()
+          camera.lookAt(center)
+
+          renderer.toneMappingExposure = mode === 'faithful' ? 1.05 : 1.22
+          renderer.setClearColor(0x000000, 0)
+          renderer.render(scene, camera)
+
+          const cutout = document.createElement('canvas')
+          cutout.width = renderSize
+          cutout.height = renderSize
+          const ctx = cutout.getContext('2d', { willReadFrequently: true })
+          ctx.drawImage(glCanvas, 0, 0, renderSize, renderSize)
+          return cutout
+        } finally {
+          scene.remove(root)
+          disposeBakedTree(root)
+        }
+      })
+    }
+
+    function traceRoundedRect(ctx, x, y, w, h, r) {
+      const rad = Math.max(0, Math.min(r, w / 2, h / 2))
+      ctx.beginPath()
+      ctx.moveTo(x + rad, y)
+      ctx.arcTo(x + w, y, x + w, y + h, rad)
+      ctx.arcTo(x + w, y + h, x, y + h, rad)
+      ctx.arcTo(x, y + h, x, y, rad)
+      ctx.arcTo(x, y, x + w, y, rad)
+      ctx.closePath()
+    }
+
+    function drawFourPointSparkle(ctx, cx, cy, outerR) {
+      const innerR = outerR * 0.24
+      ctx.save()
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
+      ctx.beginPath()
+      for (let i = 0; i < 8; i++) {
+        const r = i % 2 === 0 ? outerR : innerR
+        const ang = (i * Math.PI) / 4
+        const px = cx + Math.cos(ang) * r
+        const py = cy + Math.sin(ang) * r
+        if (i === 0) ctx.moveTo(px, py)
+        else ctx.lineTo(px, py)
+      }
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
+    }
+
+    function compositeMultiPassIcon(pass1Canvas, opts = {}) {
+      canvasCompositeCount += 1
+      const mode = opts.mode ?? 'stylized-icon'
+      const passDepth = opts.passDepth ?? 3
+      const size = opts.size ?? 160
+      const fillRatio = opts.fillRatio ?? 0.84
+      const alphaThreshold = opts.alphaThreshold ?? 14
+      const isStylized = mode === 'stylized-icon'
+
+      const outlineRadius = passDepth >= 2 ? (opts.outlineRadius ?? (isStylized ? 5.0 : 0)) : 0
+      const outlineColor = opts.outlineColor ?? '#161820'
+      const shadowOffsetX = opts.shadowOffsetX ?? 0
+      const shadowOffsetY = passDepth >= 2 ? (opts.shadowOffsetY ?? (isStylized ? 6 : 0)) : 0
+      const shadowColor = opts.shadowColor ?? 'rgba(22, 24, 32, 0.65)'
+      const sat = isStylized ? 1.35 : 1.0
+      const con = isStylized ? 1.14 : 1.0
+      const cardBorderWidth = opts.cardBorderWidth ?? 5
+      const cornerRadius = opts.bgCornerRadius ?? 20
+
+      const srcW = pass1Canvas.width
+      const srcH = pass1Canvas.height
+      const { data } = pass1Canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, srcW, srcH)
+
+      let minX = srcW, minY = srcH, maxX = -1, maxY = -1
+      for (let y = 0; y < srcH; y++) {
+        const row = y * srcW * 4
+        for (let x = 0; x < srcW; x++) {
+          if (data[row + x * 4 + 3] > alphaThreshold) {
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      if (maxX < minX) return null
+
+      const borderPad = passDepth === 3 ? cardBorderWidth : 0
+      const extraPad = Math.ceil(outlineRadius + Math.abs(shadowOffsetY) * 0.5 + borderPad + 3)
+      const avail = Math.max(8, (size - extraPad * 2) * fillRatio)
+      const cropW = maxX - minX + 1
+      const cropH = maxY - minY + 1
+      const scale = Math.min(avail / cropW, avail / cropH)
+      const drawW = cropW * scale
+      const drawH = cropH * scale
+      const dx = (size - drawW) * 0.5
+      const dy = (size - drawH) * 0.5 - (shadowOffsetY > 0 ? shadowOffsetY * 0.2 : 0)
+
+      const spriteCanvas = document.createElement('canvas')
+      const maskCanvas = document.createElement('canvas')
+      const outCanvas = document.createElement('canvas')
+      for (const c of [spriteCanvas, maskCanvas, outCanvas]) { c.width = size; c.height = size }
+      const sCtx = spriteCanvas.getContext('2d')
+      const mCtx = maskCanvas.getContext('2d')
+      const oCtx = outCanvas.getContext('2d')
+
+      sCtx.imageSmoothingEnabled = true
+      sCtx.imageSmoothingQuality = 'high'
+      if (sat !== 1 || con !== 1) sCtx.filter = `saturate(${sat}) contrast(${con})`
+      sCtx.drawImage(pass1Canvas, minX, minY, cropW, cropH, dx, dy, drawW, drawH)
+      sCtx.filter = 'none'
+
+      // Layer 0 (Pass 3): Card BG + Sunburst
+      if (passDepth === 3 && opts.bgGradient) {
+        oCtx.save()
+        traceRoundedRect(oCtx, cardBorderWidth * 0.5, cardBorderWidth * 0.5, size - cardBorderWidth, size - cardBorderWidth, cornerRadius)
+        oCtx.clip()
+        const grad = oCtx.createLinearGradient(0, 0, 0, size)
+        grad.addColorStop(0, opts.bgGradient[0])
+        grad.addColorStop(1, opts.bgGradient[1])
+        oCtx.fillStyle = grad
+        oCtx.fillRect(0, 0, size, size)
+
+        if (opts.bgSunburst) {
+          const cx = size * 0.5, cy = size * 0.5, rays = 12
+          oCtx.fillStyle = 'rgba(255, 255, 255, 0.16)'
+          for (let i = 0; i < rays; i++) {
+            const a0 = (i / rays) * Math.PI * 2
+            oCtx.beginPath()
+            oCtx.moveTo(cx, cy)
+            oCtx.arc(cx, cy, size * 0.85, a0, a0 + Math.PI / rays)
+            oCtx.closePath()
+            oCtx.fill()
+          }
+        }
+        oCtx.restore()
+      }
+
+      // Layer 1 & 2 (Pass 2): Drop Shadow + 16-Step Ink Outline
+      if (passDepth >= 2 && (outlineRadius > 0 || shadowOffsetY !== 0)) {
+        if (shadowOffsetY !== 0 || shadowOffsetX !== 0) {
+          mCtx.clearRect(0, 0, size, size)
+          mCtx.drawImage(spriteCanvas, 0, 0)
+          mCtx.globalCompositeOperation = 'source-in'
+          mCtx.fillStyle = shadowColor
+          mCtx.fillRect(0, 0, size, size)
+          mCtx.globalCompositeOperation = 'source-over'
+          oCtx.drawImage(maskCanvas, shadowOffsetX, shadowOffsetY)
+        }
+        if (outlineRadius > 0) {
+          mCtx.clearRect(0, 0, size, size)
+          mCtx.drawImage(spriteCanvas, 0, 0)
+          mCtx.globalCompositeOperation = 'source-in'
+          mCtx.fillStyle = outlineColor
+          mCtx.fillRect(0, 0, size, size)
+          mCtx.globalCompositeOperation = 'source-over'
+          for (let i = 0; i < 16; i++) {
+            const ang = (i / 16) * Math.PI * 2
+            oCtx.drawImage(maskCanvas, Math.cos(ang) * outlineRadius, Math.sin(ang) * outlineRadius)
+          }
+        }
+      }
+
+      // Layer 3: Cropped 3D Subject
+      oCtx.drawImage(spriteCanvas, 0, 0)
+
+      // Layer 4 (Pass 3): Sparkle + Border
+      if (passDepth === 3) {
+        if (opts.addSparkle) drawFourPointSparkle(oCtx, size * 0.22, size * 0.22, size * 0.085)
+        if (opts.cardBorderColor) {
+          oCtx.save()
+          traceRoundedRect(oCtx, cardBorderWidth * 0.5, cardBorderWidth * 0.5, size - cardBorderWidth, size - cardBorderWidth, cornerRadius)
+          oCtx.strokeStyle = opts.cardBorderColor
+          oCtx.lineWidth = cardBorderWidth
+          oCtx.stroke()
+          oCtx.restore()
+        }
+      }
+
+      return outCanvas.toDataURL('image/png')
+    }
+
+    // =========================================================================
+    // 3. Rarity Presets & Demo Wiring
+    // =========================================================================
+    const PRESETS = [
+      { name: 'Common',    bgGradient: ['#5c6b7a', '#353f4b'], cardBorderColor: '#161820', bgSunburst: false, addSparkle: false },
+      { name: 'Uncommon',  bgGradient: ['#34d399', '#059669'], cardBorderColor: '#161820', bgSunburst: false, addSparkle: false },
+      { name: 'Rare',      bgGradient: ['#38bdf8', '#0284c7'], cardBorderColor: '#161820', bgSunburst: true,  addSparkle: false },
+      { name: 'Epic',      bgGradient: ['#a855f7', '#6b21a8'], cardBorderColor: '#161820', bgSunburst: true,  addSparkle: true  },
+      { name: 'Legendary', bgGradient: ['#fbbf24', '#d97706'], cardBorderColor: '#161820', bgSunburst: true,  addSparkle: true  },
+    ]
+
+    const knifeModel = createProceduralKnife3D()
+    const pass1Cache = new Map()
+
+    async function renderDemo(mode) {
+      let cutout = pass1Cache.get(mode)
+      if (!cutout) {
+        cutout = await renderPass1Cutout(knifeModel, 160, mode)
+        pass1Cache.set(mode, cutout)
+      }
+
+      document.getElementById('imgPass1').src = compositeMultiPassIcon(cutout, { mode, passDepth: 1, size: 160 })
+      document.getElementById('imgPass2').src = compositeMultiPassIcon(cutout, { mode, passDepth: 2, size: 160 })
+      document.getElementById('imgPass3').src = compositeMultiPassIcon(cutout, {
+        mode,
+        passDepth: 3,
+        size: 160,
+        ...PRESETS[4], // Legendary preview
+      })
+
+      const grid = document.getElementById('rarityGrid')
+      grid.innerHTML = ''
+      for (const preset of PRESETS) {
+        const url = compositeMultiPassIcon(cutout, { mode, passDepth: 3, size: 160, ...preset })
+        const box = document.createElement('div')
+        box.className = 'rarity-item'
+        box.innerHTML = `
+          <img src="${url}" alt="${preset.name}" />
+          <div class="pass-label">${preset.name}</div>
+          <a href="${url}" download="knife-${mode}-${preset.name.toLowerCase()}.png">Download PNG</a>
+        `
+        grid.appendChild(box)
+      }
+
+      document.getElementById('statsBadge').textContent =
+        `WebGL Bakes: ${webglBakeCount} | Canvas2D Composites: ${canvasCompositeCount}`
+    }
+
+    // Live interactive 3D turntable on the left
+    const turntableEl = document.getElementById('turntable')
+    const liveScene = new THREE.Scene()
+    const liveCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 20)
+    liveCamera.position.set(0, 0.3, 3.2)
+    liveCamera.lookAt(0, 0.25, 0)
+    const liveRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    liveRenderer.setSize(280, 280)
+    liveRenderer.outputColorSpace = THREE.SRGBColorSpace
+    liveRenderer.toneMapping = THREE.ACESFilmicToneMapping
+    turntableEl.appendChild(liveRenderer.domElement)
+
+    const kL = new THREE.DirectionalLight(0xffffff, 2.5); kL.position.set(2, 3, 3); liveScene.add(kL)
+    const fL = new THREE.DirectionalLight(0xc4dcff, 1.2); fL.position.set(-2, 1, 2); liveScene.add(fL)
+    const rL = new THREE.DirectionalLight(0xfff1c2, 1.5); rL.position.set(-1, 2, -2); liveScene.add(rL)
+    liveScene.add(new THREE.AmbientLight(0xffffff, 1.1))
+
+    const liveKnife = createProceduralKnife3D()
+    liveKnife.position.y = 0.05
+    liveScene.add(liveKnife)
+
+    let dragging = false, lastX = 0
+    liveRenderer.domElement.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX })
+    window.addEventListener('pointerup', () => { dragging = false })
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return
+      liveKnife.rotation.y += (e.clientX - lastX) * 0.015
+      lastX = e.clientX
+    })
+    function animate() {
+      requestAnimationFrame(animate)
+      if (!dragging) liveKnife.rotation.y += 0.01
+      liveRenderer.render(liveScene, liveCamera)
+    }
+    animate()
+
+    // Mode toggle buttons
+    const btnStylized = document.getElementById('btnStylized')
+    const btnFaithful = document.getElementById('btnFaithful')
+    btnStylized.addEventListener('click', () => {
+      btnStylized.classList.add('active')
+      btnFaithful.classList.remove('active')
+      renderDemo('stylized-icon')
+    })
+    btnFaithful.addEventListener('click', () => {
+      btnFaithful.classList.add('active')
+      btnStylized.classList.remove('active')
+      renderDemo('faithful')
+    })
+
+    // Initial render: Stylized Game Icon + Pass 3
+    renderDemo('stylized-icon')
+  </script>
+</body>
+</html>
