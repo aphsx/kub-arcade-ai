@@ -306,7 +306,8 @@ export class GameEngine {
   private dashDirZ = 1
   private playerKbX = 0
   private playerKbZ = 0
-  private camZoom = 11
+  private camZoom = 16
+  private camZoomTarget = 16
   protected camFollowReady = false
 
   private readonly worldObstacles: WorldObstacle[] = []
@@ -536,7 +537,9 @@ export class GameEngine {
       particles: self.particles,
       slashArcs: self.slashArcs,
       vfxManager: self.vfxManager,
-      camZoom: self.camZoom,
+      get camZoom() { return self.camZoom },
+      set camZoom(v) { self.camZoom = v },
+      get camZoomTarget() { return self.camZoomTarget },
       camZoomMin: CAM_ZOOM_MIN,
       camZoomMax: CAM_ZOOM_MAX,
       camFollow: self.camFollow,
@@ -2142,11 +2145,13 @@ export class GameEngine {
   }
 
   public getCameraZoom(): number {
-    return this.camZoom
+    return this.camZoomTarget
   }
 
   public setCameraZoom(zoom: number): void {
-    this.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, zoom))
+    const clamped = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, zoom))
+    this.camZoomTarget = clamped
+    this.camZoom = clamped
   }
 
   public interactNearestPoi(): boolean {
@@ -3169,8 +3174,8 @@ export class GameEngine {
         set hoveredPoi(v) { self.hoveredPoi = v },
         get pendingBuildingClick() { return self.pendingBuildingClick },
         set pendingBuildingClick(v) { self.pendingBuildingClick = v },
-        get camZoom() { return self.camZoom },
-        set camZoom(v) { self.camZoom = v },
+        get camZoom() { return self.camZoomTarget },
+        set camZoom(v) { self.camZoomTarget = v },
         get pinchLastDist() { return self.pinchLastDist },
         set pinchLastDist(v) { self.pinchLastDist = v },
         closeModal: () => self.closeModal(),

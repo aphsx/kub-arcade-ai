@@ -114,6 +114,16 @@ export function bindInputEvents(host: InputHost): () => void {
       if (!host.activeModal) host.recallHome()
     } else if (k === 'm') {
       host.toggleSound()
+    } else if (k === 'pageup') {
+      if (!host.activeModal) {
+        e.preventDefault()
+        host.camZoom = Math.max(CAM_ZOOM_MIN, host.camZoom - 3.5)
+      }
+    } else if (k === 'pagedown') {
+      if (!host.activeModal) {
+        e.preventDefault()
+        host.camZoom = Math.min(CAM_ZOOM_MAX, host.camZoom + 3.5)
+      }
     }
   }
 
@@ -191,8 +201,12 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onWheel = (e: WheelEvent): void => {
-    if (host.state.paused) return
-    host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + e.deltaY * 0.012))
+    if (host.state.paused || host.activeModal) return
+    if (e.target === host.canvas) {
+      e.preventDefault()
+    }
+    const step = Math.sign(e.deltaY) * Math.min(4.0, Math.max(1.2, Math.abs(e.deltaY) * 0.02))
+    host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + step))
   }
 
   const onCanvasTouchStart = (e: TouchEvent): void => {
@@ -204,13 +218,14 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onCanvasTouchMove = (e: TouchEvent): void => {
-    if (host.state.paused || e.touches.length !== 2) return
+    if (host.state.paused || host.activeModal || e.touches.length !== 2) return
+    e.preventDefault()
     const dx = e.touches[0].clientX - e.touches[1].clientX
     const dy = e.touches[0].clientY - e.touches[1].clientY
     const dist = Math.hypot(dx, dy)
     if (host.pinchLastDist !== null) {
       const delta = host.pinchLastDist - dist
-      host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + delta * 0.035))
+      host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + delta * 0.045))
     }
     host.pinchLastDist = dist
   }
@@ -236,11 +251,11 @@ export function bindInputEvents(host: InputHost): () => void {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mousedown', onMouseDown)
   window.addEventListener('mouseup', onMouseUp)
-  window.addEventListener('wheel', onWheel, { passive: true })
+  window.addEventListener('wheel', onWheel, { passive: false })
   window.addEventListener('resize', onResize)
   host.canvas.addEventListener('contextmenu', onContextMenu)
   host.canvas.addEventListener('touchstart', onCanvasTouchStart, { passive: true })
-  host.canvas.addEventListener('touchmove', onCanvasTouchMove, { passive: true })
+  host.canvas.addEventListener('touchmove', onCanvasTouchMove, { passive: false })
   host.canvas.addEventListener('touchend', onCanvasTouchEnd, { passive: true })
 
   return () => {

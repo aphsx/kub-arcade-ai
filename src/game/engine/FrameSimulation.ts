@@ -995,6 +995,7 @@ export function stepVfxAndCamera(
     slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }>
     vfxManager: VfxManager
     camZoom: number
+    camZoomTarget: number
     camZoomMin: number
     camZoomMax: number
     camFollow: THREE.Vector3
@@ -1052,6 +1053,10 @@ export function stepVfxAndCamera(
   }
 
   host.vfxManager.update(dt)
+
+  // Smooth PoE-style damped zoom interpolation (preserves exact isometric perspective curve)
+  const zoomAlpha = 1 - Math.exp(-12 * dt)
+  host.camZoom += (host.camZoomTarget - host.camZoom) * zoomAlpha
 
   const zoomT = Math.max(
     0,
