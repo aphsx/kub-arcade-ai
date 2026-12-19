@@ -1,6 +1,11 @@
 import type { GameAdapters } from '@/game/adapters'
 import type { AudioSynth } from '@/game/systems/audio'
 import {
+  grantPhysicalMaterial,
+  isPhysicalMaterialKey,
+  type PhysicalMaterialKey,
+} from '@/game/systems/materialLedger'
+import {
   createHuntContractFromOffer,
   ensureQuestSystem,
   generateHuntContractBoard,
@@ -44,11 +49,19 @@ export function claimSagaQuest(host: QuestEngineHost, questId: string): void {
   if (def.rewards.statPts) host.state.statPts += def.rewards.statPts
   if (def.rewards.mats) {
     for (const [k, v] of Object.entries(def.rewards.mats) as Array<[keyof GameState['mats'], number]>) {
-      if (v) host.state.mats[k] = ((host.state.mats[k] as number) || 0) + v
+      if (!v) continue
+      if (isPhysicalMaterialKey(k)) {
+        grantPhysicalMaterial(host.state, k as PhysicalMaterialKey, v, {
+          origin: 'farm',
+          tradable: k === 'mythril' || k === 'astralOre',
+        })
+      } else {
+        host.state.mats[k] = ((host.state.mats[k] as number) || 0) + v
+      }
     }
   }
   if (def.rewards.rareGearRoll) {
-    const rarePool = ['wpn_runeblade', 'wpn_elven_bow', 'wpn_arcane_staff', 'wpn_shadow_fang', 'body_emerald_mail']
+    const rarePool = ['wpn_duelist_rapier', 'wpn_composite_bow', 'wpn_arcane_staff', 'wpn_shadow_fang', 'wpn_berserker_axe', 'cloak_crimson_royal']
     const inst = host.rollFarmedItem(rarePool[Math.floor(Math.random() * rarePool.length)], 2)
     if (inst) host.addItemToPlayerPack(inst)
   }

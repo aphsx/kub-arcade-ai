@@ -10,6 +10,7 @@ import { rollMonsterCardDrop } from '@/game/economy/AffixGenerator'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
 import { ensureQuestSystem, recordQuestEvent } from '@/game/systems/QuestManager'
+import { grantPhysicalMaterial } from '@/game/systems/materialLedger'
 import { computePlayerStats } from '@/game/systems/stats'
 import type {
   AnimController,
@@ -28,61 +29,142 @@ import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftMan
 export const ENEMY_LOOT_POOLS: Partial<
   Record<EnemyType, { tier: number; common: string[]; rare: string[] }>
 > = {
+  // === ZONE 1: Emerald Deepwood (T0/T1 cap — NO T2/T3 weapons!) ===
   goblin: {
     tier: 1,
-    common: ['cons_hp_potion', 'good_spice', 'cloak_traveler', 'acc_lucky_charm'],
-    rare: ['wpn_elven_bow', 'wpn_knight_sword', 'wpn_spiked_mace', 'wpn_ember_wand', 'wpn_iron_knuckles', 'off_iron_kite', 'wpn_shadow_fang'],
+    common: ['cons_hp_potion', 'good_spice', 'cloak_traveler'],
+    rare: ['wpn_iron_blade', 'wpn_rusty_bow', 'wpn_rogue_dagger', 'head_ranger_hood', 'acc_lucky_charm'],
+  },
+  goblin_archer: {
+    tier: 1,
+    common: ['cons_hp_potion', 'good_spice', 'off_hunter_quiver'],
+    rare: ['wpn_elven_bow', 'off_hunter_quiver', 'acc_lucky_charm'],
+  },
+  forest_wolf: {
+    tier: 1,
+    common: ['cons_hp_potion', 'good_silk', 'cloak_traveler'],
+    rare: ['head_bear_pelt', 'body_leather_jerkin', 'acc_lucky_charm'],
   },
   chieftain: {
-    tier: 2,
-    common: ['wpn_knight_sword', 'wpn_elven_bow', 'wpn_spiked_mace', 'wpn_iron_knuckles', 'off_iron_kite', 'good_silk', 'cons_elixir'],
-    rare: ['body_emerald_mail', 'wpn_runeblade', 'wpn_duelist_rapier', 'wpn_vanguard_spear', 'wpn_crag_morningstar', 'off_wind_quiver', 'acc_ruby_ring'],
+    tier: 1,
+    common: ['cons_hp_potion', 'good_silk', 'cloak_traveler', 'off_oak_shield'],
+    rare: ['wpn_knight_sword', 'wpn_elven_bow', 'wpn_spiked_mace', 'wpn_ember_wand', 'wpn_iron_knuckles', 'off_iron_kite'],
   },
+  warlord: {
+    tier: 1,
+    common: ['wpn_knight_sword', 'wpn_spiked_mace', 'wpn_elven_bow', 'wpn_iron_knuckles', 'off_iron_kite'],
+    rare: ['wpn_duelist_rapier', 'wpn_berserker_axe', 'wpn_composite_bow', 'cloak_crimson_royal', 'acc_lucky_charm'],
+  },
+
+  // === ZONE 2: Sunlit Coast (T1/T2 cap) ===
+  tideclaw_crab: {
+    tier: 2,
+    common: ['cons_hp_potion', 'good_gem', 'cloak_traveler'],
+    rare: ['off_iron_kite', 'acc_lucky_charm', 'wpn_spiked_mace'],
+  },
+  smuggler_marauder: {
+    tier: 2,
+    common: ['cons_hp_potion', 'good_silk', 'cloak_traveler'],
+    rare: ['wpn_knight_sword', 'wpn_iron_knuckles', 'wpn_ember_wand', 'acc_lucky_charm'],
+  },
+  captain_dreadtide: {
+    tier: 2,
+    common: ['wpn_duelist_rapier', 'wpn_shadow_fang', 'wpn_composite_bow', 'cloak_crimson_royal'],
+    rare: ['wpn_vanguard_spear', 'off_wind_quiver', 'acc_ruby_ring', 'acc_prospector_ring'],
+  },
+
+  // === ZONE 3: Whispering Jungle Ruins (T2 cap) ===
   moss_golem: {
     tier: 2,
-    common: ['wpn_arcane_staff', 'wpn_ember_wand', 'good_gem', 'cloak_crimson_royal', 'acc_ruby_ring', 'cons_elixir'],
-    rare: ['wpn_runeblade', 'wpn_vanguard_spear', 'off_star_grimoire', 'cloak_astral_mantle', 'wpn_shadow_fang'],
+    common: ['cons_hp_potion', 'good_gem', 'off_spell_tome'],
+    rare: ['wpn_arcane_staff', 'wpn_ember_wand', 'cloak_crimson_royal', 'acc_ruby_ring'],
+  },
+  jungle_spider: {
+    tier: 2,
+    common: ['cons_hp_potion', 'good_silk', 'body_shadow_garb'],
+    rare: ['wpn_shadow_fang', 'off_wind_quiver', 'acc_lucky_charm'],
   },
   rootwoken_skeleton: {
     tier: 2,
-    common: ['wpn_spiked_mace', 'wpn_ember_wand', 'wpn_iron_knuckles', 'good_silk', 'cons_hp_potion'],
-    rare: ['wpn_duelist_rapier', 'wpn_vanguard_spear', 'wpn_shadow_fang', 'acc_ruby_ring'],
+    common: ['cons_hp_potion', 'good_silk', 'head_iron_helm'],
+    rare: ['wpn_duelist_rapier', 'wpn_berserker_axe', 'wpn_shadow_fang', 'wpn_arcane_staff'],
   },
   rootwoken_warden: {
-    tier: 3,
-    common: ['wpn_runeblade', 'wpn_vanguard_spear', 'wpn_crag_morningstar', 'cons_elixir', 'body_emerald_mail'],
-    rare: [
-      'wpn_sovereign_halberd',
-      'wpn_colossus_warhammer',
-      'wpn_starlight_wand',
-      'wpn_shadow_claws',
-      'off_aegis_shield',
-      'cloak_astral_mantle',
-    ],
+    tier: 2,
+    common: ['wpn_arcane_staff', 'wpn_duelist_rapier', 'wpn_berserker_axe', 'wpn_composite_bow', 'body_emerald_mail'],
+    rare: ['wpn_vanguard_spear', 'wpn_runeblade', 'cloak_crimson_royal', 'off_wind_quiver', 'acc_ruby_ring'],
   },
+
+  // === ZONE 4: Sunscarred Badlands (T2/T3 cap) ===
+  dune_scorpion: {
+    tier: 3,
+    common: ['cons_hp_potion', 'good_gem', 'good_spice'],
+    rare: ['wpn_shadow_fang', 'wpn_berserker_axe', 'acc_ruby_ring'],
+  },
+  sunscarred_mummy: {
+    tier: 3,
+    common: ['cons_elixir', 'good_silk', 'good_gem'],
+    rare: ['wpn_runeblade', 'wpn_crag_morningstar', 'wpn_mythril_bow', 'body_emerald_mail'],
+  },
+  pharaoh_colossus: {
+    tier: 3,
+    common: ['wpn_runeblade', 'wpn_crag_morningstar', 'wpn_shadow_claws', 'body_emerald_mail'],
+    rare: ['wpn_starlight_wand', 'wpn_mythril_bow', 'off_aegis_shield', 'cloak_astral_mantle', 'acc_kub_signet'],
+  },
+
+  // === ZONE 5: Ironcrag Highlands (T3 cap) ===
   stone_golem: {
     tier: 3,
-    common: ['wpn_berserker_axe', 'wpn_crag_morningstar', 'good_gem', 'cons_elixir', 'body_emerald_mail'],
-    rare: [
-      'head_mythril_crown',
-      'off_aegis_shield',
-      'body_mythril_plate',
-      'wpn_titan_cleaver',
-      'wpn_colossus_warhammer',
-      'wpn_sovereign_halberd',
-      'wpn_starlight_wand',
-      'wpn_shadow_claws',
-      'wpn_astral_staff',
-      'acc_kub_signet',
-      'card_goblin_miner',
-      'acc_prospector_ring',
-    ],
+    common: ['cons_elixir', 'good_gem', 'body_emerald_mail'],
+    rare: ['wpn_crag_morningstar', 'wpn_runeblade', 'wpn_mythril_bow', 'off_iron_kite', 'acc_prospector_ring', 'card_goblin_miner'],
+  },
+  crystal_stalker: {
+    tier: 3,
+    common: ['cons_elixir', 'good_gem', 'cloak_crimson_royal'],
+    rare: ['wpn_shadow_claws', 'wpn_starlight_wand', 'off_wind_quiver', 'acc_ruby_ring'],
+  },
+  colossus: {
+    tier: 3,
+    common: ['wpn_crag_morningstar', 'wpn_runeblade', 'body_emerald_mail', 'off_aegis_shield'],
+    rare: ['wpn_colossus_warhammer', 'body_mythril_plate', 'head_mythril_crown', 'off_aegis_shield', 'acc_kub_signet'],
+  },
+
+  // === ZONE 6: Frostpeak Tundra (T3/T4 cap) ===
+  frostfang_wolf: {
+    tier: 4,
+    common: ['cons_elixir', 'good_gem', 'cloak_crimson_royal'],
+    rare: ['wpn_mythril_bow', 'wpn_shadow_claws', 'body_emerald_mail'],
+  },
+  glacial_yeti: {
+    tier: 4,
+    common: ['cons_elixir', 'good_gem', 'body_emerald_mail'],
+    rare: ['wpn_titan_cleaver', 'wpn_sovereign_halberd', 'body_mythril_plate'],
+  },
+  frostpeak_sovereign: {
+    tier: 4,
+    common: ['wpn_titan_cleaver', 'wpn_sovereign_halberd', 'wpn_astral_staff', 'body_mythril_plate'],
+    rare: ['wpn_storm_recurve', 'wpn_phantom_dagger', 'off_star_grimoire', 'cloak_astral_mantle', 'head_mythril_crown'],
+  },
+
+  // === ZONE 7: Ashen Caldera (T4 base, Wyvern has 4% Mythic jackpot) ===
+  flame_drake: {
+    tier: 4,
+    common: ['cons_elixir', 'good_gem', 'cloak_astral_mantle'],
+    rare: ['wpn_storm_recurve', 'wpn_astral_staff', 'body_mythril_plate'],
+  },
+  ash_templar: {
+    tier: 4,
+    common: ['cons_elixir', 'good_gem', 'body_mythril_plate'],
+    rare: ['wpn_titan_cleaver', 'wpn_colossus_warhammer', 'wpn_sovereign_halberd', 'head_mythril_crown'],
   },
   wyvern: {
     tier: 4,
     common: [
       'wpn_titan_cleaver',
+      'wpn_sovereign_halberd',
+      'wpn_storm_recurve',
       'wpn_astral_staff',
+      'wpn_phantom_dagger',
       'body_mythril_plate',
       'off_star_grimoire',
       'acc_kub_signet',
@@ -99,20 +181,39 @@ export const ENEMY_LOOT_POOLS: Partial<
       'acc_dragon_amulet',
     ],
   },
-  warlord: {
-    tier: 2,
-    common: ['wpn_knight_sword', 'wpn_elven_bow', 'body_emerald_mail', 'acc_ruby_ring'],
-    rare: ['wpn_runeblade', 'wpn_berserker_axe', 'cloak_crimson_royal', 'off_wind_quiver'],
-  },
-  colossus: {
-    tier: 3,
-    common: ['wpn_berserker_axe', 'body_emerald_mail', 'good_gem', 'cons_elixir'],
-    rare: ['head_mythril_crown', 'body_mythril_plate', 'off_aegis_shield', 'wpn_titan_cleaver'],
-  },
+
+  // === ZONE 8: Obsidian Frontier (T4 base, Stalker has 4% Mythic jackpot) ===
   void_wraith: {
     tier: 4,
-    common: ['mat_astral_ore', 'wpn_astral_staff', 'cloak_astral_mantle', 'acc_kub_signet'],
-    rare: ['wpn_dragon_bow', 'wpn_sunforged_blade', 'wpn_void_fang', 'body_dragonscale', 'head_wyvern_crest'],
+    common: ['cons_elixir', 'good_gem', 'cloak_astral_mantle'],
+    rare: ['wpn_astral_staff', 'wpn_phantom_dagger', 'off_star_grimoire', 'acc_kub_signet'],
+  },
+  blighted_knight: {
+    tier: 4,
+    common: ['cons_elixir', 'good_gem', 'body_mythril_plate'],
+    rare: ['wpn_sovereign_halberd', 'wpn_titan_cleaver', 'head_mythril_crown', 'cloak_astral_mantle'],
+  },
+  abyssal_stalker: {
+    tier: 4,
+    common: [
+      'wpn_phantom_dagger',
+      'wpn_astral_staff',
+      'wpn_titan_cleaver',
+      'cloak_astral_mantle',
+      'head_mythril_crown',
+      'acc_kub_signet',
+    ],
+    rare: [
+      'wpn_void_fang',
+      'wpn_celestial_staff',
+      'wpn_inferno_cleaver',
+      'wpn_sunforged_blade',
+      'wpn_dragon_bow',
+      'body_dragonscale',
+      'head_wyvern_crest',
+      'cloak_wyvern_wings',
+      'acc_dragon_amulet',
+    ],
   },
 }
 
@@ -131,10 +232,10 @@ export function resolveEnemyLootTable(e: EnemyEntity): {
   )
 }
 
-/** Picks a templateId from a drop list applying 60% Smart Loot Bias toward player's class. */
-export function pickSmartLootTemplateId(pickList: string[], classId: ClassId): string {
+/** Picks a templateId from a drop list applying tuned Smart Loot Bias toward player's class. */
+export function pickSmartLootTemplateId(pickList: string[], classId: ClassId, bias = 0.25): string {
   let tplId = pickList[Math.floor(Math.random() * pickList.length)]
-  if (Math.random() < 0.6) {
+  if (Math.random() < bias) {
     const classPreferred = pickList.filter((id) => {
       const t = ITEM_TEMPLATES[id]
       if (!t) return false
@@ -268,44 +369,76 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
   }
 
   const computed = computePlayerStats(host.state)
-  const lukBonus = Math.max(0, host.state.stats.luk - 1) * 0.005 + computed.magicFind * 0.15
+  const lukBonus = Math.max(0, host.state.stats.luk - 1) * 0.002 + computed.magicFind * 0.06
   const table = resolveEnemyLootTable(e)
-  const baseChance =
-    e.type === 'wyvern'
-      ? 1.0
-      : e.role === 'boss'
-        ? 0.85
-        : e.isElite
-          ? 0.9
-          : e.type === 'chieftain'
-            ? 0.45
-            : e.type === 'stone_golem'
-              ? 0.38
-              : e.type === 'moss_golem'
-                ? 0.32
-                : 0.24
+  const isEndgameBoss = e.type === 'wyvern' || e.type === 'abyssal_stalker'
+  const isZoneBoss = e.role === 'boss' && !isEndgameBoss
+  const isBruiser = e.role === 'bruiser'
 
-  const rolls = e.type === 'wyvern' ? 2 : e.isElite ? 2 : 1
-  for (let r = 0; r < rolls; r++) {
-    if (Math.random() >= Math.min(0.95, baseChance + lukBonus) && e.type !== 'wyvern') continue
-    const rareChance =
-      e.type === 'wyvern'
-        ? Math.min(0.35, 0.18 + computed.magicFind * 0.1)
-        : Math.min(0.4, 0.18 + lukBonus)
+  // Layer 1 Heartbeat: steady Arcane Dust income prevents enhancement bottlenecks despite tighter gear drops
+  if (isEndgameBoss) {
+    host.state.mats.arcaneDust += 20
+  } else if (isZoneBoss) {
+    host.state.mats.arcaneDust += 10
+  } else if (e.isElite) {
+    host.state.mats.arcaneDust += 5
+    if (Math.random() < 0.35) host.state.mats.reforgeShards += 1
+  } else if (isBruiser) {
+    if (Math.random() < 0.35) host.state.mats.arcaneDust += 2
+  } else if (Math.random() < 0.22) {
+    host.state.mats.arcaneDust += 1
+  }
+
+  // Layer 2 Disciplined Gear Drop Rates: Trash 3.8%, Bruiser 11%, Elite 36%, Boss 100%
+  const baseChance = isEndgameBoss || isZoneBoss
+    ? 1.0
+    : e.isElite
+      ? 0.36
+      : isBruiser
+        ? 0.11
+        : 0.038
+
+  const smartBias = isZoneBoss ? 0.38 : e.isElite || isEndgameBoss ? 0.35 : isBruiser ? 0.3 : 0.25
+
+  if (isEndgameBoss || isZoneBoss || Math.random() < Math.min(0.65, baseChance + lukBonus)) {
+    const rareChance = isEndgameBoss
+      ? 0 // Main roll stays in T4 pool; separate 4% Mythic jackpot roll below
+      : isZoneBoss
+        ? Math.min(0.45, 0.32 + lukBonus)
+        : e.isElite
+          ? Math.min(0.38, 0.28 + lukBonus)
+          : isBruiser
+            ? Math.min(0.28, 0.2 + lukBonus)
+            : Math.min(0.18, 0.12 + lukBonus)
     const pickList = Math.random() < rareChance ? table.rare : table.common
-    const tplId = pickSmartLootTemplateId(pickList, host.state.classId)
+    const tplId = pickSmartLootTemplateId(pickList, host.state.classId, smartBias)
     const inst = host.rollFarmedItem(tplId, table.tier)
-    if (!inst) continue
-    if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
-      inst.unextractedZone5 = true
+    if (inst) {
+      if (e.type === 'void_wraith' && inst.matKey === 'astralOre') {
+        inst.unextractedZone5 = true
+      }
+      host.spawnWorldDrop({
+        kind: 'item',
+        x: e.x,
+        z: e.z,
+        item: inst,
+        spread: isEndgameBoss ? 6.0 : 3.4,
+      })
     }
-    host.spawnWorldDrop({
-      kind: 'item',
-      x: e.x,
-      z: e.z,
-      item: inst,
-      spread: e.type === 'wyvern' ? 6.0 : 3.4,
-    })
+  }
+
+  // Layer 3 Endgame Boss Mythic Jackpot Roll (4% base + small Magic Find scaling)
+  if (isEndgameBoss) {
+    const mythicChance = Math.min(0.1, 0.04 + computed.magicFind * 0.04)
+    if (Math.random() < mythicChance) {
+      const mTplId = pickSmartLootTemplateId(table.rare, host.state.classId, 0.35)
+      const mInst = host.rollFarmedItem(mTplId, 4)
+      if (mInst) {
+        host.spawnWorldDrop({ kind: 'item', x: e.x, z: e.z, item: mInst, spread: 5.5 })
+        host.audio.play('levelup')
+        host.pushFeed(`JACKPOT! บอสดรอปไอเทม Mythic: ${mInst.name}!`, 'text-amber-300 font-bold')
+      }
+    }
   }
 
   const cardId = rollMonsterCardDrop(
@@ -325,7 +458,7 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
   }
 
   if (e.isElite) {
-    host.state.mats.arcaneDust += 4
+    // Elite Arcane Dust & Shard granted in tryDropLootFromEnemy
   }
   if (e.role === 'boss' && !host.state.defeatedBosses.includes(e.type)) {
     host.state.defeatedBosses.push(e.type)
@@ -388,21 +521,84 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
       rift.unbankedGold = (rift.unbankedGold ?? 0) + bonusGold
       rift.unbankedDust = (rift.unbankedDust ?? 0) + bonusDust
       rift.unbankedShards = (rift.unbankedShards ?? 0) + bonusShards
-      if (Math.random() < (rift.juiced ? 0.55 : 0.35)) {
+      if (rift.tier >= 8 && Math.random() < (rift.juiced ? 0.42 : 0.22)) {
         host.state.mats.dragonwardScroll = (host.state.mats.dragonwardScroll ?? 0) + 1
         host.pushFeed('Rift Exclusive! รับ Dragonward Scroll +1', 'text-amber-300 font-bold')
+      } else if (rift.tier >= 4 && Math.random() < (rift.juiced ? 0.75 : 0.45)) {
+        host.state.mats.dragonwardShard = (host.state.mats.dragonwardShard ?? 0) + 1
+        host.pushFeed('Rift Bonus! รับ Dragonward Shard +1', 'text-amber-300 font-semibold')
       }
-      const riftGearPool = [
-        'wpn_sunforged_blade',
-        'wpn_dragon_bow',
-        'wpn_void_fang',
-        'wpn_inferno_cleaver',
-        'wpn_celestial_staff',
-        'body_dragonscale',
-        'head_wyvern_crest',
-      ]
+      // Tier-scaled Rift Guardian gear pool (NO guaranteed Mythic at Rift T1!)
+      let riftGearPool: string[]
+      let riftRollTier = 2
+      if (rift.tier >= 12) {
+        const mythicChance = Math.min(0.12, 0.015 + (rift.tier - 12) * 0.008 + (rift.juiced ? 0.02 : 0))
+        if (Math.random() < mythicChance) {
+          riftGearPool = [
+            'wpn_sunforged_blade',
+            'wpn_dragon_bow',
+            'wpn_void_fang',
+            'wpn_inferno_cleaver',
+            'wpn_celestial_staff',
+            'body_dragonscale',
+            'head_wyvern_crest',
+            'cloak_wyvern_wings',
+            'acc_dragon_amulet',
+          ]
+          riftRollTier = 4
+        } else {
+          riftGearPool = [
+            'wpn_titan_cleaver',
+            'wpn_sovereign_halberd',
+            'wpn_storm_recurve',
+            'wpn_astral_staff',
+            'wpn_phantom_dagger',
+            'body_mythril_plate',
+            'head_mythril_crown',
+            'cloak_astral_mantle',
+          ]
+          riftRollTier = 4
+        }
+      } else if (rift.tier >= 8) {
+        riftGearPool = [
+          'wpn_titan_cleaver',
+          'wpn_colossus_warhammer',
+          'wpn_sovereign_halberd',
+          'wpn_storm_recurve',
+          'wpn_astral_staff',
+          'wpn_phantom_dagger',
+          'body_mythril_plate',
+          'off_aegis_shield',
+          'off_star_grimoire',
+        ]
+        riftRollTier = 3
+      } else if (rift.tier >= 4) {
+        riftGearPool = [
+          'wpn_runeblade',
+          'wpn_crag_morningstar',
+          'wpn_vanguard_spear',
+          'wpn_mythril_bow',
+          'wpn_starlight_wand',
+          'wpn_shadow_claws',
+          'body_emerald_mail',
+          'acc_kub_signet',
+        ]
+        riftRollTier = 3
+      } else {
+        riftGearPool = [
+          'wpn_duelist_rapier',
+          'wpn_berserker_axe',
+          'wpn_composite_bow',
+          'wpn_arcane_staff',
+          'wpn_shadow_fang',
+          'cloak_crimson_royal',
+          'off_wind_quiver',
+          'acc_ruby_ring',
+        ]
+        riftRollTier = 2
+      }
       const pick = riftGearPool[Math.floor(Math.random() * riftGearPool.length)]
-      const dropItem = host.rollFarmedItem(pick, Math.min(4, 2 + Math.floor(rift.tier / 3)))
+      const dropItem = host.rollFarmedItem(pick, riftRollTier)
       if (dropItem) {
         rift.unbankedItems = [...(rift.unbankedItems ?? []), dropItem]
       }
@@ -486,38 +682,67 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   }
   if (e.type === 'goblin' || e.type === 'chieftain') {
     host.advanceQuest('goblinKills', 1)
-    const woodGain = e.type === 'chieftain' ? 2 : 1
-    host.state.mats.wood += woodGain
+    const woodGain = e.type === 'chieftain' ? 2 : Math.random() < 0.4 ? 1 : 0
+    if (woodGain > 0) grantPhysicalMaterial(host.state, 'wood', woodGain, { origin: 'farm', tradable: false })
     if (e.type === 'chieftain') {
-      host.state.mats.iron += 1
+      grantPhysicalMaterial(host.state, 'iron', 1, { origin: 'farm', tradable: false })
       host.pushFeed(
-        `⚔️ ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron — เดินเก็บของดรอปบนพื้นได้เลย!`,
+        `ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron`,
         'text-emerald-300',
       )
     }
   } else if (e.type === 'moss_golem') {
-    host.state.mats.rune += 1
+    grantPhysicalMaterial(host.state, 'rune', 1, { origin: 'farm', tradable: false })
     host.advanceQuest('runesMined', 1)
-    host.pushFeed('🔮 โกเล็มมอสดรอป Runestone +1 (🔒 Soulbound ใช้คราฟต์)', 'text-cyan-300')
+    host.pushFeed('โกเล็มมอสดรอป Runestone +1', 'text-cyan-300')
   } else if (e.type === 'stone_golem') {
-    host.state.mats.iron += 2
+    grantPhysicalMaterial(host.state, 'iron', 2, { origin: 'farm', tradable: false })
     if (Math.random() < 0.35 + Math.max(0, host.state.stats.luk - 1) * 0.008) {
-      host.state.mats.mythril += 1
+      grantPhysicalMaterial(host.state, 'mythril', 1, { origin: 'farm', tradable: true })
       host.advanceQuest('mythrilMined', 1)
       host.pushFeed(
-        '💎 โชคดี! Ironcrag Golem ดรอป Mythril Ore +1 — ขายในตลาด KUB [B] ได้เลย!',
+        'Ironcrag Golem ดรอป Mythril Ore +1 — ขายในตลาด KUB [B] ได้!',
         'text-sky-300 font-bold',
       )
     }
   } else if (e.type === 'wyvern') {
     host.state.bossActive = null
-    host.state.mats.core += 1
+    grantPhysicalMaterial(host.state, 'core', 1, { origin: 'farm', tradable: false })
     host.advanceQuest('bossKills', 1)
     host.audio.play('levelup')
     host.pushFeed(
-      '🔥 โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) + น้ำพุไอเทม Mythic บนพื้น!',
+      'โค่น Elder Wyvern! รับ Dragonheart Core (MYTHIC) + รางวัลบนพื้น!',
       'text-amber-300 font-bold',
     )
+  } else if (e.type === 'abyssal_stalker') {
+    host.state.bossActive = null
+    grantPhysicalMaterial(host.state, 'astralOre', 2, { origin: 'farm', tradable: true })
+    if (Math.random() < 0.35) {
+      host.state.mats.corruptionOrb = (host.state.mats.corruptionOrb ?? 0) + 1
+      host.pushFeed('Abyssal Stalker ดรอป Corruption Orb +1!', 'text-purple-300 font-bold')
+    }
+    host.audio.play('levelup')
+    host.pushFeed('โค่น Abyssal Stalker! รับ Astral Ore ×2', 'text-purple-300 font-bold')
+  } else if (e.role === 'boss') {
+    const zId = getZoneAt(e.x, e.z).id
+    if (zId === 2) grantPhysicalMaterial(host.state, 'coral', 3, { origin: 'farm', tradable: true })
+    else if (zId === 3) grantPhysicalMaterial(host.state, 'rune', 3, { origin: 'farm', tradable: false })
+    else if (zId === 4) grantPhysicalMaterial(host.state, 'sunstone', 3, { origin: 'farm', tradable: true })
+    else if (zId === 5) grantPhysicalMaterial(host.state, 'mythril', 2, { origin: 'farm', tradable: true })
+    else if (zId === 6) grantPhysicalMaterial(host.state, 'frostcrystal', 3, { origin: 'farm', tradable: true })
+  } else {
+    // Layer 1 Heartbeat: zone material chance from normal/bruiser kills
+    const matChance = e.role === 'bruiser' ? 0.55 : 0.28
+    if (Math.random() < matChance) {
+      const zId = getZoneAt(e.x, e.z).id
+      if (zId === 1) grantPhysicalMaterial(host.state, 'wood', 1, { origin: 'farm', tradable: false })
+      else if (zId === 2) grantPhysicalMaterial(host.state, 'coral', 1, { origin: 'farm', tradable: true })
+      else if (zId === 3) grantPhysicalMaterial(host.state, 'herb', 1, { origin: 'farm', tradable: false })
+      else if (zId === 4) grantPhysicalMaterial(host.state, 'sunstone', 1, { origin: 'farm', tradable: true })
+      else if (zId === 5) grantPhysicalMaterial(host.state, 'iron', 1, { origin: 'farm', tradable: false })
+      else if (zId === 6) grantPhysicalMaterial(host.state, 'frostcrystal', 1, { origin: 'farm', tradable: true })
+      else if (zId === 7) host.state.mats.arcaneDust += 2
+    }
   }
 
   const killZone = getZoneAt(e.x, e.z).id

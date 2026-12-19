@@ -41,6 +41,7 @@ function defItem(spec: ItemSpec): ItemTemplate {
     baseCrit: spec.baseCrit || 0,
     baseSpd: spec.baseSpd || 0,
     multishot: spec.multishot || 0,
+    reqLevel: spec.reqLevel,
     weaponModel: spec.weaponModel || null,
     weaponScale: spec.weaponScale || 1.0,
     offhandModel: spec.offhandModel || null,
@@ -99,6 +100,27 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 8,
     weaponModel: 'bow',
     meshKey: 'wpn_bow_a',
+    reqLevel: 4,
+  }),
+  defItem({
+    templateId: 'wpn_composite_bow',
+    name: 'Composite Hunting Bow',
+    slot: 'weapon',
+    category: 'weapon',
+    rarity: 'rare',
+    w: 2,
+    h: 3,
+    icon: '🏹',
+    desc: 'ธนูคอมโพสิตเสริมเขาสัตว์ ยิงทะลุเกราะและคล่องตัวกว่าเดิม (Ranger T2)',
+    suggestPrice: 195,
+    visualColor: 0x2dd4bf,
+    emissiveColor: 0x0f766e,
+    baseAtk: 38,
+    baseCrit: 16,
+    baseSpd: 10,
+    weaponModel: 'bow',
+    meshKey: 'wpn_bow_a',
+    reqLevel: 12,
   }),
   defItem({
     templateId: 'wpn_mythril_bow',
@@ -118,6 +140,28 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 12,
     weaponModel: 'bow',
     meshKey: 'wpn_bow_b',
+    reqLevel: 22,
+  }),
+  defItem({
+    templateId: 'wpn_storm_recurve',
+    name: 'Stormfeather Recurve Bow',
+    slot: 'weapon',
+    category: 'weapon',
+    rarity: 'epic',
+    w: 2,
+    h: 3,
+    icon: '🏹',
+    desc: 'มหาธนูขนนกวายุ ปล่อยลูกศรความเร็วสูงพร้อมพลังเจาะเกราะ (Ranger T4)',
+    suggestPrice: 540,
+    visualColor: 0x60a5fa,
+    emissiveColor: 0x1d4ed8,
+    baseAtk: 64,
+    baseCrit: 24,
+    baseSpd: 14,
+    weaponModel: 'bow',
+    meshKey: 'wpn_bow_b',
+    weaponScale: 1.05,
+    reqLevel: 34,
   }),
   defItem({
     templateId: 'wpn_dragon_bow',
@@ -138,6 +182,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     multishot: 2,
     weaponModel: 'bow',
     meshKey: 'wpn_bow_b',
+    reqLevel: 42,
   }),
 
   // --- WEAPONS: BLADES (w: 1, h: 3) ---
@@ -176,6 +221,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseCrit: 6,
     weaponModel: 'blade',
     meshKey: 'wpn_sword_b',
+    reqLevel: 4,
   }),
   defItem({
     templateId: 'wpn_duelist_rapier',
@@ -196,6 +242,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 12,
     weaponModel: 'blade',
     meshKey: 'wpn_sword_d',
+    reqLevel: 12,
   }),
   defItem({
     templateId: 'wpn_runeblade',
@@ -216,6 +263,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 6,
     weaponModel: 'blade',
     meshKey: 'wpn_sword_c',
+    reqLevel: 22,
   }),
   defItem({
     templateId: 'wpn_sunforged_blade',
@@ -237,6 +285,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'blade',
     meshKey: 'wpn_sword_e',
     weaponScale: 1.08,
+    reqLevel: 42,
   }),
 
   // --- WEAPONS: AXES (w: 2, h: 3) ---
@@ -275,6 +324,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseCrit: 16,
     weaponModel: 'axe',
     meshKey: 'wpn_axe_b',
+    reqLevel: 12,
   }),
   defItem({
     templateId: 'wpn_titan_cleaver',
@@ -294,6 +344,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseCrit: 20,
     weaponModel: 'axe',
     meshKey: 'wpn_axe_c',
+    reqLevel: 34,
   }),
 
   // --- WEAPONS: HAMMERS & MACES (w: 2, h: 3) ---
@@ -315,6 +366,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseHp: 25,
     weaponModel: 'hammer',
     meshKey: 'wpn_hammer_a',
+    reqLevel: 4,
   }),
   defItem({
     templateId: 'wpn_crag_morningstar',
@@ -335,6 +387,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseCrit: 12,
     weaponModel: 'hammer',
     meshKey: 'wpn_hammer_b',
+    reqLevel: 22,
   }),
   defItem({
     templateId: 'wpn_colossus_warhammer',
@@ -356,6 +409,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'hammer',
     meshKey: 'wpn_hammer_c',
     weaponScale: 1.08,
+    reqLevel: 34,
   }),
 
   // --- WEAPONS: POLEARMS — SPEARS & HALBERDS (w: 1, h: 3) ---
@@ -399,6 +453,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'polearm',
     meshKey: 'wpn_halberd',
     weaponScale: 1.05,
+    reqLevel: 34,
   }),
 
   // --- WEAPONS: STAVES & WANDS (w: 1, h: 3 / w: 1, h: 2) ---
@@ -438,6 +493,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 14,
     weaponModel: 'wand',
     meshKey: 'wpn_wand_a',
+    reqLevel: 4,
   }),
   defItem({
     templateId: 'wpn_arcane_staff',
@@ -457,6 +513,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     baseSpd: 10,
     weaponModel: 'staff',
     meshKey: 'wpn_staff_b',
+    reqLevel: 12,
   }),
   defItem({
     templateId: 'wpn_starlight_wand',
@@ -477,6 +534,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'wand',
     meshKey: 'wpn_wand_a',
     weaponScale: 1.08,
+    reqLevel: 22,
   }),
   defItem({
     templateId: 'wpn_astral_staff',
@@ -497,6 +555,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     multishot: 2,
     weaponModel: 'staff',
     meshKey: 'wpn_staff_b',
+    reqLevel: 34,
   }),
 
   // --- WEAPONS: DAGGERS & FIST CLAWS (w: 1, h: 2) ---
@@ -538,6 +597,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'fist',
     meshKey: 'wpn_fist_a',
     weaponScale: 1.35,
+    reqLevel: 4,
   }),
   defItem({
     templateId: 'wpn_shadow_fang',
@@ -558,6 +618,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'dagger',
     meshKey: 'wpn_dagger_b',
     weaponScale: 0.98,
+    reqLevel: 12,
   }),
   defItem({
     templateId: 'wpn_shadow_claws',
@@ -578,6 +639,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'fist',
     meshKey: 'wpn_fist_b',
     weaponScale: 1.35,
+    reqLevel: 22,
   }),
 
   // --- OFF-HAND: SHIELDS (w: 2, h: 2) ---
@@ -1497,7 +1559,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'dagger',
     meshKey: 'wpn_dagger_a',
     weaponScale: 1.0,
-    reqLevel: 36,
+    reqLevel: 34,
   }),
   defItem({
     templateId: 'wpn_void_fang',
@@ -1518,7 +1580,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'dagger',
     meshKey: 'wpn_dagger_b',
     weaponScale: 1.06,
-    reqLevel: 45,
+    reqLevel: 42,
   }),
   defItem({
     templateId: 'wpn_inferno_cleaver',
@@ -1539,7 +1601,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'axe',
     meshKey: 'wpn_axe_c',
     weaponScale: 1.15,
-    reqLevel: 45,
+    reqLevel: 42,
   }),
   defItem({
     templateId: 'wpn_celestial_staff',
@@ -1561,7 +1623,7 @@ export const ITEM_LIST: ItemTemplate[] = [
     weaponModel: 'staff',
     meshKey: 'wpn_staff_b',
     weaponScale: 1.08,
-    reqLevel: 45,
+    reqLevel: 42,
   }),
   defItem({
     templateId: 'cons_oil_flame',
@@ -2009,10 +2071,26 @@ function inferReqLevel(tpl: ItemTemplate, origin?: ItemInstance['origin']): numb
   if (!tpl.slot) return 1
   if (origin === 'starter') return 1
   if (tpl.reqLevel !== undefined) return tpl.reqLevel
-  if (tpl.rarity === 'mythic') return 45
-  if (tpl.rarity === 'epic') return 36
+  if (tpl.rarity === 'mythic') return 42
+  if (tpl.rarity === 'epic') return 34
   if (tpl.rarity === 'rare') return 22
-  if (tpl.rarity === 'uncommon') return 10
+  if (tpl.rarity === 'uncommon') return 4
+  return 1
+}
+
+/** Single source of truth for equipment level requirements (handles legacy saves & market items). */
+export function resolveItemReqLevel(
+  item: Pick<ItemInstance, 'templateId' | 'reqLevel' | 'origin' | 'slot' | 'rarity'> | null | undefined,
+): number {
+  if (!item || !item.slot) return 1
+  if (item.origin === 'starter') return 1
+  const tpl = ITEM_TEMPLATES[item.templateId]
+  if (item.reqLevel !== undefined && item.reqLevel > 1) return item.reqLevel
+  if (tpl) return inferReqLevel(tpl, item.origin)
+  if (item.rarity === 'mythic') return 42
+  if (item.rarity === 'epic') return 34
+  if (item.rarity === 'rare') return 22
+  if (item.rarity === 'uncommon') return 4
   return 1
 }
 

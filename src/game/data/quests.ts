@@ -34,7 +34,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'kill1', label: 'กำจัดมอนสเตอร์ใน Emerald Deepwood', kind: 'kill_zone_mobs', zoneId: 1, target: 5 },
       { id: 'boss1', label: 'ปราบ Goblin Warlord', kind: 'kill_enemy', targetKey: 'warlord', zoneId: 1, target: 1 },
     ],
-    rewards: { gold: 350, xp: 450, statPts: 2, mats: { stabilizer: 1 } },
+    rewards: { gold: 350, xp: 520, statPts: 2, mats: { stabilizer: 1, alloyIron: 2 } },
   },
   {
     id: 'main_act2_dreadtide',
@@ -66,7 +66,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'rune3', label: 'เก็บ Runestone', kind: 'harvest_mat', targetKey: 'rune', zoneId: 3, target: 4 },
       { id: 'rift1', label: 'เคลียร์ Abyssal Rift Tier 1+', kind: 'clear_rift', zoneId: 0, target: 1 },
     ],
-    rewards: { gold: 800, xp: 2500, mats: { riftKey: 2, reforgeShards: 3 } },
+    rewards: { gold: 800, xp: 3400, mats: { riftKey: 2, reforgeShards: 3, alloyRunesteel: 1 } },
   },
   {
     id: 'main_act4_badlands',
@@ -82,7 +82,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'kill4', label: 'กำจัดศัตรูใน Sunscarred Badlands', kind: 'kill_zone_mobs', zoneId: 4, target: 8 },
       { id: 'boss4', label: "ปราบ Pharaoh's Colossus", kind: 'kill_enemy', targetKey: 'pharaoh_colossus', zoneId: 4, target: 1 },
     ],
-    rewards: { gold: 1200, xp: 5500, statPts: 2, mats: { blessedStabilizer: 2 } },
+    rewards: { gold: 1200, xp: 8500, statPts: 2, mats: { blessedStabilizer: 2 } },
   },
   {
     id: 'main_act5_ironcrag',
@@ -98,7 +98,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'myth5', label: 'ขุดแร่ Mythril', kind: 'harvest_mat', targetKey: 'mythril', zoneId: 5, target: 5 },
       { id: 'boss5', label: 'ปราบ Obsidian Colossus', kind: 'kill_enemy', targetKey: 'colossus', zoneId: 5, target: 1 },
     ],
-    rewards: { gold: 1800, xp: 11000, statPts: 2, mats: { corruptionOrb: 1, arcaneDust: 10 } },
+    rewards: { gold: 1800, xp: 18000, statPts: 2, mats: { corruptionOrb: 1, arcaneDust: 10 } },
   },
   {
     id: 'main_act6_frostpeak',
@@ -114,7 +114,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'kill6', label: 'กำจัดศัตรูใน Frostpeak Tundra', kind: 'kill_zone_mobs', zoneId: 6, target: 10 },
       { id: 'boss6', label: 'ปราบ Frostpeak Sovereign', kind: 'kill_enemy', targetKey: 'frostpeak_sovereign', zoneId: 6, target: 1 },
     ],
-    rewards: { gold: 2800, xp: 24000, statPts: 2, mats: { dragonwardScroll: 1 } },
+    rewards: { gold: 2800, xp: 36000, statPts: 2, mats: { dragonwardScroll: 1 } },
   },
   {
     id: 'main_act7_wyvern',
@@ -129,7 +129,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'ws7', label: 'ค้นพบ Waystone โซน 7', kind: 'discover_waystone', zoneId: 7, target: 1 },
       { id: 'boss7', label: 'ปราบ Elder Wyvern', kind: 'kill_enemy', targetKey: 'wyvern', zoneId: 7, target: 1 },
     ],
-    rewards: { gold: 4500, xp: 55000, statPts: 3, mats: { dragonwardScroll: 2, corruptionOrb: 1 } },
+    rewards: { gold: 4500, xp: 68000, statPts: 3, mats: { dragonwardScroll: 2, corruptionOrb: 1 } },
   },
   {
     id: 'main_act8_obsidian',
@@ -138,7 +138,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
     title: 'Act VIII: จ้าวแห่งพรมแดนออบซิเดียน',
     summary: 'บุกเขตเสี่ยงภัย Zone 8 สกัด Astral Ore ผ่าน Extraction Shrine และโค่น Abyssal Stalker',
     zoneId: 8,
-    recLevel: 50,
+    recLevel: 42,
     prerequisiteId: 'main_act7_wyvern',
     objectives: [
       { id: 'ext8', label: 'Extract แร่ Astral Ore ที่ Shrine โซน 8', kind: 'extract_astral', zoneId: 8, target: 3 },

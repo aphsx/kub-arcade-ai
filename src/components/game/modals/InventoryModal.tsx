@@ -7,7 +7,7 @@ import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
-import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
+import { CLASSES, resolveItemReqLevel } from '@/game/data/catalog'
 import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
 import { canSealToArchive } from '@/game/economy/ItemUtilitySystem'
 import { getActiveSetBonuses } from '@/game/systems/stats'
@@ -334,7 +334,9 @@ export function InventoryModal({
 
       if (target.type === 'equip') {
         if (current.source === 'grid') {
-          setSelectedRef({ source: 'equip', slotId: target.slotId })
+          if (snapshotRef.current.level >= resolveItemReqLevel(current.item)) {
+            setSelectedRef({ source: 'equip', slotId: target.slotId })
+          }
           onEquipFromGrid(current.item.uid, target.slotId)
         }
       } else if (target.type === 'grid') {
@@ -892,7 +894,9 @@ export function InventoryModal({
                       }}
                       onDoubleClick={() => {
                         if (item.slot) {
-                          setSelectedRef({ source: 'equip', slotId: item.slot })
+                          if (snapshot.level >= resolveItemReqLevel(item)) {
+                            setSelectedRef({ source: 'equip', slotId: item.slot })
+                          }
                           onEquipFromGrid(item.uid, item.slot)
                         } else if (isItemConsumable(item)) {
                           onUseItem(item.uid)
@@ -1070,7 +1074,7 @@ export function InventoryModal({
                         </span>
                       )}
                       {selItem.slot && (() => {
-                        const reqLv = selItem.reqLevel ?? ITEM_TEMPLATES[selItem.templateId]?.reqLevel ?? 1
+                        const reqLv = resolveItemReqLevel(selItem)
                         const tooLow = snapshot.level < reqLv
                         return (
                           <span className={tooLow ? 'text-[#ff5c7c] font-extrabold' : 'text-[#9aa5bd]'}>
@@ -1273,7 +1277,7 @@ export function InventoryModal({
 
               <div className="shrink-0 flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
                 {resolvedSelection.source === 'grid' && selItem.slot && (() => {
-                  const reqLv = selItem.reqLevel ?? ITEM_TEMPLATES[selItem.templateId]?.reqLevel ?? 1
+                  const reqLv = resolveItemReqLevel(selItem)
                   const underLv = snapshot.level < reqLv
                   return (
                     <button

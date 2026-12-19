@@ -218,32 +218,30 @@ export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
           })
         }
 
-        const dropChance = c.isEvent ? 1.0 : 0.52
+        const dropChance = c.isEvent ? 1.0 : 0.32
         if (Math.random() < dropChance) {
           const chestPool = c.isEvent
             ? [
                 'wpn_mythril_bow',
                 'wpn_runeblade',
-                'wpn_titan_cleaver',
-                'wpn_astral_staff',
-                'body_mythril_plate',
-                'cloak_astral_mantle',
+                'wpn_crag_morningstar',
+                'wpn_starlight_wand',
+                'body_emerald_mail',
+                'off_aegis_shield',
                 'acc_kub_signet',
               ]
             : [
                 'cons_hp_potion',
                 'cons_elixir',
                 'acc_lucky_charm',
-                'acc_ruby_ring',
+                'cloak_traveler',
                 'wpn_elven_bow',
                 'wpn_knight_sword',
-                'wpn_shadow_fang',
-                'off_wind_quiver',
                 'good_silk',
                 'good_gem',
               ]
           const tplId = chestPool[Math.floor(Math.random() * chestPool.length)]
-          const inst = host.rollFarmedItem(tplId, c.isEvent ? 3 : 2)
+          const inst = host.rollFarmedItem(tplId, c.isEvent ? 3 : 1)
           if (inst) {
             host.spawnWorldDrop({ kind: 'item', x: c.x, z: c.z, item: inst, spread: 3.0 })
           }

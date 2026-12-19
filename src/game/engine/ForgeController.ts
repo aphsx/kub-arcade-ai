@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
-import { createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
+import { createItemInstance, makeUid, resolveItemReqLevel } from '@/game/data/catalog'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { MONSTER_CARDS, rollAffixesForItem, synthesizeSoulCardResult } from '@/game/economy/AffixGenerator'
 import {
@@ -702,7 +702,7 @@ export function equipFromGrid(
     host.pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]')
     return
   }
-  const reqLv = item.reqLevel ?? ITEM_TEMPLATES[item.templateId]?.reqLevel ?? 1
+  const reqLv = resolveItemReqLevel(item)
   if (host.state.level < reqLv) {
     host.pushFeed(`ต้องการ Lv.${reqLv} เพื่อสวมใส่ ${item.name} (ปัจจุบัน Lv.${host.state.level})`, 'text-rose-400 font-bold')
     host.audio.play('hit')
