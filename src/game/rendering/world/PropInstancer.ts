@@ -148,9 +148,9 @@ export function patchMaterialForInstancing(
         float fVis = smoothstep(0.08, 0.94, texture2D(uFogMap, fUv).r);
         float fActive = 1.0 - smoothstep(22.0, 44.0, distance(vWorldPos.xz, uPlayerPos.xz));
         float fLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        // Visual Hierarchy: foliage/trees stay slightly muted & shaded even when explored so player/skills/telegraphs pop
-        float baseSat = ${opts.canopyFade || opts.sway ? 'mix(0.76, 0.88, fActive)' : 'mix(0.88, 1.0, fActive)'};
-        float baseBright = ${opts.canopyFade || opts.sway ? 'mix(0.70, 0.84, fActive)' : 'mix(0.84, 1.0, fActive)'};
+        // Visual Hierarchy: explored tree/forest zones stay distinctly dark (brighter than unexplored fog, darker than open ground)
+        float baseSat = ${opts.canopyFade || opts.sway ? 'mix(0.54, 0.72, fActive)' : 'mix(0.84, 0.96, fActive)'};
+        float baseBright = ${opts.canopyFade || opts.sway ? 'mix(0.36, 0.54, fActive)' : 'mix(0.76, 0.96, fActive)'};
         vec3 fDimmed = mix(vec3(fLuma), gl_FragColor.rgb, mix(0.22, baseSat, fVis));
         vec3 fTint = mix(vec3(0.04, 0.048, 0.075), vec3(baseBright), fVis);
         gl_FragColor.rgb = fDimmed * fTint + vec3(0.004, 0.006, 0.012) * (1.0 - fVis);
@@ -159,7 +159,7 @@ export function patchMaterialForInstancing(
     )
   }
   mat.customProgramCacheKey = () =>
-    `vr_inst_v3_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
+    `vr_inst_v4_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
   return mat
 }
 
