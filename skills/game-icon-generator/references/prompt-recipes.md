@@ -26,13 +26,25 @@ Use these deterministic English prompt templates so every icon in a game or app 
 > Clean geometric flat 2D game UI vector icon (Duolingo / modern minimalist mobile UI style). Crisp 2-tone color blocks, clean geometric highlights, zero 3D noise, instant readability at small sizes.
 
 ### 2. `glossy-toy`
-> Sculpted glossy vinyl/plastic toy figure, 100% lineless vector-3D style, ultra-simplified chunky geometric shapes with thick rounded bevels (Brawl Stars / Roblox Simulator style). High-key neon-vibrant candy-glossy palette, self-luminous warm saturated hue-shifted shadows (strictly NO dark brown, maroon, grey, or black core shadows). Bold crisp white-yellow specular highlight bands along top-left beveled edges, subtle colorful bounce rim light. ZERO internal black outlines, ZERO internal dark linework, ZERO stitching, ZERO realistic fabric folds, ZERO leather/grime/noise textures.
+```text
+2D casual mobile game UI icon of [ITEM DESCRIPTION — strictly faithful, no unrequested wings/magic/runes],
+[ANGLE: 45-degree diagonal for weapons/tools OR 3/4 isometric front view for armor/props/hats],
+centered with ~12% empty white margin on all sides on a pure flat solid #FFFFFF white background.
 
-- **Form & Surface:** sculpted glossy vinyl/plastic toy figure, 100% lineless vector-3D style, ultra-simplified chunky geometric shapes with thick rounded bevels
-- **Color & Shadow:** high-key neon-vibrant candy-glossy palette, self-luminous warm saturated hue-shifted shadows (strictly NO dark brown, maroon, grey, or black core shadows)
-- **Lighting:** bold crisp white-yellow specular highlight bands along top-left beveled edges, subtle colorful bounce rim light
-- **Negative / Cleanup Constraints:** ZERO internal black outlines, ZERO internal dark linework, ZERO stitching, ZERO realistic fabric folds, ZERO leather/grime/noise textures
-- **Pipeline Framing:** Always generate borderless on pure flat `#FFFFFF` white background (no sticker border, no card frame, no shadow) so `extractIcon.mjs` handles outlines and cards deterministically.
+Visual style (interior look only):
+sculpted glossy vinyl plastic toy figure, ultra-simplified chunky geometric shapes with thick puffy rounded bevels
+(strictly zero realistic leather/fabric/wood/metal scratches, zero stitching, zero creases, zero grime, zero painterly brushwork).
+High-key neon-vibrant candy-glossy palette: [ITEM COLOR PALETTE WITH BRIGHT HUE-SHIFTED SATURATED SHADOWS]
+(strictly NO muddy brown, NO dull grey, NO black core shadows),
+bold razor-sharp bright white and pale-yellow specular highlight strips running along the top-left beveled edges,
+and crisp luminous bounce rim light along the lower edges.
+
+Strict borderless rules (for clean extraction):
+100% lineless interior AND strictly borderless exterior — ZERO outer sticker contour, ZERO dark outline,
+ZERO ink line around the silhouette, ZERO drop shadow, ZERO cast shadow on the floor, ZERO floating sparkles,
+ZERO card frame, ZERO UI slot. Clean crisp colored edges directly meeting the pure flat #FFFFFF white background.
+No text, no numbers, no logos, no watermarks.
+```
 
 #### Material Color Override (`glossy-toy`)
 
