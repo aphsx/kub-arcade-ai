@@ -396,6 +396,25 @@ export class GameEngine {
   private revision = 0
 
   private rafId = 0
+  private floatingTextRafId = 0
+  private floatingTextLastNow = 0
+  private readonly floatingProj = new THREE.Vector3()
+  private readonly activeFloatingTexts: Array<{
+    el: HTMLDivElement
+    wx: number
+    wy: number
+    wz: number
+    vx: number
+    vy: number
+    vz: number
+    gravity: number
+    elapsed: number
+    duration: number
+    tiltDeg: number
+    peakScale: number
+    restScale: number
+    punch: boolean
+  }> = []
   private lastTime = 0
   private onStorageSync = (e: StorageEvent): void => {
     if (e.key !== SHARED_MARKET_STORAGE_KEY) return
@@ -2916,12 +2935,12 @@ export class GameEngine {
     colorClass = 'text-amber-300',
   ): void {
     const layer = this.domRefs.worldUiLayer
-    if (!layer) return
-    // Cap simultaneous popups so mass AoE combos stay silky smooth
-    while (layer.children.length > 64) {
-      const oldest = layer.querySelector('.dmg-float')
-      if (!oldest) break
-      oldest.remove()
+    if (!layer || this.disposed) return
+
+    // Hard cap at 40 active popups (O(1) array shift instead of DOM querySelector)
+    if (this.activeFloatingTexts.length >= 40) {
+      const oldest = this.activeFloatingTexts.shift()
+      oldest?.el.remove()
     }
 
     const upper = text.toUpperCase()
@@ -2943,86 +2962,101 @@ export class GameEngine {
             ? 'dmg-float-status'
             : ''
 
-    // Clean comic-arcade color override for uncolored hits while preserving caller intent
-    const resolvedColor = isCrit
-      ? 'text-[#ffe14d]'
-      : colorClass
-
     const el = document.createElement('div')
-    el.className = `dmg-float ${variantClass} ${resolvedColor}`.trim()
+    el.className = `dmg-float ${variantClass} ${isCrit ? 'text-[#ffe14d]' : colorClass}`.trim()
     el.textContent = text
+    el.style.opacity = '0'
     layer.appendChild(el)
-
-    // World-space parabolic fountain arc (Roblox / Blox Fruits style)
-    const baseGroundY = getWalkableHeight(worldX, worldZ)
-    let wx = worldX + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75)
-    let wy = baseGroundY + worldY + (isCrit ? 0.35 : 0.1)
-    let wz = worldZ + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75)
 
     const angle = Math.random() * Math.PI * 2
     const horizSpeed = isHeal ? 0.25 : isCallout ? 0.4 : isCrit ? 2.1 : 1.75
-    const vx = Math.cos(angle) * horizSpeed * (0.45 + Math.random() * 0.55)
-    const vz = Math.sin(angle) * horizSpeed * (0.45 + Math.random() * 0.55)
-    let vy = isHeal ? 2.3 : isCallout ? 2.8 : isCrit ? 4.4 : isStatus ? 2.2 : 3.4
-    const gravity = isHeal ? 1.2 : isCallout ? 4.2 : isCrit ? 8.8 : 7.6
-    const duration = isCallout ? 1.05 : isCrit ? 0.92 : isHeal ? 0.85 : isStatus ? 0.72 : 0.76
-    const tiltDeg = isHeal ? 0 : (Math.random() * 2 - 1) * (isCrit ? 11 : isCallout ? 6 : 7)
-    const peakScale = isCrit ? 1.62 : isCallout ? 1.48 : isStatus ? 1.15 : 1.32
-    const restScale = isCrit ? 1.08 : isCallout ? 1.05 : isStatus ? 0.92 : 0.98
+    const baseGroundY = getWalkableHeight(worldX, worldZ)
 
-    const proj = new THREE.Vector3()
-    let elapsed = 0
-    let lastNow = performance.now()
+    this.activeFloatingTexts.push({
+      el,
+      wx: worldX + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75),
+      wy: baseGroundY + worldY + (isCrit ? 0.35 : 0.1),
+      wz: worldZ + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75),
+      vx: Math.cos(angle) * horizSpeed * (0.45 + Math.random() * 0.55),
+      vy: isHeal ? 2.3 : isCallout ? 2.8 : isCrit ? 4.4 : isStatus ? 2.2 : 3.4,
+      vz: Math.sin(angle) * horizSpeed * (0.45 + Math.random() * 0.55),
+      gravity: isHeal ? 1.2 : isCallout ? 4.2 : isCrit ? 8.8 : 7.6,
+      elapsed: 0,
+      duration: isCallout ? 1.05 : isCrit ? 0.92 : isHeal ? 0.85 : isStatus ? 0.72 : 0.76,
+      tiltDeg: isHeal ? 0 : (Math.random() * 2 - 1) * (isCrit ? 11 : isCallout ? 6 : 7),
+      peakScale: isCrit ? 1.62 : isCallout ? 1.48 : isStatus ? 1.15 : 1.32,
+      restScale: isCrit ? 1.08 : isCallout ? 1.05 : isStatus ? 0.92 : 0.98,
+      punch: isCrit || isCallout,
+    })
 
-    const step = (now: number) => {
-      if (this.disposed) {
-        el.remove()
-        return
+    // Start single shared rAF loop only when idle
+    if (!this.floatingTextRafId) {
+      this.floatingTextLastNow = performance.now()
+      this.floatingTextRafId = window.requestAnimationFrame(this.stepFloatingTexts)
+    }
+  }
+
+  private readonly stepFloatingTexts = (now: number): void => {
+    const list = this.activeFloatingTexts
+    if (this.disposed || list.length === 0) {
+      for (let i = 0; i < list.length; i++) list[i].el.remove()
+      list.length = 0
+      this.floatingTextRafId = 0
+      return
+    }
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.floatingTextLastNow) / 1000))
+    this.floatingTextLastNow = now
+    const halfW = window.innerWidth * 0.5
+    const halfH = window.innerHeight * 0.5
+    const proj = this.floatingProj
+
+    let write = 0
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i]
+      f.elapsed += dt
+      const p = f.elapsed / f.duration
+      if (p >= 1) {
+        f.el.remove()
+        continue
       }
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000))
-      lastNow = now
-      elapsed += dt
-      const p = Math.min(1, elapsed / duration)
 
-      wx += vx * dt
-      wz += vz * dt
-      wy += vy * dt
-      vy -= gravity * dt
+      f.wx += f.vx * dt
+      f.wz += f.vz * dt
+      f.wy += f.vy * dt
+      f.vy -= f.gravity * dt
 
-      proj.set(wx, wy, wz).project(this.camera)
+      proj.set(f.wx, f.wy, f.wz).project(this.camera)
       if (proj.z > 1) {
-        el.style.opacity = '0'
+        f.el.style.opacity = '0'
       } else {
-        const sx = (proj.x * 0.5 + 0.5) * window.innerWidth
-        const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight
+        const sx = (proj.x + 1) * halfW
+        const sy = (1 - proj.y) * halfH
 
-        // Elastic pop-in: 0.35 -> peakScale (at 14%) -> restScale (at 34%) -> slight shrink at fade
         let scale: number
         if (p < 0.14) {
           const k = p / 0.14
-          scale = 0.35 + (peakScale - 0.35) * (1 - (1 - k) * (1 - k))
+          scale = 0.35 + (f.peakScale - 0.35) * (1 - (1 - k) * (1 - k))
         } else if (p < 0.34) {
           const k = (p - 0.14) / 0.2
-          scale = peakScale + (restScale - peakScale) * k
+          scale = f.peakScale + (f.restScale - f.peakScale) * k
         } else {
-          scale = restScale * (1 - (p - 0.34) * 0.16)
+          scale = f.restScale * (1 - (p - 0.34) * 0.16)
         }
 
-        // Brief comic punch jitter on Crit/Callout start
-        const jx = (isCrit || isCallout) && p < 0.18 ? (Math.random() - 0.5) * 6 : 0
-        const jy = (isCrit || isCallout) && p < 0.18 ? (Math.random() - 0.5) * 5 : 0
-        const alpha = p < 0.62 ? 1 : Math.max(0, 1 - (p - 0.62) / 0.38)
+        const jx = f.punch && p < 0.18 ? (Math.random() - 0.5) * 6 : 0
+        const jy = f.punch && p < 0.18 ? (Math.random() - 0.5) * 5 : 0
+        const alpha = p < 0.62 ? 1 : 1 - (p - 0.62) / 0.38
 
-        el.style.left = `${sx + jx}px`
-        el.style.top = `${sy + jy}px`
-        el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(tiltDeg * (1 - p * 0.35)).toFixed(1)}deg)`
-        el.style.opacity = `${alpha.toFixed(3)}`
+        f.el.style.transform = `translate3d(${(sx + jx).toFixed(1)}px, ${(sy + jy).toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(f.tiltDeg * (1 - p * 0.35)).toFixed(1)}deg)`
+        f.el.style.opacity = alpha.toFixed(3)
       }
 
-      if (p < 1) window.requestAnimationFrame(step)
-      else el.remove()
+      list[write++] = f
     }
-    window.requestAnimationFrame(step)
+    list.length = write
+
+    this.floatingTextRafId = list.length > 0 ? window.requestAnimationFrame(this.stepFloatingTexts) : 0
   }
 
   private getFacingDir(): { x: number; z: number } {

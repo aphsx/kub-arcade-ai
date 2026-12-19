@@ -570,6 +570,8 @@ dialog.rpg-dialog::backdrop {
 /* Diegetic 3D World Labels */
 .dmg-float {
   position: fixed;
+  left: 0;
+  top: 0;
   pointer-events: none;
   z-index: 18;
   font-family: var(--font-fredoka), var(--font-noto-thai), system-ui, sans-serif;
@@ -581,7 +583,6 @@ dialog.rpg-dialog::backdrop {
   -webkit-text-stroke: 4px #161820;
   paint-order: stroke fill;
   text-shadow: 0 3px 0 #161820, 0 5px 12px rgba(0, 0, 0, 0.48);
-  transform: translate(-50%, -50%);
   transform-origin: center center;
   will-change: transform, opacity;
 }
