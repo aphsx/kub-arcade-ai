@@ -733,38 +733,36 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     }
     ctx.scene.add(g)
 
-    // Outer wall base dirt skirt + instanced boulders blended to the pale citadel stone
-    // (strictly >= 3.8u clear of all 3 gates). Subtle warm-grey tones keep them reading as
-    // background masonry/ground cover instead of dark ore that looks gatherable.
+    // Clean architectural sandstone buttress plinths hugging the outer wall base
+    // (clearly part of the citadel masonry — no loose boulders that look mineable or float awkwardly).
     const outX = dz / len
     const outZ = -dx / len
-    const rockCount = Math.max(2, Math.floor(len / 5.2))
-    for (let i = 0; i < rockCount; i++) {
-      const t = (i + 0.5) / rockCount
-      const rx = ax + dx * t + outX * (1.9 + hash2D(i, ax) * 1.15)
-      const rz = az + dz * t + outZ * (1.9 + hash2D(i, bz) * 1.15)
+    const buttressCount = Math.max(1, Math.floor(len / 6.5))
+    const buttressGroup = new THREE.Group()
+    buttressGroup.position.set(0, 0, 0)
+    const buttressAngle = Math.atan2(dx, dz)
+    for (let i = 0; i < buttressCount; i++) {
+      const t = (i + 0.5) / buttressCount
+      const bx = ax + dx * t + outX * 0.95
+      const bz = az + dz * t + outZ * 0.95
 
-      const nearGate = gatesLocal.some((gt) => Math.hypot(rx - gt.lx, rz - gt.lz) < 3.8)
+      const nearGate = gatesLocal.some((gt) => Math.hypot(bx - gt.lx, bz - gt.lz) < 4.2)
       if (nearGate) continue
 
-      const worldZ = rz + TOWN_OFFSET_Z
-      const groundY = getTerrainHeight(rx, worldZ)
+      const bh = isSouthLow ? 0.55 : 0.95
+      const bw = 0.85
+      const bl = 1.65
+      const bMesh = townBox(bw, bh, bl, mat.stoneCap, bx, bh * 0.5, bz)
+      bMesh.rotation.y = buttressAngle
+      buttressGroup.add(bMesh)
 
-      const rScale = isSouthLow
-        ? 0.5 + hash2D(i, 3.3) * 0.35
-        : 0.78 + hash2D(i, 5.5) * 0.7
-      const rockTone = hash2D(i, 7.1) > 0.5 ? 0xd9d0c0 : 0xcbc1b0
-      rawCtx.instancer.add({
-        key: !isSouthLow && i % 2 === 0 ? 'kc_rocks_large' : 'kc_rocks_small',
-        x: rx,
-        y: groundY - 0.18,
-        z: worldZ,
-        rotY: hash2D(i, 2.4) * Math.PI * 2,
-        scale: rScale,
-        colorHex: rockTone,
-        castShadow: true,
+      const capMesh = townBox(bw + 0.14, 0.16, bl + 0.14, mat.stoneLight, bx, bh + 0.08, bz, {
+        shadow: false,
       })
+      capMesh.rotation.y = buttressAngle
+      buttressGroup.add(capMesh)
     }
+    ctx.scene.add(buttressGroup)
   }
 
   for (let i = 0; i < verts.length; i++) {
@@ -851,54 +849,49 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       }
       ctx.scene.add(gateGroup)
 
-      // Natural Stone -> Rubble + Packed Dirt -> Dirt Trail -> Grass transition (6-8u outward)
+      // Clean gate exit transition: single smooth oval dirt apron + intentional cobblestone walkway
+      // (no dark rubble clumps blocking the road, no overlapping square seams).
       const worldGateX = gate.lx
       const worldGateZ = gate.lz + TOWN_OFFSET_Z
       const perpX = -gate.outZ
       const perpZ = gate.outX
+      const outAngle = Math.atan2(gate.outX, gate.outZ)
 
-      for (let step = 0; step < 4; step++) {
-        const dist = -0.6 + step * 2.4
-        const size = 6.4 - step * 0.6
-        const px = worldGateX + gate.outX * dist
-        const pz = worldGateZ + gate.outZ * dist
-        const py = Math.max(0.03, getTerrainHeight(px, pz))
-        const patch = new THREE.Mesh(new THREE.PlaneGeometry(size, size), dirtDecalMat)
-        patch.rotation.x = -Math.PI / 2
-        patch.rotation.z = step * 0.9
-        patch.position.set(px, py + 0.02 + step * 0.002, pz)
-        patch.receiveShadow = true
-        rawCtx.scene.add(patch)
-      }
+      const dirtLen = 9.5
+      const dirtWid = 6.2
+      const apronX = worldGateX + gate.outX * 3.4
+      const apronZ = worldGateZ + gate.outZ * 3.4
+      const apronY = Math.max(0.03, getTerrainHeight(apronX, apronZ))
+      const apron = new THREE.Mesh(new THREE.PlaneGeometry(dirtWid, dirtLen), dirtDecalMat)
+      apron.rotation.order = 'YXZ'
+      apron.rotation.x = -Math.PI / 2
+      apron.rotation.y = outAngle
+      apron.position.set(apronX, apronY + 0.025, apronZ)
+      apron.receiveShadow = true
+      rawCtx.scene.add(apron)
 
-      for (let s = 0; s < 14; s++) {
-        const t = 0.8 + hash2D(s, gate.lx) * 6.5
-        const side = (hash2D(s, gate.lz) - 0.5) * 4.6
-        const fx = worldGateX + gate.outX * t + perpX * side
-        const fz = worldGateZ + gate.outZ * t + perpZ * side
-        const fy = Math.max(0.03, getTerrainHeight(fx, fz))
-        if (s % 4 === 0) {
-          rawCtx.instancer.add({
-            key: 'kk_rubble_half',
-            x: fx,
-            y: fy - 0.05,
-            z: fz,
-            rotY: hash2D(s, 2.2) * Math.PI,
-            scale: 0.45,
-            colorHex: 0x9b9487,
-            castShadow: false,
-          })
-        } else {
-          const sx = 0.55 + hash2D(s, 9.1) * 0.65
-          const sz = 0.45 + hash2D(s, 4.4) * 0.55
-          const flag = new THREE.Mesh(
-            new THREE.BoxGeometry(sx, 0.08, sz),
-            s % 3 === 0 ? mat.stoneDark : mat.stoneLight,
+      // Neat stepped sandstone pavers tapering outward from the archway
+      const rows = 5
+      for (let r = 0; r < rows; r++) {
+        const dist = 0.9 + r * 1.35
+        const cols = r < 2 ? 3 : r < 4 ? 2 : 1
+        const spacing = 1.25
+        for (let c = 0; c < cols; c++) {
+          const lateral =
+            (c - (cols - 1) * 0.5) * spacing + (hash2D(r * 7 + c, gate.lx) - 0.5) * 0.22
+          const fx = worldGateX + gate.outX * dist + perpX * lateral
+          const fz = worldGateZ + gate.outZ * dist + perpZ * lateral
+          const fy = Math.max(0.03, getTerrainHeight(fx, fz))
+          const pw = 0.95 + hash2D(r * 3 + c, gate.lz) * 0.22
+          const pd = 0.8 + hash2D(r * 5 + c, gate.lx) * 0.2
+          const paver = new THREE.Mesh(
+            new THREE.BoxGeometry(pw, 0.06, pd),
+            (r + c) % 2 === 0 ? mat.stoneCap : mat.stoneLight,
           )
-          flag.position.set(fx, fy + 0.03, fz)
-          flag.rotation.y = hash2D(s, 2.2) * Math.PI
-          flag.receiveShadow = true
-          rawCtx.scene.add(flag)
+          paver.position.set(fx, fy + 0.025, fz)
+          paver.rotation.y = outAngle + (hash2D(r + c * 11, gate.lz) - 0.5) * 0.14
+          paver.receiveShadow = true
+          rawCtx.scene.add(paver)
         }
       }
     }
