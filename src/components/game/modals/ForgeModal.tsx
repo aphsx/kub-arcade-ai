@@ -336,6 +336,9 @@ export function ForgeModal({
   const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'enhance'>('artisan')
   const [forgingKey, setForgingKey] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
+  const [selectedBagUid, setSelectedBagUid] = useState<string | null>(null)
+  const [evoArch, setEvoArch] = useState<ForgeArchetype>('blade')
+  const [evoTier, setEvoTier] = useState<2 | 3 | 4 | 5>(2)
   const [useProtection, setUseProtection] = useState(false)
   const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
   const [synthPicked, setSynthPicked] = useState<string[]>([])
@@ -349,7 +352,7 @@ export function ForgeModal({
   const [modArchetype, setModArchetype] = useState<ForgeArchetype>('blade')
   const [modTier, setModTier] = useState<1 | 2 | 3 | 4 | 5>(1)
   const [modOreBoost, setModOreBoost] = useState<OreBoostKey>('none')
-  const [modCore, setModCore] = useState<CraftedCoreKey | null>('coral')
+  const [modCore, setModCore] = useState<CraftedCoreKey | null>(null)
   const [modCatalyst, setModCatalyst] = useState<CatalystKey>('none')
   const [activeSocket, setActiveSocket] = useState<'alloy' | 'ore' | 'core' | 'catalyst'>('alloy')
 
@@ -414,7 +417,18 @@ export function ForgeModal({
     }, durationMs)
   }
 
-  const targetItem = snapshot.equipment[selectedSlot]
+  const bagGearItems = useMemo(
+    () =>
+      snapshot.gridItems.filter(
+        (it) => Boolean(it.slot) && !it.cardId && it.category !== 'goods' && it.category !== 'consumable',
+      ),
+    [snapshot.gridItems],
+  )
+  const selectedBagItem = selectedBagUid
+    ? bagGearItems.find((it) => it.uid === selectedBagUid) ?? null
+    : null
+  const isBagTarget = Boolean(selectedBagItem)
+  const targetItem = selectedBagItem ?? snapshot.equipment[selectedSlot]
   const equippedStyle = RARITY_STYLE[targetItem?.rarity || 'common'] || RARITY_STYLE.common
   const enhRule = targetItem ? getEnhanceRule(targetItem.plus || 0) : null
   const maxEnhanced = !targetItem || (targetItem.plus || 0) >= MAX_ENHANCE_LEVEL
@@ -422,6 +436,7 @@ export function ForgeModal({
   const protCount =
     enhRule?.protectionMat ? snapshot.mats[enhRule.protectionMat] || 0 : 0
   const canEnhance =
+    !isBagTarget &&
     Boolean(targetItem && enhRule) &&
     snapshot.mats.iron >= (enhRule?.ironCost ?? 0) &&
     snapshot.gold >= (enhRule?.goldCost ?? 0) &&
@@ -485,8 +500,8 @@ export function ForgeModal({
         {(
           [
             ['smelt', 'เตาหลอม (Smelt)', Flame],
-            ['artisan', 'ตีอาวุธ (Artisan Forge)', Hammer],
-            ['enhance', 'ตีบวก & อัปเกรด (Enhance)', Sparkles],
+            ['artisan', 'ตีของใหม่ (Forge)', Hammer],
+            ['enhance', 'อัปเกรด & ตีบวก (Upgrade)', Sparkles],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -758,6 +773,30 @@ export function ForgeModal({
 
                 {/* Top: Result Weapon Pedestal */}
                 <div className="relative z-10 flex flex-col items-center text-center gap-2 pt-1">
+                  {/* Compact Tier Preview Switcher (inspect what each Tier needs even if owned 0) */}
+                  <div className="flex items-center gap-1">
+                    {([1, 2, 3, 4, 5] as const).map((t) => {
+                      const m = MODULAR_TIER_META[t]
+                      const have = snapshot.mats[m.alloyKey] ?? 0
+                      const active = modTier === t
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => setModTier(t)}
+                          className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[9.5px] font-extrabold cursor-pointer transition ${
+                            active
+                              ? 'bg-[#ffd624] text-[#161820]'
+                              : have >= m.alloyQty
+                                ? 'bg-[#143321] text-[#4ade80]'
+                                : 'bg-[#161a24] text-[#9aa7bf] hover:text-white'
+                          }`}
+                        >
+                          T{t}
+                        </button>
+                      )
+                    })}
+                  </div>
                   <div className="flex items-center gap-2">
                     <span
                       className="font-display text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm"
@@ -948,7 +987,7 @@ export function ForgeModal({
                   </button>
                 </div>
 
-                {/* Selected Core Implicit Summary + Cost + Big Hammer Action */}
+                {/* Selected Core Implicit Summary + Required Cost Checklist + Big Hammer Action */}
                 <div className="relative z-10 space-y-2 pt-1">
                   {selectedCoreSpec && (
                     <div className="rounded-[7px] border-2 border-[#161820] bg-[#142336] px-2.5 py-1.5 text-[10px] text-[#7dd3fc] flex items-center gap-1.5">
@@ -957,7 +996,11 @@ export function ForgeModal({
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-[7px] border-2 border-[#161820] bg-[#151923] px-2.5 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between text-[9px] font-display uppercase tracking-wider text-[#9aa7bf] font-extrabold">
+                      <span>สิ่งที่ต้องใช้ตี {ARCHETYPE_ICON_META[modArchetype].th} T{modTier}</span>
+                      <span className="font-mono-code text-[#fde68a] normal-case">≥112% Maker&apos;s Mark</span>
+                    </div>
                     <div className="flex flex-wrap gap-1">
                       <CostChip matKey="gold" need={modMeta.gold} have={snapshot.gold} showHaveWhenShort />
                       <CostChip
@@ -967,15 +1010,26 @@ export function ForgeModal({
                         have={alloyHave}
                         showHaveWhenShort
                       />
+                      {modTier >= 2 && !modCore && (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] bg-[#3a1620] text-[#ff9bb0] font-mono-code text-[10px] font-extrabold leading-none">
+                          <Sparkles className="h-3 w-3" />
+                          <span>Core (บังคับ T2+)</span>
+                        </span>
+                      )}
+                      {modCore && selectedCoreSpec && (
+                        <CostChip
+                          matKey={modCore}
+                          need={selectedCoreSpec.costQty}
+                          have={coreHave}
+                          showHaveWhenShort
+                        />
+                      )}
                       {modOreBoost === 'pure' && <CostChip matKey="pureOre" need={1} have={snapshot.mats.pureOre ?? 0} showHaveWhenShort />}
                       {modOreBoost === 'pristine' && <CostChip matKey="pristineOre" need={1} have={snapshot.mats.pristineOre ?? 0} showHaveWhenShort />}
                       {modCatalyst === 'rune' && <CostChip matKey="rune" need={2} have={snapshot.mats.rune} showHaveWhenShort />}
                       {modCatalyst === 'arcaneDust' && <CostChip matKey="arcaneDust" need={8} have={snapshot.mats.arcaneDust} showHaveWhenShort />}
                       {modCatalyst === 'reforgeShards' && <CostChip matKey="reforgeShards" need={2} have={snapshot.mats.reforgeShards} showHaveWhenShort />}
                     </div>
-                    <span className="font-mono-code text-[9px] text-[#fde68a]">
-                      ≥112% Maker&apos;s Mark
-                    </span>
                   </div>
 
                   {!modCheck.ok && (
@@ -1035,10 +1089,31 @@ export function ForgeModal({
                   ))}
                 </div>
 
-                {/* Drawer Items for Selected Socket */}
-                <div className="space-y-1.5 flex-1 overflow-y-auto max-h-[300px] pr-0.5">
-                  {activeSocket === 'alloy' &&
-                    ([1, 2, 3, 4, 5] as const).map((t) => {
+                {/* Drawer Items for Selected Socket (show ONLY owned items; empty state explains what to get) */}
+                <div className="space-y-1.5 flex-1 overflow-y-auto pr-0.5">
+                  {activeSocket === 'alloy' && (() => {
+                    const ownedAlloys = ([1, 2, 3, 4, 5] as const).filter(
+                      (t) => (snapshot.mats[MODULAR_TIER_META[t].alloyKey] ?? 0) > 0,
+                    )
+                    if (ownedAlloys.length === 0) {
+                      return (
+                        <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-4 text-center space-y-2">
+                          <img
+                            src={COST_ICON_META[modMeta.alloyKey]?.img}
+                            alt={modMeta.alloyKey}
+                            className="w-11 h-11 object-contain mx-auto opacity-85"
+                          />
+                          <div className="text-[11.5px] font-display font-extrabold text-white">
+                            ยังไม่มีแท่ง Alloy ในกระเป๋า
+                          </div>
+                          <div className="text-[10px] text-[#9aa7bf] leading-snug">
+                            ต้องใช้ <b>{MAT_LABELS[modMeta.alloyKey] ?? modMeta.alloyKey} ×{modMeta.alloyQty}</b> + <b>{modMeta.gold} G</b>
+                            <br />ไปหลอมจากแร่ดิบได้ที่แท็บ <b>เตาหลอม</b>
+                          </div>
+                        </div>
+                      )
+                    }
+                    return ownedAlloys.map((t) => {
                       const m = MODULAR_TIER_META[t]
                       const ts = RARITY_STYLE[m.rarity] || RARITY_STYLE.common
                       const have = snapshot.mats[m.alloyKey] ?? 0
@@ -1082,136 +1157,166 @@ export function ForgeModal({
                           </span>
                         </button>
                       )
-                    })}
+                    })
+                  })()}
 
-                  {activeSocket === 'ore' &&
-                    (
-                      [
-                        { id: 'none' as OreBoostKey, title: 'Normal Forge', sub: 'คุณภาพ 85–115% · ไม่ใช้แร่เพิ่ม', count: null, bg: '#262d3d' },
-                        { id: 'pure' as OreBoostKey, title: 'Pure Ore', sub: 'คุณภาพ 100–112% · กันตกเกรดต่ำ', count: snapshot.mats.pureOre ?? 0, bg: 'linear-gradient(180deg, #22d3ee 0%, #0284c7 100%)' },
-                        { id: 'pristine' as OreBoostKey, title: 'Pristine Ore', sub: 'คุณภาพ 108–120% · ลุ้น Masterwork!', count: snapshot.mats.pristineOre ?? 0, bg: 'linear-gradient(180deg, #facc15 0%, #b45309 100%)' },
-                      ]
-                    ).map((o) => {
-                      const selected = modOreBoost === o.id
-                      const enough = o.count === null || o.count >= 1
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          onClick={() => setModOreBoost(o.id)}
-                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                            selected ? 'border-[#22d3ee] bg-[#162730]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                          }`}
-                        >
-                          <div
-                            className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0"
-                            style={{ background: o.bg }}
-                          >
-                            <Gem className="h-5 w-5 text-white drop-shadow-[0_1px_0_#161820]" />
+                  {activeSocket === 'ore' && (() => {
+                    const oreOptions = [
+                      { id: 'none' as OreBoostKey, title: 'Normal Forge', sub: 'คุณภาพ 85–115% · ไม่ใช้แร่เพิ่ม', count: null as number | null, bg: '#262d3d' },
+                      { id: 'pure' as OreBoostKey, title: 'Pure Ore', sub: 'คุณภาพ 100–112% · กันตกเกรดต่ำ', count: snapshot.mats.pureOre ?? 0, bg: 'linear-gradient(180deg, #22d3ee 0%, #0284c7 100%)' },
+                      { id: 'pristine' as OreBoostKey, title: 'Pristine Ore', sub: 'คุณภาพ 108–120% · ลุ้น Masterwork!', count: snapshot.mats.pristineOre ?? 0, bg: 'linear-gradient(180deg, #facc15 0%, #b45309 100%)' },
+                    ].filter((o) => o.count === null || o.count > 0)
+                    return (
+                      <>
+                        {oreOptions.map((o) => {
+                          const selected = modOreBoost === o.id
+                          return (
+                            <button
+                              key={o.id}
+                              type="button"
+                              onClick={() => setModOreBoost(o.id)}
+                              className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                                selected ? 'border-[#22d3ee] bg-[#162730]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                              }`}
+                            >
+                              <div
+                                className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0"
+                                style={{ background: o.bg }}
+                              >
+                                <Gem className="h-5 w-5 text-white drop-shadow-[0_1px_0_#161820]" />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11.5px] font-display font-extrabold text-white stud-text-stroke-sm">{o.title}</div>
+                                <div className="text-[9.5px] text-[#9aa7bf]">{o.sub}</div>
+                              </div>
+                              {o.count !== null && (
+                                <span className="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] bg-[#143321] text-[#4ade80]">
+                                  มี {o.count}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                        {oreOptions.length === 1 && (
+                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-3 text-center text-[10px] text-[#9aa7bf]">
+                            ยังไม่มี Pure Ore / Pristine Ore (ดรอปจากการขุดแร่)
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[11.5px] font-display font-extrabold text-white stud-text-stroke-sm">{o.title}</div>
-                            <div className="text-[9.5px] text-[#9aa7bf]">{o.sub}</div>
-                          </div>
-                          {o.count !== null && (
-                            <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                              {o.count}/1
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
+                        )}
+                      </>
+                    )
+                  })()}
 
-                  {activeSocket === 'core' && (
-                    <>
-                      {modTier === 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setModCore(null)}
-                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer ${
-                            modCore === null ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                          }`}
-                        >
-                          <div className="w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                            <Sparkles className="h-4 w-4 text-[#64748b]" />
-                          </div>
-                          <div className="text-[10.5px] font-bold text-[#cbd5e1]">ไม่ใส่ Core (เฉพาะอาวุธ T1)</div>
-                        </button>
-                      )}
-                      {CORE_IMPLICIT_SPECS.map((c) => {
-                        const have = snapshot.mats[c.key] ?? 0
-                        const enough = have >= c.costQty
-                        const selected = modCore === c.key
-                        const cMeta = COST_ICON_META[c.key]
-                        const CIcon = cMeta?.icon ?? Gem
-                        return (
+                  {activeSocket === 'core' && (() => {
+                    const ownedCores = CORE_IMPLICIT_SPECS.filter((c) => (snapshot.mats[c.key] ?? 0) > 0)
+                    return (
+                      <>
+                        {modTier === 1 && (
                           <button
-                            key={c.key}
                             type="button"
-                            onClick={() => setModCore(c.key)}
-                            className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                              selected ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                            onClick={() => setModCore(null)}
+                            className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer ${
+                              modCore === null ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
                             }`}
                           >
-                            <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                              {cMeta?.img ? (
-                                <img src={cMeta.img} alt="" className="w-7 h-7 object-contain" />
-                              ) : (
-                                <CIcon className={`h-5 w-5 ${cMeta?.color ?? 'text-[#7dd3fc]'}`} />
-                              )}
+                            <div className="w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
+                              <Sparkles className="h-4 w-4 text-[#64748b]" />
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-[11px] font-display font-extrabold text-white truncate stud-text-stroke-sm">
-                                {c.name} <span className="font-mono-code text-[9px] text-[#9aa7bf]">({c.zoneLabel})</span>
-                              </div>
-                              <div className="text-[9.5px] text-[#7dd3fc] line-clamp-1">{c.implicitLabel}</div>
-                            </div>
-                            <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                              {have}/{c.costQty}
-                            </span>
+                            <div className="text-[10.5px] font-bold text-[#cbd5e1]">ไม่ใส่ Core (เฉพาะอาวุธ T1)</div>
                           </button>
-                        )
-                      })}
-                    </>
-                  )}
+                        )}
+                        {ownedCores.length === 0 ? (
+                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-4 text-center space-y-1">
+                            <div className="text-[11px] font-display font-extrabold text-white">ยังไม่มี Core ในกระเป๋า</div>
+                            <div className="text-[10px] text-[#9aa7bf]">
+                              หาได้จากโซน Z2 (Coral), Z4 (Sunstone), Z6 (Frost), Z7 (Dragonheart), Z8 (Astral)
+                            </div>
+                          </div>
+                        ) : (
+                          ownedCores.map((c) => {
+                            const have = snapshot.mats[c.key] ?? 0
+                            const enough = have >= c.costQty
+                            const selected = modCore === c.key
+                            const cMeta = COST_ICON_META[c.key]
+                            const CIcon = cMeta?.icon ?? Gem
+                            return (
+                              <button
+                                key={c.key}
+                                type="button"
+                                onClick={() => setModCore(c.key)}
+                                className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                                  selected ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                                }`}
+                              >
+                                <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
+                                  {cMeta?.img ? (
+                                    <img src={cMeta.img} alt="" className="w-7 h-7 object-contain" />
+                                  ) : (
+                                    <CIcon className={`h-5 w-5 ${cMeta?.color ?? 'text-[#7dd3fc]'}`} />
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[11px] font-display font-extrabold text-white truncate stud-text-stroke-sm">
+                                    {c.name} <span className="font-mono-code text-[9px] text-[#9aa7bf]">({c.zoneLabel})</span>
+                                  </div>
+                                  <div className="text-[9.5px] text-[#7dd3fc] line-clamp-1">{c.implicitLabel}</div>
+                                </div>
+                                <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
+                                  {have}/{c.costQty}
+                                </span>
+                              </button>
+                            )
+                          })
+                        )}
+                      </>
+                    )
+                  })()}
 
-                  {activeSocket === 'catalyst' &&
-                    (
-                      [
-                        { id: 'none' as CatalystKey, title: 'ไม่ใส่ตัวเร่ง', sub: 'สุ่ม Affix อิสระ', need: 0, have: 0, matKey: null },
-                        { id: 'rune' as CatalystKey, title: 'Rune ×2', sub: 'การันตี Crit Affix', need: 2, have: snapshot.mats.rune, matKey: 'rune' as MaterialKey },
-                        { id: 'arcaneDust' as CatalystKey, title: 'Arcane Dust ×8', sub: 'การันตี ATK / Stat', need: 8, have: snapshot.mats.arcaneDust, matKey: 'arcaneDust' as MaterialKey },
-                        { id: 'reforgeShards' as CatalystKey, title: 'Reforge Shard ×2', sub: 'อัปเกรด 1 Affix เป็นสีทอง', need: 2, have: snapshot.mats.reforgeShards, matKey: 'reforgeShards' as MaterialKey },
-                      ]
-                    ).map((cat) => {
-                      const selected = modCatalyst === cat.id
-                      const enough = !cat.matKey || cat.have >= cat.need
-                      const meta = cat.matKey ? COST_ICON_META[cat.matKey] : undefined
-                      const CIcon = meta?.icon ?? Sparkles
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setModCatalyst(cat.id)}
-                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                            selected ? 'border-[#c084fc] bg-[#251b38]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                          }`}
-                        >
-                          <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                            <CIcon className={`h-5 w-5 ${meta?.color ?? 'text-[#64748b]'}`} />
+                  {activeSocket === 'catalyst' && (() => {
+                    const catOptions = [
+                      { id: 'none' as CatalystKey, title: 'ไม่ใส่ตัวเร่ง', sub: 'สุ่ม Affix อิสระ', need: 0, have: 0, matKey: null as MaterialKey | null },
+                      { id: 'rune' as CatalystKey, title: 'Rune ×2', sub: 'การันตี Crit Affix', need: 2, have: snapshot.mats.rune, matKey: 'rune' as MaterialKey },
+                      { id: 'arcaneDust' as CatalystKey, title: 'Arcane Dust ×8', sub: 'การันตี ATK / Stat', need: 8, have: snapshot.mats.arcaneDust, matKey: 'arcaneDust' as MaterialKey },
+                      { id: 'reforgeShards' as CatalystKey, title: 'Reforge Shard ×2', sub: 'อัปเกรด 1 Affix เป็นสีทอง', need: 2, have: snapshot.mats.reforgeShards, matKey: 'reforgeShards' as MaterialKey },
+                    ].filter((cat) => !cat.matKey || cat.have > 0)
+                    return (
+                      <>
+                        {catOptions.map((cat) => {
+                          const selected = modCatalyst === cat.id
+                          const enough = !cat.matKey || cat.have >= cat.need
+                          const meta = cat.matKey ? COST_ICON_META[cat.matKey] : undefined
+                          const CIcon = meta?.icon ?? Sparkles
+                          return (
+                            <button
+                              key={cat.id}
+                              type="button"
+                              onClick={() => setModCatalyst(cat.id)}
+                              className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                                selected ? 'border-[#c084fc] bg-[#251b38]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                              }`}
+                            >
+                              <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
+                                <CIcon className={`h-5 w-5 ${meta?.color ?? 'text-[#64748b]'}`} />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[11px] font-display font-extrabold text-white stud-text-stroke-sm">{cat.title}</div>
+                                <div className="text-[9.5px] text-[#fde68a]">{cat.sub}</div>
+                              </div>
+                              {cat.matKey && (
+                                <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
+                                  {cat.have}/{cat.need}
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
+                        {catOptions.length === 1 && (
+                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-3 text-center text-[10px] text-[#9aa7bf]">
+                            ยังไม่มี Rune / Arcane Dust / Reforge Shard
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-[11px] font-display font-extrabold text-white stud-text-stroke-sm">{cat.title}</div>
-                            <div className="text-[9.5px] text-[#fde68a]">{cat.sub}</div>
-                          </div>
-                          {cat.matKey && (
-                            <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                              {cat.have}/{cat.need}
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
+                        )}
+                      </>
+                    )
+                  })()}
                 </div>
 
                 {/* Quick Link to Smelter if short on Alloy */}
@@ -1227,80 +1332,6 @@ export function ForgeModal({
                 )}
               </div>
             </div>
-
-            {/* Phase 2: Personal Weapon Evolution Tree (T2+) */}
-            {modTier >= 2 && (() => {
-              const evoPlan = getWeaponEvolutionPlan(
-                snapshot as unknown as import('@/game/types').GameState,
-                modArchetype,
-                modTier as 2 | 3 | 4 | 5,
-              )
-              return (
-                <div className="rpg-slot p-3 border-2 border-[#38bdf8]/60 bg-[#14202e]/90 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="inline-flex items-center gap-1.5 font-display text-[12.5px] font-extrabold text-[#7dd3fc] stud-text-stroke-sm">
-                        <Sparkles className="h-4 w-4" />
-                        <span>เลื่อนขั้นอาวุธคู่ใจ (T{modTier - 1} → T{modTier})</span>
-                      </div>
-                      <div className="text-[10px] text-[#b8c4d9]">
-                        ประหยัด Alloy 50% (1× แทน 2×) · เก็บ +plus ครึ่งหนึ่ง · คืนการ์ดวิญญาณอัตโนมัติ
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      <CostChip matKey="gold" need={evoPlan.goldCost} have={snapshot.gold} showHaveWhenShort />
-                      <CostChip
-                        matKey={evoPlan.alloyKey}
-                        label={MAT_LABELS[evoPlan.alloyKey] ?? undefined}
-                        need={evoPlan.alloyQty}
-                        have={snapshot.mats[evoPlan.alloyKey] ?? 0}
-                        showHaveWhenShort
-                      />
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[7px] bg-[#161820]/70 border-2 border-[#161820] px-2.5 py-2 text-[11px]">
-                    <div className="space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[#e2e8f0] font-semibold">
-                        <span>{evoPlan.prevName}</span>
-                        <span className="text-[#ffd624] font-mono-code">+{evoPlan.minPlus}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-[#38bdf8]" />
-                        <span className="text-[#7dd3fc] font-bold">{evoPlan.targetName}</span>
-                        <span className="text-[#4ade80] font-mono-code">+{evoPlan.nextPlus}</span>
-                      </div>
-                      {evoPlan.cardsToRefund > 0 && (
-                        <div className="text-[10px] text-[#fbbf24]">
-                          การ์ด {evoPlan.cardsToRefund} ใบจะถูกคืนเข้ากระเป๋า/คลังอัตโนมัติ
-                        </div>
-                      )}
-                      {!evoPlan.ok && (
-                        <div className="text-[10px] text-[#ff8aa1] font-semibold">{evoPlan.reason}</div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!evoPlan.ok || !onEvolveWeapon || Boolean(forgingKey)}
-                      onClick={() =>
-                        runWithForgeAnim(
-                          'evolve_weapon',
-                          () => onEvolveWeapon?.(modArchetype, modTier as 2 | 3 | 4 | 5),
-                          1000,
-                        )
-                      }
-                      className={`stud-btn px-4 py-2 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
-                        forgingKey === 'evolve_weapon'
-                          ? 'stud-btn-orange animate-pulse'
-                          : evoPlan.ok
-                            ? 'stud-btn-blue cursor-pointer'
-                            : 'stud-btn-slate opacity-55'
-                      }`}
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>{forgingKey === 'evolve_weapon' ? 'กำลังเลื่อนขั้น...' : `เลื่อนขั้นเป็น T${modTier}!`}</span>
-                    </button>
-                  </div>
-                </div>
-              )
-            })()}
 
           {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
           <div className="rpg-slot p-3 space-y-2.5 bg-[#232836]/95">
@@ -1524,49 +1555,98 @@ export function ForgeModal({
             </div>
 
             {/* Visual 6-Slot Picker with real ItemIcons */}
-            <div className="grid grid-cols-6 gap-1.5">
-              {(['weapon', 'head', 'body', 'offhand', 'cloak', 'accessory'] as EquipmentSlotId[]).map((s) => {
-                const slotItem = snapshot.equipment[s]
-                const sStyle = RARITY_STYLE[slotItem?.rarity || 'common'] || RARITY_STYLE.common
-                const active = selectedSlot === s
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => {
-                      setSelectedSlot(s)
-                      setLockedAffixIdx(null)
-                    }}
-                    className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] p-1 flex flex-col items-center gap-0.5 cursor-pointer transition ${
-                      active
-                        ? 'bg-[#ffd624]/25 ring-2 ring-[#ffd624]'
-                        : 'bg-[#1f2430] hover:bg-[#272e3d]'
-                    }`}
-                  >
-                    <div
-                      className="stud-card relative w-10 h-10 flex items-center justify-center overflow-hidden"
-                      style={{ background: slotItem ? sStyle.studBg : '#171b24' }}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[9.5px] font-mono-code text-[#9aa7bf]">
+                <span>ที่สวมใส่อยู่ (6 ช่อง)</span>
+                {isBagTarget && (
+                  <span className="text-[#7dd3fc] font-bold">กำลังเลือกของในกระเป๋า</span>
+                )}
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {(['weapon', 'head', 'body', 'offhand', 'cloak', 'accessory'] as EquipmentSlotId[]).map((s) => {
+                  const slotItem = snapshot.equipment[s]
+                  const sStyle = RARITY_STYLE[slotItem?.rarity || 'common'] || RARITY_STYLE.common
+                  const active = !isBagTarget && selectedSlot === s
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => {
+                        setSelectedBagUid(null)
+                        setSelectedSlot(s)
+                        setLockedAffixIdx(null)
+                      }}
+                      className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] p-1 flex flex-col items-center gap-0.5 cursor-pointer transition ${
+                        active
+                          ? 'bg-[#ffd624]/25 ring-2 ring-[#ffd624]'
+                          : 'bg-[#1f2430] hover:bg-[#272e3d]'
+                      }`}
                     >
-                      {slotItem ? (
-                        <ItemIcon
-                          item={slotItem}
-                          imgClassName="w-8 h-8 object-contain pointer-events-none"
-                        />
-                      ) : (
-                        <Shield className="h-4 w-4 text-[#475569]" />
-                      )}
-                      {slotItem && slotItem.plus > 0 && (
-                        <span className="absolute top-0 right-0 z-20 px-1 rounded-bl-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
-                          +{slotItem.plus}
-                        </span>
-                      )}
-                    </div>
-                    <span className={`font-display text-[8.5px] font-extrabold truncate max-w-full ${active ? 'text-[#ffd624]' : 'text-[#aeb8cc]'}`}>
-                      {SLOT_LABELS_TH[s]}
-                    </span>
-                  </button>
-                )
-              })}
+                      <div
+                        className="stud-card relative w-10 h-10 flex items-center justify-center overflow-hidden"
+                        style={{ background: slotItem ? sStyle.studBg : '#171b24' }}
+                      >
+                        {slotItem ? (
+                          <ItemIcon
+                            item={slotItem}
+                            imgClassName="w-8 h-8 object-contain pointer-events-none"
+                          />
+                        ) : (
+                          <Shield className="h-4 w-4 text-[#475569]" />
+                        )}
+                        {slotItem && slotItem.plus > 0 && (
+                          <span className="absolute top-0 right-0 z-20 px-1 rounded-bl-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
+                            +{slotItem.plus}
+                          </span>
+                        )}
+                      </div>
+                      <span className={`font-display text-[8.5px] font-extrabold truncate max-w-full ${active ? 'text-[#ffd624]' : 'text-[#aeb8cc]'}`}>
+                        {SLOT_LABELS_TH[s]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Optional In-Bag Gear Picker (for Reforge / Awaken / Corrupt / Essence) */}
+              {bagGearItems.length > 0 && (
+                <div className="rounded-[8px] border-2 border-[#161820] bg-[#1c212c] p-1.5 space-y-1">
+                  <div className="flex items-center justify-between text-[9px] font-mono-code text-[#9aa7bf] px-0.5">
+                    <span>อุปกรณ์ในกระเป๋า ({bagGearItems.length}) — คลิกเพื่อรีฟอร์จ/อัปเกรด</span>
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                    {bagGearItems.map((it) => {
+                      const bStyle = RARITY_STYLE[it.rarity || 'common'] || RARITY_STYLE.common
+                      const active = selectedBagUid === it.uid
+                      return (
+                        <button
+                          key={it.uid}
+                          type="button"
+                          title={it.name}
+                          onClick={() => {
+                            setSelectedBagUid(it.uid)
+                            setLockedAffixIdx(null)
+                          }}
+                          className={`stud-card relative w-10 h-10 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer transition ${
+                            active ? 'ring-2 ring-[#38bdf8] scale-105' : 'opacity-85 hover:opacity-100'
+                          }`}
+                          style={{ background: bStyle.studBg }}
+                        >
+                          <ItemIcon
+                            item={it}
+                            imgClassName="w-8 h-8 object-contain pointer-events-none"
+                          />
+                          {it.plus > 0 && (
+                            <span className="absolute top-0 right-0 z-20 px-1 rounded-bl-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
+                              +{it.plus}
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Hero Enhancement Card */}
@@ -1729,13 +1809,15 @@ export function ForgeModal({
               >
                 <Hammer className={`h-4 w-4 ${forgingKey === 'enhance' ? 'animate-bounce' : ''}`} />
                 <span>
-                  {forgingKey === 'enhance'
-                    ? 'กำลังตีบวก…'
-                    : maxEnhanced
-                      ? targetItem
-                        ? 'ตีบวกเต็มขั้น (+15)'
-                        : 'ไม่มีอุปกรณ์'
-                      : `ตีบวก (+${(targetItem?.plus || 0) + 1})`}
+                  {isBagTarget
+                    ? 'สวมใส่อุปกรณ์ก่อนตีบวก (+1..+15)'
+                    : forgingKey === 'enhance'
+                      ? 'กำลังตีบวก…'
+                      : maxEnhanced
+                        ? targetItem
+                          ? 'ตีบวกเต็มขั้น (+15)'
+                          : 'ไม่มีอุปกรณ์'
+                        : `ตีบวก (+${(targetItem?.plus || 0) + 1})`}
                 </span>
               </button>
             </div>
@@ -1882,6 +1964,102 @@ export function ForgeModal({
               </div>
             ) : (
               <div className="space-y-2.5">
+                {/* Personal Weapon Evolution (moved from Artisan Tab -> Upgrade Tab) */}
+                {(() => {
+                  const evoPlan = getWeaponEvolutionPlan(
+                    snapshot as unknown as import('@/game/types').GameState,
+                    evoArch,
+                    evoTier,
+                  )
+                  return (
+                    <div className="rpg-slot p-2.5 border-2 border-[#38bdf8]/60 bg-[#14202e]/90 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 font-display text-[11px] font-extrabold text-[#7dd3fc] stud-text-stroke-sm">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>เลื่อนขั้นอาวุธคู่ใจ (T1 → T5)</span>
+                        </span>
+                        <div className="flex gap-1">
+                          {([2, 3, 4, 5] as const).map((t) => (
+                            <button
+                              key={t}
+                              type="button"
+                              onClick={() => setEvoTier(t)}
+                              className={`px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[9px] font-extrabold cursor-pointer ${
+                                evoTier === t ? 'bg-[#38bdf8] text-[#161820]' : 'bg-[#1a2230] text-[#aeb8cc]'
+                              }`}
+                            >
+                              T{t}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1">
+                        {(['blade', 'axe', 'dagger', 'bow', 'staff'] as ForgeArchetype[]).map((arch) => {
+                          const aMeta = ARCHETYPE_ICON_META[arch]
+                          const AIcon = aMeta.icon
+                          return (
+                            <button
+                              key={arch}
+                              type="button"
+                              onClick={() => setEvoArch(arch)}
+                              className={`py-1 rounded-[6px] border-2 border-[#161820] text-[8.5px] font-display font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
+                                evoArch === arch ? 'bg-[#1d4ed8] text-white' : 'bg-[#1a202c] text-[#9aa7bf]'
+                              }`}
+                            >
+                              <AIcon className="h-3 w-3" />
+                              <span>{aMeta.th}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-[#121824] border border-[#161820] px-2 py-1.5 text-[10px]">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1 text-[#e2e8f0] font-semibold">
+                            <span>{evoPlan.prevName}</span>
+                            <span className="text-[#ffd624] font-mono-code">+{evoPlan.minPlus}</span>
+                            <ArrowRight className="h-3 w-3 text-[#38bdf8]" />
+                            <span className="text-[#7dd3fc] font-bold">{evoPlan.targetName}</span>
+                            <span className="text-[#4ade80] font-mono-code">+{evoPlan.nextPlus}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            <CostChip matKey="gold" need={evoPlan.goldCost} have={snapshot.gold} showHaveWhenShort />
+                            <CostChip
+                              matKey={evoPlan.alloyKey}
+                              label={MAT_LABELS[evoPlan.alloyKey] ?? undefined}
+                              need={evoPlan.alloyQty}
+                              have={snapshot.mats[evoPlan.alloyKey] ?? 0}
+                              showHaveWhenShort
+                            />
+                          </div>
+                          {!evoPlan.ok && (
+                            <div className="text-[9.5px] text-[#ff8aa1] font-semibold">{evoPlan.reason}</div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!evoPlan.ok || !onEvolveWeapon || Boolean(forgingKey)}
+                          onClick={() =>
+                            runWithForgeAnim(
+                              'evolve_weapon',
+                              () => onEvolveWeapon?.(evoArch, evoTier),
+                              1000,
+                            )
+                          }
+                          className={`stud-btn px-3 py-1.5 text-[10px] font-display font-extrabold stud-text-stroke-sm shrink-0 ${
+                            forgingKey === 'evolve_weapon'
+                              ? 'stud-btn-orange animate-pulse'
+                              : evoPlan.ok
+                                ? 'stud-btn-blue cursor-pointer'
+                                : 'stud-btn-slate opacity-55'
+                          }`}
+                        >
+                          {forgingKey === 'evolve_weapon' ? 'กำลังเลื่อนขั้น...' : `เลื่อนเป็น T${evoTier}`}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })()}
+
                 {/* Locked Reforge */}
                 {targetItem && !targetItem.corrupted && onReforgeItem && (
                   <div className="rpg-slot p-2.5 space-y-2 bg-[#232836]">
