@@ -1211,27 +1211,34 @@ export function ForgeModal({
                     </div>
                   </div>
 
-                  {!modCheck.ok && (
-                    <div className="rounded-[6px] border border-[#ef4444]/40 bg-[#3a1620] px-2.5 py-1 text-[10px] text-[#ff9bb0] font-semibold flex items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span>{modCheck.reason}</span>
-                    </div>
-                  )}
-
                   <button
                     type="button"
                     disabled={!modCheck.ok || !onForgeModular || Boolean(forgingKey)}
                     onClick={() => runWithForgeAnim('modular_forge', () => onForgeModular?.(modInput), 1000)}
-                    className={`stud-btn w-full py-2.5 text-[12.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${
+                    className={`stud-btn w-full py-2.5 text-[12px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${
                       forgingKey === 'modular_forge'
                         ? 'stud-btn-orange animate-pulse'
                         : modCheck.ok
                           ? 'stud-btn-gold cursor-pointer'
-                          : 'stud-btn-slate opacity-60'
+                          : 'stud-btn-slate opacity-75 cursor-not-allowed'
                     }`}
                   >
-                    <Hammer className={`h-4 w-4 ${forgingKey === 'modular_forge' ? 'animate-bounce' : ''}`} />
-                    <span>{forgingKey === 'modular_forge' ? 'กำลังตีเหล็กบนทั่ง (1.0s)...' : `ตี${ARCHETYPE_ICON_META[modArchetype].th} T${modTier}!`}</span>
+                    {forgingKey === 'modular_forge' ? (
+                      <>
+                        <Hammer className="h-4 w-4 animate-bounce" />
+                        <span>กำลังตีเหล็กบนทั่ง (1.0s)...</span>
+                      </>
+                    ) : modCheck.ok ? (
+                      <>
+                        <Hammer className="h-4 w-4" />
+                        <span>ตี{ARCHETYPE_ICON_META[modArchetype].th} T{modTier}!</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="h-4 w-4 text-[#ff9bb0]" />
+                        <span>{modCheck.reason}</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
