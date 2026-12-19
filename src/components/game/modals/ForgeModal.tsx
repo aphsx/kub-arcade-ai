@@ -9,7 +9,6 @@ import {
   ChevronUp,
   Coins,
   Crosshair,
-  Droplets,
   ExternalLink,
   Flame,
   FlaskConical,
@@ -22,7 +21,6 @@ import {
   Search,
   Shield,
   ShieldCheck,
-  Snowflake,
   Sparkles,
   Swords,
   TreePine,
@@ -191,20 +189,20 @@ const COST_ICON_META: Record<
   gold: { label: 'Gold', short: 'G', img: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
   wood: { label: 'Timber', short: 'Wood', icon: TreePine, color: 'text-[#fb923c]' },
   iron: { label: 'Iron', short: 'Iron', img: '/stud-ui/icons_ink/gear_ink.webp', color: 'text-[#e2e8f0]' },
-  rune: { label: 'Rune', short: 'Rune', icon: Sparkles, color: 'text-[#60a5fa]' },
+  rune: { label: 'Rune', short: 'Rune', img: '/stud-ui/icons_ink/rune_ink.webp', color: 'text-[#60a5fa]' },
   mythril: { label: 'Mythril', short: 'Myth', icon: Gem, color: 'text-[#38bdf8]' },
   core: { label: 'Core', short: 'Core', img: '/stud-ui/icons_ink/chest_ink.webp', color: 'text-[#ff8aa1]' },
-  arcaneDust: { label: 'Arcane Dust', short: 'Dust', icon: Sparkles, color: 'text-[#c084fc]' },
+  arcaneDust: { label: 'Arcane Dust', short: 'Dust', img: '/stud-ui/icons_ink/arcane_dust_ink.webp', color: 'text-[#c084fc]' },
   herb: { label: 'Herb', short: 'Herb', icon: Leaf, color: 'text-[#4ade80]' },
-  coral: { label: 'Coral', short: 'Coral', icon: Droplets, color: 'text-[#2dd4bf]' },
-  sunstone: { label: 'Sunstone', short: 'Sun', icon: Flame, color: 'text-[#fbbf24]' },
-  frostcrystal: { label: 'Frostcrystal', short: 'Frost', icon: Snowflake, color: 'text-[#67e8f9]' },
+  coral: { label: 'Coral', short: 'Coral', img: '/stud-ui/icons_ink/coral_ink.webp', color: 'text-[#2dd4bf]' },
+  sunstone: { label: 'Sunstone', short: 'Sun', img: '/stud-ui/icons_ink/sunstone_ink.webp', color: 'text-[#fbbf24]' },
+  frostcrystal: { label: 'Frostcrystal', short: 'Frost', img: '/stud-ui/icons_ink/frostcrystal_ink.webp', color: 'text-[#67e8f9]' },
   astralOre: { label: 'Astral Ore', short: 'Astral', img: '/stud-ui/icons_ink/astral_ore_ink.webp', color: 'text-[#a78bfa]' },
   dragonwardShard: { label: 'Ward Shard', short: 'Shard', img: '/stud-ui/icons_ink/wyvern_crest_ink.webp', color: 'text-[#fb7185]' },
   dragonwardScroll: { label: 'Dragonward', short: 'Scroll', icon: ShieldCheck, color: 'text-[#fda4af]' },
-  pureOre: { label: 'Pure Ore', short: 'Pure', icon: Gem, color: 'text-[#22d3ee]' },
-  pristineOre: { label: 'Pristine Ore', short: 'Pristine', icon: Gem, color: 'text-[#fde047]' },
-  reforgeShards: { label: 'Reforge Shard', short: 'R.Shard', icon: RefreshCw, color: 'text-[#f472b6]' },
+  pureOre: { label: 'Pure Ore', short: 'Pure', img: '/stud-ui/icons_ink/pure_ore_ink.webp', color: 'text-[#22d3ee]' },
+  pristineOre: { label: 'Pristine Ore', short: 'Pristine', img: '/stud-ui/icons_ink/pristine_ore_ink.webp', color: 'text-[#fde047]' },
+  reforgeShards: { label: 'Reforge Shard', short: 'R.Shard', img: '/stud-ui/icons_ink/reforge_shard_ink.webp', color: 'text-[#f472b6]' },
   corruptionOrb: { label: 'Corruption Orb', short: 'C.Orb', icon: Flame, color: 'text-[#e879f9]' },
   riftKey: { label: 'Rift Key', short: 'Key', img: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
   seal: { label: 'Boss Seal', short: 'Seal', icon: Shield, color: 'text-[#f59e0b]' },
@@ -355,6 +353,7 @@ export function ForgeModal({
   const [modCore, setModCore] = useState<CraftedCoreKey | null>(null)
   const [modCatalyst, setModCatalyst] = useState<CatalystKey>('none')
   const [activeSocket, setActiveSocket] = useState<'alloy' | 'ore' | 'core' | 'catalyst'>('alloy')
+  const [drawerFilter, setDrawerFilter] = useState<'all' | 'alloy' | 'ore' | 'core' | 'catalyst'>('all')
 
   const matchCategory = (r: ForgeRecipe, cat: 'all' | 'my_class' | 'weapon' | 'armor' | 'utility') => {
     if (cat === 'all') return true
@@ -447,10 +446,10 @@ export function ForgeModal({
     { label: 'Gold', value: `${snapshot.gold.toLocaleString()} G`, icon: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
     { label: 'Timber', value: String(snapshot.mats.wood), icon: '/stud-ui/icons_ink/torch_ink.webp', color: 'text-[#ffa629]' },
     { label: 'Iron', value: String(snapshot.mats.iron), icon: '/stud-ui/icons_ink/gear_ink.webp', color: 'text-[#e2e8f0]' },
-    { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#60a5fa]' },
+    { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/rune_ink.webp', color: 'text-[#60a5fa]' },
     { label: 'Mythril', value: String(snapshot.mats.mythril), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#93c5fd]' },
     { label: 'Core', value: String(snapshot.mats.core), icon: '/stud-ui/icons_ink/chest_ink.webp', color: 'text-[#ff8aa1]' },
-    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#c084fc]' },
+    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/arcane_dust_ink.webp', color: 'text-[#c084fc]' },
     { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
   ]
 
@@ -926,7 +925,23 @@ export function ForgeModal({
                             : 'bg-[#1a1f2b]'
                       }`}
                     >
-                      <Gem className="h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                      {modOreBoost === 'pure' ? (
+                        <img
+                          src="/stud-ui/icons_ink/pure_ore_ink.webp"
+                          alt="Pure Ore"
+                          draggable={false}
+                          className="w-8 h-8 object-contain pointer-events-none"
+                        />
+                      ) : modOreBoost === 'pristine' ? (
+                        <img
+                          src="/stud-ui/icons_ink/pristine_ore_ink.webp"
+                          alt="Pristine Ore"
+                          draggable={false}
+                          className="w-8 h-8 object-contain pointer-events-none"
+                        />
+                      ) : (
+                        <Gem className="h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                      )}
                     </div>
                     <div className="text-[9.5px] font-display font-extrabold text-white leading-tight">
                       {modOreBoost === 'pristine' ? 'Pristine' : modOreBoost === 'pure' ? 'Pure Ore' : 'Normal'}
@@ -976,7 +991,16 @@ export function ForgeModal({
                     }`}
                   >
                     <div className="w-10 h-10 rounded-[8px] border-2 border-[#161820] bg-[#161a24] flex items-center justify-center">
-                      <CatIcon className={`h-5 w-5 ${modCatalyst !== 'none' ? (catMeta?.color ?? 'text-[#c084fc]') : 'text-[#475569]'}`} />
+                      {catMeta?.img ? (
+                        <img
+                          src={catMeta.img}
+                          alt={modCatalyst}
+                          draggable={false}
+                          className="w-7 h-7 object-contain pointer-events-none"
+                        />
+                      ) : (
+                        <CatIcon className={`h-5 w-5 ${modCatalyst !== 'none' ? (catMeta?.color ?? 'text-[#c084fc]') : 'text-[#475569]'}`} />
+                      )}
                     </div>
                     <div className="text-[9.5px] font-display font-extrabold text-white leading-tight truncate max-w-full">
                       {modCatalyst === 'rune' ? 'Rune' : modCatalyst === 'arcaneDust' ? 'Arcane Dust' : modCatalyst === 'reforgeShards' ? 'Shard' : 'ไม่ใส่ตัวเร่ง'}
@@ -1057,279 +1081,253 @@ export function ForgeModal({
                 </div>
               </div>
 
-              {/* RIGHT (5 cols): Contextual Ingredient Drawer (Click to Slot!) */}
+              {/* RIGHT (5 cols): 4x4 RPG Inventory Slot Grid (Click owned item to slot on Anvil) */}
               <div className="md:col-span-5 rpg-slot p-3 bg-[#1f2532] flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm">
-                    คลังวัตถุดิบ · หยิบใส่ช่อง
-                  </span>
-                </div>
+                {(() => {
+                  type BagSlotEntry = {
+                    key: string
+                    kind: 'alloy' | 'ore' | 'core' | 'catalyst'
+                    name: string
+                    sub: string
+                    tag: string
+                    qty: number
+                    need?: number
+                    selected: boolean
+                    bg: string
+                    img?: string
+                    icon?: typeof Gem
+                    iconColor?: string
+                    onClick: () => void
+                  }
 
-                {/* Drawer Socket Tabs */}
-                <div className="grid grid-cols-4 gap-1">
-                  {(
-                    [
-                      ['alloy', 'Alloy', Layers],
-                      ['ore', 'เกรดแร่', Gem],
-                      ['core', 'Core', Sparkles],
-                      ['catalyst', 'ตัวเร่ง', FlaskConical],
-                    ] as const
-                  ).map(([id, label, Icon]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setActiveSocket(id)}
-                      className={`stud-btn py-1 px-1 text-[9.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1 cursor-pointer ${
-                        activeSocket === id ? 'stud-btn-blue' : 'stud-btn-slate opacity-75'
-                      }`}
-                    >
-                      <Icon className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
+                  const entries: BagSlotEntry[] = []
 
-                {/* Drawer Items for Selected Socket (show ONLY owned items; empty state explains what to get) */}
-                <div className="space-y-1.5 flex-1 overflow-y-auto pr-0.5">
-                  {activeSocket === 'alloy' && (() => {
-                    const ownedAlloys = ([1, 2, 3, 4, 5] as const).filter(
-                      (t) => (snapshot.mats[MODULAR_TIER_META[t].alloyKey] ?? 0) > 0,
-                    )
-                    if (ownedAlloys.length === 0) {
-                      return (
-                        <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-4 text-center space-y-2">
-                          <img
-                            src={COST_ICON_META[modMeta.alloyKey]?.img}
-                            alt={modMeta.alloyKey}
-                            className="w-11 h-11 object-contain mx-auto opacity-85"
-                          />
-                          <div className="text-[11.5px] font-display font-extrabold text-white">
-                            ยังไม่มีแท่ง Alloy ในกระเป๋า
-                          </div>
-                          <div className="text-[10px] text-[#9aa7bf] leading-snug">
-                            ต้องใช้ <b>{MAT_LABELS[modMeta.alloyKey] ?? modMeta.alloyKey} ×{modMeta.alloyQty}</b> + <b>{modMeta.gold} G</b>
-                            <br />ไปหลอมจากแร่ดิบได้ที่แท็บ <b>เตาหลอม</b>
-                          </div>
-                        </div>
-                      )
-                    }
-                    return ownedAlloys.map((t) => {
-                      const m = MODULAR_TIER_META[t]
-                      const ts = RARITY_STYLE[m.rarity] || RARITY_STYLE.common
-                      const have = snapshot.mats[m.alloyKey] ?? 0
-                      const enough = have >= m.alloyQty
-                      const selected = modTier === t
-                      return (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setModTier(t)}
-                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                            selected
-                              ? 'border-[#ffd624] bg-[#2d2719]'
-                              : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                          }`}
-                        >
-                          <div
-                            className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0 relative"
-                            style={{ background: ts.studBg }}
-                          >
-                            <img
-                              src={COST_ICON_META[m.alloyKey]?.img}
-                              alt={m.alloyKey}
-                              draggable={false}
-                              className="w-8 h-8 object-contain pointer-events-none"
-                            />
-                            <span className="absolute top-0 left-0 px-1 rounded-br-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624]">
-                              T{t}
-                            </span>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className={`text-[11.5px] font-display font-extrabold truncate stud-text-stroke-sm ${ts.text}`}>
-                              {MAT_LABELS[m.alloyKey] ?? m.alloyKey}
-                            </div>
-                            <div className="text-[9.5px] text-[#9aa7bf] font-mono-code">
-                              Lv.{m.reqLevel} · ATK {m.baseAtk} · {m.gold} G
-                            </div>
-                          </div>
-                          <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                            {have}/{m.alloyQty}
-                          </span>
-                        </button>
-                      )
+                  // Owned Alloys (T1..T5)
+                  for (const t of [1, 2, 3, 4, 5] as const) {
+                    const m = MODULAR_TIER_META[t]
+                    const qty = snapshot.mats[m.alloyKey] ?? 0
+                    if (qty <= 0) continue
+                    const ts = RARITY_STYLE[m.rarity] || RARITY_STYLE.common
+                    entries.push({
+                      key: `alloy_${t}`,
+                      kind: 'alloy',
+                      name: MAT_LABELS[m.alloyKey] ?? m.alloyKey,
+                      sub: `Lv.${m.reqLevel} · ATK ${m.baseAtk} · ${m.gold} G`,
+                      tag: `T${t}`,
+                      qty,
+                      need: m.alloyQty,
+                      selected: modTier === t,
+                      bg: ts.studBg,
+                      img: COST_ICON_META[m.alloyKey]?.img,
+                      onClick: () => {
+                        setModTier(t)
+                        setActiveSocket('alloy')
+                      },
                     })
-                  })()}
+                  }
 
-                  {activeSocket === 'ore' && (() => {
-                    const oreOptions = [
-                      { id: 'none' as OreBoostKey, title: 'Normal Forge', sub: 'คุณภาพ 85–115% · ไม่ใช้แร่เพิ่ม', count: null as number | null, bg: '#262d3d' },
-                      { id: 'pure' as OreBoostKey, title: 'Pure Ore', sub: 'คุณภาพ 100–112% · กันตกเกรดต่ำ', count: snapshot.mats.pureOre ?? 0, bg: 'linear-gradient(180deg, #22d3ee 0%, #0284c7 100%)' },
-                      { id: 'pristine' as OreBoostKey, title: 'Pristine Ore', sub: 'คุณภาพ 108–120% · ลุ้น Masterwork!', count: snapshot.mats.pristineOre ?? 0, bg: 'linear-gradient(180deg, #facc15 0%, #b45309 100%)' },
-                    ].filter((o) => o.count === null || o.count > 0)
-                    return (
-                      <>
-                        {oreOptions.map((o) => {
-                          const selected = modOreBoost === o.id
-                          return (
-                            <button
-                              key={o.id}
-                              type="button"
-                              onClick={() => setModOreBoost(o.id)}
-                              className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                                selected ? 'border-[#22d3ee] bg-[#162730]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                              }`}
-                            >
-                              <div
-                                className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0"
-                                style={{ background: o.bg }}
-                              >
-                                <Gem className="h-5 w-5 text-white drop-shadow-[0_1px_0_#161820]" />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11.5px] font-display font-extrabold text-white stud-text-stroke-sm">{o.title}</div>
-                                <div className="text-[9.5px] text-[#9aa7bf]">{o.sub}</div>
-                              </div>
-                              {o.count !== null && (
-                                <span className="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] bg-[#143321] text-[#4ade80]">
-                                  มี {o.count}
-                                </span>
-                              )}
-                            </button>
-                          )
-                        })}
-                        {oreOptions.length === 1 && (
-                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-3 text-center text-[10px] text-[#9aa7bf]">
-                            ยังไม่มี Pure Ore / Pristine Ore (ดรอปจากการขุดแร่)
-                          </div>
-                        )}
-                      </>
-                    )
-                  })()}
+                  // Owned Ore Grade Boosts
+                  const pureQty = snapshot.mats.pureOre ?? 0
+                  if (pureQty > 0) {
+                    entries.push({
+                      key: 'ore_pure',
+                      kind: 'ore',
+                      name: 'Pure Ore',
+                      sub: 'คุณภาพ 100–112% · กันตกเกรดต่ำ',
+                      tag: 'ORE',
+                      qty: pureQty,
+                      need: 1,
+                      selected: modOreBoost === 'pure',
+                      bg: 'linear-gradient(180deg, #22d3ee 0%, #0284c7 100%)',
+                      img: '/stud-ui/icons_ink/pure_ore_ink.webp',
+                      onClick: () => {
+                        setModOreBoost((prev) => (prev === 'pure' ? 'none' : 'pure'))
+                        setActiveSocket('ore')
+                      },
+                    })
+                  }
+                  const pristineQty = snapshot.mats.pristineOre ?? 0
+                  if (pristineQty > 0) {
+                    entries.push({
+                      key: 'ore_pristine',
+                      kind: 'ore',
+                      name: 'Pristine Ore',
+                      sub: 'คุณภาพ 108–120% · Masterwork',
+                      tag: 'ORE',
+                      qty: pristineQty,
+                      need: 1,
+                      selected: modOreBoost === 'pristine',
+                      bg: 'linear-gradient(180deg, #facc15 0%, #b45309 100%)',
+                      img: '/stud-ui/icons_ink/pristine_ore_ink.webp',
+                      onClick: () => {
+                        setModOreBoost((prev) => (prev === 'pristine' ? 'none' : 'pristine'))
+                        setActiveSocket('ore')
+                      },
+                    })
+                  }
 
-                  {activeSocket === 'core' && (() => {
-                    const ownedCores = CORE_IMPLICIT_SPECS.filter((c) => (snapshot.mats[c.key] ?? 0) > 0)
-                    return (
-                      <>
-                        {modTier === 1 && (
+                  // Owned Zone/Boss Cores
+                  for (const c of CORE_IMPLICIT_SPECS) {
+                    const qty = snapshot.mats[c.key] ?? 0
+                    if (qty <= 0) continue
+                    const cMeta = COST_ICON_META[c.key]
+                    entries.push({
+                      key: `core_${c.key}`,
+                      kind: 'core',
+                      name: c.name,
+                      sub: `${c.zoneLabel} · ${c.implicitLabel}`,
+                      tag: 'CORE',
+                      qty,
+                      need: c.costQty,
+                      selected: modCore === c.key,
+                      bg: 'linear-gradient(180deg, #1d3557 0%, #0f1d30 100%)',
+                      img: cMeta?.img,
+                      icon: cMeta?.icon ?? Sparkles,
+                      iconColor: cMeta?.color ?? 'text-[#7dd3fc]',
+                      onClick: () => {
+                        setModCore((prev) => (prev === c.key && modTier === 1 ? null : c.key))
+                        setActiveSocket('core')
+                      },
+                    })
+                  }
+
+                  // Owned Catalysts
+                  const catDefs: Array<{ id: CatalystKey; matKey: MaterialKey; title: string; sub: string; need: number }> = [
+                    { id: 'rune', matKey: 'rune', title: 'Rune', sub: 'การันตี Crit Affix', need: 2 },
+                    { id: 'arcaneDust', matKey: 'arcaneDust', title: 'Arcane Dust', sub: 'การันตี ATK / Stat', need: 8 },
+                    { id: 'reforgeShards', matKey: 'reforgeShards', title: 'Reforge Shard', sub: '1 Affix ทอง', need: 2 },
+                  ]
+                  for (const cat of catDefs) {
+                    const qty = snapshot.mats[cat.matKey] ?? 0
+                    if (qty <= 0) continue
+                    const cMeta = COST_ICON_META[cat.matKey]
+                    entries.push({
+                      key: `cat_${cat.id}`,
+                      kind: 'catalyst',
+                      name: cat.title,
+                      sub: `${cat.sub} (ใช้ ${cat.need})`,
+                      tag: 'CAT',
+                      qty,
+                      need: cat.need,
+                      selected: modCatalyst === cat.id,
+                      bg: 'linear-gradient(180deg, #3b2f63 0%, #1e1736 100%)',
+                      img: cMeta?.img,
+                      icon: cMeta?.icon ?? Sparkles,
+                      iconColor: cMeta?.color ?? 'text-[#c084fc]',
+                      onClick: () => {
+                        setModCatalyst((prev) => (prev === cat.id ? 'none' : cat.id))
+                        setActiveSocket('catalyst')
+                      },
+                    })
+                  }
+
+                  const visible = drawerFilter === 'all' ? entries : entries.filter((e) => e.kind === drawerFilter)
+                  const TOTAL_SLOTS = 16
+                  const emptyCount = Math.max(0, TOTAL_SLOTS - visible.length)
+
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-[11px] font-extrabold uppercase tracking-wider text-[#ffd624] stud-text-stroke-sm">
+                          วัตถุดิบในตัว / คลัง ({entries.length})
+                        </span>
+                        <span className="font-mono-code text-[9.5px] text-[#9aa7bf]">
+                          คลิกเพื่อวางบนทั่ง
+                        </span>
+                      </div>
+
+                      {/* Filter Strip */}
+                      <div className="grid grid-cols-5 gap-1">
+                        {(
+                          [
+                            ['all', 'ทั้งหมด'],
+                            ['alloy', 'Alloy'],
+                            ['ore', 'แร่'],
+                            ['core', 'Core'],
+                            ['catalyst', 'ตัวเร่ง'],
+                          ] as const
+                        ).map(([id, label]) => (
                           <button
+                            key={id}
                             type="button"
-                            onClick={() => setModCore(null)}
-                            className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer ${
-                              modCore === null ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                            onClick={() => setDrawerFilter(id)}
+                            className={`stud-btn py-1 px-1 text-[9px] font-display font-extrabold stud-text-stroke-sm cursor-pointer ${
+                              drawerFilter === id ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
                             }`}
                           >
-                            <div className="w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                              <Sparkles className="h-4 w-4 text-[#64748b]" />
-                            </div>
-                            <div className="text-[10.5px] font-bold text-[#cbd5e1]">ไม่ใส่ Core (เฉพาะอาวุธ T1)</div>
+                            {label}
                           </button>
-                        )}
-                        {ownedCores.length === 0 ? (
-                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-4 text-center space-y-1">
-                            <div className="text-[11px] font-display font-extrabold text-white">ยังไม่มี Core ในกระเป๋า</div>
-                            <div className="text-[10px] text-[#9aa7bf]">
-                              หาได้จากโซน Z2 (Coral), Z4 (Sunstone), Z6 (Frost), Z7 (Dragonheart), Z8 (Astral)
-                            </div>
-                          </div>
-                        ) : (
-                          ownedCores.map((c) => {
-                            const have = snapshot.mats[c.key] ?? 0
-                            const enough = have >= c.costQty
-                            const selected = modCore === c.key
-                            const cMeta = COST_ICON_META[c.key]
-                            const CIcon = cMeta?.icon ?? Gem
-                            return (
-                              <button
-                                key={c.key}
-                                type="button"
-                                onClick={() => setModCore(c.key)}
-                                className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                                  selected ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                                }`}
-                              >
-                                <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                                  {cMeta?.img ? (
-                                    <img src={cMeta.img} alt="" className="w-7 h-7 object-contain" />
-                                  ) : (
-                                    <CIcon className={`h-5 w-5 ${cMeta?.color ?? 'text-[#7dd3fc]'}`} />
-                                  )}
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="text-[11px] font-display font-extrabold text-white truncate stud-text-stroke-sm">
-                                    {c.name} <span className="font-mono-code text-[9px] text-[#9aa7bf]">({c.zoneLabel})</span>
-                                  </div>
-                                  <div className="text-[9.5px] text-[#7dd3fc] line-clamp-1">{c.implicitLabel}</div>
-                                </div>
-                                <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                                  {have}/{c.costQty}
-                                </span>
-                              </button>
-                            )
-                          })
-                        )}
-                      </>
-                    )
-                  })()}
+                        ))}
+                      </div>
 
-                  {activeSocket === 'catalyst' && (() => {
-                    const catOptions = [
-                      { id: 'none' as CatalystKey, title: 'ไม่ใส่ตัวเร่ง', sub: 'สุ่ม Affix อิสระ', need: 0, have: 0, matKey: null as MaterialKey | null },
-                      { id: 'rune' as CatalystKey, title: 'Rune ×2', sub: 'การันตี Crit Affix', need: 2, have: snapshot.mats.rune, matKey: 'rune' as MaterialKey },
-                      { id: 'arcaneDust' as CatalystKey, title: 'Arcane Dust ×8', sub: 'การันตี ATK / Stat', need: 8, have: snapshot.mats.arcaneDust, matKey: 'arcaneDust' as MaterialKey },
-                      { id: 'reforgeShards' as CatalystKey, title: 'Reforge Shard ×2', sub: 'อัปเกรด 1 Affix เป็นสีทอง', need: 2, have: snapshot.mats.reforgeShards, matKey: 'reforgeShards' as MaterialKey },
-                    ].filter((cat) => !cat.matKey || cat.have > 0)
-                    return (
-                      <>
-                        {catOptions.map((cat) => {
-                          const selected = modCatalyst === cat.id
-                          const enough = !cat.matKey || cat.have >= cat.need
-                          const meta = cat.matKey ? COST_ICON_META[cat.matKey] : undefined
-                          const CIcon = meta?.icon ?? Sparkles
+                      {/* 4x4 RPG Inventory Grid */}
+                      <div className="grid grid-cols-4 gap-2 p-2 rounded-[10px] border-2 border-[#161820] bg-[#141821] shadow-inner">
+                        {visible.map((e) => {
+                          const IconComp = e.icon ?? Gem
+                          const enough = !e.need || e.qty >= e.need
                           return (
                             <button
-                              key={cat.id}
+                              key={e.key}
                               type="button"
-                              onClick={() => setModCatalyst(cat.id)}
-                              className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
-                                selected ? 'border-[#c084fc] bg-[#251b38]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                              title={`${e.name} — ${e.sub} (มี ${e.qty}${e.need ? ` / ใช้ ${e.need}` : ''})`}
+                              onClick={e.onClick}
+                              className={`stud-card relative aspect-square rounded-[8px] flex items-center justify-center overflow-hidden cursor-pointer transition hover:scale-[1.04] active:scale-[0.98] ${
+                                e.selected
+                                  ? 'ring-2 ring-[#ffd624] shadow-[0_0_0_2px_#161820,0_0_12px_rgba(255,214,36,0.45)]'
+                                  : ''
                               }`}
+                              style={{ background: e.bg }}
                             >
-                              <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
-                                <CIcon className={`h-5 w-5 ${meta?.color ?? 'text-[#64748b]'}`} />
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[11px] font-display font-extrabold text-white stud-text-stroke-sm">{cat.title}</div>
-                                <div className="text-[9.5px] text-[#fde68a]">{cat.sub}</div>
-                              </div>
-                              {cat.matKey && (
-                                <span className={`font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded border border-[#161820] shrink-0 ${enough ? 'bg-[#143321] text-[#4ade80]' : 'bg-[#3a1620] text-[#ff8aa1]'}`}>
-                                  {cat.have}/{cat.need}
-                                </span>
+                              <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                              {e.img ? (
+                                <img
+                                  src={e.img}
+                                  alt={e.name}
+                                  draggable={false}
+                                  className="relative z-10 w-[70%] h-[70%] object-contain pointer-events-none drop-shadow-[0_2px_0_rgba(22,24,32,0.55)]"
+                                />
+                              ) : (
+                                <IconComp className={`relative z-10 w-7 h-7 drop-shadow-[0_2px_0_#161820] ${e.iconColor ?? 'text-white'}`} />
                               )}
+                              <span className="absolute top-0.5 left-0.5 z-20 px-1 rounded-[3px] bg-[#161820]/85 font-mono-code text-[7.5px] font-extrabold text-[#ffd624] leading-tight">
+                                {e.tag}
+                              </span>
+                              <span
+                                className={`absolute bottom-0.5 right-0.5 z-20 px-1 rounded-[4px] border border-[#161820] font-mono-code text-[8.5px] font-extrabold leading-tight ${
+                                  enough ? 'bg-[#161820]/90 text-white' : 'bg-[#7f1d1d] text-[#fecdd3]'
+                                }`}
+                              >
+                                ×{e.qty}
+                              </span>
                             </button>
                           )
                         })}
-                        {catOptions.length === 1 && (
-                          <div className="rounded-[8px] border-2 border-dashed border-[#334155] bg-[#161a24] p-3 text-center text-[10px] text-[#9aa7bf]">
-                            ยังไม่มี Rune / Arcane Dust / Reforge Shard
-                          </div>
-                        )}
-                      </>
-                    )
-                  })()}
-                </div>
+                        {Array.from({ length: emptyCount }).map((_, idx) => (
+                          <div
+                            key={`empty_${idx}`}
+                            className="aspect-square rounded-[8px] border-2 border-[#161820] bg-[#1a1f2b]/75 shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)]"
+                          />
+                        ))}
+                      </div>
 
-                {/* Quick Link to Smelter if short on Alloy */}
-                {!alloyOk && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('smelt')}
-                    className="stud-btn stud-btn-orange w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Flame className="h-3.5 w-3.5" />
-                    <span>ขาด Alloy! ไปเตาหลอม →</span>
-                  </button>
-                )}
+                      {/* Bottom Status / Quick Smelt Action */}
+                      {!alloyOk ? (
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('smelt')}
+                          className="stud-btn stud-btn-orange w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Flame className="h-3.5 w-3.5" />
+                          <span>ขาด {MAT_LABELS[modMeta.alloyKey] ?? 'Alloy'} ({alloyHave}/{modMeta.alloyQty}) — ไปเตาหลอม →</span>
+                        </button>
+                      ) : (
+                        <div className="rounded-[7px] border-2 border-[#161820] bg-[#143321]/80 px-2.5 py-1.5 text-center font-mono-code text-[10px] font-bold text-[#4ade80]">
+                          Alloy พร้อมแล้ว — คลิกของในช่องเพื่อเสริมอาวุธได้
+                        </div>
+                      )}
+                    </>
+                  )
+                })()}
               </div>
             </div>
 
