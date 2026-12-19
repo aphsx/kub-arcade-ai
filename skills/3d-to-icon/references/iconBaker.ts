@@ -222,16 +222,34 @@ export const sharedIconRenderer = new SharedOffscreenRenderer(6_000)
 // 2. Pass 1: WebGL Raw 3D Cutout (Box3 Auto-Frame + Mode Lighting + Disposal)
 // ============================================================================
 
-function cloneForBake(source: THREE.Object3D): THREE.Object3D {
+function cloneForBake(source: THREE.Object3D, mode: IconStyleMode): THREE.Object3D {
   const cloned = source.clone(true)
   cloned.traverse((node) => {
     const mesh = node as THREE.Mesh
     if (!mesh.isMesh) return
     if (mesh.geometry) mesh.geometry = mesh.geometry.clone()
     if (mesh.material) {
+      const cloneMat = (src: THREE.Material): THREE.Material => {
+        const mat = src.clone()
+        if (mode === 'glossy-toy' && 'color' in mat) {
+          const std = mat as THREE.MeshStandardMaterial
+          if ('metalness' in std && typeof std.metalness === 'number') {
+            std.metalness = Math.min(0.2, std.metalness)
+          }
+          if ('roughness' in std && typeof std.roughness === 'number') {
+            std.roughness = Math.min(0.3, Math.max(0.25, std.roughness))
+          }
+          if ('emissive' in std && std.emissive && std.color) {
+            std.emissive.copy(std.color)
+            std.emissiveIntensity = Math.max(std.emissiveIntensity ?? 0, 0.16)
+          }
+          std.needsUpdate = true
+        }
+        return mat
+      }
       mesh.material = Array.isArray(mesh.material)
-        ? mesh.material.map((m) => m.clone())
-        : mesh.material.clone()
+        ? mesh.material.map(cloneMat)
+        : cloneMat(mesh.material)
     }
   })
   return cloned
@@ -265,7 +283,7 @@ function buildLightingRig(scene: THREE.Scene, mode: IconStyleMode): void {
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.85))
   } else if (mode === 'glossy-toy') {
-    // Glossy, bright, warm toy-arcade lighting (smooth specular highlights, zero dark mud)
+    // High-key candy-plastic lighting: warm-bounce hemisphere eliminates grey/black PBR shadows
     const key = new THREE.DirectionalLight(0xfffdf0, 3.0)
     key.position.set(-2.0, 3.8, 3.2)
     scene.add(key)
@@ -274,11 +292,11 @@ function buildLightingRig(scene: THREE.Scene, mode: IconStyleMode): void {
     fill.position.set(2.5, 1.2, 2.0)
     scene.add(fill)
 
-    const rim = new THREE.DirectionalLight(0xffffff, 2.0)
+    const rim = new THREE.DirectionalLight(0xffffff, 2.2)
     rim.position.set(-1.8, 2.6, -2.4)
     scene.add(rim)
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xffb347, 1.35))
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xff9e5e, 1.45))
   } else {
     const key = new THREE.DirectionalLight(0xffffff, 2.7)
     key.position.set(2.2, 3.6, 3.0)
@@ -329,7 +347,7 @@ export async function renderPass1Cutout(
     const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 40)
     buildLightingRig(scene, mode)
 
-    const bakedRoot = cloneForBake(source)
+    const bakedRoot = cloneForBake(source, mode)
     scene.add(bakedRoot)
 
     try {
@@ -397,6 +415,56 @@ function drawFourPointSparkle(
   ctx.restore()
 }
 
+function findBrightestTopLeftEdge(
+  spriteCanvas: HTMLCanvasElement,
+  dx: number,
+  dy: number,
+  drawW: number,
+  drawH: number,
+  alphaThreshold: number,
+): { x: number; y: number } {
+  const fallback = { x: dx + drawW * 0.22, y: dy + drawH * 0.14 }
+  const ctx = spriteCanvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return fallback
+
+  const w = spriteCanvas.width
+  const h = spriteCanvas.height
+  const scanX0 = Math.max(1, Math.floor(dx))
+  const scanY0 = Math.max(1, Math.floor(dy))
+  const scanX1 = Math.min(w - 2, Math.ceil(dx + drawW * 0.55))
+  const scanY1 = Math.min(h - 2, Math.ceil(dy + drawH * 0.55))
+  if (scanX1 <= scanX0 || scanY1 <= scanY0) return fallback
+
+  const { data } = ctx.getImageData(0, 0, w, h)
+  let bestScore = -1
+  let bestX = fallback.x
+  let bestY = fallback.y
+
+  for (let y = scanY0; y <= scanY1; y++) {
+    for (let x = scanX0; x <= scanX1; x++) {
+      const idx = (y * w + x) * 4
+      if (data[idx + 3] <= alphaThreshold) continue
+      // Only consider pixels on or near the top-left silhouette edge
+      const isEdge =
+        data[((y - 1) * w + x) * 4 + 3] <= alphaThreshold ||
+        data[(y * w + (x - 1)) * 4 + 3] <= alphaThreshold ||
+        data[((y + 1) * w + x) * 4 + 3] <= alphaThreshold ||
+        data[(y * w + (x + 1)) * 4 + 3] <= alphaThreshold
+      if (!isEdge) continue
+
+      const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+      const biasTopLeft = (1 - (x - dx) / Math.max(1, drawW)) * 18 + (1 - (y - dy) / Math.max(1, drawH)) * 18
+      const score = lum + biasTopLeft
+      if (score > bestScore) {
+        bestScore = score
+        bestX = x
+        bestY = y
+      }
+    }
+  }
+  return { x: bestX, y: bestY }
+}
+
 export function compositeMultiPassIcon(
   pass1Canvas: HTMLCanvasElement,
   opts: BakeIconOptions = {},
@@ -415,14 +483,14 @@ export function compositeMultiPassIcon(
   // and strictly suppressed in Pass 1 (pure cutout) or when `outlineStyle === 'none'`.
   const defaultOutlineR =
     outlineStyle === 'sticker'
-      ? Math.max(7, Math.round(size * 0.082))
+      ? Math.max(6, Math.round(size * 0.068))
       : outlineStyle === 'ink'
         ? DEFAULTS.outlineRadius
         : 0
   const outlineRadius =
     passDepth >= 2 && outlineStyle !== 'none' ? (opts.outlineRadius ?? defaultOutlineR) : 0
   const outlineColor =
-    opts.outlineColor ?? (outlineStyle === 'sticker' ? '#16102b' : DEFAULTS.outlineColor)
+    opts.outlineColor ?? (outlineStyle === 'sticker' ? '#16102B' : DEFAULTS.outlineColor)
   const shadowOffsetX =
     passDepth >= 2 && outlineStyle !== 'none' ? (opts.shadowOffsetX ?? DEFAULTS.shadowOffsetX) : 0
   const shadowOffsetY =
@@ -440,10 +508,10 @@ export function compositeMultiPassIcon(
 
   // Color grading & specular brightness are driven strictly by `mode`
   const sat =
-    opts.saturationBoost ?? (isGlossyToy ? 1.5 : isStylized ? DEFAULTS.saturationBoost : 1.0)
+    opts.saturationBoost ?? (isGlossyToy ? 1.48 : isStylized ? DEFAULTS.saturationBoost : 1.0)
   const con =
     opts.contrastBoost ?? (isGlossyToy ? 1.12 : isStylized ? DEFAULTS.contrastBoost : 1.0)
-  const bri = opts.brightnessBoost ?? (isGlossyToy ? 1.1 : 1.0)
+  const bri = opts.brightnessBoost ?? (isGlossyToy ? 1.08 : 1.0)
 
   const srcW = pass1Canvas.width
   const srcH = pass1Canvas.height
@@ -617,14 +685,18 @@ export function compositeMultiPassIcon(
   // Layer 3: Cropped 3D Subject
   oCtx.drawImage(spriteCanvas, 0, 0)
 
-  // Pass 2 opt-in specular glint (never duplicated in Pass 3, which draws its own card sparkle)
+  // Pass 2 opt-in specular glint placed on the brightest top-left edge pixel
   if (passDepth === 2 && opts.addSparkle === true) {
-    drawFourPointSparkle(oCtx, dx + drawW * 0.22, dy + drawH * 0.14, Math.max(7, size * 0.075))
+    const pt = findBrightestTopLeftEdge(spriteCanvas, dx, dy, drawW, drawH, alphaThreshold)
+    drawFourPointSparkle(oCtx, pt.x, pt.y, Math.max(7, size * 0.075))
   }
 
   // Layer 4 (Pass 3): Sparkle + Card Border
   if (passDepth === 3) {
-    if (opts.addSparkle) drawFourPointSparkle(oCtx, size * 0.22, size * 0.22, size * 0.085)
+    if (opts.addSparkle) {
+      const pt = findBrightestTopLeftEdge(spriteCanvas, dx, dy, drawW, drawH, alphaThreshold)
+      drawFourPointSparkle(oCtx, pt.x, pt.y, size * 0.085)
+    }
     if (opts.cardBorderColor && cardBorderWidth > 0) {
       oCtx.save()
       traceRoundedRect(

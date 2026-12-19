@@ -26,7 +26,23 @@ Use these deterministic English prompt templates so every icon in a game or app 
 > Clean geometric flat 2D game UI vector icon (Duolingo / modern minimalist mobile UI style). Crisp 2-tone color blocks, clean geometric highlights, zero 3D noise, instant readability at small sizes.
 
 ### 2. `glossy-toy`
-> Chunky, rounded, super-glossy 3D toy-arcade game item icon (Brawl Stars / Roblox Simulator style). Hyper-vibrant candy colors, smooth beveled enamel/lacquer sheen, bright warm specular highlights, zero gritty noise.
+> Sculpted glossy vinyl/plastic toy figure, 100% lineless vector-3D style, ultra-simplified chunky geometric shapes with thick rounded bevels (Brawl Stars / Roblox Simulator style). High-key neon-vibrant candy-glossy palette, self-luminous warm saturated hue-shifted shadows (strictly NO dark brown, maroon, grey, or black core shadows). Bold crisp white-yellow specular highlight bands along top-left beveled edges, subtle colorful bounce rim light. ZERO internal black outlines, ZERO internal dark linework, ZERO stitching, ZERO realistic fabric folds, ZERO leather/grime/noise textures.
+
+- **Form & Surface:** sculpted glossy vinyl/plastic toy figure, 100% lineless vector-3D style, ultra-simplified chunky geometric shapes with thick rounded bevels
+- **Color & Shadow:** high-key neon-vibrant candy-glossy palette, self-luminous warm saturated hue-shifted shadows (strictly NO dark brown, maroon, grey, or black core shadows)
+- **Lighting:** bold crisp white-yellow specular highlight bands along top-left beveled edges, subtle colorful bounce rim light
+- **Negative / Cleanup Constraints:** ZERO internal black outlines, ZERO internal dark linework, ZERO stitching, ZERO realistic fabric folds, ZERO leather/grime/noise textures
+- **Pipeline Framing:** Always generate borderless on pure flat `#FFFFFF` white background (no sticker border, no card frame, no shadow) so `extractIcon.mjs` handles outlines and cards deterministically.
+
+#### Material Color Override (`glossy-toy`)
+
+| Material | Avoid (Muddy / Painterly) | Override (Candy-Plastic Target) |
+|---|---|---|
+| **Leather** | Dark brown, scuffed grain, visible stitching | Warm bright caramel/tangerine (`#ff9f43`) with golden-peach shadows (`#f368e0` / `#ff6b35` hue-shift), smooth molded vinyl |
+| **Wood** | Desaturated grey-brown bark, fine woodgrain lines | Sunny honey-amber (`#ffbe55`) with coral-orange bevel shadows (`#e17026`), chunky rounded blocks, zero grain noise |
+| **Fabric / Cloaks** | Maroon/charcoal creases, thin realistic cloth folds | Candy-bright primary hue (e.g., cherry `#ff3355`, sky `#29b6ff`) with warm luminous shadows, 2–3 thick sculpted ribbon lobes only |
+| **Metal / Armor** | Dark gunmetal, scratched chrome, black AO seams | Toy-enamel pastel/sky blue or bright silver-lavender (`#60c8ff` / `#dfe8ff`) with crisp white-yellow top-left gloss bands, zero metallic mud |
+| **Glass / Potions** | Dark opaque cores, noisy caustic textures | Translucent neon-jelly glow (lime, cyan, magenta) with pure white bean-shaped specular highlight and bright rim bounce |
 
 ### 3. `stylized-rpg`
 > Stylized hand-painted 3D fantasy RPG item icon (World of Warcraft / Hearthstone / Hades style). Rich sculpted metal, wood, and leather materials (add gems or glow ONLY if explicitly requested), punchy 3-point studio lighting, crisp painterly highlights and deep contrast.

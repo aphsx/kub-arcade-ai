@@ -26,11 +26,11 @@ Load only what you need for the user's project:
 1. **Lighting & Color Look (`mode`):**
    - **`'faithful'`** — *Example: e-commerce 3D viewer / realistic RPG (Diablo, Elden Ring).* Neutral studio lighting, original colors/textures, closest to the raw 3D model.
    - **`'stylized-icon'`** — *Example: World of Warcraft / Hearthstone / stylized fantasy RPG.* Punchy 3-point lighting with boosted saturation & contrast (`sat 1.35`, `con 1.14`).
-   - **`'glossy-toy'`** — *Example: Brawl Stars / Roblox Simulator / casual arcade.* Bright, hyper-vibrant candy-glossy lighting (`sat 1.50`, `bri 1.10`, warm key/fill + bright rim, zero dark mud).
+   - **`'glossy-toy'`** — *Example: Brawl Stars / Roblox Simulator / casual arcade.* High-key sculpted candy-plastic lighting (`sat 1.48`, `con 1.12`, `bri 1.08`, warm-bounce `HemisphereLight(0xffffff, 0xff9e5e, 1.45)`, `metalness <= 0.2`, `roughness 0.25–0.30`, self-colored `emissiveIntensity: 0.16`, zero grey/black mud).
 2. **Outline & Shadow Style (`outlineStyle` — independent of lighting):**
    - **`'none'`** — *Example: clean borderless 3D render.* Strictly zero outline and zero drop shadow.
    - **`'ink'`** — *Example: comic / RPG inventory sprite.* Medium `#161820` cartoon ink outline (`~4.5px`) + hard offset drop shadow.
-   - **`'sticker'`** — *Example: die-cut vinyl sticker badge.* Ultra-thick `#16102b` dark-indigo contour (`~8.2%` of size, 3 concentric rings) + soft blurred outer drop shadow.
+   - **`'sticker'`** — *Example: die-cut vinyl sticker badge.* Thick `#16102B` dark-indigo contour (`~6.8%` of size, multi-ring) + soft blurred outer drop shadow.
 3. **Output Pass Depth (`passDepth`) — Strict Output Fidelity:**
    - **Pass 1:** Transparent auto-framed 3D cutout ONLY (no outline, no card background).
    - **Pass 2:** Transparent cutout + chosen `outlineStyle` & shadow ONLY (no card background — best for React/CSS inventory slots).

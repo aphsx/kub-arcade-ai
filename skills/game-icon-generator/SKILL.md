@@ -34,7 +34,7 @@ Turn any item name or brief (e.g., *"Iron Sword"*, *"Health Potion"*, *"Wooden S
    - Ask what kind of item they want (e.g., for `"boots"`: plain leather travel boots · iron armored greaves · modern casual sneakers).
 2. **Art & Lighting Style (`look`):**
    - **`flat-vector`** — *Duolingo / modern mobile UI* (clean 2D geometric shapes, 2-tone color blocks).
-   - **`glossy-toy`** — *Brawl Stars / Roblox Simulator* (chunky 3D rounded forms, candy-vibrant glossy sheen).
+   - **`glossy-toy`** — *Brawl Stars / Roblox Simulator* (100% lineless sculpted candy-plastic look, high-key vibrant shadows, zero dark creases or internal lines).
    - **`stylized-rpg`** — *World of Warcraft / Hearthstone* (hand-painted 3D fantasy materials, punchy contrast).
    - **`realistic-3d`** — *Diablo / Elden Ring / studio PBR* (forged brushed metal, stitched leather, neutral studio lighting).
 3. **Output Mode (`frame`) — Strict Output Fidelity:**
