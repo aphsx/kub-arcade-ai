@@ -2917,31 +2917,109 @@ export class GameEngine {
   ): void {
     const layer = this.domRefs.worldUiLayer
     if (!layer) return
-    const v = new THREE.Vector3(
-      worldX,
-      getWalkableHeight(worldX, worldZ) + worldY,
-      worldZ,
-    ).project(this.camera)
-    if (v.z > 1) return
-    const sx = (v.x * 0.5 + 0.5) * window.innerWidth
-    const sy = (-v.y * 0.5 + 0.5) * window.innerHeight
+    // Cap simultaneous popups so mass AoE combos stay silky smooth
+    while (layer.children.length > 64) {
+      const oldest = layer.querySelector('.dmg-float')
+      if (!oldest) break
+      oldest.remove()
+    }
+
+    const upper = text.toUpperCase()
+    const isHeal = text.startsWith('+') && /emerald|green|lime/.test(colorClass)
+    const isCallout = /POISE|BREAK|EXECUTE|PHASE|LEVEL|IMMUNE|BLOCK|DODGE|SHIELD/.test(upper)
+    const isStatus = /BURN|BLEED|FROST|SLOW|STUN|POISON/.test(upper)
+    const isCrit =
+      !isCallout &&
+      !isHeal &&
+      (upper.includes('CRIT') || (text.includes('!') && /\d/.test(text)))
+
+    const variantClass = isCallout
+      ? 'dmg-float-callout'
+      : isCrit
+        ? 'dmg-float-crit'
+        : isHeal
+          ? 'dmg-float-heal'
+          : isStatus
+            ? 'dmg-float-status'
+            : ''
+
+    // Clean comic-arcade color override for uncolored hits while preserving caller intent
+    const resolvedColor = isCrit
+      ? 'text-[#ffe14d]'
+      : colorClass
+
     const el = document.createElement('div')
-    el.className = `dmg-float text-xs ${colorClass}`
+    el.className = `dmg-float ${variantClass} ${resolvedColor}`.trim()
     el.textContent = text
-    el.style.left = `${sx}px`
-    el.style.top = `${sy}px`
     layer.appendChild(el)
 
-    let t = 0
-    const step = () => {
+    // World-space parabolic fountain arc (Roblox / Blox Fruits style)
+    const baseGroundY = getWalkableHeight(worldX, worldZ)
+    let wx = worldX + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75)
+    let wy = baseGroundY + worldY + (isCrit ? 0.35 : 0.1)
+    let wz = worldZ + (Math.random() - 0.5) * (isCrit || isCallout ? 0.55 : 0.75)
+
+    const angle = Math.random() * Math.PI * 2
+    const horizSpeed = isHeal ? 0.25 : isCallout ? 0.4 : isCrit ? 2.1 : 1.75
+    const vx = Math.cos(angle) * horizSpeed * (0.45 + Math.random() * 0.55)
+    const vz = Math.sin(angle) * horizSpeed * (0.45 + Math.random() * 0.55)
+    let vy = isHeal ? 2.3 : isCallout ? 2.8 : isCrit ? 4.4 : isStatus ? 2.2 : 3.4
+    const gravity = isHeal ? 1.2 : isCallout ? 4.2 : isCrit ? 8.8 : 7.6
+    const duration = isCallout ? 1.05 : isCrit ? 0.92 : isHeal ? 0.85 : isStatus ? 0.72 : 0.76
+    const tiltDeg = isHeal ? 0 : (Math.random() * 2 - 1) * (isCrit ? 11 : isCallout ? 6 : 7)
+    const peakScale = isCrit ? 1.62 : isCallout ? 1.48 : isStatus ? 1.15 : 1.32
+    const restScale = isCrit ? 1.08 : isCallout ? 1.05 : isStatus ? 0.92 : 0.98
+
+    const proj = new THREE.Vector3()
+    let elapsed = 0
+    let lastNow = performance.now()
+
+    const step = (now: number) => {
       if (this.disposed) {
         el.remove()
         return
       }
-      t += 0.032
-      el.style.top = `${sy - t * 38}px`
-      el.style.opacity = `${Math.max(0, 1 - t)}`
-      if (t < 1) window.requestAnimationFrame(step)
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000))
+      lastNow = now
+      elapsed += dt
+      const p = Math.min(1, elapsed / duration)
+
+      wx += vx * dt
+      wz += vz * dt
+      wy += vy * dt
+      vy -= gravity * dt
+
+      proj.set(wx, wy, wz).project(this.camera)
+      if (proj.z > 1) {
+        el.style.opacity = '0'
+      } else {
+        const sx = (proj.x * 0.5 + 0.5) * window.innerWidth
+        const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight
+
+        // Elastic pop-in: 0.35 -> peakScale (at 14%) -> restScale (at 34%) -> slight shrink at fade
+        let scale: number
+        if (p < 0.14) {
+          const k = p / 0.14
+          scale = 0.35 + (peakScale - 0.35) * (1 - (1 - k) * (1 - k))
+        } else if (p < 0.34) {
+          const k = (p - 0.14) / 0.2
+          scale = peakScale + (restScale - peakScale) * k
+        } else {
+          scale = restScale * (1 - (p - 0.34) * 0.16)
+        }
+
+        // Brief comic punch jitter on Crit/Callout start
+        const jx = (isCrit || isCallout) && p < 0.18 ? (Math.random() - 0.5) * 6 : 0
+        const jy = (isCrit || isCallout) && p < 0.18 ? (Math.random() - 0.5) * 5 : 0
+        const alpha = p < 0.62 ? 1 : Math.max(0, 1 - (p - 0.62) / 0.38)
+
+        el.style.left = `${sx + jx}px`
+        el.style.top = `${sy + jy}px`
+        el.style.transform = `translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(tiltDeg * (1 - p * 0.35)).toFixed(1)}deg)`
+        el.style.opacity = `${alpha.toFixed(3)}`
+      }
+
+      if (p < 1) window.requestAnimationFrame(step)
       else el.remove()
     }
     window.requestAnimationFrame(step)
