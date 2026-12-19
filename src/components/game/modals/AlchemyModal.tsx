@@ -9,7 +9,6 @@ import {
   Layers,
   Leaf,
   RefreshCw,
-  Search,
   Shield,
   ShieldCheck,
   Sparkles,
@@ -157,8 +156,7 @@ export function AlchemyModal({
 }: AlchemyModalProps) {
   const [tab, setTab] = useState<'brew' | 'essence'>('brew')
   const [cat, setCat] = useState<BrewCategory>('all')
-  const [onlyCraftable, setOnlyCraftable] = useState(true)
-  const [search, setSearch] = useState('')
+  const [selectedRecipeId, setSelectedRecipeId] = useState<string>('alch_hp_potion')
   const [brewingId, setBrewingId] = useState<string | null>(null)
   const [synthPicked, setSynthPicked] = useState<string[]>([])
   const timerRef = useRef<number | null>(null)
@@ -193,22 +191,16 @@ export function AlchemyModal({
       key === 'gold' ? snapshot.gold >= need : getTotalMaterialCount(snapshot, key) >= need,
     )
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return allAlchemyRecipes.filter((r) => {
-      if (!matchCat(r, cat)) return false
-      if (onlyCraftable && !canCraft(r)) return false
-      if (q && !r.name.toLowerCase().includes(q) && !r.desc.toLowerCase().includes(q)) return false
-      return true
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allAlchemyRecipes, cat, onlyCraftable, search, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems])
-
-  const craftableCount = useMemo(
-    () => allAlchemyRecipes.filter(canCraft).length,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allAlchemyRecipes, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems],
+  const filtered = useMemo(
+    () => allAlchemyRecipes.filter((r) => matchCat(r, cat)),
+    [allAlchemyRecipes, cat],
   )
+
+  const activeRecipe =
+    filtered.find((r) => r.id === selectedRecipeId) ?? filtered[0] ?? allAlchemyRecipes[0] ?? null
+
+  const TOTAL_SLOTS = 16
+  const emptyCount = Math.max(0, TOTAL_SLOTS - filtered.length)
 
   const weaponTarget = snapshot.equipment.weapon
   const essences = snapshot.affixEssences ?? []
@@ -233,7 +225,7 @@ export function AlchemyModal({
       icon={<FlaskConical className="h-4 w-4 text-[#dcfce7]" />}
       headerGradient="linear-gradient(180deg, #3df24c 0%, #12ab22 100%)"
       maxWidthClass="max-w-[920px]"
-      heightClass="h-[min(86vh,700px,calc(100dvh-1.5rem))]"
+      heightClass="h-[min(86vh,680px,calc(100dvh-1.5rem))]"
     >
       {/* Tab Bar */}
       <div className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1c2620] border-b-[3px] border-[#161820] shrink-0">
@@ -270,9 +262,10 @@ export function AlchemyModal({
         </div>
       </div>
 
-      {/* TAB 1: BREWING */}
+      {/* TAB 1: 4x4 SLOT GRID + CAULDRON WORKBENCH */}
       {tab === 'brew' && (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#1f2924]/95">
+          {/* Category Filter Pills */}
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -294,114 +287,166 @@ export function AlchemyModal({
                 <span>{label}</span>
               </button>
             ))}
-
-            <button
-              type="button"
-              onClick={() => setOnlyCraftable((v) => !v)}
-              className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
-                onlyCraftable ? 'stud-btn-green' : 'stud-btn-slate opacity-85'
-              }`}
-            >
-              <Check className="h-3 w-3" />
-              <span>ปรุงได้ ({craftableCount})</span>
-            </button>
-
-            <div className="relative ml-auto min-w-[150px] flex-1 sm:flex-none">
-              <Search className="pointer-events-none h-3.5 w-3.5 text-[#8ca398] absolute left-2 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="ค้นหายา/น้ำมัน..."
-                className="w-full rounded-[6px] border-2 border-[#161820] bg-[#141c18] pl-7 pr-2 py-1 text-[10.5px] text-white placeholder-[#738a7f] focus:outline-none focus:border-[#4ade80]"
-              />
-            </div>
           </div>
 
-          {filtered.length === 0 ? (
-            <div className="rounded-[8px] border-2 border-dashed border-[#344b3f] bg-[#16201b]/70 py-8 px-3 text-center space-y-2.5">
-              <div className="text-[11px] text-[#9ab5a8]">
-                {onlyCraftable
-                  ? 'ยังไม่มีสูตรที่วัตถุดิบพอในหมวดนี้'
-                  : 'ไม่พบสูตรที่ตรงเงื่อนไข'}
+          {/* 2-Zone Workbench: Left 4x4 Recipe Grid | Right Cauldron Preview */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+            {/* LEFT (7 cols): 4x4 RPG Recipe Slot Grid */}
+            <div className="md:col-span-7 rpg-slot p-3 bg-[#18211d] space-y-2">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-display font-extrabold uppercase tracking-wider text-[#4ade80] stud-text-stroke-sm">
+                  ชั้นวางสูตรปรุงยา (คลิกเลือก)
+                </span>
+                <span className="font-mono-code text-[#9ab5a8]">
+                  ขอบเขียว = ของครบพร้อมปรุง
+                </span>
               </div>
-              {onlyCraftable && (
-                <button
-                  type="button"
-                  onClick={() => setOnlyCraftable(false)}
-                  className="stud-btn stud-btn-slate px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm cursor-pointer"
-                >
-                  ดูสูตรทั้งหมด ({allAlchemyRecipes.length})
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {filtered.map((r) => {
-                const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
-                const entries = getCostEntries(r.cost)
-                const ok = canCraft(r)
-                const missing = entries.filter(({ key, need }) =>
-                  key === 'gold' ? snapshot.gold < need : getTotalMaterialCount(snapshot, key) < need,
-                ).length
-                return (
-                  <div
-                    key={r.id}
-                    className={`rounded-[10px] border-2 border-[#161820] shadow-[0_3px_0_#161820] p-2.5 flex items-center gap-2.5 ${
-                      ok ? 'bg-[#1b2922]' : 'bg-[#171f1b]/95 opacity-95'
-                    }`}
-                  >
-                    <div
-                      className="stud-card relative w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden"
+
+              <div className="grid grid-cols-4 gap-2 p-2 rounded-[10px] border-2 border-[#161820] bg-[#121815] shadow-inner">
+                {filtered.map((r) => {
+                  const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
+                  const ok = canCraft(r)
+                  const selected = activeRecipe?.id === r.id
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      title={r.name}
+                      onClick={() => setSelectedRecipeId(r.id)}
+                      className={`stud-card relative aspect-square rounded-[9px] flex items-center justify-center overflow-hidden cursor-pointer transition hover:scale-[1.04] active:scale-[0.98] ${
+                        selected
+                          ? 'ring-2 ring-[#ffd624] shadow-[0_0_0_2px_#161820,0_0_12px_rgba(255,214,36,0.45)]'
+                          : ok
+                            ? 'ring-2 ring-[#4ade80]'
+                            : 'brightness-[0.82]'
+                      }`}
                       style={{ background: st.studBg }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
                       <ItemIcon
                         item={recipeToIcon(r)}
-                        showBurst={ok}
-                        imgClassName="w-11 h-11 object-contain pointer-events-none"
+                        showBurst={ok || selected}
+                        imgClassName="w-[70%] h-[70%] object-contain pointer-events-none"
+                        emojiClassName="text-3xl leading-none pointer-events-none"
                       />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <span className={`font-display text-[12px] font-extrabold stud-text-stroke-sm truncate max-w-full ${st.text}`}>
-                          {r.name}
+                      {ok && (
+                        <span className="absolute top-0.5 right-0.5 z-20 w-4 h-4 rounded-full bg-[#16a34a] border border-[#161820] flex items-center justify-center">
+                          <Check className="h-2.5 w-2.5 text-white stroke-[3]" />
                         </span>
-                        <span
-                          className="font-display text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm leading-none"
-                          style={{ background: st.studBadgeBg }}
-                        >
-                          {st.label}
+                      )}
+                      {r.tradable && (
+                        <span className="absolute top-0.5 left-0.5 z-20 px-1 rounded-[3px] bg-[#0ea5e9] border border-[#161820] font-mono-code text-[7px] font-extrabold text-white leading-tight">
+                          KUB
                         </span>
-                        {r.tradable && (
-                          <span className="font-mono-code text-[8px] font-extrabold px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#0ea5e9] text-white leading-none">
-                            KUB
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] text-[#b4c9bf] line-clamp-2 leading-snug">{r.desc}</div>
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {entries.map(({ key, need }) => (
-                          <AlchCostChip key={key} matKey={key} need={need} snapshot={snapshot} />
-                        ))}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!ok || Boolean(brewingId)}
-                      onClick={() => runBrew(r.id, () => onCraft(r.id))}
-                      className={`stud-btn min-w-[64px] px-2.5 py-2 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex flex-col items-center justify-center gap-0.5 shrink-0 ${
-                        brewingId === r.id ? 'stud-btn-orange animate-pulse' : ok ? 'stud-btn-green cursor-pointer' : 'stud-btn-slate opacity-60'
-                      }`}
-                    >
-                      <FlaskConical className={`h-3.5 w-3.5 ${brewingId === r.id ? 'animate-bounce' : ''}`} />
-                      <span>{brewingId === r.id ? 'กำลังปรุง' : ok ? 'ปรุง' : `ขาด ${missing}`}</span>
+                      )}
+                      <span className="absolute bottom-0 inset-x-0 z-20 px-1 py-0.5 bg-[#101412]/80 font-display text-[8px] font-bold text-white truncate leading-tight">
+                        {r.name.replace(/ Weapon Oil| Soul Card| ×\d+/, '')}
+                      </span>
                     </button>
-                  </div>
-                )
-              })}
+                  )
+                })}
+                {Array.from({ length: emptyCount }).map((_, idx) => (
+                  <div
+                    key={`alch_empty_${idx}`}
+                    className="aspect-square rounded-[9px] border-2 border-[#161820] bg-[#161d19]/70 shadow-[inset_0_2px_4px_rgba(0,0,0,0.45)]"
+                  />
+                ))}
+              </div>
             </div>
-          )}
+
+            {/* RIGHT (5 cols): Cauldron Preview */}
+            <div className="md:col-span-5 rpg-slot p-3.5 bg-[#18211d] flex flex-col justify-between gap-3 relative overflow-hidden">
+              {activeRecipe && (() => {
+                const st = RARITY_STYLE[activeRecipe.rarity] || RARITY_STYLE.common
+                const entries = getCostEntries(activeRecipe.cost)
+                const ok = canCraft(activeRecipe)
+                const missing = entries.filter(({ key, need }) =>
+                  key === 'gold' ? snapshot.gold < need : getTotalMaterialCount(snapshot, key) < need,
+                ).length
+                return (
+                  <>
+                    <div
+                      className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[260px] h-[180px] opacity-25 blur-2xl"
+                      style={{ background: st.studBg }}
+                    />
+                    <div className="relative z-10 flex flex-col items-center text-center gap-2.5 pt-2">
+                      <span
+                        className="font-display text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm"
+                        style={{ background: st.studBadgeBg }}
+                      >
+                        {st.label}
+                        {activeRecipe.tradable ? ' · KUB' : ''}
+                      </span>
+
+                      <div
+                        className={`stud-card relative w-24 h-24 flex items-center justify-center overflow-hidden transition-transform ${
+                          brewingId === activeRecipe.id ? 'scale-110 animate-pulse' : ''
+                        }`}
+                        style={{ background: st.studBg }}
+                      >
+                        <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
+                        <img
+                          src="/stud-ui/machines/burst.webp"
+                          alt=""
+                          draggable={false}
+                          className="pointer-events-none absolute inset-0 w-[145%] h-[145%] max-w-none -translate-x-[15%] -translate-y-[15%] object-contain opacity-65"
+                        />
+                        <ItemIcon
+                          item={recipeToIcon(activeRecipe)}
+                          imgClassName="w-16 h-16 object-contain pointer-events-none"
+                          emojiClassName="text-5xl leading-none pointer-events-none"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className={`font-display text-[15px] font-extrabold stud-text-stroke-sm ${st.text}`}>
+                          {activeRecipe.name}
+                        </div>
+                        <p className="text-[10.5px] text-[#b4c9bf] leading-snug max-w-[260px]">
+                          {activeRecipe.desc}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="relative z-10 space-y-2.5">
+                      <div className="rounded-[8px] border-2 border-[#161820] bg-[#121815] p-2.5 space-y-1.5">
+                        <div className="text-[9px] font-display uppercase tracking-wider text-[#9ab5a8] font-extrabold">
+                          วัตถุดิบที่ใช้ปรุง
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {entries.map(({ key, need }) => (
+                            <AlchCostChip key={key} matKey={key} need={need} snapshot={snapshot} />
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!ok || Boolean(brewingId)}
+                        onClick={() => runBrew(activeRecipe.id, () => onCraft(activeRecipe.id))}
+                        className={`stud-btn w-full py-2.5 text-[12px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${
+                          brewingId === activeRecipe.id
+                            ? 'stud-btn-orange animate-pulse'
+                            : ok
+                              ? 'stud-btn-green cursor-pointer'
+                              : 'stud-btn-slate opacity-65'
+                        }`}
+                      >
+                        <FlaskConical className={`h-4 w-4 ${brewingId === activeRecipe.id ? 'animate-bounce' : ''}`} />
+                        <span>
+                          {brewingId === activeRecipe.id
+                            ? 'กำลังปรุง...'
+                            : ok
+                              ? 'ปรุงเลย!'
+                              : `ขาดวัตถุดิบ ${missing} อย่าง`}
+                        </span>
+                      </button>
+                    </div>
+                  </>
+                )
+              })()}
+            </div>
+          </div>
         </div>
       )}
 

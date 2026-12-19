@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRight,
   BookOpen,
-  Check,
   Coins,
   Crosshair,
   ExternalLink,
@@ -28,7 +27,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
-import { ITEM_TEMPLATES } from '@/game/data/catalog'
+import { ITEM_TEMPLATES, resolveItemReqLevel } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { calcRepairAllCost, getEnhanceRule, MAX_ENHANCE_LEVEL } from '@/game/economy/EnhancementSystem'
@@ -106,6 +105,12 @@ const RECIPE_TEMPLATE_MAP: Record<string, string> = {
   craft_elven_bow: 'wpn_elven_bow',
   craft_mythril_bow: 'wpn_mythril_bow',
   craft_dragon_bow: 'wpn_dragon_bow',
+}
+
+function getRecipeReqLevel(r: ForgeRecipe): number {
+  const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
+  if (tpl) return resolveItemReqLevel(tpl)
+  return 1
 }
 
 function recipeToIconItem(recipe: ForgeRecipe): Partial<ItemInstance> {
@@ -341,7 +346,6 @@ export function ForgeModal({
   const [synthPicked, setSynthPicked] = useState<string[]>([])
   const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('all')
   const [craftSearch, setCraftSearch] = useState('')
-  const [onlyCraftable, setOnlyCraftable] = useState(true)
   const [enhanceSubTab, setEnhanceSubTab] = useState<'enhance' | 'upgrade' | 'onchain'>('enhance')
 
   // Modular Artisan Forge 2.0 state
@@ -405,7 +409,10 @@ export function ForgeModal({
     return r.type === 'seal' || r.type === 'material' || r.type === 'consumable'
   }
 
-  const blacksmithRecipes = useMemo(() => FORGE_RECIPES.filter((r) => !isAlchemyRecipe(r)), [])
+  const blacksmithRecipes = useMemo(
+    () => FORGE_RECIPES.filter((r) => !isAlchemyRecipe(r) && getRecipeReqLevel(r) <= snapshot.level),
+    [snapshot.level],
+  )
 
   const recipeCounts = useMemo(() => {
     const counts = { all: blacksmithRecipes.length, my_class: 0, weapon: 0, armor: 0, utility: 0, craftable: 0 }
@@ -424,12 +431,11 @@ export function ForgeModal({
     const q = craftSearch.trim().toLowerCase()
     return blacksmithRecipes.filter((r) => {
       if (!matchCategory(r, craftFilter)) return false
-      if (onlyCraftable && !canCraftRecipe(snapshot, r)) return false
       if (q && !r.name.toLowerCase().includes(q) && !r.desc.toLowerCase().includes(q)) return false
       return true
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blacksmithRecipes, craftFilter, craftSearch, onlyCraftable, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems, snapshot.classId])
+  }, [blacksmithRecipes, craftFilter, craftSearch, snapshot.classId])
   const forgeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -1545,8 +1551,8 @@ export function ForgeModal({
                     สูตรตีเกราะ / อาวุธคลาสสิก / กุญแจบอส & Prospector
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono-code text-[10px]">
-                    <span className="text-[#9aa7bf]">{blacksmithRecipes.length} สูตรช่างเหล็ก</span>
-                    <span className="text-[#4ade80] font-bold">สร้างได้ {recipeCounts.craftable} รายการ</span>
+                    <span className="text-[#ffd624] font-bold">ปลดล็อกตาม Lv.{snapshot.level} ({blacksmithRecipes.length} สูตร)</span>
+                    <span className="text-[#4ade80] font-bold">· ของครบ {recipeCounts.craftable}</span>
                     <span className="text-[#6ee7b7]">· ยา/น้ำมัน/กันแตก อยู่ที่ โต๊ะปรุงยา</span>
                   </div>
                 </div>
@@ -1578,17 +1584,6 @@ export function ForgeModal({
                     </button>
                   ))}
 
-                  <button
-                    type="button"
-                    onClick={() => setOnlyCraftable((v) => !v)}
-                    className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
-                      onlyCraftable ? 'stud-btn-green' : 'stud-btn-slate opacity-85'
-                    }`}
-                  >
-                    <Check className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
-                    <span>สร้างได้ ({recipeCounts.craftable})</span>
-                  </button>
-
                   <div className="relative ml-auto min-w-[150px] flex-1 sm:flex-none">
                     <Search className="pointer-events-none h-3.5 w-3.5 text-[#8c9ab5] absolute left-2 top-1/2 -translate-y-1/2" />
                     <input
@@ -1602,21 +1597,28 @@ export function ForgeModal({
                 </div>
 
                 {filteredRecipes.length === 0 ? (
-                  <div className="rounded-[8px] border-2 border-dashed border-[#333c4f] bg-[#1b202b]/60 py-7 px-3 text-center space-y-2.5">
-                    <div className="text-[11px] text-[#9aa5bd]">
-                      {onlyCraftable
-                        ? 'ยังไม่มีสูตรที่วัตถุดิบพอในหมวดนี้'
-                        : 'ไม่พบสูตรที่ตรงเงื่อนไข'}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {Array.from({ length: 8 }).map((_, idx) => (
+                        <div
+                          key={`recipe_empty_${idx}`}
+                          className="rounded-[10px] border-2 border-[#161820] bg-[#161b26]/80 shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)] p-2.5 flex items-center gap-2.5"
+                        >
+                          <div className="w-14 h-14 shrink-0 rounded-[8px] border-2 border-dashed border-[#2b3446] bg-[#12161f]/70" />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="h-3 w-2/3 rounded bg-[#232b3b]/70" />
+                            <div className="h-2.5 w-1/2 rounded bg-[#1d2432]/70" />
+                            <div className="flex gap-1">
+                              <div className="h-4 w-12 rounded-[4px] bg-[#1d2432]/70" />
+                              <div className="h-4 w-12 rounded-[4px] bg-[#1d2432]/70" />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    {onlyCraftable && (
-                      <button
-                        type="button"
-                        onClick={() => setOnlyCraftable(false)}
-                        className="stud-btn stud-btn-slate px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm cursor-pointer"
-                      >
-                        ดูสูตรทั้งหมด ({blacksmithRecipes.length})
-                      </button>
-                    )}
+                    <div className="text-center text-[10.5px] font-mono-code text-[#8c9ab5]">
+                      ยังไม่มีสูตรที่ปลดล็อกในหมวดนี้สำหรับ Lv.{snapshot.level}
+                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
