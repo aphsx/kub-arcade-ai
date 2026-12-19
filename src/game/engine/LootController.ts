@@ -424,6 +424,17 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
         item: inst,
         spread: isEndgameBoss ? 6.0 : 3.4,
       })
+      if (inst.rarity === 'mythic' || (isZoneBoss && inst.rarity === 'epic')) {
+        host.vfxManager.spawnPortalSwirl(
+          new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 0.5, e.z),
+          inst.rarity === 'mythic' ? 0xfbbf24 : 0xa855f7,
+        )
+        host.audio.play('levelup')
+        host.pushFeed(
+          `RELIC DROP! ดรอป${inst.rarity === 'mythic' ? ' Mythic' : ' Epic'}: ${inst.name}`,
+          inst.rarity === 'mythic' ? 'text-amber-300 font-bold' : 'text-purple-300 font-semibold',
+        )
+      }
     }
   }
 
@@ -435,6 +446,10 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
       const mInst = host.rollFarmedItem(mTplId, 4)
       if (mInst) {
         host.spawnWorldDrop({ kind: 'item', x: e.x, z: e.z, item: mInst, spread: 5.5 })
+        host.vfxManager.spawnPortalSwirl(
+          new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 0.5, e.z),
+          0xfbbf24,
+        )
         host.audio.play('levelup')
         host.pushFeed(`JACKPOT! บอสดรอปไอเทม Mythic: ${mInst.name}!`, 'text-amber-300 font-bold')
       }
