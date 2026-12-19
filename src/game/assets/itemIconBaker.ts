@@ -321,6 +321,11 @@ const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
   cloak_crimson_royal: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
   cloak_astral_mantle: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
   cloak_wyvern_wings: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
+  wpn_rusty_bow: '/stud-ui/icons_ink/bow_wood_ink.webp',
+  wpn_duelist_rapier: '/stud-ui/icons_ink/rapier_gilded_ink.webp',
+  off_hunter_quiver: '/stud-ui/icons_ink/quiver_leather_ink.webp',
+  wpn_runeblade: '/stud-ui/icons_ink/runeblade_emerald_ink.webp',
+  wpn_sunforged_blade: '/stud-ui/icons_ink/sunforged_blade_ink.webp',
 }
 
 // gem_ink.png does not exist in icons_ink; map mat_mythril to gear_ink or orb_ink
