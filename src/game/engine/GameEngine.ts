@@ -1902,9 +1902,9 @@ export class GameEngine {
       const saved = readWalletSave(address)
       if (saved) {
         if (saved.classId && saved.classId !== this.state.classId) {
-          applyClassSelection(this.state, saved.classId, false)
+          applyClassSelection(this.state, saved.classId, false, false)
         }
-        this.applyWalletSave(saved)
+        this.applyWalletSave(saved, true)
         this.buildPlayerMesh()
         this.pushFeed(
           `โหลดโปรไฟล์กระเป๋า ${shortAddress(address)} เรียบร้อย (ข้อมูล Guest แยกเก็บไว้ปลอดภัย)`,
@@ -1932,20 +1932,18 @@ export class GameEngine {
 
   public startGame(classId: ClassId, playerName: string): void {
     this.audio.init()
-    applyClassSelection(this.state, classId, true)
     const trimmed = playerName.trim()
-    if (trimmed) this.state.playerName = trimmed
+    const saved = this.state.walletAddress ? readWalletSave(this.state.walletAddress) : null
 
-    // Restore complete per-wallet save if this wallet has played before.
-    // If the player picked a different class on the start screen, keep the new class's starter gear
-    // so a melee class never inherits a saved bow/staff from another class.
-    if (this.state.walletAddress) {
-      const saved = readWalletSave(this.state.walletAddress)
-      if (saved) {
-        const sameClass = !saved.classId || saved.classId === classId
-        this.applyWalletSave(saved, sameClass)
-        if (trimmed) this.state.playerName = trimmed
-      }
+    if (saved) {
+      // Returning player: switch character class without wiping equipment or creating new starter items.
+      applyClassSelection(this.state, classId, false, false)
+      this.applyWalletSave(saved, true)
+      if (trimmed) this.state.playerName = trimmed
+    } else {
+      // First time picking a character: grant starter equipment & starter pack once.
+      applyClassSelection(this.state, classId, true, true)
+      if (trimmed) this.state.playerName = trimmed
     }
 
     this.syncAllItemIconUrls()

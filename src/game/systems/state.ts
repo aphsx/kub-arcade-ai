@@ -144,6 +144,7 @@ export function applyClassSelection(
   state: GameState,
   classId: ClassId,
   resetPack = true,
+  resetEquipment = resetPack,
 ): void {
   const cls = CLASSES[classId] || CLASSES.ranger
   const kit = CLASS_KITS[cls.id]
@@ -162,8 +163,10 @@ export function applyClassSelection(
   state.skillCds = [0, 0, 0]
   state.comboPoints = 0
   state.mageCastCount = 0
-  state.equipment = buildEquipmentForClass(cls.id)
-  syncEquippedWeaponRef(state)
+  if (resetEquipment) {
+    state.equipment = buildEquipmentForClass(cls.id)
+    syncEquippedWeaponRef(state)
+  }
 
   if (resetPack) {
     state.gridItems = []

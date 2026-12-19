@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { GameAdapters } from '@/game/adapters'
-import { calcXpNext, hasClassWeaponMastery, MAX_PLAYER_LEVEL } from '@/game/combat/DamageFormula'
+import { calcXpNext, MAX_PLAYER_LEVEL } from '@/game/combat/DamageFormula'
+import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { WAYSTONES, ZONES } from '@/game/data/zones'
@@ -132,26 +133,20 @@ export function devSwitchClass(host: DevCheatsHost, classId: ClassId): void {
   if (!IS_DEV_CHEATS_ENABLED) return
   const clsDef = CLASSES[classId]
   if (!clsDef) return
+  const kit = CLASS_KITS[classId]
   host.state.classId = classId
-  host.state.resourceType = clsDef.resourceType ?? 'mana'
-  host.state.resource = host.state.maxResource
+  host.state.resourceType = kit.resourceType
+  host.state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
   host.state.skillCds = [0, 0, 0]
   host.state.comboPoints = 0
-  if (!hasClassWeaponMastery(classId, host.state.equipment.weapon)) {
-    const starterWpnId = clsDef.starterEquipment.weapon
-    if (starterWpnId) {
-      const wpn = createItemInstance(starterWpnId)
-      if (wpn) {
-        host.state.equipment.weapon = wpn
-        host.state.equipped = wpn
-      }
-    }
-  }
+  host.state.mageCastCount = 0
+  // Keep all equipped items & inventory completely intact — never delete or spawn starter items on switch.
   host.state.maxHp = getPlayerMaxHp(host.state)
   host.state.hp = host.state.maxHp
+  host.state.resource = kit.resourceType === 'rage' ? 0 : host.state.maxResource
   host.buildPlayerMesh()
   host.vfxManager.spawnLevelUp(host.playerGroup.position.clone())
-  host.pushFeed(`[DEV] เปลี่ยนอาชีพเป็น ${clsDef.name} (${clsDef.thTitle})`, 'text-purple-300 font-bold')
+  host.pushFeed(`[DEV] เปลี่ยนอาชีพเป็น ${clsDef.name} (${clsDef.thTitle}) — เก็บของที่สวมใส่เดิมไว้ครบ`, 'text-purple-300 font-bold')
   host.persistWalletProfile()
   host.emit()
 }

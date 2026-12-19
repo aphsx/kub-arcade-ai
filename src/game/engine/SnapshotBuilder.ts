@@ -178,9 +178,7 @@ export function applyWalletSaveToState(
       nextEq[slot] = item ? ctx.hydrateSavedItem(item) : null
     }
     s.equipment = nextEq
-    if (nextEq.weapon) {
-      s.equipped = nextEq.weapon
-    }
+    s.equipped = nextEq.weapon || s.equipped
   }
   s.gridItems = saved.gridItems.map((it) => ctx.hydrateSavedItem(it))
   s.storageItems = Array.isArray(saved.storageItems)
