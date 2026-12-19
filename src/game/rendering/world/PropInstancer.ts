@@ -129,14 +129,15 @@ export function patchMaterialForInstancing(
       #endif`,
     )
 
-    // Always apply 3D Fog of War darkening to instanced trees, bushes, rocks, grass & town props
+    // Always apply 3-State Fog of War + Explored Canopy Muting on instanced trees, bushes, rocks, grass & props
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <common>',
       `#include <common>
       uniform sampler2D uFogMap;
       uniform float uHasFogMap;
       uniform float uFogWorldHalf;
-      ${opts.canopyFade ? 'uniform vec3 uPlayerPos;\n      uniform vec3 uCamPos;' : ''}
+      uniform vec3 uPlayerPos;
+      ${opts.canopyFade ? 'uniform vec3 uCamPos;' : ''}
       varying vec3 vWorldPos;`,
     )
     shader.fragmentShader = shader.fragmentShader.replace(
@@ -145,16 +146,20 @@ export function patchMaterialForInstancing(
       if (uHasFogMap > 0.5) {
         vec2 fUv = clamp((vWorldPos.xz + uFogWorldHalf) / (uFogWorldHalf * 2.0), 0.0, 1.0);
         float fVis = smoothstep(0.08, 0.94, texture2D(uFogMap, fUv).r);
+        float fActive = 1.0 - smoothstep(22.0, 44.0, distance(vWorldPos.xz, uPlayerPos.xz));
         float fLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 fDimmed = mix(vec3(fLuma), gl_FragColor.rgb, mix(0.22, 1.0, fVis));
-        vec3 fTint = mix(vec3(0.04, 0.048, 0.075), vec3(1.0), fVis);
+        // Visual Hierarchy: foliage/trees stay slightly muted & shaded even when explored so player/skills/telegraphs pop
+        float baseSat = ${opts.canopyFade || opts.sway ? 'mix(0.76, 0.88, fActive)' : 'mix(0.88, 1.0, fActive)'};
+        float baseBright = ${opts.canopyFade || opts.sway ? 'mix(0.70, 0.84, fActive)' : 'mix(0.84, 1.0, fActive)'};
+        vec3 fDimmed = mix(vec3(fLuma), gl_FragColor.rgb, mix(0.22, baseSat, fVis));
+        vec3 fTint = mix(vec3(0.04, 0.048, 0.075), vec3(baseBright), fVis);
         gl_FragColor.rgb = fDimmed * fTint + vec3(0.004, 0.006, 0.012) * (1.0 - fVis);
       }
       #include <dithering_fragment>`,
     )
   }
   mat.customProgramCacheKey = () =>
-    `vr_inst_v2_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
+    `vr_inst_v3_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
   return mat
 }
 

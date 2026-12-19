@@ -549,11 +549,19 @@ export function drawMinimap(
     }
   })
 
-  // POE-style Dark Fog of War Shroud
+  // 3-State Fog of War Shroud (unexplored dark, explored muted, active vision bright around player)
   const fogCanvas = fog?.getFogCanvas()
   if (fogCanvas) {
     mctx.imageSmoothingEnabled = true
     mctx.drawImage(fogCanvas, worldLeft, worldTop, worldSizePx, worldSizePx)
+    const visionR = 46 * scale
+    const vGrad = mctx.createRadialGradient(w * 0.5, h * 0.5, visionR * 0.25, w * 0.5, h * 0.5, visionR)
+    vGrad.addColorStop(0, 'rgba(255, 252, 240, 0.14)')
+    vGrad.addColorStop(1, 'rgba(255, 252, 240, 0)')
+    mctx.fillStyle = vGrad
+    mctx.beginPath()
+    mctx.arc(w * 0.5, h * 0.5, visionR, 0, Math.PI * 2)
+    mctx.fill()
   }
 
   // 9 Waystones (drawn above fog so discovered/nearby waystones stay crisp)
@@ -757,11 +765,21 @@ export function drawWorldMapCanvas(
     })
   }
 
-  // 3.5) POE-style Dark Fog of War Shroud
+  // 3.5) 3-State Fog of War Shroud + soft active-vision highlight around player
   const fogCanvas = fog?.getFogCanvas()
   if (fogCanvas) {
     ctx.imageSmoothingEnabled = true
     ctx.drawImage(fogCanvas, mapLeft, mapTop, mapW, mapH)
+    const pAx = toX(data.playerX)
+    const pAy = toY(data.playerZ)
+    const activeR = Math.max(18, (46 / worldSpan) * mapW)
+    const vGrad = ctx.createRadialGradient(pAx, pAy, activeR * 0.25, pAx, pAy, activeR)
+    vGrad.addColorStop(0, 'rgba(255, 252, 240, 0.16)')
+    vGrad.addColorStop(1, 'rgba(255, 252, 240, 0)')
+    ctx.fillStyle = vGrad
+    ctx.beginPath()
+    ctx.arc(pAx, pAy, activeR, 0, Math.PI * 2)
+    ctx.fill()
   }
 
   // Subtle dark parchment vignette edge

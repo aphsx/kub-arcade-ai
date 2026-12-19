@@ -181,14 +181,14 @@ export class FogOfWar {
     }
 
     const data = this.imageData.data
-    // Deep POE-style dark shroud (#090b10, max alpha ~91% so unexplored areas feel dark & mysterious)
+    // 3-State POE-style shroud: unexplored = deep dark (~92%), explored = soft muted veil (~17%)
     for (let i = 0; i < TOTAL_CELLS; i++) {
       const p = i * 4
       const v = this.cells[i]
       data[p] = 9
       data[p + 1] = 11
       data[p + 2] = 16
-      data[p + 3] = v >= 255 ? 0 : Math.round((1 - v / 255) * 234)
+      data[p + 3] = Math.round(44 + (1 - v / 255) * 190)
     }
     ctx.putImageData(this.imageData, 0, 0)
     this.canvasDirty = false
