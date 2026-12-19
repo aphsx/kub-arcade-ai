@@ -675,7 +675,17 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
             const ph = (ch.userData.phase as number | undefined) ?? 0
             const twinkle = 0.55 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(tSec * 4.2 + ph), 3)
             ch.position.y = baseY + Math.sin(tSec * 2.4 + ph) * 0.22
-            ch.scale.set(0.65 * twinkle, 1.85 * twinkle, 0.65 * twinkle)
+            const baseScale = ch.userData.baseScale as number | undefined
+            if (baseScale !== undefined && (ch as THREE.Sprite).isSprite) {
+              const spr = ch as THREE.Sprite
+              ch.scale.set(baseScale * 0.85 * twinkle, baseScale * 1.7 * twinkle, 1)
+              const sm = spr.material as THREE.SpriteMaterial
+              const baseOpacity = (ch.userData.baseOpacity as number | undefined) ?? 0.82
+              sm.opacity = baseOpacity * (0.35 + 0.65 * twinkle)
+              sm.rotation = ph + tSec * 0.35
+            } else {
+              ch.scale.set(0.65 * twinkle, 1.85 * twinkle, 0.65 * twinkle)
+            }
           }
         }
       }
@@ -684,10 +694,20 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
       const glint = Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.5 + phase), 5)
       const weakPulse = n.weakSpotTimer > 0 ? 0.45 + 0.35 * Math.sin(tSec * 24) : 0
       const boost = n.grade === 'pristine' ? 0.28 : n.grade === 'pure' ? 0.22 : 0.16
+      const sheenBoost = weakPulse > 0 ? 1.45 : 1
       n.mesh.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mat = (obj as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-          if (mat && typeof mat.userData?.baseEmissiveIntensity === 'number') {
+        const mesh = obj as THREE.Mesh
+        if (!mesh.isMesh) return
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        for (const rawMat of mats) {
+          const mat = rawMat as THREE.MeshStandardMaterial | undefined
+          if (!mat) continue
+          const sheen = mat.userData?.sheenUniforms as
+            | { uSheenTime?: { value: number }; uSheenBoost?: { value: number } }
+            | undefined
+          if (sheen?.uSheenTime) sheen.uSheenTime.value = tSec
+          if (sheen?.uSheenBoost) sheen.uSheenBoost.value = sheenBoost
+          if (typeof mat.userData?.baseEmissiveIntensity === 'number') {
             if (weakPulse > 0) {
               mat.emissiveIntensity = mat.userData.baseEmissiveIntensity + weakPulse
             } else if (mat.userData.baseEmissiveIntensity > 0) {
@@ -702,7 +722,12 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
         const pos = findJitteredRespawnPos(host, n.anchorX, n.anchorZ)
         n.x = pos.x
         n.z = pos.z
-        n.mesh.position.set(pos.x, getTerrainHeight(pos.x, pos.z), pos.z)
+        const respawnY = getTerrainHeight(pos.x, pos.z)
+        n.mesh.position.set(pos.x, respawnY, pos.z)
+        const sheen = n.mesh.userData.sheenUniforms as
+          | { uSheenOrigin?: { value: THREE.Vector3 } }
+          | undefined
+        sheen?.uSheenOrigin?.value.set(pos.x, respawnY, pos.z)
         const nodeZone = getZoneAt(pos.x, pos.z).id
         const nextGrade = rollNodeGrade(pos.x, pos.z, host.nextRng, undefined, {
           isStarterNode: n.isStarterNode,

@@ -54,6 +54,18 @@ function getSharedHpMat(color: number, opacity: number): THREE.MeshBasicMaterial
   return mat
 }
 
+type NodeMaterialStyle = {
+  color?: number
+  emissive?: number
+  emissiveIntensity?: number
+  metalness?: number
+  roughness?: number
+  flatShading?: boolean
+  alphaTest?: number
+  transparent?: boolean
+  depthWrite?: boolean
+}
+
 type NodeGlbSpec = {
   key?: TownV2AssetKey
   fallbackGlb: PropAssetKey | TownV2AssetKey
@@ -62,42 +74,72 @@ type NodeGlbSpec = {
   emissive?: number
   emissiveIntensity?: number
   metalness?: number
+  /** Per-material colors & glow (matched by GLB material name) keep multi-part props readable instead of flattening them to one tint. */
+  materialStyles?: Record<string, NodeMaterialStyle>
+  /** Natural/textured nodes keep their palette for Pure/Pristine grades; aura sparkles still communicate grade. */
+  gradeGlow?: boolean
 }
 
 const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
   wood: {
-    key: 'res_logs',
-    fallbackGlb: 'ks_resource_wood',
-    bounds: [3.2, 2.4, 3.2],
-    emissive: 0x000000,
-    emissiveIntensity: 0,
-    metalness: 0.08,
+    key: 'poly_logs',
+    fallbackGlb: 'log_stack',
+    bounds: [3.2, 1.6, 2.4],
+    gradeGlow: false,
+    materialStyles: {
+      Wood: { color: 0x7c4a24, metalness: 0.02, roughness: 0.78 },
+      Wood_Light: {
+        color: 0xdfa865,
+        emissive: 0x5c3b1a,
+        emissiveIntensity: 0.12,
+        metalness: 0.02,
+        roughness: 0.6,
+      },
+    },
   },
   iron: {
-    key: 'res_stone_ore',
+    key: 'poly_mineral_cluster',
     fallbackGlb: 'ks_resource_iron',
-    bounds: [3.5, 2.8, 3.5],
-    tint: 0x64748b,
-    emissive: 0x1e293b,
-    emissiveIntensity: 0.08,
-    metalness: 0.72,
+    bounds: [3.2, 2.9, 3.2],
+    materialStyles: {
+      Grey: { color: 0x3b4553, emissive: 0x111827, emissiveIntensity: 0.06, metalness: 0.4, roughness: 0.62 },
+      Pink: { color: 0xb8c4d4, emissive: 0x475569, emissiveIntensity: 0.2, metalness: 0.85, roughness: 0.22 },
+    },
   },
   mythril: {
-    key: 'res_gold_ore',
+    key: 'poly_mineral_cluster',
     fallbackGlb: 'ks_resource_iron',
-    bounds: [3.7, 3.1, 3.7],
-    tint: 0x38bdf8,
-    emissive: 0x0369a1,
-    emissiveIntensity: 0.16,
-    metalness: 0.82,
+    bounds: [3.4, 3.1, 3.4],
+    materialStyles: {
+      Grey: { color: 0x1e293b, emissive: 0x0c4a6e, emissiveIntensity: 0.08, metalness: 0.5, roughness: 0.55 },
+      Pink: { color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.34, metalness: 0.7, roughness: 0.18 },
+    },
   },
   herb: {
-    fallbackGlb: 'bush',
-    bounds: [2.5, 1.8, 2.5],
-    tint: 0x22c55e,
-    emissive: 0x14532d,
-    emissiveIntensity: 0.1,
-    metalness: 0.1,
+    key: 'poly_flower_group',
+    fallbackGlb: 'flower_purple',
+    bounds: [2.4, 2.2, 2.4],
+    gradeGlow: false,
+    materialStyles: {
+      Flowers: {
+        emissive: 0x881337,
+        emissiveIntensity: 0.26,
+        metalness: 0,
+        roughness: 0.55,
+        alphaTest: 0.35,
+        transparent: false,
+        depthWrite: true,
+      },
+      Leaves: {
+        emissive: 0x14532d,
+        emissiveIntensity: 0.06,
+        metalness: 0,
+        roughness: 0.72,
+        alphaTest: 0.35,
+        transparent: false,
+        depthWrite: true,
+      },
+    },
   },
   coral: {
     fallbackGlb: 'kn_mushroom_red',
@@ -166,7 +208,130 @@ export function getHitsRequiredForGrade(grade: OreGrade): number {
   return grade === 'pristine' ? 5 : grade === 'pure' ? 4 : 3
 }
 
-/** Twinkling star/diamond sparkles & Pristine light pillar — NO flat ground circles. */
+type NodeSheenUniforms = {
+  uSheenTime: { value: number }
+  uSheenBoost: { value: number }
+  uSheenStrength: { value: number }
+  uSheenSeed: { value: number }
+  uSheenColor: { value: THREE.Color }
+  uSheenOrigin: { value: THREE.Vector3 }
+}
+
+const NODE_SHEEN_COLORS: Partial<Record<ResourceKind, number>> = {
+  wood: 0xfff3d1,
+  herb: 0xffd6e4,
+  coral: 0xffd1dc,
+  iron: 0xe2e8f0,
+  mythril: 0x7dd3fc,
+  rune: 0x67e8f9,
+  sunstone: 0xfde68a,
+  frostcrystal: 0xbae6fd,
+  astralOre: 0xd8b4fe,
+}
+
+function sheenStrengthForGrade(grade: OreGrade): number {
+  return grade === 'pristine' ? 0.85 : grade === 'pure' ? 0.68 : 0.5
+}
+
+function createNodeSheenUniforms(
+  kind: ResourceKind,
+  grade: OreGrade,
+  x: number,
+  y: number,
+  z: number,
+): NodeSheenUniforms {
+  return {
+    uSheenTime: { value: 0 },
+    uSheenBoost: { value: 1 },
+    uSheenStrength: { value: sheenStrengthForGrade(grade) },
+    uSheenSeed: { value: (x * 0.137 + z * 0.173) % (Math.PI * 2) },
+    uSheenColor: { value: new THREE.Color(NODE_SHEEN_COLORS[kind] ?? 0xffffff) },
+    uSheenOrigin: { value: new THREE.Vector3(x, y, z) },
+  }
+}
+
+/** Animated diagonal light-sweep that travels across node materials (reads as glossy ore/wood glint, not neon). */
+function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUniforms): void {
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvNodeSheenPos = (modelMatrix * vec4(transformed, 1.0)).xyz - uSheenOrigin;',
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uSheenTime;\nuniform float uSheenBoost;\nuniform float uSheenStrength;\nuniform float uSheenSeed;\nuniform vec3 uSheenColor;\nvarying vec3 vNodeSheenPos;',
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+{
+  vec3 sheenAxis = normalize(vec3(0.55, 0.82, 0.42));
+  float phase = dot(vNodeSheenPos, sheenAxis) * 2.35 - uSheenTime * 2.6 + uSheenSeed;
+  float band = pow(max(0.0, sin(phase) * 0.5 + 0.5), 16.0);
+  float fine = pow(max(0.0, sin(phase * 2.0 + 1.9) * 0.5 + 0.5), 30.0) * 0.45;
+  totalEmissiveRadiance += uSheenColor * (band + fine) * uSheenStrength * uSheenBoost;
+}`,
+      )
+  }
+  mat.customProgramCacheKey = () => 'node-sheen-v1'
+}
+
+let sharedGlintTexture: THREE.Texture | null | undefined
+
+/** Soft additive 4-point star sprite generated once on a canvas. */
+function getGlintSpriteTexture(): THREE.Texture | null {
+  if (sharedGlintTexture !== undefined) return sharedGlintTexture
+  if (typeof document === 'undefined') {
+    sharedGlintTexture = null
+    return null
+  }
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    sharedGlintTexture = null
+    return null
+  }
+  const c = size / 2
+  const glow = ctx.createRadialGradient(c, c, 0, c, c, c)
+  glow.addColorStop(0, 'rgba(255,255,255,0.95)')
+  glow.addColorStop(0.18, 'rgba(255,255,255,0.55)')
+  glow.addColorStop(0.45, 'rgba(255,255,255,0.12)')
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, size, size)
+  ctx.save()
+  ctx.shadowColor = 'rgba(255,255,255,0.9)'
+  ctx.shadowBlur = 6
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.moveTo(c, 2)
+  ctx.lineTo(c + 4.5, c - 5)
+  ctx.lineTo(size - 2, c)
+  ctx.lineTo(c + 4.5, c + 5)
+  ctx.lineTo(c, size - 2)
+  ctx.lineTo(c - 4.5, c + 5)
+  ctx.lineTo(2, c)
+  ctx.lineTo(c - 4.5, c - 5)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.minFilter = THREE.LinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.generateMipmaps = false
+  sharedGlintTexture = tex
+  return tex
+}
+
+/** Soft twinkling star glints & Pristine light pillar — NO flat ground circles. */
 export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
   const aura = new THREE.Group()
   aura.name = '__node_grade_aura'
@@ -176,19 +341,40 @@ export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
   const sparkleCount = isPristine ? 6 : isPure ? 4 : 2
   const sparkleColor = isPristine ? 0xfef08a : isPure ? 0x67e8f9 : 0xffffff
   const radius = isPristine ? 1.85 : isPure ? 1.65 : 1.35
+  const glintTexture = getGlintSpriteTexture()
+  const baseScale = isPristine ? 1.25 : isPure ? 1.0 : 0.78
+  const baseOpacity = isPristine ? 0.95 : isPure ? 0.9 : 0.82
 
   for (let i = 0; i < sparkleCount; i++) {
     const a = (i / sparkleCount) * Math.PI * 2
-    const star = new THREE.Mesh(
-      new THREE.OctahedronGeometry(isPristine ? 0.24 : isPure ? 0.2 : 0.16, 0),
-      new THREE.MeshBasicMaterial({
-        color: sparkleColor,
-        transparent: true,
-        opacity: isPristine ? 0.95 : isPure ? 0.9 : 0.82,
-      }),
-    )
-    // Elongated star-glint diamond silhouette
-    star.scale.set(0.65, 1.85, 0.65)
+    let star: THREE.Object3D
+    if (glintTexture) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glintTexture,
+          color: sparkleColor,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          opacity: baseOpacity,
+        }),
+      )
+      sprite.userData.baseScale = baseScale
+      sprite.userData.baseOpacity = baseOpacity
+      sprite.scale.set(baseScale, baseScale * 2, 1)
+      star = sprite
+    } else {
+      star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(isPristine ? 0.24 : isPure ? 0.2 : 0.16, 0),
+        new THREE.MeshBasicMaterial({
+          color: sparkleColor,
+          transparent: true,
+          opacity: baseOpacity,
+        }),
+      )
+      // Elongated star-glint diamond silhouette
+      star.scale.set(0.65, 1.85, 0.65)
+    }
     star.position.set(
       Math.cos(a) * radius,
       1.55 + (i % 3) * 0.65,
@@ -233,6 +419,11 @@ export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void 
     node.mesh.add(aura)
     node.auraMesh = aura
   }
+  const sheen = node.mesh.userData.sheenUniforms as NodeSheenUniforms | undefined
+  if (sheen) {
+    sheen.uSheenStrength.value = sheenStrengthForGrade(grade)
+    sheen.uSheenColor.value.setHex(NODE_SHEEN_COLORS[node.kind] ?? 0xffffff)
+  }
 }
 
 export function createResourceNodeEntity(
@@ -252,7 +443,9 @@ export function createResourceNodeEntity(
   let maxHp = hitsRequired * 20
 
   const glbSpec = NODE_GLB_SPECS[kind]
+  const groundY = getTerrainHeight(x, z)
   let loadedGlb: THREE.Object3D | null = null
+  let nodeSheenUniforms: NodeSheenUniforms | null = null
   if (glbSpec && assets) {
     const candidate =
       (glbSpec.key ? assets.clonePropOrTownV2(glbSpec.key, 1) : null) ??
@@ -265,13 +458,35 @@ export function createResourceNodeEntity(
           : grade === 'pure'
             ? Math.max(0.16, glbSpec.emissiveIntensity ?? 0.14)
             : (glbSpec.emissiveIntensity ?? 0.1)
-      if (glbSpec.tint !== undefined || gradeEmissive !== undefined || glbSpec.metalness !== undefined) {
+      const styled = glbSpec.materialStyles !== undefined
+      const hasColorChanges =
+        styled || glbSpec.tint !== undefined || gradeEmissive !== undefined || glbSpec.metalness !== undefined
+      if (hasColorChanges) {
+        nodeSheenUniforms = createNodeSheenUniforms(kind, grade, x, groundY, z)
         candidate.traverse((ch) => {
-          if ((ch as THREE.Mesh).isMesh) {
-            const m = ch as THREE.Mesh
-            const mat = Array.isArray(m.material) ? m.material[0] : m.material
-            if (mat && 'color' in mat) {
-              const cloned = mat.clone() as THREE.MeshStandardMaterial
+          if (!(ch as THREE.Mesh).isMesh) return
+          const m = ch as THREE.Mesh
+          const srcMats = Array.isArray(m.material) ? m.material : [m.material]
+          const clonedMats = srcMats.map((srcMat) => {
+            const cloned = srcMat.clone() as THREE.MeshStandardMaterial
+            if (styled) {
+              const style = glbSpec.materialStyles?.[srcMat.name]
+              if (style?.color !== undefined) cloned.color.setHex(style.color)
+              if (style?.metalness !== undefined && 'metalness' in cloned) cloned.metalness = style.metalness
+              if (style?.roughness !== undefined && 'roughness' in cloned) cloned.roughness = style.roughness
+              if (style?.emissive !== undefined && 'emissive' in cloned) cloned.emissive.setHex(style.emissive)
+              let intensity = style?.emissiveIntensity ?? 0
+              if (glbSpec.gradeGlow !== false && grade !== 'normal' && 'emissive' in cloned) {
+                cloned.emissive.setHex(grade === 'pristine' ? 0xb45309 : 0x0e7490)
+                intensity = Math.max(grade === 'pristine' ? 0.22 : 0.16, intensity)
+              }
+              if (style?.flatShading !== undefined) cloned.flatShading = style.flatShading
+              if (style?.alphaTest !== undefined) cloned.alphaTest = style.alphaTest
+              if (style?.transparent !== undefined) cloned.transparent = style.transparent
+              if (style?.depthWrite !== undefined) cloned.depthWrite = style.depthWrite
+              if ('emissiveIntensity' in cloned) cloned.emissiveIntensity = intensity
+              cloned.userData.baseEmissiveIntensity = intensity
+            } else {
               if (glbSpec.tint !== undefined) cloned.color.setHex(glbSpec.tint)
               if (gradeEmissive !== undefined && 'emissive' in cloned) {
                 cloned.emissive.setHex(gradeEmissive)
@@ -284,11 +499,13 @@ export function createResourceNodeEntity(
                 cloned.roughness = kind === 'wood' || kind === 'herb' ? 0.65 : 0.28
               }
               cloned.flatShading = true
-              cloned.needsUpdate = true
               cloned.userData.baseEmissiveIntensity = gradeIntensity
-              m.material = cloned
             }
-          }
+            attachNodeSheen(cloned, nodeSheenUniforms!)
+            cloned.needsUpdate = true
+            return cloned
+          })
+          m.material = Array.isArray(m.material) ? clonedMats : clonedMats[0]
         })
       }
       fitToBounds(candidate, glbSpec.bounds[0], glbSpec.bounds[1], glbSpec.bounds[2])
@@ -493,7 +710,8 @@ export function createResourceNodeEntity(
     }
   }
 
-  g.position.set(x, getTerrainHeight(x, z), z)
+  if (nodeSheenUniforms) g.userData.sheenUniforms = nodeSheenUniforms
+  g.position.set(x, groundY, z)
   const auraMesh = buildGradeAuraMesh(grade)
   if (auraMesh) g.add(auraMesh)
   parent.add(g)

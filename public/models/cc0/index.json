@@ -45,6 +45,9 @@
     "/models/cc0/pirate-kit/chest.glb",
     "/models/cc0/pirate-kit/flag.glb",
     "/models/cc0/pirate-kit/structure-roof.glb",
-    "/models/cc0/pirate-kit/structure.glb"
+    "/models/cc0/pirate-kit/structure.glb",
+    "/models/cc0/poly_resources/flower_group.glb",
+    "/models/cc0/poly_resources/logs.glb",
+    "/models/cc0/poly_resources/mineral.glb"
   ]
 }

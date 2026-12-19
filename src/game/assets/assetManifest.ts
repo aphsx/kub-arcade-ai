@@ -79,6 +79,7 @@ export type TownV2Pack =
   | 'kenney_nature'
   | 'kaykit_resources'
   | 'crystals'
+  | 'poly_resources'
 
 export interface TownV2AssetEntry {
   url: string
@@ -489,6 +490,20 @@ export const TOWN_V2_ASSETS = {
   crys_shard: {
     url: '/models/cc0/crystals/crys_shard.glb',
     pack: 'crystals',
+  },
+  // 7. Quaternius resources via Poly Pizza (CC0 — public/models/cc0/poly_resources/)
+  //    Flower Group (`hfPzQAedOe`), Mineral (`STixpWYaTd`) & Logs (`fei4I7FfrJ`), resized 512px WebP + meshopt.
+  poly_flower_group: {
+    url: '/models/cc0/poly_resources/flower_group.glb',
+    pack: 'poly_resources',
+  },
+  poly_mineral_cluster: {
+    url: '/models/cc0/poly_resources/mineral.glb',
+    pack: 'poly_resources',
+  },
+  poly_logs: {
+    url: '/models/cc0/poly_resources/logs.glb',
+    pack: 'poly_resources',
   },
 } as const satisfies Record<string, TownV2AssetEntry>
 
