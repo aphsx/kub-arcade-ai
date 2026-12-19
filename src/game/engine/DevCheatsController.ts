@@ -8,6 +8,7 @@ import { WAYSTONES, ZONES } from '@/game/data/zones'
 import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
+import { grantPhysicalMaterial, isPhysicalMaterialKey, syncPhysicalMatsMirror } from '@/game/systems/materialLedger'
 import { getPlayerMaxHp } from '@/game/systems/stats'
 import { addItemToGrid } from '@/game/systems/tetris'
 import type {
@@ -162,11 +163,17 @@ export function devAddGold(host: DevCheatsHost, amount: number): void {
 
 export function devAddAllMaterials(host: DevCheatsHost, amount: number): void {
   if (!IS_DEV_CHEATS_ENABLED) return
+  const qty = Math.max(1, Math.floor(amount))
   const keys = Object.keys(host.state.mats) as MaterialKey[]
   for (const k of keys) {
-    host.state.mats[k] = (host.state.mats[k] ?? 0) + Math.floor(amount)
+    if (isPhysicalMaterialKey(k)) {
+      grantPhysicalMaterial(host.state, k, qty)
+    } else {
+      host.state.mats[k] = (host.state.mats[k] ?? 0) + qty
+    }
   }
-  host.pushFeed(`[DEV] +${amount} วัตถุดิบทั้งหมด (${keys.length} ชนิด)`, 'text-emerald-300 font-bold')
+  syncPhysicalMatsMirror(host.state)
+  host.pushFeed(`[DEV] +${qty} วัตถุดิบทั้งหมด (${keys.length} ชนิด · เพิ่มเข้าเป้/คลังจริงแล้ว)`, 'text-emerald-300 font-bold')
   host.persistWalletProfile()
   host.emit()
 }

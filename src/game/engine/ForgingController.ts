@@ -264,6 +264,35 @@ export function smeltAlloy(host: ForgingHost, alloyKey: AlloyKey, requestedCount
     `หลอมสำเร็จ: ${spec.name} ×${count}${grant.overflowToVault > 0 ? ` (ส่งเข้าคลังบ้าน ×${grant.overflowToVault})` : ''}`,
     'text-amber-300 font-semibold',
   )
+  if (typeof window !== 'undefined') {
+    const ALLOY_ICON_MAP: Record<AlloyKey, string> = {
+      alloyIron: '/stud-ui/icons_ink/alloy_iron_ink.webp',
+      alloyRunesteel: '/stud-ui/icons_ink/alloy_runesteel_ink.webp',
+      alloySunMythril: '/stud-ui/icons_ink/alloy_sun_mythril_ink.webp',
+      alloyDragonfrost: '/stud-ui/icons_ink/alloy_dragonfrost_ink.webp',
+      alloyAstralVoid: '/stud-ui/icons_ink/alloy_astral_void_ink.webp',
+    }
+    window.dispatchEvent(
+      new CustomEvent('vr:reward-popup', {
+        detail: {
+          kind: 'craft',
+          badge: 'Smelt Success!',
+          title: `${spec.name} ×${count}`,
+          subtitle: grant.overflowToVault > 0
+            ? `${spec.thName} — ส่งเข้าคลังบ้าน ×${grant.overflowToVault}`
+            : `${spec.thName} — เก็บเข้ากระเป๋าแล้ว`,
+          rarity: spec.rarity,
+          item: { matKey: alloyKey, name: spec.name, rarity: spec.rarity, iconUrl: ALLOY_ICON_MAP[alloyKey] },
+          fallbackIconSrc: ALLOY_ICON_MAP[alloyKey],
+          pills: [
+            { label: 'TIER', value: `T${spec.tier}`, colorClass: 'text-[#ffd624]' },
+            { label: 'QTY', value: `×${count}`, colorClass: 'text-[#4ade80]' },
+          ],
+          buttonLabel: 'รับโลหะผสม!',
+        },
+      }),
+    )
+  }
   host.persistWalletProfile()
   host.emit()
   return count
@@ -477,6 +506,30 @@ export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput):
     `Artisan Forge สำเร็จ: ${item.name} (Q${quality}%${item.forgerName ? ` · By ${item.forgerName}` : ''})${refundedAlloy ? ' · คืน Alloy 50%!' : ''}${leveledUp ? ` · Mastery Lv.${entry.level}!` : ''}`,
     quality >= 112 ? 'text-amber-300 font-bold' : 'text-emerald-300 font-semibold',
   )
+  if (typeof window !== 'undefined') {
+    const pills: Array<{ label: string; value: string; colorClass?: string }> = []
+    if (item.baseAtk) pills.push({ label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' })
+    pills.push({ label: 'QUAL', value: `${quality}%`, colorClass: quality >= 112 ? 'text-[#fbbf24]' : 'text-[#4ade80]' })
+    if (item.reqLevel) pills.push({ label: 'LV', value: `${item.reqLevel}`, colorClass: 'text-[#7dd3fc]' })
+    window.dispatchEvent(
+      new CustomEvent('vr:reward-popup', {
+        detail: {
+          kind: 'craft',
+          badge: quality >= 112 ? 'Masterwork Forge!' : 'Forge Success!',
+          title: item.name,
+          subtitle: item.forgerName
+            ? `ประทับ Maker's Mark: "${item.forgerName}"${refundedAlloy ? ' · คืน Alloy 50%!' : ''}`
+            : refundedAlloy
+              ? 'ตีสำเร็จ! โบนัส Mastery คืน Alloy 50%!'
+              : 'ตีอาวุธสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
+          rarity: item.rarity,
+          item,
+          pills,
+          buttonLabel: 'รับอาวุธ!',
+        },
+      }),
+    )
+  }
 
   host.persistWalletProfile()
   host.emit()
@@ -671,6 +724,27 @@ export function evolveWeapon(
     `เลื่อนขั้นอาวุธสำเร็จ: ${evolved.name} +${evolved.plus} (ประหยัด Alloy 50%${cardMsg})`,
     'text-amber-300 font-bold',
   )
+  if (typeof window !== 'undefined') {
+    const pills: Array<{ label: string; value: string; colorClass?: string }> = [
+      { label: 'TIER', value: `T${targetTier}`, colorClass: 'text-[#7dd3fc]' },
+      { label: 'PLUS', value: `+${evolved.plus}`, colorClass: 'text-[#ffd624]' },
+    ]
+    if (evolved.baseAtk) pills.push({ label: 'ATK', value: String(evolved.baseAtk), colorClass: 'text-[#4ade80]' })
+    window.dispatchEvent(
+      new CustomEvent('vr:reward-popup', {
+        detail: {
+          kind: 'enhance',
+          badge: 'Evolution Success!',
+          title: `${evolved.name} +${evolved.plus}`,
+          subtitle: cards.length > 0 ? `เลื่อนขั้นสำเร็จ! คืนการ์ด ${cards.length} ใบแล้ว` : 'เลื่อนขั้นอาวุธคู่ใจสำเร็จ!',
+          rarity: evolved.rarity,
+          item: evolved,
+          pills,
+          buttonLabel: 'เยี่ยมเลย!',
+        },
+      }),
+    )
+  }
 
   host.persistWalletProfile()
   host.emit()

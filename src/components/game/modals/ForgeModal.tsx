@@ -57,7 +57,7 @@ import {
   type ModularForgeInput,
   type OreBoostKey,
 } from '@/game/engine/ForgingController'
-import { getMaterialBreakdown } from '@/game/systems/materialLedger'
+import { getMaterialBreakdown, getTotalMaterialCount } from '@/game/systems/materialLedger'
 import type {
   AlloyKey,
   CraftedCoreKey,
@@ -354,6 +354,38 @@ export function ForgeModal({
   const [modCatalyst, setModCatalyst] = useState<CatalystKey>('none')
   const [activeSocket, setActiveSocket] = useState<'alloy' | 'ore' | 'core' | 'catalyst'>('alloy')
   const [drawerFilter, setDrawerFilter] = useState<'all' | 'alloy' | 'ore' | 'core' | 'catalyst'>('all')
+  const [draggingKind, setDraggingKind] = useState<'alloy' | 'ore' | 'core' | 'catalyst' | null>(null)
+  const [anvilDropActive, setAnvilDropActive] = useState(false)
+
+  const handleForgeDrop = (raw: string) => {
+    setDraggingKind(null)
+    setAnvilDropActive(false)
+    if (!raw) return
+    try {
+      const data = JSON.parse(raw) as { kind: 'alloy' | 'ore' | 'core' | 'catalyst'; value: string | number }
+      if (data.kind === 'alloy') {
+        const tier = Number(data.value) as 1 | 2 | 3 | 4 | 5
+        if (tier >= 1 && tier <= 5 && snapshot.level >= MODULAR_TIER_META[tier].reqLevel) {
+          setModTier(tier)
+          setActiveSocket('alloy')
+        }
+      } else if (data.kind === 'ore') {
+        const ore = data.value as OreBoostKey
+        if (ore === 'pure' || ore === 'pristine' || ore === 'none') {
+          setModOreBoost(ore)
+          setActiveSocket('ore')
+        }
+      } else if (data.kind === 'core') {
+        setModCore(data.value as CraftedCoreKey)
+        setActiveSocket('core')
+      } else if (data.kind === 'catalyst') {
+        setModCatalyst(data.value as CatalystKey)
+        setActiveSocket('catalyst')
+      }
+    } catch {
+      // ignore invalid drag payloads
+    }
+  }
 
   const matchCategory = (r: ForgeRecipe, cat: 'all' | 'my_class' | 'weapon' | 'armor' | 'utility') => {
     if (cat === 'all') return true
@@ -701,19 +733,24 @@ export function ForgeModal({
       {activeTab === 'artisan' && (() => {
         const ArchIcon = ARCHETYPE_ICON_META[modArchetype].icon
         const selectedCoreSpec = CORE_IMPLICIT_SPECS.find((c) => c.key === modCore)
-        const alloyHave = snapshot.mats[modMeta.alloyKey] ?? 0
+        const alloyHave = getTotalMaterialCount(snapshot, modMeta.alloyKey)
         const alloyOk = alloyHave >= modMeta.alloyQty
-        const oreHave = modOreBoost === 'pristine' ? (snapshot.mats.pristineOre ?? 0) : modOreBoost === 'pure' ? (snapshot.mats.pureOre ?? 0) : 1
+        const oreHave =
+          modOreBoost === 'pristine'
+            ? getTotalMaterialCount(snapshot, 'pristineOre')
+            : modOreBoost === 'pure'
+              ? getTotalMaterialCount(snapshot, 'pureOre')
+              : 1
         const oreOk = modOreBoost === 'none' || oreHave >= 1
         const coreMeta = modCore ? COST_ICON_META[modCore] : undefined
         const CoreIcon = coreMeta?.icon ?? Gem
-        const coreHave = modCore ? (snapshot.mats[modCore] ?? 0) : 0
+        const coreHave = modCore ? getTotalMaterialCount(snapshot, modCore) : 0
         const coreNeed = selectedCoreSpec?.costQty ?? 0
         const coreOk = !modCore || coreHave >= coreNeed
         const catMeta = modCatalyst !== 'none' ? COST_ICON_META[modCatalyst] : undefined
         const CatIcon = catMeta?.icon ?? Sparkles
         const catNeed = modCatalyst === 'rune' ? 2 : modCatalyst === 'arcaneDust' ? 8 : modCatalyst === 'reforgeShards' ? 2 : 0
-        const catHave = modCatalyst === 'none' ? 0 : (snapshot.mats[modCatalyst] ?? 0)
+        const catHave = modCatalyst === 'none' ? 0 : getTotalMaterialCount(snapshot, modCatalyst)
         const catOk = modCatalyst === 'none' || catHave >= catNeed
         const qualityLabel =
           modOreBoost === 'pristine' ? '108–120% [Masterwork]' : modOreBoost === 'pure' ? '100–112%' : '85–115%'
@@ -762,8 +799,28 @@ export function ForgeModal({
 
             {/* 2-Zone Tactile Workbench: Left ANVIL | Right ITEM DRAWER */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
-              {/* LEFT (7 cols): The Interactive Anvil */}
-              <div className="md:col-span-7 rpg-slot p-3.5 bg-[#1b202b] flex flex-col justify-between gap-3 relative overflow-hidden">
+              {/* LEFT (7 cols): The Interactive Anvil (Drop Target for Bag Drag & Drop) */}
+              <div
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes('application/x-forge-item') || draggingKind) {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'copy'
+                    if (!anvilDropActive) setAnvilDropActive(true)
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                    setAnvilDropActive(false)
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  handleForgeDrop(e.dataTransfer.getData('application/x-forge-item'))
+                }}
+                className={`md:col-span-7 rpg-slot p-3.5 bg-[#1b202b] flex flex-col justify-between gap-3 relative overflow-hidden transition ${
+                  anvilDropActive ? 'ring-2 ring-[#ffd624] bg-[#24221a]' : ''
+                }`}
+              >
                 {/* Subtle anvil radial glow behind pedestal */}
                 <div
                   className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[340px] h-[220px] opacity-25 blur-2xl"
@@ -773,30 +830,37 @@ export function ForgeModal({
                 {/* Top: Result Weapon Pedestal */}
                 <div className="relative z-10 flex flex-col items-center text-center gap-2 pt-1">
                   {/* Compact Tier Preview Switcher (inspect what each Tier needs even if owned 0) */}
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 flex-wrap justify-center">
                     {([1, 2, 3, 4, 5] as const).map((t) => {
                       const m = MODULAR_TIER_META[t]
-                      const have = snapshot.mats[m.alloyKey] ?? 0
+                      const have = getTotalMaterialCount(snapshot, m.alloyKey)
                       const active = modTier === t
+                      const canEquip = snapshot.level >= m.reqLevel
                       return (
                         <button
                           key={t}
                           type="button"
-                          onClick={() => setModTier(t)}
-                          className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[9.5px] font-extrabold cursor-pointer transition ${
+                          disabled={!canEquip}
+                          title={`T${t} · ใช้ได้ Lv.${m.reqLevel}${canEquip ? ' (ใส่ได้แล้ว)' : ` — ปลดล็อกที่ Lv.${m.reqLevel}`}`}
+                          onClick={() => canEquip && setModTier(t)}
+                          className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[9.5px] font-extrabold transition inline-flex items-center gap-1 ${
                             active
-                              ? 'bg-[#ffd624] text-[#161820]'
-                              : have >= m.alloyQty
-                                ? 'bg-[#143321] text-[#4ade80]'
-                                : 'bg-[#161a24] text-[#9aa7bf] hover:text-white'
+                              ? 'bg-[#ffd624] text-[#161820] cursor-pointer'
+                              : !canEquip
+                                ? 'bg-[#331d26] text-[#fda4af] opacity-90 cursor-not-allowed'
+                                : have >= m.alloyQty
+                                  ? 'bg-[#143321] text-[#4ade80] cursor-pointer'
+                                  : 'bg-[#161a24] text-[#9aa7bf] hover:text-white cursor-pointer'
                           }`}
                         >
-                          T{t}
+                          {!canEquip && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                          <span>T{t}</span>
+                          <span className="text-[8px] opacity-80">Lv.{m.reqLevel}</span>
                         </button>
                       )
                     })}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap justify-center">
                     <span
                       className="font-display text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-white stud-text-stroke-sm"
                       style={{ background: rStyle.studBadgeBg }}
@@ -806,8 +870,19 @@ export function ForgeModal({
                     <span className="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] border-2 border-[#161820] bg-[#143321] text-[#4ade80]">
                       ATK {modMeta.baseAtk}
                     </span>
-                    <span className="font-mono-code text-[10px] font-bold px-2 py-0.5 rounded-[5px] border-2 border-[#161820] bg-[#161a24] text-[#e2e8f0]">
-                      Lv.{modMeta.reqLevel}
+                    <span
+                      className={`font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] border-2 border-[#161820] inline-flex items-center gap-1 ${
+                        snapshot.level >= modMeta.reqLevel
+                          ? 'bg-[#143321] text-[#4ade80]'
+                          : 'bg-[#3a1620] text-[#ff9bb0]'
+                      }`}
+                    >
+                      {snapshot.level < modMeta.reqLevel && <Lock className="h-3 w-3" />}
+                      <span>
+                        {snapshot.level >= modMeta.reqLevel
+                          ? `Lv.${modMeta.reqLevel} ✓`
+                          : `ต้อง Lv.${modMeta.reqLevel} (คุณ Lv.${snapshot.level})`}
+                      </span>
                     </span>
                   </div>
 
@@ -865,7 +940,7 @@ export function ForgeModal({
                 <div className="relative z-10 flex items-center gap-2 px-2">
                   <div className="flex-1 h-[2px] bg-[#2c3446]" />
                   <span className="font-display text-[9px] uppercase tracking-wider font-extrabold text-[#9aa7bf]">
-                    คลิกช่องด้านล่างเพื่อเปลี่ยนวัตถุดิบ
+                    {draggingKind ? 'ปล่อยเมาส์เพื่อวางลงทั่ง!' : 'คลิกหรือลากวัตถุดิบมาวาง'}
                   </span>
                   <div className="flex-1 h-[2px] bg-[#2c3446]" />
                 </div>
@@ -875,13 +950,18 @@ export function ForgeModal({
                   {/* Socket 1: Alloy */}
                   <button
                     type="button"
-                    onClick={() => setActiveSocket('alloy')}
+                    onClick={() => {
+                      setActiveSocket('alloy')
+                      setDrawerFilter('alloy')
+                    }}
                     className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
-                      activeSocket === 'alloy'
-                        ? 'border-[#ffd624] bg-[#2c2516] ring-2 ring-[#ffd624]/40'
-                        : alloyOk
-                          ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
-                          : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
+                      draggingKind === 'alloy'
+                        ? 'border-[#ffd624] bg-[#3a3016] ring-2 ring-[#ffd624] animate-pulse scale-[1.03]'
+                        : activeSocket === 'alloy'
+                          ? 'border-[#ffd624] bg-[#2c2516] ring-2 ring-[#ffd624]/40'
+                          : alloyOk
+                            ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
+                            : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
                     }`}
                   >
                     <div
@@ -907,22 +987,31 @@ export function ForgeModal({
                   {/* Socket 2: Ore Grade */}
                   <button
                     type="button"
-                    onClick={() => setActiveSocket('ore')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
-                      activeSocket === 'ore'
-                        ? 'border-[#22d3ee] bg-[#162730] ring-2 ring-[#22d3ee]/40'
-                        : oreOk
-                          ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
-                          : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
+                    onClick={() => {
+                      setActiveSocket('ore')
+                      setDrawerFilter('ore')
+                    }}
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition ${
+                      draggingKind === 'ore'
+                        ? 'border-[#22d3ee] bg-[#163442] ring-2 ring-[#22d3ee] animate-pulse scale-[1.03] shadow-[0_3px_0_#161820]'
+                        : modOreBoost === 'none'
+                          ? activeSocket === 'ore'
+                            ? 'border-dashed border-[#22d3ee] bg-[#141d26] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                            : 'border-dashed border-[#364156] bg-[#141821] hover:border-[#64748b] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                          : activeSocket === 'ore'
+                            ? 'border-[#22d3ee] bg-[#162730] ring-2 ring-[#22d3ee]/40 shadow-[0_3px_0_#161820]'
+                            : oreOk
+                              ? 'border-[#161820] bg-[#222938] hover:border-[#64748b] shadow-[0_3px_0_#161820]'
+                              : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185] shadow-[0_3px_0_#161820]'
                     }`}
                   >
                     <div
-                      className={`w-10 h-10 rounded-[8px] border-2 border-[#161820] flex items-center justify-center ${
+                      className={`relative w-10 h-10 rounded-[8px] flex items-center justify-center ${
                         modOreBoost === 'pristine'
-                          ? 'bg-gradient-to-b from-[#facc15] to-[#b45309]'
+                          ? 'border-2 border-[#161820] bg-gradient-to-b from-[#facc15] to-[#b45309]'
                           : modOreBoost === 'pure'
-                            ? 'bg-gradient-to-b from-[#22d3ee] to-[#0284c7]'
-                            : 'bg-[#1a1f2b]'
+                            ? 'border-2 border-[#161820] bg-gradient-to-b from-[#22d3ee] to-[#0284c7]'
+                            : 'border-2 border-dashed border-[#334155] bg-[#10141c]'
                       }`}
                     >
                       {modOreBoost === 'pure' ? (
@@ -940,57 +1029,109 @@ export function ForgeModal({
                           className="w-8 h-8 object-contain pointer-events-none"
                         />
                       ) : (
-                        <Gem className="h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+                        <>
+                          <Gem className="h-5 w-5 text-[#334155]" />
+                          <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#22d3ee]/20 border border-[#22d3ee]/60 text-[#67e8f9] text-[10px] font-black leading-none flex items-center justify-center">
+                            +
+                          </span>
+                        </>
                       )}
                     </div>
                     <div className="text-[9.5px] font-display font-extrabold text-white leading-tight">
-                      {modOreBoost === 'pristine' ? 'Pristine' : modOreBoost === 'pure' ? 'Pure Ore' : 'Normal'}
+                      {modOreBoost === 'pristine' ? 'Pristine' : modOreBoost === 'pure' ? 'Pure Ore' : 'เกรดแร่'}
                     </div>
-                    <div className={`font-mono-code text-[9px] font-bold ${oreOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
-                      {modOreBoost === 'none' ? 'ไม่ใช้แร่' : `${oreHave}/1`}
+                    <div className={`font-mono-code text-[8.5px] font-bold ${modOreBoost === 'none' ? 'text-[#67e8f9]/75' : oreOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
+                      {modOreBoost === 'none' ? 'เสริม · คุณภาพ' : `${oreHave}/1`}
                     </div>
                   </button>
 
                   {/* Socket 3: Core */}
                   <button
                     type="button"
-                    onClick={() => setActiveSocket('core')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
-                      activeSocket === 'core'
-                        ? 'border-[#38bdf8] bg-[#172638] ring-2 ring-[#38bdf8]/40'
-                        : coreOk
-                          ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
-                          : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
+                    onClick={() => {
+                      setActiveSocket('core')
+                      setDrawerFilter('core')
+                    }}
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition ${
+                      draggingKind === 'core'
+                        ? 'border-[#38bdf8] bg-[#16324d] ring-2 ring-[#38bdf8] animate-pulse scale-[1.03] shadow-[0_3px_0_#161820]'
+                        : !modCore
+                          ? modTier >= 2
+                            ? 'border-dashed border-[#f59e0b]/80 bg-[#1f1912] hover:border-[#fbbf24] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                            : activeSocket === 'core'
+                              ? 'border-dashed border-[#38bdf8] bg-[#131d29] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                              : 'border-dashed border-[#364156] bg-[#141821] hover:border-[#64748b] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                          : activeSocket === 'core'
+                            ? 'border-[#38bdf8] bg-[#172638] ring-2 ring-[#38bdf8]/40 shadow-[0_3px_0_#161820]'
+                            : coreOk
+                              ? 'border-[#161820] bg-[#222938] hover:border-[#64748b] shadow-[0_3px_0_#161820]'
+                              : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185] shadow-[0_3px_0_#161820]'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-[8px] border-2 border-[#161820] bg-[#161a24] flex items-center justify-center">
+                    <div
+                      className={`relative w-10 h-10 rounded-[8px] flex items-center justify-center ${
+                        modCore
+                          ? 'border-2 border-[#161820] bg-[#161a24]'
+                          : modTier >= 2
+                            ? 'border-2 border-dashed border-[#f59e0b]/60 bg-[#17120c]'
+                            : 'border-2 border-dashed border-[#334155] bg-[#10141c]'
+                      }`}
+                    >
                       {coreMeta?.img ? (
                         <img src={coreMeta.img} alt="" className="w-7 h-7 object-contain" />
+                      ) : modCore ? (
+                        <CoreIcon className={`h-5 w-5 ${coreMeta?.color ?? 'text-[#7dd3fc]'}`} />
                       ) : (
-                        <CoreIcon className={`h-5 w-5 ${modCore ? (coreMeta?.color ?? 'text-[#7dd3fc]') : 'text-[#475569]'}`} />
+                        <>
+                          <Sparkles className={`h-5 w-5 ${modTier >= 2 ? 'text-[#f59e0b]/70' : 'text-[#334155]'}`} />
+                          <span
+                            className={`absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full text-[10px] font-black leading-none flex items-center justify-center border ${
+                              modTier >= 2
+                                ? 'bg-[#f59e0b]/25 border-[#fbbf24]/80 text-[#fde68a]'
+                                : 'bg-[#38bdf8]/20 border-[#38bdf8]/60 text-[#7dd3fc]'
+                            }`}
+                          >
+                            +
+                          </span>
+                        </>
                       )}
                     </div>
                     <div className="text-[9.5px] font-display font-extrabold text-white leading-tight truncate max-w-full">
-                      {selectedCoreSpec ? selectedCoreSpec.name.replace(' Core', '') : 'ไม่ใส่ Core'}
+                      {selectedCoreSpec ? selectedCoreSpec.name.replace(' Core', '') : 'แกนพลัง'}
                     </div>
-                    <div className={`font-mono-code text-[9px] font-bold ${coreOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
-                      {modCore ? `${coreHave}/${coreNeed}` : modTier >= 2 ? 'บังคับ!' : 'ไม่บังคับ'}
+                    <div className={`font-mono-code text-[8.5px] font-bold ${!modCore ? (modTier >= 2 ? 'text-[#fbbf24]' : 'text-[#7dd3fc]/75') : coreOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
+                      {modCore ? `${coreHave}/${coreNeed}` : modTier >= 2 ? 'บังคับใส่ T2+' : 'เสริม · สกิลแฝง'}
                     </div>
                   </button>
 
                   {/* Socket 4: Catalyst */}
                   <button
                     type="button"
-                    onClick={() => setActiveSocket('catalyst')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
-                      activeSocket === 'catalyst'
-                        ? 'border-[#c084fc] bg-[#251b38] ring-2 ring-[#c084fc]/40'
-                        : catOk
-                          ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
-                          : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
+                    onClick={() => {
+                      setActiveSocket('catalyst')
+                      setDrawerFilter('catalyst')
+                    }}
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition ${
+                      draggingKind === 'catalyst'
+                        ? 'border-[#c084fc] bg-[#2e1e47] ring-2 ring-[#c084fc] animate-pulse scale-[1.03] shadow-[0_3px_0_#161820]'
+                        : modCatalyst === 'none'
+                          ? activeSocket === 'catalyst'
+                            ? 'border-dashed border-[#c084fc] bg-[#1a1526] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                            : 'border-dashed border-[#364156] bg-[#141821] hover:border-[#64748b] shadow-[inset_0_2px_6px_rgba(0,0,0,0.45)]'
+                          : activeSocket === 'catalyst'
+                            ? 'border-[#c084fc] bg-[#251b38] ring-2 ring-[#c084fc]/40 shadow-[0_3px_0_#161820]'
+                            : catOk
+                              ? 'border-[#161820] bg-[#222938] hover:border-[#64748b] shadow-[0_3px_0_#161820]'
+                              : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185] shadow-[0_3px_0_#161820]'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-[8px] border-2 border-[#161820] bg-[#161a24] flex items-center justify-center">
+                    <div
+                      className={`relative w-10 h-10 rounded-[8px] flex items-center justify-center ${
+                        modCatalyst !== 'none'
+                          ? 'border-2 border-[#161820] bg-[#161a24]'
+                          : 'border-2 border-dashed border-[#334155] bg-[#10141c]'
+                      }`}
+                    >
                       {catMeta?.img ? (
                         <img
                           src={catMeta.img}
@@ -998,15 +1139,22 @@ export function ForgeModal({
                           draggable={false}
                           className="w-7 h-7 object-contain pointer-events-none"
                         />
+                      ) : modCatalyst !== 'none' ? (
+                        <CatIcon className={`h-5 w-5 ${catMeta?.color ?? 'text-[#c084fc]'}`} />
                       ) : (
-                        <CatIcon className={`h-5 w-5 ${modCatalyst !== 'none' ? (catMeta?.color ?? 'text-[#c084fc]') : 'text-[#475569]'}`} />
+                        <>
+                          <FlaskConical className="h-5 w-5 text-[#334155]" />
+                          <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#c084fc]/20 border border-[#c084fc]/60 text-[#d8b4fe] text-[10px] font-black leading-none flex items-center justify-center">
+                            +
+                          </span>
+                        </>
                       )}
                     </div>
                     <div className="text-[9.5px] font-display font-extrabold text-white leading-tight truncate max-w-full">
-                      {modCatalyst === 'rune' ? 'Rune' : modCatalyst === 'arcaneDust' ? 'Arcane Dust' : modCatalyst === 'reforgeShards' ? 'Shard' : 'ไม่ใส่ตัวเร่ง'}
+                      {modCatalyst === 'rune' ? 'Rune' : modCatalyst === 'arcaneDust' ? 'Arcane Dust' : modCatalyst === 'reforgeShards' ? 'Shard' : 'ตัวเร่ง'}
                     </div>
-                    <div className={`font-mono-code text-[9px] font-bold ${catOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
-                      {modCatalyst === 'none' ? 'สุ่มอิสระ' : `${catHave}/${catNeed}`}
+                    <div className={`font-mono-code text-[8.5px] font-bold ${modCatalyst === 'none' ? 'text-[#d8b4fe]/75' : catOk ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}`}>
+                      {modCatalyst === 'none' ? 'เสริม · ล็อกออฟ' : `${catHave}/${catNeed}`}
                     </div>
                   </button>
                 </div>
@@ -1087,11 +1235,14 @@ export function ForgeModal({
                   type BagSlotEntry = {
                     key: string
                     kind: 'alloy' | 'ore' | 'core' | 'catalyst'
+                    dragValue: string | number
                     name: string
                     sub: string
                     tag: string
                     qty: number
                     need?: number
+                    locked?: boolean
+                    lockReason?: string
                     selected: boolean
                     bg: string
                     img?: string
@@ -1105,21 +1256,28 @@ export function ForgeModal({
                   // Owned Alloys (T1..T5)
                   for (const t of [1, 2, 3, 4, 5] as const) {
                     const m = MODULAR_TIER_META[t]
-                    const qty = snapshot.mats[m.alloyKey] ?? 0
+                    const qty = getTotalMaterialCount(snapshot, m.alloyKey)
                     if (qty <= 0) continue
                     const ts = RARITY_STYLE[m.rarity] || RARITY_STYLE.common
+                    const isLocked = snapshot.level < m.reqLevel
                     entries.push({
                       key: `alloy_${t}`,
                       kind: 'alloy',
+                      dragValue: t,
                       name: MAT_LABELS[m.alloyKey] ?? m.alloyKey,
-                      sub: `Lv.${m.reqLevel} · ATK ${m.baseAtk} · ${m.gold} G`,
+                      sub: isLocked
+                        ? `ปลดล็อกที่ Lv.${m.reqLevel} (คุณ Lv.${snapshot.level})`
+                        : `Lv.${m.reqLevel} · ATK ${m.baseAtk} · ${m.gold} G`,
                       tag: `T${t}`,
                       qty,
                       need: m.alloyQty,
+                      locked: isLocked,
+                      lockReason: `Lv.${m.reqLevel}`,
                       selected: modTier === t,
                       bg: ts.studBg,
                       img: COST_ICON_META[m.alloyKey]?.img,
                       onClick: () => {
+                        if (isLocked) return
                         setModTier(t)
                         setActiveSocket('alloy')
                       },
@@ -1127,11 +1285,12 @@ export function ForgeModal({
                   }
 
                   // Owned Ore Grade Boosts
-                  const pureQty = snapshot.mats.pureOre ?? 0
+                  const pureQty = getTotalMaterialCount(snapshot, 'pureOre')
                   if (pureQty > 0) {
                     entries.push({
                       key: 'ore_pure',
                       kind: 'ore',
+                      dragValue: 'pure',
                       name: 'Pure Ore',
                       sub: 'คุณภาพ 100–112% · กันตกเกรดต่ำ',
                       tag: 'ORE',
@@ -1146,11 +1305,12 @@ export function ForgeModal({
                       },
                     })
                   }
-                  const pristineQty = snapshot.mats.pristineOre ?? 0
+                  const pristineQty = getTotalMaterialCount(snapshot, 'pristineOre')
                   if (pristineQty > 0) {
                     entries.push({
                       key: 'ore_pristine',
                       kind: 'ore',
+                      dragValue: 'pristine',
                       name: 'Pristine Ore',
                       sub: 'คุณภาพ 108–120% · Masterwork',
                       tag: 'ORE',
@@ -1168,12 +1328,13 @@ export function ForgeModal({
 
                   // Owned Zone/Boss Cores
                   for (const c of CORE_IMPLICIT_SPECS) {
-                    const qty = snapshot.mats[c.key] ?? 0
+                    const qty = getTotalMaterialCount(snapshot, c.key)
                     if (qty <= 0) continue
                     const cMeta = COST_ICON_META[c.key]
                     entries.push({
                       key: `core_${c.key}`,
                       kind: 'core',
+                      dragValue: c.key,
                       name: c.name,
                       sub: `${c.zoneLabel} · ${c.implicitLabel}`,
                       tag: 'CORE',
@@ -1198,12 +1359,13 @@ export function ForgeModal({
                     { id: 'reforgeShards', matKey: 'reforgeShards', title: 'Reforge Shard', sub: '1 Affix ทอง', need: 2 },
                   ]
                   for (const cat of catDefs) {
-                    const qty = snapshot.mats[cat.matKey] ?? 0
+                    const qty = getTotalMaterialCount(snapshot, cat.matKey)
                     if (qty <= 0) continue
                     const cMeta = COST_ICON_META[cat.matKey]
                     entries.push({
                       key: `cat_${cat.id}`,
                       kind: 'catalyst',
+                      dragValue: cat.id,
                       name: cat.title,
                       sub: `${cat.sub} (ใช้ ${cat.need})`,
                       tag: 'CAT',
@@ -1232,7 +1394,7 @@ export function ForgeModal({
                           วัตถุดิบในตัว / คลัง ({entries.length})
                         </span>
                         <span className="font-mono-code text-[9.5px] text-[#9aa7bf]">
-                          คลิกเพื่อวางบนทั่ง
+                          คลิกหรือลากไปวางบนทั่ง
                         </span>
                       </div>
 
@@ -1269,15 +1431,49 @@ export function ForgeModal({
                             <button
                               key={e.key}
                               type="button"
-                              title={`${e.name} — ${e.sub} (มี ${e.qty}${e.need ? ` / ใช้ ${e.need}` : ''})`}
+                              disabled={e.locked}
+                              draggable={!e.locked}
+                              onDragStart={(ev) => {
+                                if (e.locked) {
+                                  ev.preventDefault()
+                                  return
+                                }
+                                ev.dataTransfer.setData(
+                                  'application/x-forge-item',
+                                  JSON.stringify({ kind: e.kind, value: e.dragValue }),
+                                )
+                                ev.dataTransfer.effectAllowed = 'copy'
+                                setDraggingKind(e.kind)
+                              }}
+                              onDragEnd={() => {
+                                setDraggingKind(null)
+                                setAnvilDropActive(false)
+                              }}
+                              title={
+                                e.locked
+                                  ? `${e.name} — ${e.sub}`
+                                  : `${e.name} — ${e.sub} (มี ${e.qty}${e.need ? ` / ใช้ ${e.need}` : ''}) · ลากไปวางบนทั่งได้`
+                              }
                               onClick={e.onClick}
-                              className={`stud-card relative aspect-square rounded-[8px] flex items-center justify-center overflow-hidden cursor-pointer transition hover:scale-[1.04] active:scale-[0.98] ${
-                                e.selected
+                              className={`stud-card relative aspect-square rounded-[8px] flex items-center justify-center overflow-hidden transition ${
+                                e.locked
+                                  ? 'brightness-[0.72] saturate-50 cursor-not-allowed'
+                                  : 'cursor-grab active:cursor-grabbing hover:scale-[1.04] active:scale-[0.98]'
+                              } ${
+                                !e.locked && e.selected
                                   ? 'ring-2 ring-[#ffd624] shadow-[0_0_0_2px_#161820,0_0_12px_rgba(255,214,36,0.45)]'
                                   : ''
                               }`}
                               style={{ background: e.bg }}
                             >
+                              {e.locked && (
+                                <span className="absolute inset-0 z-30 bg-[#10131c]/45 flex flex-col items-center justify-center gap-0.5 pointer-events-none">
+                                  <span className="px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] bg-[#3a1620]/95 shadow-[0_2px_0_#161820] inline-flex flex-col items-center gap-0">
+                                    <Lock className="h-3.5 w-3.5 text-[#ffd1db]" />
+                                    <span className="font-mono-code text-[8px] font-extrabold text-white leading-tight">{e.lockReason}</span>
+                                  </span>
+                                </span>
+                              )}
                               <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
                               {e.img ? (
                                 <img
