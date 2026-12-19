@@ -324,6 +324,7 @@ export interface QuestSystemState {
 
 export type ModalId =
   | 'forge'
+  | 'alchemy'
   | 'inventory'
   | 'market'
   | 'atlas'

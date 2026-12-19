@@ -2147,7 +2147,7 @@ export class GameEngine {
     const closing = this.activeModal
     this.activeModal = null
     this.state.paused = false
-    if (closing === 'forge' || closing === 'storage' || closing === 'market' || closing === 'inventory') {
+    if (closing === 'forge' || closing === 'alchemy' || closing === 'storage' || closing === 'market' || closing === 'inventory') {
       this.persistence.flushSave()
     }
     this.emit()

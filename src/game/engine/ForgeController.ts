@@ -53,6 +53,11 @@ export interface ForgeHost {
   emit: () => void
 }
 
+function emitForgePopup(detail: Record<string, unknown>): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent('vr:reward-popup', { detail }))
+}
+
 export async function enhanceSlot(
   host: ForgeHost,
   slotId: EquipmentSlotId,
@@ -124,11 +129,26 @@ export async function enhanceSlot(
     )
   } else if (outcome.success) {
     recordQuestEvent(host.state, { kind: 'enhance_plus', amount: outcome.newPlus })
-    const statLine = slotId === 'weapon' ? `ATK ${getPlayerAtk(host.state)}` : `DEF ${getPlayerDef(host.state)}`
+    const statLabel = slotId === 'weapon' ? 'ATK' : 'DEF'
+    const statVal = slotId === 'weapon' ? getPlayerAtk(host.state) : getPlayerDef(host.state)
+    const statLine = `${statLabel} ${statVal}`
     host.pushFeed(
       `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ! (${statLine})${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
       'text-[#f3d48c] font-semibold',
     )
+    emitForgePopup({
+      kind: 'enhance',
+      badge: outcome.newPlus >= 12 ? 'Mythic Enhance!' : 'Enhance Success!',
+      title: `${item.name} +${outcome.newPlus}`,
+      subtitle: outcome.milestoneUnlocked || `ตีบวกสำเร็จ! พลัง ${statLine}`,
+      rarity: item.rarity,
+      item,
+      pills: [
+        { label: 'PLUS', value: `+${outcome.newPlus}`, colorClass: 'text-[#ffd624]' },
+        { label: statLabel, value: String(statVal), colorClass: 'text-[#4ade80]' },
+      ],
+      buttonLabel: 'เยี่ยมเลย!',
+    })
   } else {
     host.pushFeed(
       outcome.protectedUsed
@@ -224,6 +244,18 @@ export function corruptItem(host: ForgeHost, itemUid: string): void {
     res.kind === 'brick' ? 'destroy' : 'mythic',
   )
   host.pushFeed(`${res.headline} ${res.detail}`, res.kind === 'brick' ? 'text-rose-400 font-bold' : 'text-purple-300 font-bold')
+  if (res.kind !== 'brick') {
+    emitForgePopup({
+      kind: 'nft',
+      badge: 'Abyssal Corruption!',
+      title: item.name,
+      subtitle: `${res.headline} ${res.detail}`,
+      rarity: item.rarity,
+      item,
+      pills: [{ label: 'STATE', value: 'CORRUPTED', colorClass: 'text-[#e879f9]' }],
+      buttonLabel: 'รับพลังมืด!',
+    })
+  }
   recordQuestEvent(host.state, { kind: 'corrupt_item', amount: 1 })
   host.state.maxHp = getPlayerMaxHp(host.state)
   host.persistWalletProfile()
@@ -264,6 +296,16 @@ export function synthesizeSoulCards(host: ForgeHost, cardUids: string[]): void {
     host.addItemToPlayerPack(newCard)
     host.audio.play('levelup')
     host.pushFeed(`สังเคราะห์ Soul Card สำเร็จ! ได้รับ ${newCard.name}`, 'text-amber-300 font-bold')
+    emitForgePopup({
+      kind: 'nft',
+      badge: 'Card Synthesized!',
+      title: newCard.name,
+      subtitle: 'สังเคราะห์ Soul Card 3→1 สำเร็จ! เก็บเข้ากระเป๋าแล้ว',
+      rarity: newCard.rarity,
+      item: newCard,
+      pills: [{ label: 'RARITY', value: newCard.rarity.toUpperCase(), colorClass: 'text-[#fde68a]' }],
+      buttonLabel: 'เก็บการ์ด!',
+    })
   }
   recordQuestEvent(host.state, { kind: 'synthesize_card', amount: 1 })
   host.persistWalletProfile()
@@ -316,6 +358,19 @@ export function reforgeItemAffixes(
     `${isLocked ? 'Locked ' : ''}รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`,
     'text-cyan-300 font-semibold',
   )
+  emitForgePopup({
+    kind: 'craft',
+    badge: isLocked ? 'Locked Reforge!' : 'Reforge Complete!',
+    title: item.name,
+    subtitle: `สุ่มออฟชันใหม่เรียบร้อย (คุณภาพ Q${item.quality}%)`,
+    rarity: item.rarity,
+    item,
+    pills: [
+      { label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' },
+      ...(isLocked ? [{ label: 'MODE', value: 'LOCKED', colorClass: 'text-[#7dd3fc]' }] : []),
+    ],
+    buttonLabel: 'ตกลง!',
+  })
   recordQuestEvent(host.state, { kind: 'reforge_item', amount: 1 })
   host.persistWalletProfile()
   host.emit()
@@ -444,6 +499,16 @@ export function imbueAffixEssence(
     `ถ่ายทอด [${essence.affix.label}] ลงใน ${target.name} สำเร็จ!`,
     'text-amber-300 font-bold',
   )
+  emitForgePopup({
+    kind: 'enhance',
+    badge: 'Essence Imbued!',
+    title: target.name,
+    subtitle: `ถ่ายทอดแก่นพลัง [${essence.affix.label}] สำเร็จ!`,
+    rarity: target.rarity,
+    item: target,
+    pills: [{ label: 'AFFIX', value: essence.affix.label, colorClass: 'text-[#7dd3fc]' }],
+    buttonLabel: 'เยี่ยมเลย!',
+  })
   host.persistWalletProfile()
   host.emit()
 }
@@ -477,6 +542,19 @@ export function awakenGear(host: ForgeHost, targetUid: string, fodderUid: string
     `Awaken ${target.name} สำเร็จ! ระดับ ★${target.awakeningStars} (+${target.awakeningStars * 6}% Base Stat)`,
     'text-amber-300 font-bold',
   )
+  emitForgePopup({
+    kind: 'enhance',
+    badge: 'Awakening Success!',
+    title: `${target.name} ★${target.awakeningStars}`,
+    subtitle: `ปลุกพลังสำเร็จ! Base Stat +${target.awakeningStars * 6}%`,
+    rarity: target.rarity,
+    item: target,
+    pills: [
+      { label: 'STARS', value: `★${target.awakeningStars}`, colorClass: 'text-[#ffd624]' },
+      { label: 'BONUS', value: `+${target.awakeningStars * 6}%`, colorClass: 'text-[#4ade80]' },
+    ],
+    buttonLabel: 'สุดยอด!',
+  })
   host.persistWalletProfile()
   host.emit()
 }
@@ -638,6 +716,27 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
   } else if (r.type === 'material' && r.matOutput) {
     host.state.mats[r.matOutput.key] = (host.state.mats[r.matOutput.key] || 0) + r.matOutput.qty
     host.pushFeed(`🧪 หลอมสำเร็จ: ${r.name} ×${r.matOutput.qty}`, 'text-cyan-300 font-semibold')
+    const matIconMap: Record<string, string> = {
+      riftKey: '/stud-ui/icons_ink/key_ink.webp',
+      dragonwardScroll: '/stud-ui/icons_ink/wyvern_crest_ink.webp',
+      stabilizer: '/stud-ui/icons_ink/rune_ink.webp',
+      blessedStabilizer: '/stud-ui/icons_ink/rune_ink.webp',
+      cardExtractor: '/stud-ui/icons_ink/gear_ink.webp',
+    }
+    const iconSrc = matIconMap[r.matOutput.key] || '/stud-ui/icons_ink/potion_ink.webp'
+    emitForgePopup({
+      kind: r.id.startsWith('alch_') ? 'quest' : 'craft',
+      badge: r.id.startsWith('alch_') ? 'Brew Success!' : 'Craft Success!',
+      title: `${r.name} ×${r.matOutput.qty}`,
+      subtitle: r.desc,
+      rarity: r.rarity,
+      item: { matKey: r.matOutput.key, name: r.name, rarity: r.rarity, iconUrl: iconSrc },
+      fallbackIconSrc: iconSrc,
+      pills: [
+        { label: 'HAVE', value: `${host.state.mats[r.matOutput.key]}`, colorClass: 'text-[#4ade80]', iconSrc },
+      ],
+      buttonLabel: 'เก็บเข้ากระเป๋า!',
+    })
     host.persistWalletProfile()
   } else {
     const tplId = r.templateId

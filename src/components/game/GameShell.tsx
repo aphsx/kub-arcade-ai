@@ -19,6 +19,7 @@ const DEFAULT_GAME_SETTINGS: GameSettings = {
   showPerfStats: false,
 }
 
+const loadAlchemyModal = () => import('./modals/AlchemyModal')
 const loadAtlasModal = () => import('./modals/AtlasModal')
 const loadDevCheatModal = () => import('./modals/DevCheatModal')
 const loadForgeModal = () => import('./modals/ForgeModal')
@@ -29,6 +30,7 @@ const loadRiftGateModal = () => import('./modals/RiftGateModal')
 const loadSettingsModal = () => import('./modals/SettingsModal')
 const loadStorageModal = () => import('./modals/StorageModal')
 
+const AlchemyModal = lazy(() => loadAlchemyModal().then((m) => ({ default: m.AlchemyModal })))
 const AtlasModal = lazy(() => loadAtlasModal().then((m) => ({ default: m.AtlasModal })))
 const DevCheatModal = lazy(() => loadDevCheatModal().then((m) => ({ default: m.DevCheatModal })))
 const ForgeModal = lazy(() => loadForgeModal().then((m) => ({ default: m.ForgeModal })))
@@ -40,6 +42,7 @@ const SettingsModal = lazy(() => loadSettingsModal().then((m) => ({ default: m.S
 const StorageModal = lazy(() => loadStorageModal().then((m) => ({ default: m.StorageModal })))
 
 const MODAL_PREFETCHERS: Record<string, () => Promise<unknown>> = {
+  alchemy: loadAlchemyModal,
   atlas: loadAtlasModal,
   dev: loadDevCheatModal,
   forge: loadForgeModal,
@@ -450,6 +453,22 @@ export function GameShell() {
                   engineRef.current?.startAbyssalRift(tier, mutators, juiced, false)
                 }
                 onRerollMutatorsCost={() => engineRef.current?.spendRiftRerollGold() ?? false}
+              />
+            )}
+
+            {snapshot.activeModal === 'alchemy' && (
+              <AlchemyModal
+                open
+                snapshot={snapshot}
+                onClose={handleCloseModal}
+                onCraft={(id) => engineRef.current?.craftRecipe(id)}
+                onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
+                onExtractEssence={(itemUid, affixIdx) =>
+                  engineRef.current?.extractAffixEssence(itemUid, affixIdx)
+                }
+                onImbueEssence={(targetUid, essenceId, replaceIdx) =>
+                  engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
+                }
               />
             )}
 

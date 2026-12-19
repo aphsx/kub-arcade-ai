@@ -5,8 +5,6 @@ import {
   ArrowRight,
   BookOpen,
   Check,
-  ChevronDown,
-  ChevronUp,
   Coins,
   Crosshair,
   ExternalLink,
@@ -70,6 +68,7 @@ import type {
 } from '@/game/types'
 import type { LastTxRecord } from '@/hooks/useKubWallet'
 import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
+import { isAlchemyRecipe } from './AlchemyModal'
 import { ModalFrame } from './ModalFrame'
 
 interface ForgeOnChainProps {
@@ -331,7 +330,7 @@ export function ForgeModal({
   onEvolveWeapon,
   onCraft,
 }: ForgeModalProps) {
-  const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'enhance'>('artisan')
+  const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'recipes' | 'enhance'>('artisan')
   const [forgingKey, setForgingKey] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
   const [selectedBagUid, setSelectedBagUid] = useState<string | null>(null)
@@ -340,10 +339,9 @@ export function ForgeModal({
   const [useProtection, setUseProtection] = useState(false)
   const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
   const [synthPicked, setSynthPicked] = useState<string[]>([])
-  const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('armor')
+  const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('all')
   const [craftSearch, setCraftSearch] = useState('')
-  const [onlyCraftable, setOnlyCraftable] = useState(false)
-  const [showClassicRecipes, setShowClassicRecipes] = useState(false)
+  const [onlyCraftable, setOnlyCraftable] = useState(true)
   const [enhanceSubTab, setEnhanceSubTab] = useState<'enhance' | 'upgrade' | 'onchain'>('enhance')
 
   // Modular Artisan Forge 2.0 state
@@ -407,9 +405,11 @@ export function ForgeModal({
     return r.type === 'seal' || r.type === 'material' || r.type === 'consumable'
   }
 
+  const blacksmithRecipes = useMemo(() => FORGE_RECIPES.filter((r) => !isAlchemyRecipe(r)), [])
+
   const recipeCounts = useMemo(() => {
-    const counts = { all: FORGE_RECIPES.length, my_class: 0, weapon: 0, armor: 0, utility: 0, craftable: 0 }
-    for (const r of FORGE_RECIPES) {
+    const counts = { all: blacksmithRecipes.length, my_class: 0, weapon: 0, armor: 0, utility: 0, craftable: 0 }
+    for (const r of blacksmithRecipes) {
       if (matchCategory(r, 'my_class')) counts.my_class += 1
       if (matchCategory(r, 'weapon')) counts.weapon += 1
       if (matchCategory(r, 'armor')) counts.armor += 1
@@ -418,18 +418,18 @@ export function ForgeModal({
     }
     return counts
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems, snapshot.classId])
+  }, [blacksmithRecipes, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems, snapshot.classId])
 
   const filteredRecipes = useMemo(() => {
     const q = craftSearch.trim().toLowerCase()
-    return FORGE_RECIPES.filter((r) => {
+    return blacksmithRecipes.filter((r) => {
       if (!matchCategory(r, craftFilter)) return false
       if (onlyCraftable && !canCraftRecipe(snapshot, r)) return false
       if (q && !r.name.toLowerCase().includes(q) && !r.desc.toLowerCase().includes(q)) return false
       return true
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [craftFilter, craftSearch, onlyCraftable, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems, snapshot.classId])
+  }, [blacksmithRecipes, craftFilter, craftSearch, onlyCraftable, snapshot.gold, snapshot.mats, snapshot.gridItems, snapshot.storageItems, snapshot.classId])
   const forgeTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -530,9 +530,10 @@ export function ForgeModal({
       <div className="flex items-center gap-1.5 px-3.5 py-2 bg-[#232733] border-b-[3px] border-[#161820] shrink-0">
         {(
           [
-            ['smelt', 'เตาหลอม (Smelt)', Flame],
-            ['artisan', 'ตีของใหม่ (Forge)', Hammer],
-            ['enhance', 'อัปเกรด & ตีบวก (Upgrade)', Sparkles],
+            ['smelt', 'เตาหลอม', Flame],
+            ['artisan', 'ตีอาวุธ', Hammer],
+            ['recipes', `คราฟต์สูตร (${blacksmithRecipes.length})`, BookOpen],
+            ['enhance', 'ตีบวก & อัปเกรด', Sparkles],
           ] as const
         ).map(([id, label, Icon]) => (
           <button
@@ -1526,41 +1527,39 @@ export function ForgeModal({
                 })()}
               </div>
             </div>
+          </div>
+        )
+      })()}
 
-          {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
-          <div className="rpg-slot p-3 space-y-2.5 bg-[#232836]/95">
-            <button
-              type="button"
-              onClick={() => setShowClassicRecipes((v) => !v)}
-              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-            >
+      {/* TAB 3: DEDICATED BLACKSMITH RECIPES (Armor, Shields, Rings, Classic Weapons, Boss Seal, Rift Key) */}
+      {activeTab === 'recipes' && (
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#262b38]">
+          <div className="rpg-slot p-3 space-y-2.5 bg-[#1f2532]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-7 h-7 rounded-[7px] border-2 border-[#161820] bg-gradient-to-b from-[#ffa629] to-[#d97706] shadow-[0_2px_0_#161820] inline-flex items-center justify-center shrink-0">
                   <BookOpen className="h-4 w-4 text-white drop-shadow-[0_1px_0_#161820]" />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[12px] font-display font-extrabold text-white stud-text-stroke-sm truncate">
-                    สูตรคราฟต์เกราะ / โพชัน / น้ำมันอาวุธ / Prospector
+                  <div className="text-[12.5px] font-display font-extrabold text-white stud-text-stroke-sm truncate">
+                    สูตรตีเกราะ / อาวุธคลาสสิก / กุญแจบอส & Prospector
                   </div>
-                  <div className="flex items-center gap-2 font-mono-code text-[10px]">
-                    <span className="text-[#9aa7bf]">{FORGE_RECIPES.length} สูตรทั้งหมด</span>
+                  <div className="flex flex-wrap items-center gap-2 font-mono-code text-[10px]">
+                    <span className="text-[#9aa7bf]">{blacksmithRecipes.length} สูตรช่างเหล็ก</span>
                     <span className="text-[#4ade80] font-bold">สร้างได้ {recipeCounts.craftable} รายการ</span>
+                    <span className="text-[#6ee7b7]">· ยา/น้ำมัน/กันแตก อยู่ที่ โต๊ะปรุงยา</span>
                   </div>
                 </div>
               </div>
-              <span className="w-7 h-7 rounded-[6px] border-2 border-[#161820] bg-[#1a1f2b] inline-flex items-center justify-center text-[#cfd7e8] shrink-0">
-                {showClassicRecipes ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-              </span>
-            </button>
+            </div>
 
-            {showClassicRecipes && (
               <div className="space-y-2.5 pt-1 border-t-2 border-[#161820]/70">
                 {/* Filter Bar + Craftable Toggle + Search */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {(
                     [
                       ['armor', 'เกราะ/โล่/แหวน', Shield, recipeCounts.armor],
-                      ['utility', 'ยา/น้ำมัน/การ์ด', FlaskConical, recipeCounts.utility],
+                      ['utility', 'กุญแจ/การ์ด/อื่น', FlaskConical, recipeCounts.utility],
                       ['weapon', 'อาวุธคลาสสิก', Swords, recipeCounts.weapon],
                       ['all', 'ทั้งหมด', Layers, recipeCounts.all],
                     ] as const
@@ -1603,8 +1602,21 @@ export function ForgeModal({
                 </div>
 
                 {filteredRecipes.length === 0 ? (
-                  <div className="rounded-[8px] border-2 border-dashed border-[#333c4f] bg-[#1b202b]/60 py-6 text-center text-[11px] text-[#9aa5bd]">
-                    ไม่พบสูตรที่ตรงเงื่อนไข ลองปิดตัวกรอง &quot;สร้างได้&quot; หรือล้างคำค้นหา
+                  <div className="rounded-[8px] border-2 border-dashed border-[#333c4f] bg-[#1b202b]/60 py-7 px-3 text-center space-y-2.5">
+                    <div className="text-[11px] text-[#9aa5bd]">
+                      {onlyCraftable
+                        ? 'ยังไม่มีสูตรที่วัตถุดิบพอในหมวดนี้'
+                        : 'ไม่พบสูตรที่ตรงเงื่อนไข'}
+                    </div>
+                    {onlyCraftable && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyCraftable(false)}
+                        className="stud-btn stud-btn-slate px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm cursor-pointer"
+                      >
+                        ดูสูตรทั้งหมด ({blacksmithRecipes.length})
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -1720,13 +1732,11 @@ export function ForgeModal({
                   </div>
                 )}
               </div>
-            )}
           </div>
-          </div>
-        )
-      })()}
+        </div>
+      )}
 
-      {/* TAB 3: ENHANCE +1..+15, REFORGE/UPGRADE, ON-CHAIN RELICS */}
+      {/* TAB 4: ENHANCE +1..+15, REFORGE/UPGRADE, ON-CHAIN RELICS */}
       {activeTab === 'enhance' && (
         <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
           {/* Left Pane (6 cols): Slot Picker + Hero Enhance Card + Materials */}
@@ -2550,23 +2560,20 @@ export function ForgeModal({
               </div>
             )}
 
-            {/* Shortcut to Classic Recipes in Artisan Tab (no duplicate 46-recipe wall) */}
+            {/* Shortcut to Recipes Tab */}
             <div className="rpg-slot p-2.5 bg-[#1b202b] flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <BookOpen className="h-4 w-4 text-[#ffd624] shrink-0" />
                 <div className="text-[10px] text-[#cfd7e8] truncate">
-                  อยากคราฟต์เกราะ / โพชัน / น้ำมันอาวุธ? <span className="text-[#4ade80] font-bold">(สร้างได้ {recipeCounts.craftable}/{FORGE_RECIPES.length})</span>
+                  อยากคราฟต์เกราะ / อาวุธ / กุญแจบอส? <span className="text-[#4ade80] font-bold">(สร้างได้ {recipeCounts.craftable}/{blacksmithRecipes.length})</span>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('artisan')
-                  setShowClassicRecipes(true)
-                }}
+                onClick={() => setActiveTab('recipes')}
                 className="stud-btn stud-btn-orange px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm shrink-0 inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>เปิดคลังสูตร</span>
+                <span>ไปคราฟต์สูตร</span>
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>

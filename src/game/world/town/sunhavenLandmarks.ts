@@ -28,7 +28,7 @@ export type SunhavenLandmarkId =
   | 'alchemy'
   | 'se_cottage'
 
-export type SunhavenLandmarkModal = 'forge' | 'market' | 'atlas' | 'storage'
+export type SunhavenLandmarkModal = 'forge' | 'alchemy' | 'market' | 'atlas' | 'storage'
 
 export interface SunhavenLandmark {
   id: SunhavenLandmarkId
@@ -226,7 +226,7 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     mapColor: '#4ade80',
     action: 'ปรุงยา & คราฟต์',
     hotkey: 'E',
-    modal: 'forge',
+    modal: 'alchemy',
   },
   {
     id: 'se_cottage',
