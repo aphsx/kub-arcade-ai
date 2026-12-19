@@ -1111,7 +1111,7 @@ export class GameEngine {
           float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.18);
           float shroudAlpha = shroud * (0.78 + wisp * 0.16);
           // Lingering atmospheric mist inside explored forests & dark biomes beyond close player vision
-          float forestAlpha = uForestMist * smoothstep(14.0, 44.0, distP) * (0.35 + wisp * 0.65) * 0.42 * vis;
+          float forestAlpha = uForestMist * smoothstep(10.0, 36.0, distP) * (0.45 + wisp * 0.55) * 0.54 * vis;
           float alpha = max(shroudAlpha, forestAlpha);
           if (alpha < 0.01) discard;
           vec3 shroudCol = mix(vec3(0.008, 0.01, 0.018), vec3(0.028, 0.036, 0.058), wisp);
@@ -1129,7 +1129,7 @@ export class GameEngine {
     const mesh = new THREE.Mesh(geo, mat)
     mesh.renderOrder = 15
     mesh.frustumCulled = false
-    mesh.position.set(HUB_SPAWN.x, 5.5, HUB_SPAWN.z)
+    mesh.position.set(HUB_SPAWN.x, 9.5, HUB_SPAWN.z)
     this.scene.add(mesh)
     this.fogMistMesh = mesh
   }
@@ -3972,7 +3972,7 @@ export class GameEngine {
       }
       this.fogOfWar.syncThreeTexture()
       if (this.fogMistMesh) {
-        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 5.5, pz)
+        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 9.5, pz)
         const zId = getZoneAt(px, pz).id
         const targetMist =
           zId === 0 ? 0.0
