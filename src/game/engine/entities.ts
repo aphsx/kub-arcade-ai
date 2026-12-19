@@ -238,6 +238,7 @@ export function getHitsRequiredForGrade(grade: OreGrade): number {
 type NodeSheenUniforms = {
   uSheenTime: { value: number }
   uSheenBoost: { value: number }
+  uSheenFocus: { value: number }
   uSheenStrength: { value: number }
   uSheenSeed: { value: number }
   uSheenColor: { value: THREE.Color }
@@ -245,10 +246,10 @@ type NodeSheenUniforms = {
 }
 
 const NODE_SHEEN_COLORS: Partial<Record<ResourceKind, number>> = {
-  wood: 0xfff3d1,
-  herb: 0xffd6e4,
-  coral: 0xffd1dc,
-  iron: 0xe2e8f0,
+  wood: 0xffe4a1,
+  herb: 0x86efac,
+  coral: 0xfda4af,
+  iron: 0xf1f5f9,
   mythril: 0x7dd3fc,
   rune: 0x67e8f9,
   sunstone: 0xfde68a,
@@ -257,7 +258,7 @@ const NODE_SHEEN_COLORS: Partial<Record<ResourceKind, number>> = {
 }
 
 function sheenStrengthForGrade(grade: OreGrade): number {
-  return grade === 'pristine' ? 0.26 : grade === 'pure' ? 0.18 : 0.12
+  return grade === 'pristine' ? 0.44 : grade === 'pure' ? 0.34 : 0.24
 }
 
 function createNodeSheenUniforms(
@@ -270,6 +271,7 @@ function createNodeSheenUniforms(
   return {
     uSheenTime: { value: 0 },
     uSheenBoost: { value: 1 },
+    uSheenFocus: { value: 0 },
     uSheenStrength: { value: sheenStrengthForGrade(grade) },
     uSheenSeed: { value: (x * 0.137 + z * 0.173) % (Math.PI * 2) },
     uSheenColor: { value: new THREE.Color(NODE_SHEEN_COLORS[kind] ?? 0xffffff) },
@@ -277,13 +279,17 @@ function createNodeSheenUniforms(
   }
 }
 
-/** Subtle natural sheen sweep + soft view-dependent Fresnel rim for crystals so real scene lighting drives shading. */
-function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUniforms, gem = false): void {
-  // Keep a reference on the material so GatheringController advances the sweep every frame.
+/** Crisp silhouette Fresnel rim + sheen sweep so gatherable nodes stand out from decorative props. */
+function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUniforms, gem = false, rimScale = 1): void {
+  // Keep a reference on the material so GatheringController advances the sweep & proximity focus every frame.
   mat.userData.sheenUniforms = uniforms
   const gemUniform = { value: gem ? 1 : 0 }
+  const rimScaleUniform = { value: rimScale }
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uSheenGem: gemUniform })
+    Object.assign(shader.uniforms, uniforms, {
+      uSheenGem: gemUniform,
+      uSheenRimScale: rimScaleUniform,
+    })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;')
       .replace(
@@ -293,26 +299,27 @@ function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUni
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSheenTime;\nuniform float uSheenBoost;\nuniform float uSheenStrength;\nuniform float uSheenSeed;\nuniform float uSheenGem;\nuniform vec3 uSheenColor;\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;',
+        '#include <common>\nuniform float uSheenTime;\nuniform float uSheenBoost;\nuniform float uSheenFocus;\nuniform float uSheenStrength;\nuniform float uSheenSeed;\nuniform float uSheenGem;\nuniform float uSheenRimScale;\nuniform vec3 uSheenColor;\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;',
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
   vec3 sheenAxis = normalize(vec3(0.45, 0.85, 0.25));
-  float phase = dot(vNodeSheenPos, sheenAxis) * 0.9 - uSheenTime * 1.15 + uSheenSeed;
-  float band = pow(max(0.0, sin(phase) * 0.5 + 0.5), 10.0);
-  totalEmissiveRadiance += uSheenColor * band * uSheenStrength * uSheenBoost;
-  if (uSheenGem > 0.5) {
-    vec3 viewN = normalize(normal);
-    float ndv = clamp(abs(viewN.z), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndv, 3.0);
-    totalEmissiveRadiance += mix(uSheenColor, vec3(1.0), 0.25) * fresnel * (0.14 + 0.08 * (uSheenBoost - 1.0));
-  }
+  float phase = dot(vNodeSheenPos, sheenAxis) * 0.9 - uSheenTime * 1.25 + uSheenSeed;
+  float band = pow(max(0.0, sin(phase) * 0.5 + 0.5), 8.0);
+  totalEmissiveRadiance += uSheenColor * band * uSheenStrength * (uSheenBoost + uSheenFocus * 0.65) * uSheenRimScale;
+  vec3 viewN = normalize(normal);
+  float ndv = clamp(abs(viewN.z), 0.0, 1.0);
+  float fresnel = pow(1.0 - ndv, 2.35);
+  float baseRim = uSheenGem > 0.5 ? 0.34 : 0.2;
+  float focusRim = uSheenFocus * (uSheenGem > 0.5 ? 0.58 : 0.45);
+  vec3 rimCol = mix(uSheenColor, vec3(1.0, 0.97, 0.86), 0.25 + uSheenFocus * 0.3);
+  totalEmissiveRadiance += rimCol * fresnel * (baseRim + focusRim + 0.1 * (uSheenBoost - 1.0)) * uSheenRimScale;
 }`,
       )
   }
-  mat.customProgramCacheKey = () => (gem ? 'node-sheen-v3-gem' : 'node-sheen-v3')
+  mat.customProgramCacheKey = () => (gem ? 'node-sheen-v4-gem' : 'node-sheen-v4')
 }
 
 /** Rebuild a crystal/gem material as MeshPhysicalMaterial with natural clearcoat and soft specular highlights. */
@@ -471,6 +478,139 @@ export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
   return aura
 }
 
+function getNodeOutlineColor(kind: ResourceKind, grade: OreGrade): number {
+  if (grade === 'pristine') return 0xfbbf24
+  if (grade === 'pure') return 0x22d3ee
+  return NODE_SHEEN_COLORS[kind] ?? 0xfef08a
+}
+
+type NodeOutlineEntry = {
+  mesh: THREE.Mesh
+  center: THREE.Vector3
+  baseScaleOffset: number
+}
+
+function getOutlineScaleForGrade(grade: OreGrade, isCutout = false): number {
+  if (isCutout) return grade === 'pristine' ? 1.055 : grade === 'pure' ? 1.045 : 1.035
+  return grade === 'pristine' ? 1.06 : grade === 'pure' ? 1.05 : 1.04
+}
+
+function createCutoutOutlineMaterial(srcMat: THREE.MeshStandardMaterial, colorHex: number): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    map: srcMat.map ?? null,
+    alphaMap: srcMat.alphaMap ?? null,
+    alphaTest: Math.max(0.2, srcMat.alphaTest || 0.35),
+    side: THREE.DoubleSide,
+    transparent: false,
+    depthWrite: true,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 3,
+    polygonOffsetUnits: 3,
+  })
+  // Preserve alpha cutout from texture while forcing pure solid outline RGB color.
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      '#include <map_fragment>\ndiffuseColor.rgb = vec3(1.0);',
+    )
+  }
+  mat.customProgramCacheKey = () => 'node-outline-cutout-v2'
+  return mat
+}
+
+/** Add a crisp opaque silhouette outline around every resource node mesh (BackSide hull for solids, alpha-cutout for herbs). */
+function attachNodeOutlines(root: THREE.Object3D, kind: ResourceKind, grade: OreGrade): void {
+  const targets: THREE.Mesh[] = []
+  root.traverse((obj) => {
+    if (obj.name === '__node_outline' || obj.name === '__node_grade_aura') return
+    if (obj.parent?.name === '__node_grade_aura') return
+    const mesh = obj as THREE.Mesh
+    if (!mesh.isMesh || !mesh.geometry) return
+    targets.push(mesh)
+  })
+  if (targets.length === 0) return
+
+  const colorHex = getNodeOutlineColor(kind, grade)
+  const solidOutlineMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    side: THREE.BackSide,
+    transparent: false,
+    depthWrite: true,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
+  })
+  solidOutlineMat.userData.baseColor = new THREE.Color(colorHex)
+
+  const outlineMats: THREE.MeshBasicMaterial[] = [solidOutlineMat]
+  const entries: NodeOutlineEntry[] = []
+
+  for (const mesh of targets) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+    const bb = mesh.geometry.boundingBox
+    const center = new THREE.Vector3()
+    if (bb) bb.getCenter(center)
+
+    const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    const cutoutMatSrc = srcMats.find(
+      (m) => ((m as THREE.MeshStandardMaterial | undefined)?.alphaTest ?? 0) > 0,
+    ) as THREE.MeshStandardMaterial | undefined
+    const isCutout = cutoutMatSrc !== undefined
+
+    let matToUse = solidOutlineMat
+    if (isCutout) {
+      matToUse = createCutoutOutlineMaterial(cutoutMatSrc, colorHex)
+      matToUse.userData.baseColor = new THREE.Color(colorHex)
+      outlineMats.push(matToUse)
+    }
+
+    const outlineScale = getOutlineScaleForGrade(grade, isCutout)
+    const outlineMesh = new THREE.Mesh(mesh.geometry, matToUse)
+    outlineMesh.name = '__node_outline'
+    outlineMesh.castShadow = false
+    outlineMesh.receiveShadow = false
+    outlineMesh.renderOrder = 0
+    // Scale tightly around geometry center so flat-shaded rock/crystal corners stay watertight without swallowing the mesh.
+    outlineMesh.position.copy(center).multiplyScalar(1 - outlineScale)
+    outlineMesh.scale.setScalar(outlineScale)
+    mesh.add(outlineMesh)
+    entries.push({
+      mesh: outlineMesh,
+      center,
+      baseScaleOffset: isCutout ? -0.005 : 0,
+    })
+  }
+
+  root.userData.outlineMaterial = solidOutlineMat
+  root.userData.outlineMaterials = outlineMats
+  root.userData.outlineEntries = entries
+  root.userData.outlineBaseScale = getOutlineScaleForGrade(grade, false)
+}
+
+function updateNodeOutlineVisual(root: THREE.Object3D, kind: ResourceKind, grade: OreGrade): void {
+  const mats = root.userData.outlineMaterials as THREE.MeshBasicMaterial[] | undefined
+  const colorHex = getNodeOutlineColor(kind, grade)
+  if (mats) {
+    for (const mat of mats) {
+      mat.color.setHex(colorHex)
+      mat.userData.baseColor = new THREE.Color(colorHex)
+    }
+  }
+  const outlineScale = getOutlineScaleForGrade(grade, false)
+  root.userData.outlineBaseScale = outlineScale
+  const entries = root.userData.outlineEntries as NodeOutlineEntry[] | undefined
+  if (entries) {
+    for (const entry of entries) {
+      const s = outlineScale + entry.baseScaleOffset
+      entry.mesh.position.copy(entry.center).multiplyScalar(1 - s)
+      entry.mesh.scale.setScalar(s)
+    }
+  }
+}
+
 export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void {
   node.grade = grade
   const hits = getHitsRequiredForNode(node.kind, grade, node.x, node.z)
@@ -488,6 +628,7 @@ export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void 
     node.mesh.add(aura)
     node.auraMesh = aura
   }
+  updateNodeOutlineVisual(node.mesh, node.kind, grade)
   const sheen = node.mesh.userData.sheenUniforms as NodeSheenUniforms | undefined
   if (sheen) {
     sheen.uSheenStrength.value = sheenStrengthForGrade(grade)
@@ -574,9 +715,7 @@ export function createResourceNodeEntity(
               cloned.userData.baseEmissiveIntensity = gradeIntensity
             }
             const isMatteRock = style !== undefined && (style.roughness ?? 0) >= 0.7
-            if (!isMatteRock) {
-              attachNodeSheen(cloned, nodeSheenUniforms!, useGem)
-            }
+            attachNodeSheen(cloned, nodeSheenUniforms!, useGem, isMatteRock ? 0.55 : 1)
             cloned.needsUpdate = true
             return cloned
           })
@@ -788,6 +927,7 @@ export function createResourceNodeEntity(
   }
 
   if (nodeSheenUniforms) g.userData.sheenUniforms = nodeSheenUniforms
+  attachNodeOutlines(g, kind, grade)
   g.position.set(x, groundY, z)
   const auraMesh = buildGradeAuraMesh(grade)
   if (auraMesh) g.add(auraMesh)

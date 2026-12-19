@@ -653,10 +653,17 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
 
   const surgeZoneId = host.state.veinSurge?.zoneId ?? -1
   const streakBonus = (host.state.gatherStreak ?? 0) * 0.03
+  const px = host.playerGroup.position.x
+  const pz = host.playerGroup.position.z
+  const targetId = host.state.nearbyNodeTarget?.id ?? null
 
   for (let i = 0; i < host.resourceNodes.length; i++) {
     const n = host.resourceNodes[i]
     if (n.alive) {
+      const dist = Math.hypot(px - n.x, pz - n.z)
+      const isFocused = dist <= 4.5 || n.id === targetId
+      const proximityFocus = isFocused ? 1 : dist < 8.0 ? Math.max(0, 1 - (dist - 4.5) / 3.5) : 0
+
       if (n.weakSpotTimer > 0) {
         n.weakSpotTimer = Math.max(0, n.weakSpotTimer - dt)
       }
@@ -689,29 +696,70 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
           }
         }
       }
-      // Specular glint wave + bright fracture flash when Weak-Spot is active
+      // Specular glint wave + proximity rim focus + bright fracture flash when Weak-Spot is active
       const phase = (n.x * 0.13 + n.z * 0.17) % (Math.PI * 2)
       const glint = Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.5 + phase), 5)
       const weakPulse = n.weakSpotTimer > 0 ? 0.45 + 0.35 * Math.sin(tSec * 24) : 0
-      const boost = n.grade === 'pristine' ? 0.18 : n.grade === 'pure' ? 0.12 : 0.08
-      const sheenBoost = weakPulse > 0 ? 1.6 : 1
+      const boost = n.grade === 'pristine' ? 0.22 : n.grade === 'pure' ? 0.16 : 0.12
+      const sheenBoost = weakPulse > 0 ? 1.8 : 1 + proximityFocus * 0.35
+      const rootSheen = n.mesh.userData?.sheenUniforms as
+        | { uSheenTime?: { value: number }; uSheenBoost?: { value: number }; uSheenFocus?: { value: number } }
+        | undefined
+      if (rootSheen) {
+        if (rootSheen.uSheenTime) rootSheen.uSheenTime.value = tSec
+        if (rootSheen.uSheenBoost) rootSheen.uSheenBoost.value = sheenBoost
+        if (rootSheen.uSheenFocus) rootSheen.uSheenFocus.value = proximityFocus
+      }
+      // Pulse opaque silhouette outline tightly on proximity / Weak-Spot (supports solid & alpha-cutout herb meshes)
+      const outlineMats = n.mesh.userData?.outlineMaterials as THREE.MeshBasicMaterial[] | undefined
+      if (outlineMats && outlineMats.length > 0) {
+        const brighten =
+          weakPulse > 0
+            ? 0.45 + 0.35 * Math.sin(tSec * 24)
+            : proximityFocus * (0.2 + 0.12 * Math.sin(tSec * 5.2))
+        for (let mIdx = 0; mIdx < outlineMats.length; mIdx++) {
+          const om = outlineMats[mIdx]
+          const baseCol = om.userData.baseColor as THREE.Color | undefined
+          if (baseCol) {
+            om.color.copy(baseCol).multiplyScalar(1 + brighten)
+          }
+        }
+        const baseOutlineScale = (n.mesh.userData?.outlineBaseScale as number | undefined) ?? 1.04
+        const extraScale = weakPulse > 0 ? 0.025 : proximityFocus * 0.015
+        const entries = n.mesh.userData?.outlineEntries as
+          | Array<{ mesh: THREE.Mesh; center: THREE.Vector3; baseScaleOffset?: number }>
+          | undefined
+        if (entries) {
+          for (let e = 0; e < entries.length; e++) {
+            const entry = entries[e]
+            const nextScale = baseOutlineScale + (entry.baseScaleOffset ?? 0) + extraScale
+            entry.mesh.position.copy(entry.center).multiplyScalar(1 - nextScale)
+            entry.mesh.scale.setScalar(nextScale)
+          }
+        }
+      }
       n.mesh.traverse((obj) => {
+        if (obj.name === '__node_outline') return
         const mesh = obj as THREE.Mesh
         if (!mesh.isMesh) return
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         for (const rawMat of mats) {
           const mat = rawMat as THREE.MeshStandardMaterial | undefined
           if (!mat) continue
-          const sheen = mat.userData?.sheenUniforms as
-            | { uSheenTime?: { value: number }; uSheenBoost?: { value: number } }
-            | undefined
-          if (sheen?.uSheenTime) sheen.uSheenTime.value = tSec
-          if (sheen?.uSheenBoost) sheen.uSheenBoost.value = sheenBoost
+          if (!rootSheen) {
+            const sheen = mat.userData?.sheenUniforms as
+              | { uSheenTime?: { value: number }; uSheenBoost?: { value: number }; uSheenFocus?: { value: number } }
+              | undefined
+            if (sheen?.uSheenTime) sheen.uSheenTime.value = tSec
+            if (sheen?.uSheenBoost) sheen.uSheenBoost.value = sheenBoost
+            if (sheen?.uSheenFocus) sheen.uSheenFocus.value = proximityFocus
+          }
           if (typeof mat.userData?.baseEmissiveIntensity === 'number') {
             if (weakPulse > 0) {
               mat.emissiveIntensity = mat.userData.baseEmissiveIntensity + weakPulse
             } else if (mat.userData.baseEmissiveIntensity > 0) {
-              mat.emissiveIntensity = mat.userData.baseEmissiveIntensity + glint * boost
+              mat.emissiveIntensity =
+                mat.userData.baseEmissiveIntensity + glint * boost + proximityFocus * 0.18
             }
           }
         }
