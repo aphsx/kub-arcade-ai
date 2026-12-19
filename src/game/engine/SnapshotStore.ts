@@ -139,8 +139,24 @@ function hudShallowEqual(a: HudSnapshot, b: HudSnapshot): boolean {
 function computeUiSignature(s: GameUISnapshot): string {
   const eq = s.equipment
   const eqSig = Object.values(eq)
-    .map((it) => (it ? `${it.uid}:${it.plus ?? 0}` : ''))
+    .map((it) =>
+      it
+        ? `${it.uid}:${it.plus ?? 0}:${it.locked ? 1 : 0}:${it.awakeningStars ?? 0}:${it.socketedCards?.length ?? 0}`
+        : '',
+    )
     .join(',')
+  const gridSig = s.gridItems
+    .map(
+      (it) =>
+        `${it.uid}:${it.gx},${it.gy},${it.rotated ? 1 : 0}:${it.qty ?? 1}:${it.plus ?? 0}:${it.locked ? 1 : 0}`,
+    )
+    .join(';')
+  const storageSig = s.storageItems
+    .map(
+      (it) =>
+        `${it.uid}:${it.gx},${it.gy},${it.rotated ? 1 : 0}:${it.qty ?? 1}:${it.plus ?? 0}:${it.locked ? 1 : 0}`,
+    )
+    .join(';')
   const matsSig = `${s.mats.wood},${s.mats.iron},${s.mats.rune},${s.mats.mythril},${s.mats.core},${s.mats.seal}`
   const feedTop = s.feed[0]?.id ?? ''
   const riftSig = s.activeRift
@@ -164,8 +180,8 @@ function computeUiSignature(s: GameUISnapshot): string {
     s.autoFire ? 1 : 0,
     s.storageLevel,
     s.vaultGold,
-    s.gridItems.length,
-    s.storageItems.length,
+    gridSig,
+    storageSig,
     eqSig,
     matsSig,
     s.marketTab,
