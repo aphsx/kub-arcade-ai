@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { WORLD_HALF } from '@/game/data/zones'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { chunkKey, worldToChunk, type ChunkManager } from '@/game/world/ChunkManager'
 
@@ -27,9 +26,6 @@ export interface InstancerUniforms {
   uTime: { value: number }
   uPlayerPos: { value: THREE.Vector3 }
   uCamPos: { value: THREE.Vector3 }
-  uFogMap: { value: THREE.DataTexture | null }
-  uHasFogMap: { value: number }
-  uFogWorldHalf: { value: number }
 }
 
 const CANOPY_FADE_GLSL = /* glsl */ `
@@ -76,13 +72,12 @@ export function patchMaterialForInstancing(
 ): THREE.Material {
   const mat = baseMat.clone()
 
+  if (!opts.sway && !opts.canopyFade && !opts.grassDistanceFade) return mat
+
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uniforms.uTime
     shader.uniforms.uPlayerPos = uniforms.uPlayerPos
     shader.uniforms.uCamPos = uniforms.uCamPos
-    shader.uniforms.uFogMap = uniforms.uFogMap
-    shader.uniforms.uHasFogMap = uniforms.uHasFogMap
-    shader.uniforms.uFogWorldHalf = uniforms.uFogWorldHalf
 
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
@@ -129,37 +124,23 @@ export function patchMaterialForInstancing(
       #endif`,
     )
 
-    // Always apply 3-State Fog of War + Explored Canopy Muting on instanced trees, bushes, rocks, grass & props
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <common>',
-      `#include <common>
-      uniform sampler2D uFogMap;
-      uniform float uHasFogMap;
-      uniform float uFogWorldHalf;
-      uniform vec3 uPlayerPos;
-      ${opts.canopyFade ? 'uniform vec3 uCamPos;' : ''}
-      varying vec3 vWorldPos;`,
-    )
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      `${opts.canopyFade ? CANOPY_FADE_GLSL : ''}
-      if (uHasFogMap > 0.5) {
-        vec2 fUv = clamp((vWorldPos.xz + uFogWorldHalf) / (uFogWorldHalf * 2.0), 0.0, 1.0);
-        float fVis = smoothstep(0.08, 0.94, texture2D(uFogMap, fUv).r);
-        float fActive = 1.0 - smoothstep(22.0, 44.0, distance(vWorldPos.xz, uPlayerPos.xz));
-        float fLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        // Visual Hierarchy: explored tree/forest zones stay distinctly dark (brighter than unexplored fog, darker than open ground)
-        float baseSat = ${opts.canopyFade || opts.sway ? 'mix(0.54, 0.72, fActive)' : 'mix(0.84, 0.96, fActive)'};
-        float baseBright = ${opts.canopyFade || opts.sway ? 'mix(0.36, 0.54, fActive)' : 'mix(0.76, 0.96, fActive)'};
-        vec3 fDimmed = mix(vec3(fLuma), gl_FragColor.rgb, mix(0.22, baseSat, fVis));
-        vec3 fTint = mix(vec3(0.04, 0.048, 0.075), vec3(baseBright), fVis);
-        gl_FragColor.rgb = fDimmed * fTint + vec3(0.004, 0.006, 0.012) * (1.0 - fVis);
-      }
-      #include <dithering_fragment>`,
-    )
+    if (opts.canopyFade) {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uPlayerPos;
+        uniform vec3 uCamPos;
+        varying vec3 vWorldPos;`,
+      )
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `${CANOPY_FADE_GLSL}
+        #include <dithering_fragment>`,
+      )
+    }
   }
   mat.customProgramCacheKey = () =>
-    `vr_inst_v4_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
+    `vr_inst_${opts.sway ? 'sway' : 'static'}_${opts.canopyFade ? 'fade' : 'solid'}_${opts.grassDistanceFade ? 'gfade' : 'gfull'}`
   return mat
 }
 
@@ -173,14 +154,6 @@ export class PropInstancer {
     uTime: { value: 0 },
     uPlayerPos: { value: new THREE.Vector3() },
     uCamPos: { value: new THREE.Vector3() },
-    uFogMap: { value: null },
-    uHasFogMap: { value: 0 },
-    uFogWorldHalf: { value: WORLD_HALF },
-  }
-
-  public setFogTexture(tex: THREE.DataTexture | null): void {
-    this.uniforms.uFogMap.value = tex
-    this.uniforms.uHasFogMap.value = tex ? 1 : 0
   }
 
   private readonly chunkBuckets = new Map<string, Map<string, PropInstanceSpec[]>>()

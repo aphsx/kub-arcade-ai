@@ -227,7 +227,6 @@ export class GameEngine {
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
   private fogMistMesh: THREE.Mesh | null = null
-  private readonly fogMistStrength = { value: 0 }
   private lastFogX = Number.NaN
   private lastFogZ = Number.NaN
   private readonly devCheats: DevCheatFlags = {
@@ -1060,16 +1059,12 @@ export class GameEngine {
 
   private initFogMistOverlay(): void {
     if (this.fogMistMesh) return
-    const fogTex = this.fogOfWar.getThreeTexture()
-    this.propInstancer.setFogTexture(fogTex)
     const geo = new THREE.PlaneGeometry(170, 170, 1, 1)
     geo.rotateX(-Math.PI / 2)
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        uFogMap: { value: fogTex },
+        uFogMap: { value: this.fogOfWar.getThreeTexture() },
         uTime: this.propInstancer.uniforms.uTime,
-        uPlayerPos: this.propInstancer.uniforms.uPlayerPos,
-        uForestMist: this.fogMistStrength,
         uWorldHalf: { value: WORLD_HALF },
       },
       vertexShader: /* glsl */ `
@@ -1083,8 +1078,6 @@ export class GameEngine {
       fragmentShader: /* glsl */ `
         uniform sampler2D uFogMap;
         uniform float uTime;
-        uniform vec3 uPlayerPos;
-        uniform float uForestMist;
         uniform float uWorldHalf;
         varying vec3 vWorldPos;
 
@@ -1104,20 +1097,14 @@ export class GameEngine {
         void main() {
           vec2 uv = clamp((vWorldPos.xz + uWorldHalf) / (uWorldHalf * 2.0), 0.0, 1.0);
           float vis = texture2D(uFogMap, uv).r;
-          float distP = distance(vWorldPos.xz, uPlayerPos.xz);
+          if (vis > 0.96) discard;
           float n1 = vnoise(vWorldPos.xz * 0.06 + vec2(uTime * 0.05, -uTime * 0.03));
           float n2 = vnoise(vWorldPos.xz * 0.13 + vec2(-uTime * 0.04, uTime * 0.045));
           float wisp = n1 * 0.65 + n2 * 0.35;
-          float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.18);
-          float shroudAlpha = shroud * (0.78 + wisp * 0.16);
-          // Lingering atmospheric mist inside explored forests & dark biomes beyond close player vision
-          float forestAlpha = uForestMist * smoothstep(10.0, 36.0, distP) * (0.45 + wisp * 0.55) * 0.54 * vis;
-          float alpha = max(shroudAlpha, forestAlpha);
+          float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.22);
+          float alpha = shroud * (0.46 + wisp * 0.18);
           if (alpha < 0.01) discard;
-          vec3 shroudCol = mix(vec3(0.008, 0.01, 0.018), vec3(0.028, 0.036, 0.058), wisp);
-          vec3 forestCol = mix(vec3(0.04, 0.06, 0.075), vec3(0.085, 0.115, 0.13), wisp);
-          float mixW = clamp(forestAlpha / max(0.001, alpha), 0.0, 1.0) * (1.0 - shroud);
-          vec3 col = mix(shroudCol, forestCol, mixW);
+          vec3 col = mix(vec3(0.035, 0.045, 0.08), vec3(0.09, 0.11, 0.17), wisp);
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -1129,7 +1116,7 @@ export class GameEngine {
     const mesh = new THREE.Mesh(geo, mat)
     mesh.renderOrder = 15
     mesh.frustumCulled = false
-    mesh.position.set(HUB_SPAWN.x, 9.5, HUB_SPAWN.z)
+    mesh.position.set(HUB_SPAWN.x, 2.4, HUB_SPAWN.z)
     this.scene.add(mesh)
     this.fogMistMesh = mesh
   }
@@ -3972,16 +3959,7 @@ export class GameEngine {
       }
       this.fogOfWar.syncThreeTexture()
       if (this.fogMistMesh) {
-        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 9.5, pz)
-        const zId = getZoneAt(px, pz).id
-        const targetMist =
-          zId === 0 ? 0.0
-          : zId === 3 ? 0.62
-          : zId === 8 ? 0.58
-          : zId === 6 ? 0.45
-          : zId === 1 ? 0.42
-          : 0.16
-        this.fogMistStrength.value += (targetMist - this.fogMistStrength.value) * Math.min(1, dt * 2.2)
+        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 2.4, pz)
       }
       this.fogOfWar.saveToStorage(false)
     }
