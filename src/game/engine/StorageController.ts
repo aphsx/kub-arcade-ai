@@ -179,9 +179,15 @@ export function depositAllMaterials(host: StorageHost): void {
 export function autoPackStorage(host: StorageHost): void {
   if (!host.isNearHome()) return
   const tier = getStorageTier(host.state.storageLevel)
-  autoPackGrid(host.state.storageItems, tier.cols, tier.rows)
-  host.audio.play('loot')
-  host.persistWalletProfile()
+  const ok = autoPackGrid(host.state.storageItems, tier.cols, tier.rows)
+  syncPhysicalMatsMirror(host.state)
+  if (ok) {
+    host.audio.play('loot')
+    host.persistWalletProfile()
+  } else {
+    host.audio.play('hit')
+    host.pushFeed('จัดคลังไม่สำเร็จ — ลองเบิกของออกบางชิ้นก่อน', 'text-amber-300')
+  }
   host.emit()
 }
 

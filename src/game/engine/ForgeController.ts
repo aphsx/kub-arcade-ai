@@ -802,8 +802,15 @@ export function moveGridItem(
 }
 
 export function autoPackPack(host: ForgeHost): void {
-  autoPackGrid(host.state.gridItems)
-  host.audio.play('loot')
+  const ok = autoPackGrid(host.state.gridItems)
+  syncPhysicalMatsMirror(host.state)
+  if (ok) {
+    host.audio.play('loot')
+    host.persistWalletProfile()
+  } else {
+    host.audio.play('hit')
+    host.pushFeed('จัดกระเป๋าไม่สำเร็จ — ลองย่อยของหรือฝากเข้าคลังบางชิ้นก่อน', 'text-amber-300')
+  }
   host.emit()
 }
 

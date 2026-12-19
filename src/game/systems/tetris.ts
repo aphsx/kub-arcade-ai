@@ -157,6 +157,98 @@ export function addItemToGrid(
   return { ok: true, stacked: false, item }
 }
 
+function mergeStackablesInPlace(gridItems: ItemInstance[]): void {
+  const byKey = new Map<string, ItemInstance[]>()
+  for (const it of gridItems) {
+    if (!it || !it.stackable || it.locked || !it.templateId) continue
+    const key = `${it.templateId}|${it.tradable ? 1 : 0}|${it.unextractedZone5 ? 1 : 0}`
+    let list = byKey.get(key)
+    if (!list) {
+      list = []
+      byKey.set(key, list)
+    }
+    list.push(it)
+  }
+
+  const removeSet = new Set<ItemInstance>()
+  for (const list of byKey.values()) {
+    if (list.length < 2) continue
+    let writeIdx = 0
+    for (let readIdx = 1; readIdx < list.length; readIdx++) {
+      const src = list[readIdx]
+      let srcQty = Math.max(1, Math.floor(src.qty) || 1)
+      while (writeIdx < readIdx && srcQty > 0) {
+        const dst = list[writeIdx]
+        const maxStack = Math.max(1, dst.maxStack || src.maxStack || 99)
+        const dstQty = Math.max(1, Math.floor(dst.qty) || 1)
+        const room = maxStack - dstQty
+        if (room <= 0) {
+          writeIdx += 1
+          continue
+        }
+        const move = Math.min(room, srcQty)
+        dst.qty = dstQty + move
+        srcQty -= move
+      }
+      if (srcQty <= 0) {
+        removeSet.add(src)
+      } else {
+        src.qty = srcQty
+      }
+    }
+  }
+
+  if (removeSet.size > 0) {
+    for (let i = gridItems.length - 1; i >= 0; i--) {
+      if (removeSet.has(gridItems[i])) {
+        gridItems.splice(i, 1)
+      }
+    }
+  }
+}
+
+function tryPackOrder(
+  sorted: ItemInstance[],
+  cols: number,
+  rows: number,
+  spotFirst = false,
+): Array<{ item: ItemInstance; spot: GridSpot }> | null {
+  const placed: ItemInstance[] = []
+  const assignments: Array<{ item: ItemInstance; spot: GridSpot }> = []
+
+  for (const item of sorted) {
+    const probe: ItemInstance = { ...item, rotated: false }
+    let spot: GridSpot | null = null
+
+    if (spotFirst) {
+      const baseW = Math.max(1, Math.floor(item.w) || 1)
+      const baseH = Math.max(1, Math.floor(item.h) || 1)
+      const rotations = baseW !== baseH ? [false, true] : [false]
+      outer: for (let gy = 0; gy < rows; gy++) {
+        for (let gx = 0; gx < cols; gx++) {
+          for (const rot of rotations) {
+            if (canPlace(placed, probe, gx, gy, rot, probe.uid, cols, rows)) {
+              spot = { gx, gy, rotated: rot }
+              break outer
+            }
+          }
+        }
+      }
+    } else {
+      spot = findFreeSpot(placed, probe, cols, rows)
+    }
+
+    if (!spot) return null
+    probe.gx = spot.gx
+    probe.gy = spot.gy
+    probe.rotated = spot.rotated
+    placed.push(probe)
+    assignments.push({ item, spot })
+  }
+
+  return assignments
+}
+
 export function autoPackGrid(
   gridItems: ItemInstance[],
   cols = GRID_COLS,
@@ -164,7 +256,11 @@ export function autoPackGrid(
 ): boolean {
   if (!Array.isArray(gridItems) || gridItems.length === 0) return true
 
-  const sorted = gridItems.slice().sort((a, b) => {
+  // 1. Merge matching stackable items first to free fragmented 1x1 slots
+  mergeStackablesInPlace(gridItems)
+
+  // 2. Try 3 deterministic packing strategies before giving up
+  const byArea = gridItems.slice().sort((a, b) => {
     const areaA = (a.w || 1) * (a.h || 1)
     const areaB = (b.w || 1) * (b.h || 1)
     if (areaB !== areaA) return areaB - areaA
@@ -180,19 +276,28 @@ export function autoPackGrid(
     return String(a.name || '').localeCompare(String(b.name || ''))
   })
 
-  const placed: ItemInstance[] = []
-  const assignments: Array<{ item: ItemInstance; spot: GridSpot }> = []
+  const byMaxSide = gridItems.slice().sort((a, b) => {
+    const maxSideA = Math.max(a.w || 1, a.h || 1)
+    const maxSideB = Math.max(b.w || 1, b.h || 1)
+    if (maxSideB !== maxSideA) return maxSideB - maxSideA
 
-  for (const item of sorted) {
-    const probe: ItemInstance = { ...item, rotated: false }
-    const spot = findFreeSpot(placed, probe, cols, rows)
-    if (!spot) return false
-    probe.gx = spot.gx
-    probe.gy = spot.gy
-    probe.rotated = spot.rotated
-    placed.push(probe)
-    assignments.push({ item, spot })
-  }
+    const areaA = (a.w || 1) * (a.h || 1)
+    const areaB = (b.w || 1) * (b.h || 1)
+    if (areaB !== areaA) return areaB - areaA
+
+    const rarA = RARITY_ORDER[a.rarity] || 1
+    const rarB = RARITY_ORDER[b.rarity] || 1
+    if (rarB !== rarA) return rarB - rarA
+
+    return String(a.name || '').localeCompare(String(b.name || ''))
+  })
+
+  const assignments =
+    tryPackOrder(byArea, cols, rows, false) ??
+    tryPackOrder(byMaxSide, cols, rows, true) ??
+    tryPackOrder(byArea, cols, rows, true)
+
+  if (!assignments) return false
 
   for (const { item, spot } of assignments) {
     item.gx = spot.gx
