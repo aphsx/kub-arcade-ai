@@ -1059,11 +1059,13 @@ export class GameEngine {
 
   private initFogMistOverlay(): void {
     if (this.fogMistMesh) return
+    const fogTex = this.fogOfWar.getThreeTexture()
+    this.propInstancer.setFogTexture(fogTex)
     const geo = new THREE.PlaneGeometry(170, 170, 1, 1)
     geo.rotateX(-Math.PI / 2)
     const mat = new THREE.ShaderMaterial({
       uniforms: {
-        uFogMap: { value: this.fogOfWar.getThreeTexture() },
+        uFogMap: { value: fogTex },
         uTime: this.propInstancer.uniforms.uTime,
         uWorldHalf: { value: WORLD_HALF },
       },
@@ -1101,10 +1103,10 @@ export class GameEngine {
           float n1 = vnoise(vWorldPos.xz * 0.06 + vec2(uTime * 0.05, -uTime * 0.03));
           float n2 = vnoise(vWorldPos.xz * 0.13 + vec2(-uTime * 0.04, uTime * 0.045));
           float wisp = n1 * 0.65 + n2 * 0.35;
-          float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.22);
-          float alpha = shroud * (0.46 + wisp * 0.18);
+          float shroud = 1.0 - smoothstep(0.08, 0.94, vis + (wisp - 0.5) * 0.18);
+          float alpha = shroud * (0.78 + wisp * 0.16);
           if (alpha < 0.01) discard;
-          vec3 col = mix(vec3(0.035, 0.045, 0.08), vec3(0.09, 0.11, 0.17), wisp);
+          vec3 col = mix(vec3(0.008, 0.01, 0.018), vec3(0.028, 0.036, 0.058), wisp);
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -1116,7 +1118,7 @@ export class GameEngine {
     const mesh = new THREE.Mesh(geo, mat)
     mesh.renderOrder = 15
     mesh.frustumCulled = false
-    mesh.position.set(HUB_SPAWN.x, 2.4, HUB_SPAWN.z)
+    mesh.position.set(HUB_SPAWN.x, 5.5, HUB_SPAWN.z)
     this.scene.add(mesh)
     this.fogMistMesh = mesh
   }
@@ -3959,7 +3961,7 @@ export class GameEngine {
       }
       this.fogOfWar.syncThreeTexture()
       if (this.fogMistMesh) {
-        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 2.4, pz)
+        this.fogMistMesh.position.set(px, this.playerGroup.position.y + 5.5, pz)
       }
       this.fogOfWar.saveToStorage(false)
     }

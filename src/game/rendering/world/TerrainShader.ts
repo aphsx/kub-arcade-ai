@@ -508,13 +508,13 @@ export function buildChunkedTerrainSplatMeshes(
           blended = mix(blended, vec3(0.92, 0.97, 1.0), surfLine * 0.82);
         }
 
-        // --- 3D Fog of War (POE-style soft dark shroud on unexplored ground) ---
+        // --- 3D Fog of War (POE-style deep dark shroud on unexplored ground) ---
         if (uHasFogMap > 0.5) {
           vec2 fogUv = clamp((vTerrainWorld.xz + uFogWorldHalf) / (uFogWorldHalf * 2.0), 0.0, 1.0);
           float fogVis = texture2D(uFogMap, fogUv).r;
           float fogNoise = vrVNoise(vTerrainWorld.xz * 0.085 + vec2(uTime * 0.035, -uTime * 0.025));
-          float softVis = smoothstep(0.06, 0.92, fogVis + (fogNoise - 0.5) * 0.16 * (1.0 - fogVis));
-          vec3 darkShroud = blended * vec3(0.16, 0.19, 0.27) + vec3(0.015, 0.02, 0.038);
+          float softVis = smoothstep(0.08, 0.94, fogVis + (fogNoise - 0.5) * 0.14 * (1.0 - fogVis));
+          vec3 darkShroud = blended * vec3(0.035, 0.042, 0.068) + vec3(0.004, 0.006, 0.012);
           blended = mix(darkShroud, blended, softVis);
         }
 
