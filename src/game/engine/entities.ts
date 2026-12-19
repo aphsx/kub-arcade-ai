@@ -64,6 +64,11 @@ type NodeMaterialStyle = {
   alphaTest?: number
   transparent?: boolean
   depthWrite?: boolean
+  /** Upgrade this material to a glossy MeshPhysicalMaterial gemstone (clearcoat + iridescence + facet glints). */
+  gem?: boolean
+  clearcoat?: number
+  clearcoatRoughness?: number
+  iridescence?: number
 }
 
 type NodeGlbSpec = {
@@ -74,6 +79,8 @@ type NodeGlbSpec = {
   emissive?: number
   emissiveIntensity?: number
   metalness?: number
+  /** Upgrade all materials of this node to glossy gemstone physical materials (crystals). */
+  gem?: boolean
   /** Per-material colors & glow (matched by GLB material name) keep multi-part props readable instead of flattening them to one tint. */
   materialStyles?: Record<string, NodeMaterialStyle>
   /** Natural/textured nodes keep their palette for Pure/Pristine grades; aura sparkles still communicate grade. */
@@ -102,8 +109,14 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     fallbackGlb: 'ks_resource_iron',
     bounds: [3.2, 2.9, 3.2],
     materialStyles: {
-      Grey: { color: 0x3b4553, emissive: 0x111827, emissiveIntensity: 0.06, metalness: 0.4, roughness: 0.62 },
-      Pink: { color: 0xb8c4d4, emissive: 0x475569, emissiveIntensity: 0.2, metalness: 0.85, roughness: 0.22 },
+      Grey: { color: 0x475569, emissive: 0x000000, emissiveIntensity: 0, metalness: 0.08, roughness: 0.9 },
+      Pink: {
+        color: 0xcbd5e1,
+        emissive: 0x334155,
+        emissiveIntensity: 0.08,
+        metalness: 0.72,
+        roughness: 0.32,
+      },
     },
   },
   mythril: {
@@ -111,8 +124,18 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     fallbackGlb: 'ks_resource_iron',
     bounds: [3.4, 3.1, 3.4],
     materialStyles: {
-      Grey: { color: 0x1e293b, emissive: 0x0c4a6e, emissiveIntensity: 0.08, metalness: 0.5, roughness: 0.55 },
-      Pink: { color: 0x38bdf8, emissive: 0x0369a1, emissiveIntensity: 0.34, metalness: 0.7, roughness: 0.18 },
+      Grey: { color: 0x334155, emissive: 0x000000, emissiveIntensity: 0, metalness: 0.12, roughness: 0.88 },
+      Pink: {
+        color: 0x38bdf8,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.18,
+        metalness: 0.55,
+        roughness: 0.28,
+        gem: true,
+        clearcoat: 0.35,
+        clearcoatRoughness: 0.22,
+        iridescence: 0,
+      },
     },
   },
   herb: {
@@ -157,6 +180,7 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     emissive: 0x0e7490,
     emissiveIntensity: 0.16,
     metalness: 0.45,
+    gem: true,
   },
   sunstone: {
     key: 'crys_sunstone',
@@ -166,6 +190,7 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     emissive: 0x9a3412,
     emissiveIntensity: 0.18,
     metalness: 0.5,
+    gem: true,
   },
   frostcrystal: {
     key: 'crys_frost',
@@ -175,6 +200,7 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     emissive: 0x075985,
     emissiveIntensity: 0.18,
     metalness: 0.45,
+    gem: true,
   },
   astralOre: {
     key: 'crys_astral',
@@ -184,6 +210,7 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
     emissive: 0x581c87,
     emissiveIntensity: 0.22,
     metalness: 0.55,
+    gem: true,
   },
 }
 
@@ -230,7 +257,7 @@ const NODE_SHEEN_COLORS: Partial<Record<ResourceKind, number>> = {
 }
 
 function sheenStrengthForGrade(grade: OreGrade): number {
-  return grade === 'pristine' ? 0.85 : grade === 'pure' ? 0.68 : 0.5
+  return grade === 'pristine' ? 0.26 : grade === 'pure' ? 0.18 : 0.12
 }
 
 function createNodeSheenUniforms(
@@ -250,10 +277,13 @@ function createNodeSheenUniforms(
   }
 }
 
-/** Animated diagonal light-sweep that travels across node materials (reads as glossy ore/wood glint, not neon). */
-function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUniforms): void {
+/** Subtle natural sheen sweep + soft view-dependent Fresnel rim for crystals so real scene lighting drives shading. */
+function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUniforms, gem = false): void {
+  // Keep a reference on the material so GatheringController advances the sweep every frame.
+  mat.userData.sheenUniforms = uniforms
+  const gemUniform = { value: gem ? 1 : 0 }
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms)
+    Object.assign(shader.uniforms, uniforms, { uSheenGem: gemUniform })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;')
       .replace(
@@ -263,21 +293,60 @@ function attachNodeSheen(mat: THREE.MeshStandardMaterial, uniforms: NodeSheenUni
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uSheenTime;\nuniform float uSheenBoost;\nuniform float uSheenStrength;\nuniform float uSheenSeed;\nuniform vec3 uSheenColor;\nvarying vec3 vNodeSheenPos;',
+        '#include <common>\nuniform float uSheenTime;\nuniform float uSheenBoost;\nuniform float uSheenStrength;\nuniform float uSheenSeed;\nuniform float uSheenGem;\nuniform vec3 uSheenColor;\nuniform vec3 uSheenOrigin;\nvarying vec3 vNodeSheenPos;',
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
 {
-  vec3 sheenAxis = normalize(vec3(0.55, 0.82, 0.42));
-  float phase = dot(vNodeSheenPos, sheenAxis) * 2.35 - uSheenTime * 2.6 + uSheenSeed;
-  float band = pow(max(0.0, sin(phase) * 0.5 + 0.5), 16.0);
-  float fine = pow(max(0.0, sin(phase * 2.0 + 1.9) * 0.5 + 0.5), 30.0) * 0.45;
-  totalEmissiveRadiance += uSheenColor * (band + fine) * uSheenStrength * uSheenBoost;
+  vec3 sheenAxis = normalize(vec3(0.45, 0.85, 0.25));
+  float phase = dot(vNodeSheenPos, sheenAxis) * 0.9 - uSheenTime * 1.15 + uSheenSeed;
+  float band = pow(max(0.0, sin(phase) * 0.5 + 0.5), 10.0);
+  totalEmissiveRadiance += uSheenColor * band * uSheenStrength * uSheenBoost;
+  if (uSheenGem > 0.5) {
+    vec3 viewN = normalize(normal);
+    float ndv = clamp(abs(viewN.z), 0.0, 1.0);
+    float fresnel = pow(1.0 - ndv, 3.0);
+    totalEmissiveRadiance += mix(uSheenColor, vec3(1.0), 0.25) * fresnel * (0.14 + 0.08 * (uSheenBoost - 1.0));
+  }
 }`,
       )
   }
-  mat.customProgramCacheKey = () => 'node-sheen-v1'
+  mat.customProgramCacheKey = () => (gem ? 'node-sheen-v3-gem' : 'node-sheen-v3')
+}
+
+/** Rebuild a crystal/gem material as MeshPhysicalMaterial with natural clearcoat and soft specular highlights. */
+function toGemPhysicalMaterial(src: THREE.Material, style?: NodeMaterialStyle): THREE.MeshPhysicalMaterial {
+  const std = src as THREE.MeshStandardMaterial
+  const gem = new THREE.MeshPhysicalMaterial({
+    name: std.name,
+    color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+    map: std.map ?? null,
+    alphaMap: std.alphaMap ?? null,
+    normalMap: std.normalMap ?? null,
+    roughnessMap: std.roughnessMap ?? null,
+    metalnessMap: std.metalnessMap ?? null,
+    aoMap: std.aoMap ?? null,
+    emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+    emissiveMap: std.emissiveMap ?? null,
+    vertexColors: std.vertexColors ?? false,
+    flatShading: std.flatShading ?? true,
+    side: std.side ?? THREE.FrontSide,
+    transparent: std.transparent ?? false,
+    opacity: std.opacity ?? 1,
+    alphaTest: std.alphaTest ?? 0,
+    depthWrite: std.depthWrite ?? true,
+    metalness: std.metalness ?? 0.2,
+    roughness: std.roughness ?? 0.28,
+    emissiveIntensity: std.emissiveIntensity ?? 0,
+  })
+  gem.clearcoat = style?.clearcoat ?? 0.35
+  gem.clearcoatRoughness = style?.clearcoatRoughness ?? 0.22
+  gem.ior = 1.5
+  gem.specularIntensity = 0.75
+  gem.iridescence = style?.iridescence ?? 0
+  gem.envMapIntensity = 1.0
+  return gem
 }
 
 let sharedGlintTexture: THREE.Texture | null | undefined
@@ -468,9 +537,12 @@ export function createResourceNodeEntity(
           const m = ch as THREE.Mesh
           const srcMats = Array.isArray(m.material) ? m.material : [m.material]
           const clonedMats = srcMats.map((srcMat) => {
-            const cloned = srcMat.clone() as THREE.MeshStandardMaterial
+            const style = styled ? glbSpec.materialStyles?.[srcMat.name] : undefined
+            const useGem = style?.gem ?? glbSpec.gem ?? false
+            const cloned = useGem
+              ? toGemPhysicalMaterial(srcMat, style)
+              : (srcMat.clone() as THREE.MeshStandardMaterial)
             if (styled) {
-              const style = glbSpec.materialStyles?.[srcMat.name]
               if (style?.color !== undefined) cloned.color.setHex(style.color)
               if (style?.metalness !== undefined && 'metalness' in cloned) cloned.metalness = style.metalness
               if (style?.roughness !== undefined && 'roughness' in cloned) cloned.roughness = style.roughness
@@ -496,15 +568,20 @@ export function createResourceNodeEntity(
                 cloned.metalness = glbSpec.metalness
               }
               if ('roughness' in cloned) {
-                cloned.roughness = kind === 'wood' || kind === 'herb' ? 0.65 : 0.28
+                cloned.roughness = useGem ? 0.26 : kind === 'wood' || kind === 'herb' ? 0.72 : 0.38
               }
               cloned.flatShading = true
               cloned.userData.baseEmissiveIntensity = gradeIntensity
             }
-            attachNodeSheen(cloned, nodeSheenUniforms!)
+            const isMatteRock = style !== undefined && (style.roughness ?? 0) >= 0.7
+            if (!isMatteRock) {
+              attachNodeSheen(cloned, nodeSheenUniforms!, useGem)
+            }
             cloned.needsUpdate = true
             return cloned
           })
+          m.castShadow = true
+          m.receiveShadow = true
           m.material = Array.isArray(m.material) ? clonedMats : clonedMats[0]
         })
       }

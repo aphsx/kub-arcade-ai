@@ -71,12 +71,22 @@ export const RARITY_STYLE: Record<Rarity, RarityStyleSpec> = {
 
 export const SLOT_META: Record<
   EquipmentSlotId,
-  { id: EquipmentSlotId; label: string; glyph: string }
+  { id: EquipmentSlotId; label: string; glyph: string; iconUrl?: string }
 > = {
   head: { id: 'head', label: 'Head', glyph: '👑' },
-  cloak: { id: 'cloak', label: 'Cloak', glyph: '🧣' },
+  cloak: {
+    id: 'cloak',
+    label: 'Cloak',
+    glyph: '🧣',
+    iconUrl: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
+  },
   weapon: { id: 'weapon', label: 'Weapon', glyph: '⚔️' },
-  body: { id: 'body', label: 'Body', glyph: '🛡️' },
+  body: {
+    id: 'body',
+    label: 'Body',
+    glyph: '🛡️',
+    iconUrl: '/stud-ui/icons_ink/armor_royal_ink.webp',
+  },
   offhand: { id: 'offhand', label: 'Off-hand', glyph: '🔮' },
   accessory: { id: 'accessory', label: 'Accessory', glyph: '💍' },
 }

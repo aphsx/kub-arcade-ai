@@ -733,14 +733,16 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     }
     ctx.scene.add(g)
 
-    // Outer wall base dirt skirt + instanced rocks (strictly >= 3.8u clear of all 3 gates)
+    // Outer wall base dirt skirt + instanced boulders blended to the pale citadel stone
+    // (strictly >= 3.8u clear of all 3 gates). Subtle warm-grey tones keep them reading as
+    // background masonry/ground cover instead of dark ore that looks gatherable.
     const outX = dz / len
     const outZ = -dx / len
-    const rockCount = Math.max(2, Math.floor(len / 3.8))
+    const rockCount = Math.max(2, Math.floor(len / 5.2))
     for (let i = 0; i < rockCount; i++) {
       const t = (i + 0.5) / rockCount
-      const rx = ax + dx * t + outX * (1.75 + hash2D(i, ax) * 1.1)
-      const rz = az + dz * t + outZ * (1.75 + hash2D(i, bz) * 1.1)
+      const rx = ax + dx * t + outX * (1.9 + hash2D(i, ax) * 1.15)
+      const rz = az + dz * t + outZ * (1.9 + hash2D(i, bz) * 1.15)
 
       const nearGate = gatesLocal.some((gt) => Math.hypot(rx - gt.lx, rz - gt.lz) < 3.8)
       if (nearGate) continue
@@ -749,16 +751,17 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       const groundY = getTerrainHeight(rx, worldZ)
 
       const rScale = isSouthLow
-        ? 0.55 + hash2D(i, 3.3) * 0.45
-        : 0.85 + hash2D(i, 5.5) * 0.85
+        ? 0.5 + hash2D(i, 3.3) * 0.35
+        : 0.78 + hash2D(i, 5.5) * 0.7
+      const rockTone = hash2D(i, 7.1) > 0.5 ? 0xd9d0c0 : 0xcbc1b0
       rawCtx.instancer.add({
         key: !isSouthLow && i % 2 === 0 ? 'kc_rocks_large' : 'kc_rocks_small',
         x: rx,
-        y: groundY - 0.1,
+        y: groundY - 0.18,
         z: worldZ,
         rotY: hash2D(i, 2.4) * Math.PI * 2,
         scale: rScale,
-        colorHex: 0x7c8085,
+        colorHex: rockTone,
         castShadow: true,
       })
     }

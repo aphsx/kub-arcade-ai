@@ -317,6 +317,10 @@ const STUD_INK_ICON_BY_TEMPLATE: Record<string, string> = {
   acc_lucky_charm: '/stud-ui/icons_ink/trophy_ink.webp',
   acc_kub_signet: '/stud-ui/icons_ink/key_ink.webp',
   acc_dragon_amulet: '/stud-ui/icons_ink/orb_ink.webp',
+  cloak_traveler: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
+  cloak_crimson_royal: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
+  cloak_astral_mantle: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
+  cloak_wyvern_wings: '/stud-ui/icons_ink/cloak_crimson_ink.webp',
 }
 
 // gem_ink.png does not exist in icons_ink; map mat_mythril to gear_ink or orb_ink
@@ -329,6 +333,8 @@ export function getStudIconUrl(item: Partial<ItemInstance> | string | null | und
     return STUD_INK_ICON_BY_TEMPLATE[tplId]
   }
   if (typeof item !== 'string') {
+    if (item.slot === 'cloak') return '/stud-ui/icons_ink/cloak_crimson_ink.webp'
+    if (item.slot === 'body') return '/stud-ui/icons_ink/armor_royal_ink.webp'
     if (item.category === 'consumable') return '/stud-ui/icons_ink/potion_ink.webp'
     if (item.matKey === 'core') return '/stud-ui/icons_ink/chest_ink.webp'
     if (item.matKey === 'rune') return '/stud-ui/icons_ink/orb_ink.webp'
@@ -350,6 +356,6 @@ export function resolveItemIconUrl(item: Partial<ItemInstance> | string | null |
 
 export function applyIconUrlToItem(item: ItemInstance | null | undefined): void {
   if (!item) return
-  const url = getBakedIconUrl(item.templateId) || item.iconUrl
+  const url = getStudIconUrl(item) || getBakedIconUrl(item.templateId) || item.iconUrl
   if (url) item.iconUrl = url
 }

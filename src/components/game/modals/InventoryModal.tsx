@@ -518,9 +518,18 @@ export function InventoryModal({
           }`}
         >
           <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-15" />
-          <span className="relative z-10 text-2xl opacity-30 grayscale pointer-events-none">
-            {meta.glyph}
-          </span>
+          {meta.iconUrl ? (
+            <img
+              src={meta.iconUrl}
+              alt=""
+              draggable={false}
+              className="relative z-10 w-8 h-8 object-contain opacity-30 grayscale pointer-events-none"
+            />
+          ) : (
+            <span className="relative z-10 text-2xl opacity-30 grayscale pointer-events-none">
+              {meta.glyph}
+            </span>
+          )}
           <span className="relative z-10 font-display text-[10px] font-bold uppercase tracking-[0.08em] text-[#8f99b0] mt-1 pointer-events-none">
             {meta.label}
           </span>

@@ -693,8 +693,8 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
       const phase = (n.x * 0.13 + n.z * 0.17) % (Math.PI * 2)
       const glint = Math.pow(0.5 + 0.5 * Math.sin(tSec * 2.5 + phase), 5)
       const weakPulse = n.weakSpotTimer > 0 ? 0.45 + 0.35 * Math.sin(tSec * 24) : 0
-      const boost = n.grade === 'pristine' ? 0.28 : n.grade === 'pure' ? 0.22 : 0.16
-      const sheenBoost = weakPulse > 0 ? 1.45 : 1
+      const boost = n.grade === 'pristine' ? 0.18 : n.grade === 'pure' ? 0.12 : 0.08
+      const sheenBoost = weakPulse > 0 ? 1.6 : 1
       n.mesh.traverse((obj) => {
         const mesh = obj as THREE.Mesh
         if (!mesh.isMesh) return
