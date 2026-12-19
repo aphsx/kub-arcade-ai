@@ -1605,6 +1605,7 @@ export class GameEngine {
       get audio() { return self.audio },
       nextRng: () => self.adapters.rng.nextFloat(),
       addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+      refreshPlayerAppearance: () => self.refreshPlayerAppearance(),
       pushFeed: (m, c) => self.pushFeed(m, c),
       persistWalletProfile: () => self.persistWalletProfile(),
       emit: () => self.emit(),
@@ -1617,6 +1618,10 @@ export class GameEngine {
 
   public forgeModularWeapon(input: ForgingCtrl.ModularForgeInput): ItemInstance | null {
     return ForgingCtrl.forgeModularWeapon(this.getForgingHost(), input)
+  }
+
+  public evolveWeapon(archetype: import('@/game/types').ForgeArchetype, targetTier: 2 | 3 | 4 | 5): ItemInstance | null {
+    return ForgingCtrl.evolveWeapon(this.getForgingHost(), archetype, targetTier)
   }
 
   private spawnResourceNode(

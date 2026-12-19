@@ -25,6 +25,7 @@ import {
   getMasteryPerks,
   getMasteryXpNext,
   getMaxSmeltCount,
+  getWeaponEvolutionPlan,
   MODULAR_TIER_META,
   type CatalystKey,
   type ModularForgeInput,
@@ -71,6 +72,7 @@ interface ForgeModalProps {
   onImbueEssence?: (targetUid: string, essenceId: string, replaceIdx: number) => void
   onSmeltAlloy?: (alloyKey: AlloyKey, count: number) => void
   onForgeModular?: (input: ModularForgeInput) => void
+  onEvolveWeapon?: (archetype: ForgeArchetype, targetTier: 2 | 3 | 4 | 5) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -198,6 +200,7 @@ export function ForgeModal({
   onImbueEssence,
   onSmeltAlloy,
   onForgeModular,
+  onEvolveWeapon,
   onCraft,
 }: ForgeModalProps) {
   const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'enhance'>('artisan')
@@ -638,6 +641,82 @@ export function ForgeModal({
               </div>
             </div>
           </div>
+
+          {/* Phase 2: Personal Weapon Evolution Tree (+3 / +5 / +7 / +9, half Alloy cost, auto card refund) */}
+          {modTier >= 2 && (() => {
+            const evoPlan = getWeaponEvolutionPlan(
+              snapshot as unknown as import('@/game/types').GameState,
+              modArchetype,
+              modTier as 2 | 3 | 4 | 5,
+            )
+            return (
+              <div className="rpg-slot p-3 border-2 border-[#38bdf8]/60 bg-[#14202e]/85 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-display text-sm font-extrabold text-[#7dd3fc] stud-text-stroke-sm">
+                      เลื่อนขั้นอาวุธคู่ใจ (Personal Evolution · T{modTier - 1} → T{modTier})
+                    </div>
+                    <div className="text-[11px] text-[#b8c4d9]">
+                      ประหยัด Alloy 50% (ใช้ 1× แทน 2×) · เก็บ +plus ครึ่งหนึ่ง (floor) · คืนการ์ดวิญญาณเข้ากระเป๋าอัตโนมัติ
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <CostChip label="G" need={evoPlan.goldCost} have={snapshot.gold} />
+                    <CostChip
+                      label={MAT_LABELS[evoPlan.alloyKey] ?? evoPlan.alloyKey}
+                      need={evoPlan.alloyQty}
+                      have={snapshot.mats[evoPlan.alloyKey] ?? 0}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-[#161820]/60 border border-[#161820] px-2.5 py-2 text-[11px]">
+                  <div className="space-y-0.5">
+                    <div className="text-[#e2e8f0] font-semibold">
+                      {evoPlan.prevName}{' '}
+                      <span className="text-[#ffd624] font-mono-code">+{evoPlan.minPlus}</span>
+                      {'  '}→{'  '}
+                      <span className="text-[#7dd3fc] font-bold">{evoPlan.targetName}</span>{' '}
+                      <span className="text-[#4ade80] font-mono-code">+{evoPlan.nextPlus}</span>
+                    </div>
+                    {evoPlan.cardsToRefund > 0 && (
+                      <div className="text-[10.5px] text-[#fbbf24]">
+                        การ์ดที่เสียบอยู่ {evoPlan.cardsToRefund} ใบจะถูกคืนเข้ากระเป๋า/คลังบ้านอัตโนมัติ
+                      </div>
+                    )}
+                    {!evoPlan.ok && (
+                      <div className="text-[10.5px] text-[#ff8aa1] font-semibold">{evoPlan.reason}</div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!evoPlan.ok || !onEvolveWeapon || Boolean(forgingKey)}
+                    onClick={() =>
+                      runWithForgeAnim(
+                        'evolve_weapon',
+                        () => onEvolveWeapon?.(modArchetype, modTier as 2 | 3 | 4 | 5),
+                        1000,
+                      )
+                    }
+                    className={`stud-btn px-4 py-2 text-[11.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+                      forgingKey === 'evolve_weapon'
+                        ? 'stud-btn-orange animate-pulse'
+                        : evoPlan.ok
+                          ? 'stud-btn-blue cursor-pointer'
+                          : 'stud-btn-slate opacity-55'
+                    }`}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>
+                      {forgingKey === 'evolve_weapon'
+                        ? 'กำลังเลื่อนขั้น...'
+                        : `เลื่อนขั้นเป็น T${modTier}!`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )
+          })()}
 
           {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
           <div className="rpg-slot p-2.5 space-y-2">

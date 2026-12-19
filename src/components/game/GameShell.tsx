@@ -482,6 +482,9 @@ export function GameShell() {
                 }
                 onSmeltAlloy={(alloyKey, count) => engineRef.current?.smeltAlloy(alloyKey, count)}
                 onForgeModular={(input) => engineRef.current?.forgeModularWeapon(input)}
+                onEvolveWeapon={(archetype, targetTier) =>
+                  engineRef.current?.evolveWeapon(archetype, targetTier)
+                }
                 onCraft={(id) => engineRef.current?.craftRecipe(id)}
               />
             )}

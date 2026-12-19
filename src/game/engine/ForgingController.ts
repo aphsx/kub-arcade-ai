@@ -1,5 +1,5 @@
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
-import { createItemInstance } from '@/game/data/catalog'
+import { createItemInstance, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
 import type { AudioSynth } from '@/game/systems/audio'
 import {
@@ -9,7 +9,8 @@ import {
   type PhysicalMaterialKey,
 } from '@/game/systems/materialLedger'
 import { recordQuestEvent } from '@/game/systems/QuestManager'
-import { createDefaultForgeMastery } from '@/game/systems/state'
+import { createDefaultForgeMastery, syncEquippedWeaponRef } from '@/game/systems/state'
+import { addItemToGrid, getStorageTier } from '@/game/systems/tetris'
 import type {
   AlloyKey,
   CraftedCoreKey,
@@ -27,6 +28,7 @@ export interface ForgingHost {
   audio: AudioSynth
   nextRng: () => number
   addItemToPlayerPack: (item: ItemInstance, silent?: boolean) => { ok: boolean }
+  refreshPlayerAppearance?: () => void
   pushFeed: (msg: string, colorClass?: string) => void
   persistWalletProfile: () => void
   emit: () => void
@@ -44,56 +46,56 @@ export interface AlloySmeltSpec {
 }
 
 export const ALLOY_SMELT_RECIPES: AlloySmeltSpec[] = [
-      {
-        key: 'alloyIron',
-        tier: 1,
-        name: 'Tempered Iron',
-        thName: 'เหล็กกล้าชุบแข็ง (T1)',
-        rarity: 'uncommon',
-        zoneHint: 'Z1 + Z5',
-        gold: 20,
-        mats: { wood: 3, iron: 3 },
-      },
-      {
-        key: 'alloyRunesteel',
-        tier: 2,
-        name: 'Runesteel Alloy',
-        thName: 'โลหะรูนสตีล (T2)',
-        rarity: 'rare',
-        zoneHint: 'Z2 + Z3',
-        gold: 55,
-        mats: { alloyIron: 1, rune: 2, coral: 2 },
-      },
-      {
-        key: 'alloySunMythril',
-        tier: 3,
-        name: 'Sun-Mythril Ingot',
-        thName: 'แท่งซัน-มิธริล (T3)',
-        rarity: 'epic',
-        zoneHint: 'Z4 + Z5',
-        gold: 140,
-        mats: { alloyRunesteel: 1, mythril: 2, sunstone: 2 },
-      },
-      {
-        key: 'alloyDragonfrost',
-        tier: 4,
-        name: 'Dragonfrost Alloy',
-        thName: 'โลหะเหมันต์มังกร (T4)',
-        rarity: 'epic',
-        zoneHint: 'Z5 + Z6',
-        gold: 300,
-        mats: { alloySunMythril: 1, frostcrystal: 3, mythril: 2 },
-      },
-      {
-        key: 'alloyAstralVoid',
-        tier: 5,
-        name: 'Astral-Void Ingot',
-        thName: 'แท่งดาราอนธการ (T5)',
-        rarity: 'mythic',
-        zoneHint: 'Z7 + Z8',
-        gold: 550,
-        mats: { alloyDragonfrost: 1, core: 1, astralOre: 2 },
-      },
+  {
+    key: 'alloyIron',
+    tier: 1,
+    name: 'Tempered Iron',
+    thName: 'เหล็กกล้าชุบแข็ง (T1)',
+    rarity: 'uncommon',
+    zoneHint: 'Z1 + Z5',
+    gold: 20,
+    mats: { wood: 3, iron: 3 },
+  },
+  {
+    key: 'alloyRunesteel',
+    tier: 2,
+    name: 'Runesteel Alloy',
+    thName: 'โลหะรูนสตีล (T2)',
+    rarity: 'rare',
+    zoneHint: 'Z2 + Z3',
+    gold: 55,
+    mats: { alloyIron: 1, rune: 2, coral: 2 },
+  },
+  {
+    key: 'alloySunMythril',
+    tier: 3,
+    name: 'Sun-Mythril Ingot',
+    thName: 'แท่งซัน-มิธริล (T3)',
+    rarity: 'epic',
+    zoneHint: 'Z4 + Z5',
+    gold: 140,
+    mats: { alloyRunesteel: 1, mythril: 2, sunstone: 2 },
+  },
+  {
+    key: 'alloyDragonfrost',
+    tier: 4,
+    name: 'Dragonfrost Alloy',
+    thName: 'โลหะเหมันต์มังกร (T4)',
+    rarity: 'epic',
+    zoneHint: 'Z5 + Z6',
+    gold: 300,
+    mats: { alloySunMythril: 1, frostcrystal: 3, mythril: 2 },
+  },
+  {
+    key: 'alloyAstralVoid',
+    tier: 5,
+    name: 'Astral-Void Ingot',
+    thName: 'แท่งดาราอนธการ (T5)',
+    rarity: 'mythic',
+    zoneHint: 'Z7 + Z8',
+    gold: 550,
+    mats: { alloyDragonfrost: 1, core: 1, astralOre: 2 },
+  },
 ]
 
 export interface CoreImplicitSpec {
@@ -479,4 +481,198 @@ export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput):
   host.persistWalletProfile()
   host.emit()
   return item
+}
+
+// =========================================================================
+// PHASE 2: PERSONAL WEAPON EVOLUTION TREE (+3 / +5 / +7 / +9)
+// - Half Alloy cost (1× vs 2× Fresh Forge)
+// - Preserves floor(plus / 2)
+// - Auto-refunds ALL socketed Soul Cards to bag or Home Vault (ZERO card loss)
+// =========================================================================
+
+export const EVOLVE_MIN_PLUS: Record<2 | 3 | 4 | 5, number> = {
+  2: 3,
+  3: 5,
+  4: 7,
+  5: 9,
+}
+
+export interface WeaponEvolutionPlan {
+  ok: boolean
+  reason?: string
+  archetype: ForgeArchetype
+  targetTier: 2 | 3 | 4 | 5
+  prevTplId: string
+  prevName: string
+  targetTplId: string
+  targetName: string
+  minPlus: number
+  alloyKey: AlloyKey
+  alloyQty: number
+  goldCost: number
+  baseItem: ItemInstance | null
+  baseLocation: 'equip' | 'grid' | null
+  nextPlus: number
+  cardsToRefund: number
+}
+
+export function getWeaponEvolutionPlan(
+  state: Pick<GameState, 'equipment' | 'gridItems' | 'storageItems' | 'mats' | 'gold'>,
+  archetype: ForgeArchetype,
+  targetTier: 2 | 3 | 4 | 5,
+): WeaponEvolutionPlan {
+  const prevTier = (targetTier - 1) as 1 | 2 | 3 | 4
+  const prevTplId = ARCHETYPE_TEMPLATES[archetype][prevTier]
+  const targetTplId = ARCHETYPE_TEMPLATES[archetype][targetTier]
+  const prevName = ITEM_TEMPLATES[prevTplId]?.name ?? prevTplId
+  const targetName = ITEM_TEMPLATES[targetTplId]?.name ?? targetTplId
+  const minPlus = EVOLVE_MIN_PLUS[targetTier]
+  const meta = MODULAR_TIER_META[targetTier]
+  const alloyQty = 1 // Personal Evolution costs HALF the Alloy of Fresh Forge (2×)
+  const goldCost = Math.round(meta.gold * 0.65)
+
+  // Prefer equipped weapon if it matches, else check unlocked grid items
+  let baseItem: ItemInstance | null = null
+  let baseLocation: 'equip' | 'grid' | null = null
+  const eqWpn = state.equipment.weapon
+  if (eqWpn && eqWpn.templateId === prevTplId && !eqWpn.locked) {
+    baseItem = eqWpn
+    baseLocation = 'equip'
+  } else {
+    const found = state.gridItems.find(
+      (it) => it.templateId === prevTplId && !it.locked && (it.plus || 0) >= minPlus,
+    )
+    if (found) {
+      baseItem = found
+      baseLocation = 'grid'
+    } else {
+      const anyFound = state.gridItems.find((it) => it.templateId === prevTplId)
+      if (anyFound) {
+        baseItem = anyFound
+        baseLocation = 'grid'
+      }
+    }
+  }
+
+  let reason: string | undefined
+  if (!baseItem) {
+    reason = `ต้องมี ${prevName} (+${minPlus} ขึ้นไป)`
+  } else if (baseItem.locked) {
+    reason = `ปลดล็อก ${baseItem.name} ก่อนเลื่อนขั้น`
+  } else if ((baseItem.plus || 0) < minPlus) {
+    reason = `${baseItem.name} ต้องตีบวกถึง +${minPlus} (ปัจจุบัน +${baseItem.plus || 0})`
+  } else if (getTotalMaterialCount(state, meta.alloyKey) < alloyQty) {
+    reason = `ต้องการ ${alloyQty}× ${meta.alloyKey}`
+  } else if (state.gold < goldCost) {
+    reason = `ต้องการ ${goldCost} G`
+  }
+
+  return {
+    ok: !reason,
+    reason,
+    archetype,
+    targetTier,
+    prevTplId,
+    prevName,
+    targetTplId,
+    targetName,
+    minPlus,
+    alloyKey: meta.alloyKey,
+    alloyQty,
+    goldCost,
+    baseItem,
+    baseLocation,
+    nextPlus: baseItem ? Math.floor((baseItem.plus || 0) / 2) : Math.floor(minPlus / 2),
+    cardsToRefund: baseItem?.socketedCards?.length ?? 0,
+  }
+}
+
+export function evolveWeapon(
+  host: ForgingHost,
+  archetype: ForgeArchetype,
+  targetTier: 2 | 3 | 4 | 5,
+): ItemInstance | null {
+  const plan = getWeaponEvolutionPlan(host.state, archetype, targetTier)
+  if (!plan.ok || !plan.baseItem || !plan.baseLocation) {
+    host.pushFeed(`ไม่สามารถเลื่อนขั้นได้: ${plan.reason ?? 'เงื่อนไขไม่ครบ'}`, 'text-rose-300')
+    return null
+  }
+
+  const base = plan.baseItem
+  const meta = MODULAR_TIER_META[targetTier]
+  const rng = host.nextRng
+
+  // 1. Refund ALL socketed Soul Cards automatically (bag first, Home Vault fallback)
+  const cards = base.socketedCards ? [...base.socketedCards] : []
+  let refundedToVault = 0
+  if (cards.length > 0) {
+    const vaultTier = getStorageTier(host.state.storageLevel)
+    for (const cardId of cards) {
+      const cardInst = createItemInstance(cardId, { tradable: true, origin: 'farm' })
+      if (!cardInst) continue
+      applyIconUrlToItem(cardInst)
+      const bagRes = addItemToGrid(host.state.gridItems, cardInst)
+      if (!bagRes.ok) {
+        addItemToGrid(host.state.storageItems, cardInst, vaultTier.cols, vaultTier.rows)
+        refundedToVault += 1
+      }
+    }
+  }
+
+  // 2. Deduct half-price Alloy + Gold
+  host.state.gold -= plan.goldCost
+  consumeMaterial(host.state, plan.alloyKey, plan.alloyQty)
+
+  // 3. Create evolved weapon preserving floor(plus/2), awakeningStars, quality & craftedImplicit
+  const evolved = createItemInstance(plan.targetTplId, {
+    tradable: base.tradable,
+    origin: 'craft',
+    rarity: meta.rarity,
+    reqLevel: meta.reqLevel,
+    baseAtk: Math.max(meta.baseAtk, 0),
+    plus: Math.floor((base.plus || 0) / 2),
+    quality: Math.max(base.quality ?? 100, 100),
+    awakeningStars: base.awakeningStars ?? 0,
+    forgedTier: targetTier,
+    forgedArchetype: archetype,
+    craftedImplicit: base.craftedImplicit,
+    forgerName: base.forgerName ?? host.state.playerName,
+    socketedCards: [],
+  })
+  if (!evolved) return null
+
+  rollAffixesForItem(evolved, Math.min(4, targetTier), rng)
+  applyIconUrlToItem(evolved)
+
+  // 4. Replace base weapon cleanly in-place
+  if (plan.baseLocation === 'equip') {
+    host.state.equipment.weapon = evolved
+    syncEquippedWeaponRef(host.state)
+    host.refreshPlayerAppearance?.()
+  } else {
+    const idx = host.state.gridItems.findIndex((it) => it.uid === base.uid)
+    if (idx >= 0) {
+      evolved.gx = host.state.gridItems[idx].gx
+      evolved.gy = host.state.gridItems[idx].gy
+      evolved.rotated = host.state.gridItems[idx].rotated
+      host.state.gridItems.splice(idx, 1, evolved)
+    } else {
+      host.addItemToPlayerPack(evolved, true)
+    }
+  }
+
+  recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
+  host.audio.play('levelup')
+  const cardMsg =
+    cards.length > 0
+      ? ` · คืนการ์ด ${cards.length} ใบ${refundedToVault > 0 ? ` (เข้าคลังบ้าน ${refundedToVault})` : 'เข้ากระเป๋า'}`
+      : ''
+  host.pushFeed(
+    `เลื่อนขั้นอาวุธสำเร็จ: ${evolved.name} +${evolved.plus} (ประหยัด Alloy 50%${cardMsg})`,
+    'text-amber-300 font-bold',
+  )
+
+  host.persistWalletProfile()
+  host.emit()
+  return evolved
 }
