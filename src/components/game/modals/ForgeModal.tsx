@@ -169,7 +169,7 @@ function relicToIconItem(relic: OwnedOnChainRelic): Partial<ItemInstance> {
     all.find((t) => t.name.toLowerCase() === clean || clean.startsWith(t.name.toLowerCase())) ||
     (clean.includes('bow')
       ? all.find((t) => t.weaponModel === 'bow' && t.rarity === relic.rarity) ||
-      all.find((t) => t.weaponModel === 'bow')
+        all.find((t) => t.weaponModel === 'bow')
       : undefined)
   if (match) {
     return {
@@ -271,10 +271,11 @@ function CostChip({
   return (
     <span
       title={tip}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] font-mono-code text-[10px] font-extrabold leading-none ${ok
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] font-mono-code text-[10px] font-extrabold leading-none ${
+        ok
           ? 'bg-[#1a202c] text-[#e2e8f0]'
           : 'bg-[#3a1620] text-[#ff9bb0]'
-        }`}
+      }`}
     >
       {meta?.img ? (
         <img
@@ -492,8 +493,9 @@ export function ForgeModal({
             key={id}
             type="button"
             onClick={() => setActiveTab(id)}
-            className={`stud-btn px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${activeTab === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
-              }`}
+            className={`stud-btn px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
+              activeTab === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
+            }`}
           >
             <Icon className="h-3.5 w-3.5 drop-shadow-[0_2px_0_#161820]" />
             <span>{label}</span>
@@ -538,8 +540,9 @@ export function ForgeModal({
                 return (
                   <div key={spec.key} className="flex items-center gap-1.5 shrink-0">
                     <div
-                      className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] px-2 py-1 flex items-center gap-1.5 ${maxCan >= 1 ? 'bg-[#1f293b]' : 'bg-[#191e28] opacity-80'
-                        }`}
+                      className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] px-2 py-1 flex items-center gap-1.5 ${
+                        maxCan >= 1 ? 'bg-[#1f293b]' : 'bg-[#191e28] opacity-80'
+                      }`}
                     >
                       <div
                         className="w-6 h-6 rounded-[5px] border-2 border-[#161820] flex items-center justify-center shrink-0"
@@ -574,8 +577,9 @@ export function ForgeModal({
               return (
                 <div
                   key={spec.key}
-                  className={`rpg-slot p-3 space-y-2.5 transition ${maxCan >= 1 ? 'bg-[#222836]' : 'bg-[#1c212c]/95'
-                    }`}
+                  className={`rpg-slot p-3 space-y-2.5 transition ${
+                    maxCan >= 1 ? 'bg-[#222836]' : 'bg-[#1c212c]/95'
+                  }`}
                 >
                   <div className="flex items-start gap-2.5">
                     {/* Alloy Icon Tile */}
@@ -644,8 +648,9 @@ export function ForgeModal({
                       type="button"
                       disabled={maxCan < 1 || !onSmeltAlloy}
                       onClick={() => onSmeltAlloy?.(spec.key, 1)}
-                      className={`stud-btn flex-1 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1 ${maxCan >= 1 ? 'stud-btn-orange cursor-pointer' : 'stud-btn-slate opacity-55'
-                        }`}
+                      className={`stud-btn flex-1 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1 ${
+                        maxCan >= 1 ? 'stud-btn-orange cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
                     >
                       <Flame className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
                       <span>หลอม ×1</span>
@@ -654,8 +659,9 @@ export function ForgeModal({
                       type="button"
                       disabled={maxCan < 5 || !onSmeltAlloy}
                       onClick={() => onSmeltAlloy?.(spec.key, 5)}
-                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-mono-code font-extrabold stud-text-stroke-sm ${maxCan >= 5 ? 'stud-btn-blue cursor-pointer' : 'stud-btn-slate opacity-55'
-                        }`}
+                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-mono-code font-extrabold stud-text-stroke-sm ${
+                        maxCan >= 5 ? 'stud-btn-blue cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
                     >
                       ×5
                     </button>
@@ -663,8 +669,9 @@ export function ForgeModal({
                       type="button"
                       disabled={maxCan < 1 || !onSmeltAlloy}
                       onClick={() => onSmeltAlloy?.(spec.key, maxCan)}
-                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-mono-code font-extrabold stud-text-stroke-sm ${maxCan >= 1 ? 'stud-btn-green cursor-pointer' : 'stud-btn-slate opacity-55'
-                        }`}
+                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-mono-code font-extrabold stud-text-stroke-sm ${
+                        maxCan >= 1 ? 'stud-btn-green cursor-pointer' : 'stud-btn-slate opacity-55'
+                      }`}
                     >
                       Max ({maxCan})
                     </button>
@@ -713,8 +720,9 @@ export function ForgeModal({
                       key={arch}
                       type="button"
                       onClick={() => setModArchetype(arch)}
-                      className={`stud-btn px-2.5 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${active ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
-                        }`}
+                      className={`stud-btn px-2.5 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
+                        active ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
+                      }`}
                     >
                       <AIcon className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
                       <span>{aMeta.th}</span>
@@ -767,8 +775,9 @@ export function ForgeModal({
 
                   {/* Hero Weapon Tile on Anvil */}
                   <div
-                    className={`stud-card relative w-20 h-20 flex items-center justify-center overflow-hidden transition-transform ${forgingKey === 'modular_forge' ? 'scale-110 animate-pulse' : ''
-                      }`}
+                    className={`stud-card relative w-20 h-20 flex items-center justify-center overflow-hidden transition-transform ${
+                      forgingKey === 'modular_forge' ? 'scale-110 animate-pulse' : ''
+                    }`}
                     style={{ background: rStyle.studBg }}
                   >
                     <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
@@ -779,8 +788,9 @@ export function ForgeModal({
                       className="pointer-events-none absolute inset-0 w-[145%] h-[145%] max-w-none -translate-x-[15%] -translate-y-[15%] object-contain opacity-65"
                     />
                     <ArchIcon
-                      className={`relative z-10 h-10 w-10 text-white drop-shadow-[0_3px_0_#161820] ${forgingKey === 'modular_forge' ? 'animate-bounce' : ''
-                        }`}
+                      className={`relative z-10 h-10 w-10 text-white drop-shadow-[0_3px_0_#161820] ${
+                        forgingKey === 'modular_forge' ? 'animate-bounce' : ''
+                      }`}
                     />
                     <span className="absolute bottom-0.5 right-0.5 z-20 px-1 rounded-[3px] bg-[#161820]/90 font-mono-code text-[8.5px] font-extrabold text-[#ffd624]">
                       T{modTier}
@@ -800,12 +810,13 @@ export function ForgeModal({
                     </div>
                     <div className="mx-auto w-48 h-1.5 rounded-full bg-[#12161f] border border-[#2d3446] overflow-hidden">
                       <div
-                        className={`h-full transition-all ${modOreBoost === 'pristine'
+                        className={`h-full transition-all ${
+                          modOreBoost === 'pristine'
                             ? 'bg-gradient-to-r from-[#f59e0b] to-[#fde047]'
                             : modOreBoost === 'pure'
                               ? 'bg-gradient-to-r from-[#06b6d4] to-[#67e8f9]'
                               : 'bg-gradient-to-r from-[#64748b] to-[#cbd5e1]'
-                          }`}
+                        }`}
                         style={{ width: `${qualityPct}%` }}
                       />
                     </div>
@@ -827,12 +838,13 @@ export function ForgeModal({
                   <button
                     type="button"
                     onClick={() => setActiveSocket('alloy')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${activeSocket === 'alloy'
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
+                      activeSocket === 'alloy'
                         ? 'border-[#ffd624] bg-[#2c2516] ring-2 ring-[#ffd624]/40'
                         : alloyOk
                           ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
                           : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
-                      }`}
+                    }`}
                   >
                     <div
                       className="w-10 h-10 rounded-[8px] border-2 border-[#161820] flex items-center justify-center relative"
@@ -858,20 +870,22 @@ export function ForgeModal({
                   <button
                     type="button"
                     onClick={() => setActiveSocket('ore')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${activeSocket === 'ore'
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
+                      activeSocket === 'ore'
                         ? 'border-[#22d3ee] bg-[#162730] ring-2 ring-[#22d3ee]/40'
                         : oreOk
                           ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
                           : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
-                      }`}
+                    }`}
                   >
                     <div
-                      className={`w-10 h-10 rounded-[8px] border-2 border-[#161820] flex items-center justify-center ${modOreBoost === 'pristine'
+                      className={`w-10 h-10 rounded-[8px] border-2 border-[#161820] flex items-center justify-center ${
+                        modOreBoost === 'pristine'
                           ? 'bg-gradient-to-b from-[#facc15] to-[#b45309]'
                           : modOreBoost === 'pure'
                             ? 'bg-gradient-to-b from-[#22d3ee] to-[#0284c7]'
                             : 'bg-[#1a1f2b]'
-                        }`}
+                      }`}
                     >
                       <Gem className="h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
                     </div>
@@ -887,12 +901,13 @@ export function ForgeModal({
                   <button
                     type="button"
                     onClick={() => setActiveSocket('core')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${activeSocket === 'core'
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
+                      activeSocket === 'core'
                         ? 'border-[#38bdf8] bg-[#172638] ring-2 ring-[#38bdf8]/40'
                         : coreOk
                           ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
                           : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
-                      }`}
+                    }`}
                   >
                     <div className="w-10 h-10 rounded-[8px] border-2 border-[#161820] bg-[#161a24] flex items-center justify-center">
                       {coreMeta?.img ? (
@@ -913,12 +928,13 @@ export function ForgeModal({
                   <button
                     type="button"
                     onClick={() => setActiveSocket('catalyst')}
-                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${activeSocket === 'catalyst'
+                    className={`rounded-[10px] border-2 p-2 flex flex-col items-center gap-1 text-center cursor-pointer transition shadow-[0_3px_0_#161820] ${
+                      activeSocket === 'catalyst'
                         ? 'border-[#c084fc] bg-[#251b38] ring-2 ring-[#c084fc]/40'
                         : catOk
                           ? 'border-[#161820] bg-[#222938] hover:border-[#64748b]'
                           : 'border-[#ef4444]/70 bg-[#2f1a22] hover:border-[#fb7185]'
-                      }`}
+                    }`}
                   >
                     <div className="w-10 h-10 rounded-[8px] border-2 border-[#161820] bg-[#161a24] flex items-center justify-center">
                       <CatIcon className={`h-5 w-5 ${modCatalyst !== 'none' ? (catMeta?.color ?? 'text-[#c084fc]') : 'text-[#475569]'}`} />
@@ -973,12 +989,13 @@ export function ForgeModal({
                     type="button"
                     disabled={!modCheck.ok || !onForgeModular || Boolean(forgingKey)}
                     onClick={() => runWithForgeAnim('modular_forge', () => onForgeModular?.(modInput), 1000)}
-                    className={`stud-btn w-full py-2.5 text-[12.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${forgingKey === 'modular_forge'
+                    className={`stud-btn w-full py-2.5 text-[12.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-2 ${
+                      forgingKey === 'modular_forge'
                         ? 'stud-btn-orange animate-pulse'
                         : modCheck.ok
                           ? 'stud-btn-gold cursor-pointer'
                           : 'stud-btn-slate opacity-60'
-                      }`}
+                    }`}
                   >
                     <Hammer className={`h-4 w-4 ${forgingKey === 'modular_forge' ? 'animate-bounce' : ''}`} />
                     <span>{forgingKey === 'modular_forge' ? 'กำลังตีเหล็กบนทั่ง (1.0s)...' : `ตี${ARCHETYPE_ICON_META[modArchetype].th} T${modTier}!`}</span>
@@ -1008,8 +1025,9 @@ export function ForgeModal({
                       key={id}
                       type="button"
                       onClick={() => setActiveSocket(id)}
-                      className={`stud-btn py-1 px-1 text-[9.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1 cursor-pointer ${activeSocket === id ? 'stud-btn-blue' : 'stud-btn-slate opacity-75'
-                        }`}
+                      className={`stud-btn py-1 px-1 text-[9.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1 cursor-pointer ${
+                        activeSocket === id ? 'stud-btn-blue' : 'stud-btn-slate opacity-75'
+                      }`}
                     >
                       <Icon className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
                       <span>{label}</span>
@@ -1031,10 +1049,11 @@ export function ForgeModal({
                           key={t}
                           type="button"
                           onClick={() => setModTier(t)}
-                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${selected
+                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                            selected
                               ? 'border-[#ffd624] bg-[#2d2719]'
                               : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                            }`}
+                          }`}
                         >
                           <div
                             className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0 relative"
@@ -1080,8 +1099,9 @@ export function ForgeModal({
                           key={o.id}
                           type="button"
                           onClick={() => setModOreBoost(o.id)}
-                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${selected ? 'border-[#22d3ee] bg-[#162730]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                            }`}
+                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                            selected ? 'border-[#22d3ee] bg-[#162730]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                          }`}
                         >
                           <div
                             className="w-10 h-10 rounded-[7px] border-2 border-[#161820] flex items-center justify-center shrink-0"
@@ -1108,8 +1128,9 @@ export function ForgeModal({
                         <button
                           type="button"
                           onClick={() => setModCore(null)}
-                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer ${modCore === null ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                            }`}
+                          className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer ${
+                            modCore === null ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                          }`}
                         >
                           <div className="w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
                             <Sparkles className="h-4 w-4 text-[#64748b]" />
@@ -1128,8 +1149,9 @@ export function ForgeModal({
                             key={c.key}
                             type="button"
                             onClick={() => setModCore(c.key)}
-                            className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${selected ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                              }`}
+                            className={`w-full rounded-[8px] border-2 p-2 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                              selected ? 'border-[#38bdf8] bg-[#172638]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                            }`}
                           >
                             <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
                               {cMeta?.img ? (
@@ -1171,8 +1193,9 @@ export function ForgeModal({
                           key={cat.id}
                           type="button"
                           onClick={() => setModCatalyst(cat.id)}
-                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${selected ? 'border-[#c084fc] bg-[#251b38]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
-                            }`}
+                          className={`w-full rounded-[8px] border-2 p-2.5 flex items-center gap-2.5 text-left cursor-pointer transition shadow-[0_2px_0_#161820] ${
+                            selected ? 'border-[#c084fc] bg-[#251b38]' : 'border-[#161820] bg-[#181c26] hover:bg-[#232938]'
+                          }`}
                         >
                           <div className="w-10 h-10 rounded-[7px] border-2 border-[#161820] bg-[#12161f] flex items-center justify-center shrink-0">
                             <CIcon className={`h-5 w-5 ${meta?.color ?? 'text-[#64748b]'}`} />
@@ -1263,12 +1286,13 @@ export function ForgeModal({
                           1000,
                         )
                       }
-                      className={`stud-btn px-4 py-2 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${forgingKey === 'evolve_weapon'
+                      className={`stud-btn px-4 py-2 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 ${
+                        forgingKey === 'evolve_weapon'
                           ? 'stud-btn-orange animate-pulse'
                           : evoPlan.ok
                             ? 'stud-btn-blue cursor-pointer'
                             : 'stud-btn-slate opacity-55'
-                        }`}
+                      }`}
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{forgingKey === 'evolve_weapon' ? 'กำลังเลื่อนขั้น...' : `เลื่อนขั้นเป็น T${modTier}!`}</span>
@@ -1278,197 +1302,201 @@ export function ForgeModal({
               )
             })()}
 
-            {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
-            <div className="rpg-slot p-3 space-y-2.5 bg-[#232836]/95">
-              <button
-                type="button"
-                onClick={() => setShowClassicRecipes((v) => !v)}
-                className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-7 h-7 rounded-[7px] border-2 border-[#161820] bg-gradient-to-b from-[#ffa629] to-[#d97706] shadow-[0_2px_0_#161820] inline-flex items-center justify-center shrink-0">
-                    <BookOpen className="h-4 w-4 text-white drop-shadow-[0_1px_0_#161820]" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[12px] font-display font-extrabold text-white stud-text-stroke-sm truncate">
-                      สูตรคราฟต์เกราะ / โพชัน / น้ำมันอาวุธ / Prospector
-                    </div>
-                    <div className="flex items-center gap-2 font-mono-code text-[10px]">
-                      <span className="text-[#9aa7bf]">{FORGE_RECIPES.length} สูตรทั้งหมด</span>
-                      <span className="text-[#4ade80] font-bold">สร้างได้ {recipeCounts.craftable} รายการ</span>
-                    </div>
+          {/* Collapsible Classic Recipes (Armor, Alchemy, Oils, Prospector, Utility) */}
+          <div className="rpg-slot p-3 space-y-2.5 bg-[#232836]/95">
+            <button
+              type="button"
+              onClick={() => setShowClassicRecipes((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-7 h-7 rounded-[7px] border-2 border-[#161820] bg-gradient-to-b from-[#ffa629] to-[#d97706] shadow-[0_2px_0_#161820] inline-flex items-center justify-center shrink-0">
+                  <BookOpen className="h-4 w-4 text-white drop-shadow-[0_1px_0_#161820]" />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[12px] font-display font-extrabold text-white stud-text-stroke-sm truncate">
+                    สูตรคราฟต์เกราะ / โพชัน / น้ำมันอาวุธ / Prospector
+                  </div>
+                  <div className="flex items-center gap-2 font-mono-code text-[10px]">
+                    <span className="text-[#9aa7bf]">{FORGE_RECIPES.length} สูตรทั้งหมด</span>
+                    <span className="text-[#4ade80] font-bold">สร้างได้ {recipeCounts.craftable} รายการ</span>
                   </div>
                 </div>
-                <span className="w-7 h-7 rounded-[6px] border-2 border-[#161820] bg-[#1a1f2b] inline-flex items-center justify-center text-[#cfd7e8] shrink-0">
-                  {showClassicRecipes ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </span>
-              </button>
+              </div>
+              <span className="w-7 h-7 rounded-[6px] border-2 border-[#161820] bg-[#1a1f2b] inline-flex items-center justify-center text-[#cfd7e8] shrink-0">
+                {showClassicRecipes ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+              </span>
+            </button>
 
-              {showClassicRecipes && (
-                <div className="space-y-2.5 pt-1 border-t-2 border-[#161820]/70">
-                  {/* Filter Bar + Craftable Toggle + Search */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    {(
-                      [
-                        ['armor', 'เกราะ/โล่/แหวน', Shield, recipeCounts.armor],
-                        ['utility', 'ยา/น้ำมัน/การ์ด', FlaskConical, recipeCounts.utility],
-                        ['weapon', 'อาวุธคลาสสิก', Swords, recipeCounts.weapon],
-                        ['all', 'ทั้งหมด', Layers, recipeCounts.all],
-                      ] as const
-                    ).map(([id, label, Icon, count]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setCraftFilter(id)}
-                        className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${craftFilter === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-85'
-                          }`}
-                      >
-                        <Icon className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
-                        <span>{label}</span>
-                        <span className="font-mono-code text-[9.5px] opacity-85">({count})</span>
-                      </button>
-                    ))}
-
+            {showClassicRecipes && (
+              <div className="space-y-2.5 pt-1 border-t-2 border-[#161820]/70">
+                {/* Filter Bar + Craftable Toggle + Search */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {(
+                    [
+                      ['armor', 'เกราะ/โล่/แหวน', Shield, recipeCounts.armor],
+                      ['utility', 'ยา/น้ำมัน/การ์ด', FlaskConical, recipeCounts.utility],
+                      ['weapon', 'อาวุธคลาสสิก', Swords, recipeCounts.weapon],
+                      ['all', 'ทั้งหมด', Layers, recipeCounts.all],
+                    ] as const
+                  ).map(([id, label, Icon, count]) => (
                     <button
+                      key={id}
                       type="button"
-                      onClick={() => setOnlyCraftable((v) => !v)}
-                      className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${onlyCraftable ? 'stud-btn-green' : 'stud-btn-slate opacity-85'
-                        }`}
+                      onClick={() => setCraftFilter(id)}
+                      className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
+                        craftFilter === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-85'
+                      }`}
                     >
-                      <Check className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
-                      <span>สร้างได้ ({recipeCounts.craftable})</span>
+                      <Icon className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
+                      <span>{label}</span>
+                      <span className="font-mono-code text-[9.5px] opacity-85">({count})</span>
                     </button>
+                  ))}
 
-                    <div className="relative ml-auto min-w-[150px] flex-1 sm:flex-none">
-                      <Search className="pointer-events-none h-3.5 w-3.5 text-[#8c9ab5] absolute left-2 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={craftSearch}
-                        onChange={(e) => setCraftSearch(e.target.value)}
-                        placeholder="ค้นหาสูตร..."
-                        className="w-full rounded-[6px] border-2 border-[#161820] bg-[#161a24] pl-7 pr-2 py-1 text-[10.5px] text-white placeholder-[#738099] focus:outline-none focus:border-[#ffd624]"
-                      />
-                    </div>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyCraftable((v) => !v)}
+                    className={`stud-btn px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
+                      onlyCraftable ? 'stud-btn-green' : 'stud-btn-slate opacity-85'
+                    }`}
+                  >
+                    <Check className="h-3 w-3 drop-shadow-[0_1px_0_#161820]" />
+                    <span>สร้างได้ ({recipeCounts.craftable})</span>
+                  </button>
+
+                  <div className="relative ml-auto min-w-[150px] flex-1 sm:flex-none">
+                    <Search className="pointer-events-none h-3.5 w-3.5 text-[#8c9ab5] absolute left-2 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={craftSearch}
+                      onChange={(e) => setCraftSearch(e.target.value)}
+                      placeholder="ค้นหาสูตร..."
+                      className="w-full rounded-[6px] border-2 border-[#161820] bg-[#161a24] pl-7 pr-2 py-1 text-[10.5px] text-white placeholder-[#738099] focus:outline-none focus:border-[#ffd624]"
+                    />
                   </div>
+                </div>
 
-                  {filteredRecipes.length === 0 ? (
-                    <div className="rounded-[8px] border-2 border-dashed border-[#333c4f] bg-[#1b202b]/60 py-6 text-center text-[11px] text-[#9aa5bd]">
-                      ไม่พบสูตรที่ตรงเงื่อนไข ลองปิดตัวกรอง &quot;สร้างได้&quot; หรือล้างคำค้นหา
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                      {filteredRecipes.map((r) => {
-                        const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
-                        const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
-                        const wMeta = tpl?.weaponModel ? WEAPON_ARCHETYPE_META[tpl.weaponModel] : null
-                        const isClassMastery = tpl?.slot === 'weapon' ? hasClassWeaponMastery(snapshot.classId, tpl) : false
-                        const costEntries = getRecipeCostEntries(r.cost)
-                        const ok = canCraftRecipe(snapshot, r)
-                        const missingCount = costEntries.filter(
-                          ({ key, need }) => getAvailableAmount(snapshot, key).total < need,
-                        ).length
+                {filteredRecipes.length === 0 ? (
+                  <div className="rounded-[8px] border-2 border-dashed border-[#333c4f] bg-[#1b202b]/60 py-6 text-center text-[11px] text-[#9aa5bd]">
+                    ไม่พบสูตรที่ตรงเงื่อนไข ลองปิดตัวกรอง &quot;สร้างได้&quot; หรือล้างคำค้นหา
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {filteredRecipes.map((r) => {
+                      const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
+                      const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
+                      const wMeta = tpl?.weaponModel ? WEAPON_ARCHETYPE_META[tpl.weaponModel] : null
+                      const isClassMastery = tpl?.slot === 'weapon' ? hasClassWeaponMastery(snapshot.classId, tpl) : false
+                      const costEntries = getRecipeCostEntries(r.cost)
+                      const ok = canCraftRecipe(snapshot, r)
+                      const missingCount = costEntries.filter(
+                        ({ key, need }) => getAvailableAmount(snapshot, key).total < need,
+                      ).length
 
-                        return (
+                      return (
+                        <div
+                          key={r.id}
+                          className={`rounded-[10px] border-2 border-[#161820] shadow-[0_3px_0_#161820] p-2.5 flex items-center gap-2.5 transition ${
+                            ok ? 'bg-[#1f2634]' : 'bg-[#1a1f2a]/90 opacity-95'
+                          }`}
+                        >
+                          {/* Icon Tile */}
                           <div
-                            key={r.id}
-                            className={`rounded-[10px] border-2 border-[#161820] shadow-[0_3px_0_#161820] p-2.5 flex items-center gap-2.5 transition ${ok ? 'bg-[#1f2634]' : 'bg-[#1a1f2a]/90 opacity-95'
-                              }`}
+                            className="stud-card relative w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden"
+                            style={{ background: st.studBg }}
                           >
-                            {/* Icon Tile */}
-                            <div
-                              className="stud-card relative w-14 h-14 shrink-0 flex items-center justify-center overflow-hidden"
-                              style={{ background: st.studBg }}
-                            >
-                              <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                              <ItemIcon
-                                item={recipeToIconItem(r)}
-                                showBurst={ok}
-                                imgClassName="w-11 h-11 object-contain pointer-events-none"
-                                emojiClassName="text-2xl leading-none pointer-events-none"
-                              />
-                              {r.tier && (
-                                <span className="absolute top-0.5 left-0.5 z-20 px-1 rounded-[3px] bg-[#161820]/85 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
-                                  T{r.tier}
+                            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                            <ItemIcon
+                              item={recipeToIconItem(r)}
+                              showBurst={ok}
+                              imgClassName="w-11 h-11 object-contain pointer-events-none"
+                              emojiClassName="text-2xl leading-none pointer-events-none"
+                            />
+                            {r.tier && (
+                              <span className="absolute top-0.5 left-0.5 z-20 px-1 rounded-[3px] bg-[#161820]/85 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
+                                T{r.tier}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Middle Info */}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span className={`font-display text-[12px] font-extrabold stud-text-stroke-sm truncate max-w-full ${st.text}`}>
+                                {r.name}
+                              </span>
+                              <span
+                                className="font-display text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm leading-none shrink-0"
+                                style={{ background: st.studBadgeBg }}
+                              >
+                                {st.label}
+                              </span>
+                              {wMeta && (
+                                <span className="font-mono-code text-[8px] font-extrabold uppercase px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#2a3142] text-[#e2e8f0] leading-none shrink-0">
+                                  {wMeta.label}
+                                </span>
+                              )}
+                              {isClassMastery && (
+                                <span className="font-mono-code text-[8px] font-extrabold px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#15803d] text-[#dcfce7] leading-none shrink-0">
+                                  +25%
+                                </span>
+                              )}
+                              {r.tradable && (
+                                <span className="font-mono-code text-[8px] font-extrabold uppercase px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#0ea5e9] text-white leading-none shrink-0">
+                                  KUB
                                 </span>
                               )}
                             </div>
 
-                            {/* Middle Info */}
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className={`font-display text-[12px] font-extrabold stud-text-stroke-sm truncate max-w-full ${st.text}`}>
-                                  {r.name}
-                                </span>
-                                <span
-                                  className="font-display text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded-[4px] border border-[#161820] text-white stud-text-stroke-sm leading-none shrink-0"
-                                  style={{ background: st.studBadgeBg }}
-                                >
-                                  {st.label}
-                                </span>
-                                {wMeta && (
-                                  <span className="font-mono-code text-[8px] font-extrabold uppercase px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#2a3142] text-[#e2e8f0] leading-none shrink-0">
-                                    {wMeta.label}
-                                  </span>
-                                )}
-                                {isClassMastery && (
-                                  <span className="font-mono-code text-[8px] font-extrabold px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#15803d] text-[#dcfce7] leading-none shrink-0">
-                                    +25%
-                                  </span>
-                                )}
-                                {r.tradable && (
-                                  <span className="font-mono-code text-[8px] font-extrabold uppercase px-1 py-0.5 rounded-[4px] border border-[#161820] bg-[#0ea5e9] text-white leading-none shrink-0">
-                                    KUB
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="text-[10px] text-[#b4bfd4] line-clamp-2 leading-snug">
-                                {r.desc}
-                              </div>
-
-                              <div className="flex flex-wrap gap-1 pt-0.5">
-                                {costEntries.map(({ key, need }) => {
-                                  const av = getAvailableAmount(snapshot, key)
-                                  return (
-                                    <CostChip
-                                      key={key}
-                                      matKey={key}
-                                      need={need}
-                                      have={av.total}
-                                      bag={av.bag}
-                                      vault={av.vault}
-                                      showHaveWhenShort
-                                    />
-                                  )
-                                })}
-                              </div>
+                            <div className="text-[10px] text-[#b4bfd4] line-clamp-2 leading-snug">
+                              {r.desc}
                             </div>
 
-                            {/* Action Button */}
-                            <div className="flex flex-col items-end gap-1 shrink-0">
-                              <button
-                                type="button"
-                                disabled={!ok || Boolean(forgingKey)}
-                                onClick={() => runWithForgeAnim(r.id, () => onCraft(r.id))}
-                                className={`stud-btn min-w-[66px] px-2.5 py-2 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex flex-col items-center justify-center gap-0.5 ${forgingKey === r.id
-                                    ? 'stud-btn-orange animate-pulse'
-                                    : ok
-                                      ? 'stud-btn-green cursor-pointer'
-                                      : 'stud-btn-slate opacity-60'
-                                  }`}
-                              >
-                                <Hammer className={`h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820] ${forgingKey === r.id ? 'animate-bounce' : ''}`} />
-                                <span>{forgingKey === r.id ? 'กำลังตี' : ok ? 'สร้าง' : `ขาด ${missingCount}`}</span>
-                              </button>
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {costEntries.map(({ key, need }) => {
+                                const av = getAvailableAmount(snapshot, key)
+                                return (
+                                  <CostChip
+                                    key={key}
+                                    matKey={key}
+                                    need={need}
+                                    have={av.total}
+                                    bag={av.bag}
+                                    vault={av.vault}
+                                    showHaveWhenShort
+                                  />
+                                )
+                              })}
                             </div>
                           </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+
+                          {/* Action Button */}
+                          <div className="flex flex-col items-end gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={!ok || Boolean(forgingKey)}
+                              onClick={() => runWithForgeAnim(r.id, () => onCraft(r.id))}
+                              className={`stud-btn min-w-[66px] px-2.5 py-2 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex flex-col items-center justify-center gap-0.5 ${
+                                forgingKey === r.id
+                                  ? 'stud-btn-orange animate-pulse'
+                                  : ok
+                                    ? 'stud-btn-green cursor-pointer'
+                                    : 'stud-btn-slate opacity-60'
+                              }`}
+                            >
+                              <Hammer className={`h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820] ${forgingKey === r.id ? 'animate-bounce' : ''}`} />
+                              <span>{forgingKey === r.id ? 'กำลังตี' : ok ? 'สร้าง' : `ขาด ${missingCount}`}</span>
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           </div>
         )
       })()}
@@ -1509,10 +1537,11 @@ export function ForgeModal({
                       setSelectedSlot(s)
                       setLockedAffixIdx(null)
                     }}
-                    className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] p-1 flex flex-col items-center gap-0.5 cursor-pointer transition ${active
+                    className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] p-1 flex flex-col items-center gap-0.5 cursor-pointer transition ${
+                      active
                         ? 'bg-[#ffd624]/25 ring-2 ring-[#ffd624]'
                         : 'bg-[#1f2430] hover:bg-[#272e3d]'
-                      }`}
+                    }`}
                   >
                     <div
                       className="stud-card relative w-10 h-10 flex items-center justify-center overflow-hidden"
@@ -1666,10 +1695,11 @@ export function ForgeModal({
                 <button
                   type="button"
                   onClick={() => setUseProtection((v) => !v)}
-                  className={`w-full flex items-center justify-between text-[10.5px] font-mono-code font-bold px-2.5 py-1.5 rounded-[7px] border-2 border-[#161820] shadow-[0_2px_0_#161820] cursor-pointer transition ${useProtection
+                  className={`w-full flex items-center justify-between text-[10.5px] font-mono-code font-bold px-2.5 py-1.5 rounded-[7px] border-2 border-[#161820] shadow-[0_2px_0_#161820] cursor-pointer transition ${
+                    useProtection
                       ? 'bg-[#12ad22]/30 text-[#b8ffbf]'
                       : 'bg-[#1e232e] text-[#cfd7e8] hover:brightness-110'
-                    }`}
+                  }`}
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck
@@ -1745,8 +1775,9 @@ export function ForgeModal({
               <button
                 type="button"
                 onClick={() => setEnhanceSubTab('upgrade')}
-                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${enhanceSubTab !== 'onchain' ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
-                  }`}
+                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
+                  enhanceSubTab !== 'onchain' ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
+                }`}
               >
                 <RefreshCw className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
                 <span>รีฟอร์จ & อัปเกรด</span>
@@ -1754,8 +1785,9 @@ export function ForgeModal({
               <button
                 type="button"
                 onClick={() => setEnhanceSubTab('onchain')}
-                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${enhanceSubTab === 'onchain' ? 'stud-btn-green' : 'stud-btn-slate opacity-80'
-                  }`}
+                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
+                  enhanceSubTab === 'onchain' ? 'stud-btn-green' : 'stud-btn-slate opacity-80'
+                }`}
               >
                 <Gem className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
                 <span>On-Chain Relics ({onChainForge?.myRelics.length ?? 0})</span>
@@ -1893,8 +1925,9 @@ export function ForgeModal({
                               key={`${af.id}_${idx}`}
                               type="button"
                               onClick={() => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
-                              className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-[9.5px] font-mono-code inline-flex items-center gap-1 cursor-pointer ${lockedAffixIdx === idx ? 'bg-[#1d4ed8] text-white font-bold' : 'bg-[#1a1f2b] text-[#cbd5e1]'
-                                }`}
+                              className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-[9.5px] font-mono-code inline-flex items-center gap-1 cursor-pointer ${
+                                lockedAffixIdx === idx ? 'bg-[#1d4ed8] text-white font-bold' : 'bg-[#1a1f2b] text-[#cbd5e1]'
+                              }`}
                             >
                               {lockedAffixIdx === idx && <Lock className="h-2.5 w-2.5" />}
                               <span>{af.label}</span>
@@ -1912,12 +1945,13 @@ export function ForgeModal({
                         Boolean(forgingKey)
                       }
                       onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid, lockedAffixIdx ?? undefined))}
-                      className={`stud-btn w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${(lockedAffixIdx !== null
+                      className={`stud-btn w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
+                        (lockedAffixIdx !== null
                           ? snapshot.mats.arcaneDust >= 15 && snapshot.mats.reforgeShards >= 3 && snapshot.mats.rune >= 2 && snapshot.gold >= 350
                           : snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 && snapshot.gold >= 120)
                           ? 'stud-btn-blue cursor-pointer'
                           : 'stud-btn-slate opacity-60'
-                        }`}
+                      }`}
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       <span>{lockedAffixIdx !== null ? 'Locked Reforge' : 'Reforge Affixes'}</span>
@@ -1944,8 +1978,9 @@ export function ForgeModal({
                       type="button"
                       disabled={(snapshot.mats.corruptionOrb ?? 0) < 1 || Boolean(forgingKey)}
                       onClick={() => runWithForgeAnim('corrupt', () => onCorruptItem(targetItem.uid))}
-                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm shrink-0 ${(snapshot.mats.corruptionOrb ?? 0) >= 1 ? 'stud-btn-pink cursor-pointer' : 'stud-btn-slate opacity-60'
-                        }`}
+                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm shrink-0 ${
+                        (snapshot.mats.corruptionOrb ?? 0) >= 1 ? 'stud-btn-pink cursor-pointer' : 'stud-btn-slate opacity-60'
+                      }`}
                     >
                       Corrupt
                     </button>
@@ -2113,10 +2148,11 @@ export function ForgeModal({
                                         : [...prev.slice(-2), c.uid],
                                     )
                                   }
-                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${picked
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${
+                                    picked
                                       ? 'bg-[#eab308] text-[#161820] border-[#161820]'
                                       : 'bg-[#1e222d] text-[#cbd5e1] border-[#334155]'
-                                    }`}
+                                  }`}
                                 >
                                   {c.name}
                                 </button>
