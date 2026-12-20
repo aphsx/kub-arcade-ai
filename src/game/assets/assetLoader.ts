@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
+import { bindChibiRig, prepareStylizedCharacterTemplate } from '@/game/rendering/style/chibiRig'
 import {
   ASSET_URLS,
   CHAR_URLS,
@@ -104,6 +105,8 @@ function prepareCharScene(root: THREE.Object3D): void {
       })
     }
   })
+  // Anime look: ink hull around skinned meshes, no world-space paint drift on characters
+  prepareStylizedCharacterTemplate(root)
 }
 
 export function retargetClipToRoot(
@@ -465,6 +468,7 @@ export class AssetLibrary {
     if (!data) return null
     const root = SkeletonUtils.clone(data.scene)
     root.userData.__rigCacheKey = key
+    bindChibiRig(root)
     return {
       root,
       animations: data.animations.length ? data.animations : this.sharedRigAnimations,
@@ -714,6 +718,7 @@ export class AssetLibrary {
     if (cached) {
       const root = monsterMeta ? SkeletonUtils.clone(cached.scene) : cached.scene.clone(true)
       root.userData.__rigCacheKey = `exp:${primaryKey}`
+      if (monsterMeta) bindChibiRig(root)
       const baseScale = monsterMeta?.autoScale ?? propMeta?.autoScale ?? 1
       root.scale.setScalar(scaleOverride ?? baseScale)
       if (tintColor !== undefined) this.applyTint(root, tintColor)

@@ -55,6 +55,14 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
   - **Icons:** Use `lucide-react` white SVG icons with `drop-shadow-[0_2px_0_#161820]` or `/stud-ui/icons_ink/*` assets. **NEVER use raw emojis (`🔥`, `🔧`, `⚠️`, `🌀`) inside HUD buttons, tickers, or modal controls.**
   - **HUD Layout:** Keep all bottom-center bars (Resource bar, Materials strip, Main Hotbar Dock) inside the single `flex-col` dock stack so elements never overlap. Forge is camp-only (Sunhaven Citadel Zone 0) — do NOT put a Forge button on the global hotbar.
 
+## 3D Visual Style Rules (Anime JRPG — Mandatory)
+
+- Target look: stylized anime **semi-chibi** characters (~3.5 heads), **cel/toon shading + ink outlines**, and a **hand-painted medieval fantasy** world. Reference games are style direction only — never copy their assets.
+- Lighting style lives in `src/game/rendering/style/toonShading.ts` (a global `THREE.ShaderChunk` patch). Call `installToonShading()` before any new `WebGLRenderer` compiles materials, and keep using `MeshStandardMaterial` / `MeshLambertMaterial` / `MeshPhongMaterial` so props and terrain pick up the banding and painted drift automatically.
+- The main view renders through `InkOutlineRenderer` (`this.inkOutline.render(...)`), not `renderer.render(...)` directly. Anything that should get ink lines must write depth.
+- Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig and ink hull) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
+- Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
+
 ## Living Documentation Sync Rule (Mandatory)
 
 Whenever you make a **major architectural, gameplay, UI, map, economy, or contract change**, you MUST update the corresponding `.md` file in the same turn so future agents never work off stale context:
