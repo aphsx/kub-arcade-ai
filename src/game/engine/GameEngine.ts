@@ -2306,6 +2306,9 @@ export class GameEngine {
       if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
         document.exitPointerLock?.()
       }
+      // Align character with the fixed north-facing Isometric camera (-Z)
+      this.thirdPersonYaw = 0
+      this.playerGroup.rotation.y = Math.PI
       if (announce) {
         this.pushFeed(
           this.touchMode
@@ -4145,7 +4148,7 @@ export class GameEngine {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode ? !this.virtualAttack : !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
-      } else {
+      } else if (!this.state.dying && (attacking || this.skillAimDir)) {
         const adx = this.aimPoint.x - this.playerGroup.position.x
         const adz = this.aimPoint.z - this.playerGroup.position.z
         if (adx * adx + adz * adz > 0.04) {
