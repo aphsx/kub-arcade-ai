@@ -720,7 +720,7 @@ export function GameShell() {
                   <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
                   <span className="stud-text-stroke-sm">GHOST MODE</span>
                   <span className="font-mono-code text-[10px] font-bold text-white/95">
-                    [G] ปิด · [Space] ขึ้น · [X/Ctrl] ลง · [Shift] เร่ง
+                    [G] ปิด · [Space] ขึ้น · [X/Z] ลง · [Shift] เร่ง
                   </span>
                 </div>
               )}

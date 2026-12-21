@@ -2,7 +2,6 @@ import { ATLAS_CACHE_VER, getCached, setCached } from '@/game/assets/clientCache
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { SUNHAVEN_CITADEL, SUNHAVEN_LANDMARKS } from '@/game/world/town/sunhavenLandmarks'
 import {
-  BRIDGE_L,
   BRIDGES,
   EXTRACTION_SHRINES,
   HOME_POS,
@@ -312,7 +311,7 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
     ctx.translate(toX(b.x), toY(b.z))
     ctx.rotate(-b.rot)
     const bw = Math.max(10, 8 * scale)
-    const bh = Math.max(16, BRIDGE_L * scale)
+    const bh = Math.max(16, (b.broken ? b.len * 0.6 : b.len) * scale)
     ctx.fillStyle = '#161820'
     ctx.fillRect(-bw / 2 - 2, -bh / 2 - 2, bw + 4, bh + 4)
     ctx.fillStyle = idx === 0 ? '#a855f7' : b.style === 'stone' ? '#cbd5e1' : '#f59e0b'

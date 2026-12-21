@@ -69,16 +69,16 @@ export function bindInputEvents(host: InputHost): () => void {
       if (host.activeModal) host.closeModal()
     } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
       e.preventDefault()
-      host.openModal(host.activeModal === 'dev' ? null : 'dev')
+      if (!e.repeat) host.openModal(host.activeModal === 'dev' ? null : 'dev')
     } else if (IS_DEV_CHEATS_ENABLED && (k === 'g' || e.code === 'KeyG')) {
       if (!host.activeModal) {
         e.preventDefault()
-        host.devToggleCheat('ghostMode')
+        if (!e.repeat) host.devToggleCheat('ghostMode')
       }
     } else if (IS_DEV_CHEATS_ENABLED && (k === 'l' || e.code === 'KeyL')) {
       if (!host.activeModal) {
         e.preventDefault()
-        host.devToggleCheat('revealMap')
+        if (!e.repeat) host.devToggleCheat('revealMap')
       }
     } else if (k === ' ') {
       if (!host.activeModal) {
@@ -141,7 +141,7 @@ export function bindInputEvents(host: InputHost): () => void {
     } else if (k === 'p' || e.code === 'KeyP') {
       if (!host.activeModal) {
         e.preventDefault()
-        host.toggleCameraMode()
+        if (!e.repeat) host.toggleCameraMode()
       }
     } else if (k === 'pageup') {
       if (!host.activeModal) {

@@ -70,6 +70,12 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Gameplay anchors (`ZONES`, `WAYSTONES`, boss/camp posts, shrines, clearings, roads) stay authored in `src/game/data/zones.ts`.
 - Any change to terrain, biomes, river, bridges, props or landmark positions: **bump `WORLD_GEN_VERSION`** (it keys the IndexedDB splatmap/atlas caches) and run `npm run world:check`. New problems fail the check; do not add to `scripts/world-check.known.json` to hide a regression — only to track a deliberately deferred fix.
 
+## Painted Island Rules (Mandatory)
+
+- The island outline, the Great River channel and the zone borders are **traced from `docs/world/island-map-v2-reference.webp`**. Never hand-edit `src/game/world/worldMapData.ts` (generated); change `scripts/world-map-cuts.json` / `scripts/bake-world-map.mjs` and run `node scripts/bake-world-map.mjs` (add `DEBUG_DIR=<dir>` for preview PNGs). Read the coast / zones only through `src/game/world/worldMap.ts` (`getCoastDistance`, `sampleZoneWeights`).
+- Water exists only where the coast SDF says so (sea + the sea-level channel); `river.ts` no longer carves a spline (`RIVER_CONTROL` is empty). Bridges (`BRIDGE_SITES`) carry their own `len`; the central one is `broken` (visual ruin, never walkable).
+- Mountain ranges / valley floors are `MASSIFS` in `worldLayout.ts` (painting px -> world via `fromPx`).
+
 ## Living Documentation Sync Rule (Mandatory)
 
 Whenever you make a **major architectural, gameplay, UI, map, economy, or contract change**, you MUST update the corresponding `.md` file in the same turn so future agents never work off stale context:

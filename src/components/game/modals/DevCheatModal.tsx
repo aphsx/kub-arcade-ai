@@ -334,7 +334,7 @@ export function DevCheatModal({
                   >
                     <span className="inline-flex items-center gap-2">
                       <Ghost className="h-4 w-4 text-white drop-shadow-[0_2px_0_#161820]" />
-                      Ghost / Fly Mode บินทะลุ [G] (Space ขึ้น · X/Ctrl ลง · Shift เร่ง)
+                      Ghost / Fly Mode บินทะลุ [G] (Space ขึ้น · X/Z ลง · Shift เร่ง)
                     </span>
                     <span className="font-mono-code">{cheats.ghostMode ? 'ON' : 'OFF'}</span>
                   </button>

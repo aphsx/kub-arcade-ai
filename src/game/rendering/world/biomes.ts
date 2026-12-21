@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
 import { BRIDGES } from '@/game/data/zones'
+import { getCoastDistance } from '@/game/world/worldMap'
 import type {
   AnimatedProp,
   ModalId,
@@ -323,19 +324,21 @@ export function buildTerrainBase(
   // Exact 7-sided stone-paved Sunhaven Citadel interior (NO interior grass)
   ctx.scene.add(buildSunhavenFloorMesh(ctx))
 
-  // Southern & Southwestern Ocean — depth-aware stylized GLSL water shader
-  // (baked real shoreline depth -> soft wet-sand feathering, contour-hugging surf foam, crisp FBM caustics)
+  // Surrounding sea + Great River channel — one world-wide depth-aware stylized GLSL water
+  // sheet (baked real shoreline depth -> soft wet-sand feathering, contour-hugging surf foam, crisp FBM caustics)
   const OCEAN_Y = -0.35
-  const OCEAN_Z = 365
-  const oceanGeo = new THREE.PlaneGeometry(1180, 560, 120, 68)
+  const oceanGeo = new THREE.PlaneGeometry(1600, 1600, 256, 256)
   oceanGeo.rotateX(-Math.PI / 2)
   const oPos = oceanGeo.attributes.position
   const oDepth = new Float32Array(oPos.count)
   for (let i = 0; i < oPos.count; i++) {
     const wx = oPos.getX(i)
-    const wz = oPos.getZ(i) + OCEAN_Z
-    const th = getTerrainHeight(wx, wz)
-    oDepth[i] = OCEAN_Y - th
+    const wz = oPos.getZ(i)
+    const cd = getCoastDistance(wx, wz)
+    // Far inland / far offshore the depth is analytic; only the shelf needs real heights.
+    if (cd > 14) oDepth[i] = -6
+    else if (cd < -90) oDepth[i] = 3.4
+    else oDepth[i] = OCEAN_Y - getTerrainHeight(wx, wz)
   }
   oceanGeo.setAttribute('aDepth', new THREE.BufferAttribute(oDepth, 1))
 
@@ -423,14 +426,16 @@ export function buildTerrainBase(
     depthWrite: false,
   })
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat)
-  oceanMesh.position.set(0, OCEAN_Y, OCEAN_Z)
+  oceanMesh.position.set(0, OCEAN_Y, 0)
   oceanMesh.renderOrder = 2
   ctx.scene.add(oceanMesh)
 
-  const riverMesh = new THREE.Mesh(buildRiverRibbonGeometry(ctx.river), ctx.riverWaterMat)
-  riverMesh.position.y = -0.32
-  riverMesh.receiveShadow = true
-  ctx.scene.add(riverMesh)
+  if (ctx.river.length > 1) {
+    const riverMesh = new THREE.Mesh(buildRiverRibbonGeometry(ctx.river), ctx.riverWaterMat)
+    riverMesh.position.y = -0.32
+    riverMesh.receiveShadow = true
+    ctx.scene.add(riverMesh)
+  }
 }
 
 /**
@@ -440,6 +445,19 @@ export function buildTerrainProps(ctx: WorldBuilderContext): void {
   BRIDGES.forEach((b, idx) => {
     const bm = buildBridgeMesh(b, idx, ctx)
     bm.position.y = 0.04
+    if (b.broken) {
+      // Collapsed span: keep the two abutment ends, drop the middle third, and
+      // scatter fallen masonry in the gap (painting: "broken bridge, opens from the north").
+      const keep = b.len * 0.5 - 9
+      bm.children = bm.children.filter((c) => Math.abs(c.position.z) > keep)
+      const rubble = new THREE.MeshStandardMaterial({ color: 0x8a8f96, flatShading: true, roughness: 0.95 })
+      for (let k = 0; k < 9; k++) {
+        const r = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 + ((k * 37) % 10) * 0.12, 0), rubble)
+        r.position.set(((k * 53) % 9) * 0.5 - 2, -0.2 + ((k * 17) % 5) * 0.05, ((k * 29) % 19) - 9)
+        r.rotation.set(k, k * 1.7, k * 0.6)
+        bm.add(r)
+      }
+    }
     ctx.scene.add(bm)
     // West Cursed Bridge archway into Zone 5 Obsidian Frontier
     if (idx === 0) {

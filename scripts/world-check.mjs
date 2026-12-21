@@ -3,7 +3,7 @@
  *
  * Loads the real game modules (Heightmap, zones, river, walkable-height rules)
  * in Node and verifies, on the actual terrain:
- *   1. Bridges sit on the Great River centre-line.
+ *   1. Every bridge spans the painted Great River channel (both ends on dry land, middle over water).
  *   2. Every authored gameplay anchor (zone spawns, waystones, boss/camp posts,
  *      shrines, extraction shrines, hub/home spawns, set-piece landmarks) is on
  *      dry, walkable ground inside the coast.
@@ -27,17 +27,18 @@ const STEP = Number(process.env.WORLD_CHECK_STEP ?? 2)
 const WATER_LIMIT = -0.2
 const KNOWN_PATH = new URL('./world-check.known.json', import.meta.url)
 
-const [zones, heightmap, biome, layout, riverMod, noiseMod] = await Promise.all([
+const [zones, heightmap, biome, layout, riverMod, noiseMod, worldMap] = await Promise.all([
   import('@/game/data/zones'),
   import('@/game/world/Heightmap'),
   import('@/game/world/BiomeField'),
   import('@/game/world/worldLayout'),
   import('@/game/rendering/world/river'),
   import('@/game/rendering/world/noise'),
+  import('@/game/world/worldMap'),
 ])
 
 const river = riverMod.generateRiverPoints(noiseMod.createSeededNoise(noiseMod.SCATTER_SEED))
-heightmap.setHeightmapRiver(river)
+heightmap.setHeightmapRiver(river) // empty: the channel is part of the painted coastline now
 
 const knownList = fs.existsSync(KNOWN_PATH) ? JSON.parse(fs.readFileSync(KNOWN_PATH, 'utf8')) : []
 const known = new Set(knownList)
@@ -48,38 +49,26 @@ const warns = []
 const problem = (key, msg) => problems.set(key, msg)
 
 // ---------------------------------------------------------------- walkability
-function riverClearance(x, z) {
-  if (z < layout.RIVER_BAND.zMin || z > layout.RIVER_BAND.zMax) return 99
-  let best = 99
-  for (let i = 0; i < river.length; i += 2) {
-    const p = river[i]
-    best = Math.min(best, Math.hypot(x - p.x, z - p.z) - p.hw)
-  }
-  return best
-}
-
 function onRiverBridge(x, z) {
-  for (const b of zones.BRIDGES) {
+  for (const b of zones.WALKABLE_BRIDGES) {
     const dx = x - b.x
     const dz = z - b.z
     const sn = Math.sin(b.rot)
     const cs = Math.cos(b.rot)
     const along = dx * sn + dz * cs
     const across = dx * cs - dz * sn
-    if (Math.abs(along) < zones.BRIDGE_L * 0.5 + 0.4 && Math.abs(across) < zones.BRIDGE_W / 2 + 1.2) return true
+    if (Math.abs(along) < b.len * 0.5 + 0.4 && Math.abs(across) < zones.BRIDGE_W / 2 + 1.2) return true
   }
   return false
 }
 
 /** Why (x,z) cannot be stood on, or null. `bridges:false` removes the 3 river bridges. */
 function blockedReason(x, z, { bridges = true } = {}) {
-  const r = Math.hypot(x, z)
-  if (r > biome.maxPlayableRadius(Math.atan2(z, x)) - 2) return 'outside coast boundary'
   const onBridge = onRiverBridge(x, z)
   if (onBridge) return bridges ? null : 'river bridge removed'
+  if (worldMap.getCoastDistance(x, z) < 2) return 'outside coast boundary (sea / channel)'
   // getWalkableHeight includes temple bridges/dais and the Wyvern altar dais.
   if (heightmap.getWalkableHeight(x, z) < WATER_LIMIT) return 'under water (ocean / river bed)'
-  if (riverClearance(x, z) < 0.25) return 'inside river channel'
   if (heightmap.getCalderaLavaDepth(x, z) > 0.35) return 'in lava'
   if (heightmap.getTempleMoatBlock(x, z)) return 'in temple moat'
   return null
@@ -107,20 +96,20 @@ for (const [id, p] of Object.entries(layout.LANDMARKS)) add('landmark', id, p.x,
 // The temple centre is a sanctum island ringed by a moat; it is only checked for reachability.
 const TEMPLE_ISLAND = (a) => a.name === 'ws_ruins' || a.name === 'temple'
 
-// 1) bridges sit on the river centre-line
+// 1) every bridge spans the channel: both ends on dry land, the middle over water
 for (const b of layout.BRIDGE_SITES) {
-  let best = Infinity
-  let hw = 0
-  for (const p of river) {
-    const d = Math.hypot(b.x - p.x, b.z - p.z)
-    if (d < best) {
-      best = d
-      hw = p.hw
-    }
-  }
-  if (best > Math.max(2.5, hw * 0.5)) {
-    problem(`bridge|${b.id}|off river`, `bridge ${b.id} is ${best.toFixed(1)}u off the river centre-line`)
-  } else oks.push(`bridge ${b.id} on the river (offset ${best.toFixed(1)}u)`)
+  const sn = Math.sin(b.rot)
+  const cs = Math.cos(b.rot)
+  const at = (t) => worldMap.getCoastDistance(b.x + sn * t, b.z + cs * t)
+  const e = b.len * 0.5 + 2
+  const endA = at(-e)
+  const endB = at(e)
+  const mid = at(0)
+  if (endA < 1 || endB < 1) {
+    problem(`bridge|${b.id}|ends`, `bridge ${b.id}: an end does not reach dry land (coast distance ${endA.toFixed(1)} / ${endB.toFixed(1)})`)
+  } else if (mid > -2) {
+    problem(`bridge|${b.id}|mid`, `bridge ${b.id}: the middle is not over water (coast distance ${mid.toFixed(1)})`)
+  } else oks.push(`bridge ${b.id}${b.broken ? ' (collapsed)' : ''} spans the channel (ends ${endA.toFixed(1)} / ${endB.toFixed(1)}u, middle ${mid.toFixed(1)}u)`)
 }
 
 // 2) authored anchors on walkable ground
@@ -200,7 +189,7 @@ if (!full.started) {
   })
   const gated = north.filter((a) => !isReached(cut, a))
   const leaked = north.filter((a) => isReached(cut, a))
-  infos.push(`river gate: ${gated.length}/${north.length} anchors in zones 5-8 are unreachable without a bridge`)
+  infos.push(`channel gate: ${gated.length}/${north.length} anchors in zones 5-8 are unreachable without a bridge`)
   if (leaked.length) {
     infos.push(`river gate leaks (reachable without a bridge): ${leaked.map((a) => a.name).join(', ')}`)
   }

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
-import { BRIDGE_L, BRIDGE_W, BRIDGES } from '@/game/data/zones'
+import { BRIDGE_L, BRIDGE_W, BRIDGES, type WorldBridge } from '@/game/data/zones'
 import type { BridgeSpec, RiverPoint } from '@/game/types'
 import { getOrganicBiomeWeights } from '@/game/world/BiomeField'
 import { getTerrainHeight } from '@/game/world/Heightmap'
@@ -16,6 +16,9 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
   // sweeps gracefully through all 3 bridges without artificial sine-wave zigzags,
   // and widens into a natural western sea estuary.
   // Control points (incl. the 3 bridge sites) are owned by `worldLayout.ts`.
+  // The painted Great River is a sea-level channel carved by the coastline (worldMap);
+  // an empty control list means "no spline river".
+  if (RIVER_CONTROL.length < 2) return []
   const curve = new THREE.CatmullRomCurve3(
     RIVER_CONTROL.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     false,
@@ -827,7 +830,7 @@ export function buildBridgeMesh(
 ): THREE.Group {
   const g = new THREE.Group()
   const { textures, noise, cloneAsset } = ctx
-  const L = BRIDGE_L
+  const L = (b as Partial<WorldBridge>).len ?? BRIDGE_L
   const W = BRIDGE_W
 
   const archY = (t: number) => 0.16 + 0.3 * (1 - 4 * t * t)
@@ -910,7 +913,7 @@ export function buildBridgeMesh(
   // --- Deck ---
   if (style === 'timber') {
     // Warm multi-plank deck with neat plank gaps
-    const n = 16
+    const n = Math.max(16, Math.round(L / 1.1))
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n - 0.5
       box(
@@ -933,7 +936,7 @@ export function buildBridgeMesh(
       }
     }
     // Clean timber side posts + double horizontal rails
-    const seg = 6
+    const seg = Math.max(6, Math.round(L / 3))
     for (const side of [-1, 1]) {
       const x = side * (W / 2 + 0.06)
       for (let i = 0; i <= seg; i++) {

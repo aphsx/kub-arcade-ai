@@ -203,8 +203,12 @@ export function devTeleportZone(host: DevCheatsHost, zoneId: number): void {
   if (!z) return
   const ws = WAYSTONES.find((w) => w.zoneId === zoneId)
   if (ws) host.discoveredWaystones.add(ws.id)
-  const tx = z.spawn.x
-  const tz = z.spawn.z
+  // Dev QA: `?warp=x,z` in the page URL overrides the zone spawn (inspect any spot of the map).
+  const warpQ =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('warp') : null
+  const [wqx, wqz] = warpQ ? warpQ.split(',').map(Number) : []
+  const tx = Number.isFinite(wqx) ? wqx : z.spawn.x
+  const tz = Number.isFinite(wqz) ? wqz : z.spawn.z
   const ty = getWalkableHeight(tx, tz)
   host.playerGroup.position.set(tx, ty, tz)
   host.vfxManager.spawnPortalSwirl(new THREE.Vector3(tx, ty, tz), 0x38bdf8)

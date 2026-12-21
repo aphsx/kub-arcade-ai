@@ -1060,7 +1060,7 @@ export function stepVfxAndCamera(
   const heightMul = 0.28 + zoomT * 0.64
   const backMul = 1.12 - zoomT * 0.34
   const lookY = 1.55 * (1 - zoomT)
-  if (!host.camFollowReady) {
+  if (!host.camFollowReady || host.cameraMode === 'isometric') {
     host.camFollow.copy(host.playerGroup.position)
     host.camFollowReady = true
   } else {
@@ -1072,18 +1072,14 @@ export function stepVfxAndCamera(
   let shakeX = 0
   let shakeY = 0
   if (host.camShake > 0.005) {
-    shakeX = (Math.random() - 0.5) * host.camShake
-    shakeY = (Math.random() - 0.5) * host.camShake * 0.7
+    if (host.cameraMode === 'third_person') {
+      shakeX = (Math.random() - 0.5) * host.camShake
+      shakeY = (Math.random() - 0.5) * host.camShake * 0.7
+    }
     host.camShake *= Math.exp(-16 * dt)
   } else {
     host.camShake = 0
   }
-  let desiredX: number
-  let desiredY: number
-  let desiredZ: number
-  let targetLookX = host.camFollow.x
-  let targetLookY: number
-  let targetLookZ = host.camFollow.z
   if (host.cameraMode === 'third_person') {
     const yaw = host.thirdPersonYaw
     const rightX = Math.cos(yaw)
@@ -1091,22 +1087,23 @@ export function stepVfxAndCamera(
     const shoulderOffset = 0.85
     const horiz = Math.cos(host.thirdPersonPitch) * host.thirdPersonDist
     const vert = Math.sin(host.thirdPersonPitch) * host.thirdPersonDist
-    targetLookX = host.camFollow.x + rightX * shoulderOffset
-    targetLookZ = host.camFollow.z + rightZ * shoulderOffset
-    desiredX = targetLookX + Math.sin(yaw) * horiz + shakeX
-    desiredZ = targetLookZ + Math.cos(yaw) * horiz
+    const targetLookX = host.camFollow.x + rightX * shoulderOffset
+    const targetLookZ = host.camFollow.z + rightZ * shoulderOffset
+    const desiredX = targetLookX + Math.sin(yaw) * horiz + shakeX
+    const desiredZ = targetLookZ + Math.cos(yaw) * horiz
     const floorY = getTerrainHeight(desiredX, desiredZ) + 1.2
-    desiredY = Math.max(floorY, host.camFollow.y + 1.9 + vert + shakeY)
-    targetLookY = 1.95
+    const desiredY = Math.max(floorY, host.camFollow.y + 1.9 + vert + shakeY)
+    const camLerp = 1 - Math.exp(-12 * dt)
+    host.camera.position.x += (desiredX - host.camera.position.x) * camLerp
+    host.camera.position.y += (desiredY - host.camera.position.y) * camLerp
+    host.camera.position.z += (desiredZ - host.camera.position.z) * camLerp
+    host.camera.lookAt(targetLookX, host.camFollow.y + 1.95, targetLookZ)
   } else {
-    desiredX = host.camFollow.x + shakeX
-    desiredY = host.camFollow.y + Math.max(1.8, host.camZoom * heightMul) + shakeY
-    desiredZ = host.camFollow.z + host.camZoom * backMul
-    targetLookY = lookY
+    host.camera.position.set(
+      host.camFollow.x,
+      host.camFollow.y + Math.max(1.8, host.camZoom * heightMul),
+      host.camFollow.z + host.camZoom * backMul,
+    )
+    host.camera.lookAt(host.camFollow.x, host.camFollow.y + lookY, host.camFollow.z)
   }
-  const camLerp = 1 - Math.exp(-12 * dt)
-  host.camera.position.x += (desiredX - host.camera.position.x) * camLerp
-  host.camera.position.y += (desiredY - host.camera.position.y) * camLerp
-  host.camera.position.z += (desiredZ - host.camera.position.z) * camLerp
-  host.camera.lookAt(targetLookX, host.camFollow.y + targetLookY, targetLookZ)
 }

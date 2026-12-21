@@ -13,9 +13,7 @@ import {
 } from '@/game/data/zones'
 import type { ResourceNode, RiverPoint, TreasureChest } from '@/game/types'
 import {
-  getOceanCoastFactor,
   getOrganicBiomeWeights,
-  maxPlayableRadius,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
@@ -23,6 +21,7 @@ import { PROP_KEEP_OUT } from '@/game/world/worldLayout'
 import type { WorldBuilderContext } from './biomes'
 import type { InstancedPropKey } from './PropInstancer'
 import { smoothstep, type SeededNoise } from './noise'
+import { getCoastDistance } from '@/game/world/worldMap'
 import { buildWaterGeometry, riverEdgeDistance } from './river'
 
 interface PoolInfo {
@@ -44,9 +43,7 @@ export function computeForestDensity(
 ): number {
   const macro = noise.fbm(x * 0.018, z * 0.018)
   const detail = (noise.vnoise(x * 0.13 + 31, z * 0.13 + 31) - 0.5) * 0.24
-  const r = Math.hypot(x, z)
-  const maxR = maxPlayableRadius(Math.atan2(z, x))
-  const edgeBoost = smoothstep(maxR - 46, maxR - 8, r) * 0.28
+  const edgeBoost = (1 - smoothstep(8, 46, getCoastDistance(x, z))) * 0.28
 
   const rd = precomputed?.roadDist ?? getRoadDistance(x, z)
   const re = precomputed?.riverEdge ?? riverEdgeDistance(river, x, z)
@@ -159,8 +156,7 @@ export function growWilds(
   const pools: PoolInfo[] = []
 
   const inHardLandmark = (x: number, z: number, pad: number): boolean => {
-    const r = Math.hypot(x, z)
-    if (r > maxPlayableRadius(Math.atan2(z, x)) - 3) return true
+    if (getCoastDistance(x, z) < 3) return true
     if (sunhavenPolyDistance(x, z) < 3.5 + pad) return true
     if (riverEdgeDistance(river, x, z) < 2.0 + pad) return true
     // Wyvern arena, temple, mine shaft, pyramid, citadel, dock (see worldLayout.PROP_KEEP_OUT)
@@ -221,14 +217,14 @@ export function growWilds(
   }
 
   // 2) Coastal Sea-Stack Rocks along Southern Ocean Coastline
-  for (let i = 0; i < 48; i++) {
-    const ang = noise.srange(0.38, 2.74)
-    const maxR = maxPlayableRadius(ang)
-    const r = maxR - noise.srange(-14, 24)
-    const sx = Math.cos(ang) * r
-    const sz = Math.sin(ang) * r
+  for (let i = 0, placed = 0; i < 600 && placed < 48; i++) {
+    const sx = noise.srange(-WORLD_HALF + 20, WORLD_HALF - 20)
+    const sz = noise.srange(100, WORLD_HALF - 20) // southern shores only
+    const scd = getCoastDistance(sx, sz)
+    if (scd > -3 || scd < -16) continue
     const sy = getTerrainHeight(sx, sz)
     if (sy > -0.15) continue
+    placed++
     const rockKeys: PropAssetKey[] = ['rock_tall', 'rock_tall2', 'rock_tall3']
     instancer.add({
       key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
@@ -312,9 +308,8 @@ export function growWilds(
       // Heavy jitter (±0.48 * CELL) eliminates any grid row pattern
       const x = gx + noise.srange(-0.48, 0.48) * CELL
       const z = gz + noise.srange(-0.48, 0.48) * CELL
-      const distR = Math.hypot(x, z)
-      const maxR = maxPlayableRadius(Math.atan2(z, x))
-      if (distR > maxR + 6) continue
+      const coastD = getCoastDistance(x, z)
+      if (coastD < -6) continue
 
       const y = getTerrainHeight(x, z)
       if (y < -0.15) continue
@@ -359,7 +354,7 @@ export function growWilds(
         Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z) < 26
 
       // Perimeter mountain/glacier crags along North/East/NW outer boundary
-      if (distR > maxR - 14 && getOceanCoastFactor(x, z) < 0.1 && noise.srand() < 0.48) {
+      if (coastD < 14 && bw[5] + bw[6] + bw[7] + bw[8] > 0.6 && noise.srand() < 0.48) {
         instancer.add({
           key: rockKeys[Math.floor(noise.srand() * rockKeys.length)],
           x,

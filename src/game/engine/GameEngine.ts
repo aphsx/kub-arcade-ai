@@ -3885,7 +3885,7 @@ export class GameEngine {
           })
         }
         const vertInput =
-          (this.keys[' '] ? 1 : 0) - (this.keys['x'] || this.keys['control'] ? 1 : 0)
+          (this.keys[' '] ? 1 : 0) - (this.keys['x'] || this.keys['z'] ? 1 : 0)
         const vertSpd = sprinting ? 26 : 14
         const groundY = getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
         if (vertInput !== 0) {
