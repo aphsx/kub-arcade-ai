@@ -1152,7 +1152,7 @@ export function damagePlayer(
   amount: number,
   knockback?: { fromX: number; fromZ: number; force: number },
 ): void {
-  if (host.devCheats.godMode || host.state.invuln > 0 || host.state.dying) return
+  if (host.devCheats.godMode || host.devCheats.ghostMode || host.state.invuln > 0 || host.state.dying) return
   if (host.state.recallChannelTime > 0) {
     host.cancelRecallChannel('⚠️ การวาร์ปกลับบ้านถูกขัดจังหวะจากการโจมตี!')
   }

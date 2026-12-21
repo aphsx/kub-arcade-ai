@@ -340,6 +340,7 @@ export interface DevCheatFlags {
   noCooldown: boolean
   oneHitKill: boolean
   skillsInTown: boolean
+  ghostMode: boolean
 }
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'

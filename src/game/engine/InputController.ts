@@ -27,6 +27,7 @@ export interface InputHost {
   pinchLastDist: number | null
   closeModal: () => void
   openModal: (modal: ModalId) => void
+  devToggleCheat: (key: keyof DevCheatFlags) => void
   triggerDash: () => void
   useHotbarSlot: (slot: 1 | 2 | 3) => void
   castSkill: (slot: 0 | 1 | 2) => void
@@ -56,10 +57,15 @@ export function bindInputEvents(host: InputHost): () => void {
     } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
       e.preventDefault()
       host.openModal(host.activeModal === 'dev' ? null : 'dev')
+    } else if (IS_DEV_CHEATS_ENABLED && k === 'g') {
+      if (!host.activeModal) {
+        e.preventDefault()
+        host.devToggleCheat('ghostMode')
+      }
     } else if (k === ' ') {
       if (!host.activeModal) {
         e.preventDefault()
-        host.triggerDash()
+        if (!host.devCheats.ghostMode) host.triggerDash()
       }
     } else if (k === '1') {
       if (!host.activeModal) host.useHotbarSlot(1)

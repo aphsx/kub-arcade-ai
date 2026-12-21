@@ -1,5 +1,6 @@
 'use client'
 
+import { Ghost } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
@@ -691,6 +692,15 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
+          {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.ghostMode && (
+            <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+              <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+              <span className="stud-text-stroke-sm">GHOST MODE</span>
+              <span className="font-mono-code text-[10px] font-bold text-white/95">
+                [G] ปิด · [Space] ขึ้น · [X/Ctrl] ลง · [Shift] เร่ง
+              </span>
+            </div>
+          )}
           {settings.showPerfStats && perfStats && (
             <div className="fixed bottom-2 left-2 z-50 pointer-events-none px-2.5 py-1 rounded-[6px] border-2 border-[#161820] bg-[#161820]/90 font-mono-code text-[10.5px] font-bold text-[#e2e8f0] shadow-[0_2px_0_#0b0d12] flex items-center gap-2">
               <span className={perfStats.fps >= 55 ? 'text-[#4ade80]' : 'text-[#fbbf24]'}>

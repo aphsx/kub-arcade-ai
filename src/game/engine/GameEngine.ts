@@ -248,7 +248,9 @@ export class GameEngine {
     noCooldown: false,
     oneHitKill: false,
     skillsInTown: false,
+    ghostMode: false,
   }
+  private ghostY = 0
   private activeSkillMotion: {
     dirX: number
     dirZ: number
@@ -961,7 +963,25 @@ export class GameEngine {
     }))
   }
 
-  public devToggleCheat(key: keyof DevCheatFlags): void { DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key) }
+  public devToggleCheat(key: keyof DevCheatFlags): void {
+    DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key)
+    if (key === 'ghostMode') {
+      const pos = this.playerGroup.position
+      if (this.devCheats.ghostMode) {
+        this.ghostY = pos.y
+        this.playerKbX = 0
+        this.playerKbZ = 0
+        this.activeSkillMotion = null
+        this.state.dashTime = 0
+      } else {
+        resolveCollisions(pos, PLAYER_RADIUS, this.river, this.worldObstacles, {
+          obstacleGrid: this.obstacleGrid,
+        })
+        pos.y = getWalkableHeight(pos.x, pos.z) + 0.05
+        this.ghostY = pos.y
+      }
+    }
+  }
   public devSetLevel(targetLevel: number): void { DevCheatsCtrl.devSetLevel(this.getControllerHost(), targetLevel) }
   public devAddMastery(delta: number): void { DevCheatsCtrl.devAddMastery(this.getControllerHost(), delta) }
   public devAddStatPoints(amount: number): void { DevCheatsCtrl.devAddStatPoints(this.getControllerHost(), amount) }
@@ -3490,6 +3510,7 @@ export class GameEngine {
         set pinchLastDist(v) { self.pinchLastDist = v },
         closeModal: () => self.closeModal(),
         openModal: (m) => self.openModal(m),
+        devToggleCheat: (k) => self.devToggleCheat(k),
         triggerDash: () => self.triggerDash(),
         useHotbarSlot: (s) => self.useHotbarSlot(s),
         castSkill: (s) => self.castSkill(s),
@@ -3748,8 +3769,9 @@ export class GameEngine {
         this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
       }
 
-      const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
-      const dashing = !this.state.dying && this.state.dashTime > 0
+      const ghostFlying = this.devCheats.ghostMode && !this.state.dying
+      const attacking = !this.state.dying && !ghostFlying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
+      const dashing = !this.state.dying && !ghostFlying && this.state.dashTime > 0
 
       // Recall Channeling tick: cancels cleanly on movement, dash, or attack
       if (this.state.recallChannelTime > 0) {
@@ -3776,7 +3798,30 @@ export class GameEngine {
       }
       const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
 
-      if (dashing || hasMoveInput) {
+      if (ghostFlying) {
+        const sprinting = !!this.keys['shift'] || this.virtualSprint
+        const flySpd = getPlayerSpeed(this.state) * (sprinting ? 2.6 : 1.45)
+        if (hasMoveInput) {
+          const len = Math.hypot(mx, mz) || 1
+          this.playerGroup.position.x += (mx / len) * flySpd * dt
+          this.playerGroup.position.z += (mz / len) * flySpd * dt
+          resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+            flying: true,
+          })
+        }
+        const vertInput =
+          (this.keys[' '] ? 1 : 0) - (this.keys['x'] || this.keys['control'] ? 1 : 0)
+        const vertSpd = sprinting ? 26 : 14
+        const groundY = getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+        if (vertInput !== 0) {
+          this.ghostY += vertInput * vertSpd * dt
+        }
+        this.ghostY = Math.max(groundY, Math.min(groundY + 80, this.ghostY))
+        this.playerGroup.position.y = this.ghostY + Math.sin(tSec * 2.8) * 0.1
+        this.setPlayerAnim(this.getWeaponCombatProfile().idle)
+        this.playerKbX = 0
+        this.playerKbZ = 0
+      } else if (dashing || hasMoveInput) {
         const sprinting = !!this.keys['shift'] || this.virtualSprint
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
         const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
@@ -3904,8 +3949,10 @@ export class GameEngine {
       }
 
       // Snap player Y cleanly to walkable terrain OR bridge deck (+0.05 lift + active skill jump arc)
-      this.playerGroup.position.y =
-        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05 + skillJumpY
+      if (!ghostFlying) {
+        this.playerGroup.position.y =
+          getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05 + skillJumpY
+      }
 
       // 3D Enemy Cursor Lock-On FIRST, Height-aware terrain raymarch SECOND
       if (this.touchMode) {

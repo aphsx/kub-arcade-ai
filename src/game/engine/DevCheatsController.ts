@@ -67,6 +67,15 @@ export function devToggleCheat(host: DevCheatsHost, key: keyof DevCheatFlags): v
   if (key === 'godMode' && host.devCheats.godMode) {
     host.state.hp = host.state.maxHp
   }
+  if (key === 'ghostMode') {
+    const pos = host.playerGroup.position
+    const groundY = getWalkableHeight(pos.x, pos.z) + 0.05
+    if (host.devCheats.ghostMode) {
+      pos.y = Math.max(pos.y, groundY + 2.5)
+    } else {
+      pos.y = groundY
+    }
+  }
   host.pushFeed(
     `[DEV] ${key}: ${host.devCheats[key] ? 'ON' : 'OFF'}`,
     host.devCheats[key] ? 'text-emerald-300 font-bold' : 'text-slate-300',
