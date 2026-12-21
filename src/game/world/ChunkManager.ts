@@ -153,6 +153,9 @@ export class ChunkManager {
     this.builtTerrainChunks.add(key)
     const mesh = this.lazyTerrainBuilder(cx, cz)
     if (!mesh) return
+    // Terrain never moves: compose its matrix once instead of every frame (hidden chunks included)
+    mesh.updateMatrix()
+    mesh.matrixAutoUpdate = false
     const g = this.getOrCreateChunkGroup(this.terrainScene, cx, cz)
     if (g) g.add(mesh)
     else this.terrainScene.add(mesh)

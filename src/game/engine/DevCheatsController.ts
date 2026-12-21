@@ -67,6 +67,15 @@ export function devToggleCheat(host: DevCheatsHost, key: keyof DevCheatFlags): v
   if (key === 'godMode' && host.devCheats.godMode) {
     host.state.hp = host.state.maxHp
   }
+  if (key === 'ghostMode') {
+    const pos = host.playerGroup.position
+    const groundY = getWalkableHeight(pos.x, pos.z) + 0.05
+    if (host.devCheats.ghostMode) {
+      pos.y = Math.max(pos.y, groundY + 2.5)
+    } else {
+      pos.y = groundY
+    }
+  }
   host.pushFeed(
     `[DEV] ${key}: ${host.devCheats[key] ? 'ON' : 'OFF'}`,
     host.devCheats[key] ? 'text-emerald-300 font-bold' : 'text-slate-300',
@@ -194,8 +203,12 @@ export function devTeleportZone(host: DevCheatsHost, zoneId: number): void {
   if (!z) return
   const ws = WAYSTONES.find((w) => w.zoneId === zoneId)
   if (ws) host.discoveredWaystones.add(ws.id)
-  const tx = z.spawn.x
-  const tz = z.spawn.z
+  // Dev QA: `?warp=x,z` in the page URL overrides the zone spawn (inspect any spot of the map).
+  const warpQ =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('warp') : null
+  const [wqx, wqz] = warpQ ? warpQ.split(',').map(Number) : []
+  const tx = Number.isFinite(wqx) ? wqx : z.spawn.x
+  const tz = Number.isFinite(wqz) ? wqz : z.spawn.z
   const ty = getWalkableHeight(tx, tz)
   host.playerGroup.position.set(tx, ty, tz)
   host.vfxManager.spawnPortalSwirl(new THREE.Vector3(tx, ty, tz), 0x38bdf8)

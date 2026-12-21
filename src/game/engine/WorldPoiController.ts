@@ -80,7 +80,7 @@ export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
     [42, 318],
     [-62, 294],
     [-94, 342],
-    [28, 362],
+    [30, 348],
     [-4, 368],
   ]
   for (const [nx, nz] of z2Coral) host.spawnResourceNode('coral', nx, nz, false)

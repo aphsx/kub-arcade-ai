@@ -1,28 +1,30 @@
 import * as THREE from 'three'
-import { BRIDGE_L, BRIDGE_W, BRIDGES } from '@/game/data/zones'
+import { BRIDGE_W, WALKABLE_BRIDGES } from '@/game/data/zones'
 import type { RiverPoint } from '@/game/types'
 import {
   fbm2D,
-  getOceanCoastFactor,
   getOrganicBiomeWeights,
-  maxPlayableRadius,
   ridgedFbm2D,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
+import { LANDMARKS, MASSIFS } from '@/game/world/worldLayout'
+import { getCoastDistance } from '@/game/world/worldMap'
 import {
   TEMPLE,
   templeBridgeFrame,
   WHISPERING_TEMPLE,
 } from '@/game/world/ruins/whisperingRuinsBlueprint'
 
-let activeRiver: RiverPoint[] = []
+/** Retained for API compatibility: the Great River is now carved by the painted coastline. */
+let _unusedRiver: RiverPoint[] = []
 
 /**
  * Registers the exact generated river spline so Heightmap carves the REAL riverbed
  * continuously beneath all 3 bridges (no fake sine-wave mismatch or dirt dams).
  */
 export function setHeightmapRiver(river: RiverPoint[]): void {
-  activeRiver = river
+  _unusedRiver = river
+  void _unusedRiver
 }
 
 function clamp01(v: number): number {
@@ -38,8 +40,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 // Zone 7 Ashen Caldera — organic carved lava basins & fissures
 // =========================================================================
 
-export const CALDERA_CENTER = { x: -14, z: -216 } as const
-export const HOLLOW_KEEP_CENTER = { x: -268, z: -192 } as const
+export const CALDERA_CENTER = LANDMARKS.caldera
+export const HOLLOW_KEEP_CENTER = LANDMARKS.hollowKeep
 /** Shared magma plane height — terrain above this clips the shoreline organically. */
 export const CALDERA_LAVA_Y = -0.55
 const CALDERA_LAVA_BED_Y = -1.65
@@ -163,27 +165,8 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
   return base + 0.4 * (1 - smoothstep(9.5, 10.5, ad))
 }
 
-function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
-  if (activeRiver.length === 0 || z < -130 || z > 72) {
-    return { dist: 99, hw: 3.8 }
-  }
-  let bestD2 = Infinity
-  let bestHw = 3.8
-  for (let i = 0; i < activeRiver.length; i += 2) {
-    const p = activeRiver[i]
-    const dx = x - p.x
-    const dz = z - p.z
-    const d2 = dx * dx + dz * dz
-    if (d2 < bestD2) {
-      bestD2 = d2
-      bestHw = p.hw
-    }
-  }
-  return { dist: Math.sqrt(bestD2), hw: bestHw }
-}
-
 /**
- * Sculpted deterministic heightmap for the organic 560x560 Verdant Realms frontier.
+ * Sculpted deterministic heightmap for the organic 960x960 (WORLD_HALF = 480) Verdant Realms frontier.
  * - Sunhaven 7-sided hilltop plateau: flat y = 0.
  * - 4-octave rolling FBM + Ridged Multifractal Noise in Ironcrag/Frostpeak/Caldera.
  * - Polar-warped natural continent boundary: South/SW slopes into Ocean Coastline;
@@ -203,21 +186,51 @@ export function getTerrainHeight(x: number, z: number, precomputedBw?: Float32Ar
   // Ridged multifractal for mountainous zones (Ironcrag 5, Frostpeak 6, Caldera 7, Obsidian 8)
   const ridged = ridgedFbm2D(x * 0.014 + 21.3, z * 0.014 + 13.9, 4)
 
+  const ridged2 = ridgedFbm2D(x * 0.03 + 3.7, z * 0.03 + 17.1, 3)
+  // Badlands mesas: flat-topped terraces with cliff sides (two tiers)
+  const mesaN = ridgedFbm2D(x * 0.011 + 5.2, z * 0.011 + 9.4, 3)
+  const mesa = smoothstep(0.5, 0.56, mesaN) * 7.5 + smoothstep(0.64, 0.69, mesaN) * 4.5
+
+  // Painted massifs (worldLayout.MASSIFS): where the painting draws mountains.
+  let massif = 0
+  for (const m of MASSIFS) {
+    const d = Math.hypot(x - m.x, z - m.z) / m.r
+    if (d < 2.6) massif += m.k * Math.exp(-d * d)
+  }
+  massif = massif < -0.35 ? -0.35 : massif > 1.25 ? 1.25 : massif
+  const range = massif > 0 ? massif : massif * 0.35 // valley floors only ease the peaks down (never below the zone's base)
+  const crest = 0.55 + ridged * 0.9 + ridged2 * 0.25
+
+  // Painted relief: low south island, raised north island (obsidian plateau, volcano
+  // massif, Mithril ridges, Frostpeak glacier peaks up to ~+45).
   let h =
     roll * (0.65 + bw[1] * 0.3 + bw[4] * 0.45) +
-    bw[5] * (1.8 + ridged * 6.4) +
-    bw[6] * (3.2 + ridged * 9.0) +
-    bw[7] * (1.2 + ridged * 5.2) +
-    bw[8] * (1.1 + ridged * 4.6) +
-    bw[4] * (0.9 + ridged * 2.6)
+    bw[3] * 0.8 +
+    bw[8] * (10 + range * crest * 7) +
+    bw[7] * (7 + range * crest * 17) +
+    bw[5] * (5 + range * crest * 24) +
+    bw[6] * (12 + range * crest * 30) +
+    bw[4] * (0.9 + mesa)
+
+  // Inland dips are flattened to a faint swale: open water exists only where the painted
+  // coastline says so (sea / channel), never as accidental pits the walker can't leave.
+  if (h < 0.12) h = 0.12 + (h - 0.12) * 0.12
 
   // 3. Zone 7: Ashen Caldera flat Wyvern arena (-8, -126) + crater rim
   const caldDist = Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z)
+  if (caldDist < 130) {
+    // Volcano cone (painting: crater at the heart of the north island) with a
+    // southern approach ramp so the Wyvern arena stays reachable.
+    const gate =
+      (1 - smoothstep(4, 15, Math.abs(x - CALDERA_CENTER.x))) *
+      smoothstep(14, 40, z - CALDERA_CENTER.z)
+    const cone = 32 * Math.pow(1 - smoothstep(30, 125, caldDist), 1.4)
+    h += cone * (1 - 0.88 * gate)
+  }
   if (caldDist < 62) {
     const arenaFlat = smoothstep(24, 36, caldDist)
-    const rim = Math.exp(-Math.pow((caldDist - 42) / 11, 2)) * 8.2
     const baseArena = 0.45
-    h = baseArena * (1 - arenaFlat) + (h + rim) * arenaFlat
+    h = baseArena * (1 - arenaFlat) + h * arenaFlat
 
     // Carve organic FBM-warped magma basins & lava fissures down to y=-1.65.
     // A single shared magma plane at y=-0.55 clips these into organic shorelines.
@@ -252,39 +265,66 @@ export function getTerrainHeight(x: number, z: number, precomputedBw?: Float32Ar
   const keepDist = Math.hypot(x - HOLLOW_KEEP_CENTER.x, z - HOLLOW_KEEP_CENTER.z)
   if (keepDist < 24) {
     const kf = smoothstep(12, 22, keepDist)
-    h = h * kf + 0.8 * (1 - kf)
+    h = h * kf + (0.8 + bw[8] * 11.5) * (1 - kf)
   }
 
-  // 6. Polar-warped natural continent edge
-  const r = Math.hypot(x, z)
-  const ang = Math.atan2(z, x)
-  const maxR = maxPlayableRadius(ang)
-  const oceanFactor = getOceanCoastFactor(x, z)
-
-  if (oceanFactor > 0.001) {
-    // South & Southwest: gently slope below water (-0.35) into turquoise coast (-1.8)
-    const coastTarget = -1.75
-    h = h * (1 - oceanFactor) + coastTarget * oceanFactor
+  // 6. Painted coastline (sea, Great River channel): cliffs in the north / badlands,
+  //    gentle beaches in the south. Terrain meets the -0.35 water plane exactly at
+  //    the traced shore (cd = 0), then shelves down into the sea.
+  const cdRaw = getCoastDistance(x, z)
+  const SHORE = -0.35
+  const cliffy = Math.min(1, bw[5] + bw[6] + bw[7] + bw[8] + bw[4] * 0.8 + bw[3] * 0.45)
+  const isCliff = cliffy >= 0.5
+  // Cliff lines are ragged: jitter the edge so the wall is never a clean contour.
+  const cd = isCliff ? cdRaw + (fbm2D(x * 0.09 + 7.7, z * 0.09 + 2.3, 3) - 0.5) * 5 : cdRaw
+  if (isCliff) {
+    // Sheer stratified rock face: ~2.5u wall in three stone ledges, then a short talus
+    // skirt of fallen rock and deep water right at the foot (painting: cliffs end in surf).
+    const wall = 2.6
+    if (cd < wall) {
+      const u = Math.max(0, cd) / wall
+      const step = Math.floor(u * 3) / 3
+      const t = u * 0.45 + step * 0.55
+      h = SHORE + (Math.max(h, 1.2) - SHORE) * Math.min(1, t * 1.15)
+    }
+    if (cd < 0) {
+      const d = -cd
+      h = SHORE - 1.6 * smoothstep(0, 5, d) - 2.4 * smoothstep(5, 60, d)
+      // talus rocks breaking the surface just off the foot of the cliff
+      const rubble = smoothstep(0.55, 0.8, fbm2D(x * 0.35 + 1.3, z * 0.35 + 9.1, 2)) * (1 - smoothstep(1, 7, d))
+      h += rubble * 1.9
+    }
   } else {
-    // North, East & Northwest: natural impassable mountain / glacier / basalt ridges (+14..+26)
-    const ridgeMask = smoothstep(maxR - 26, maxR + 18, r)
-    if (ridgeMask > 0.001) {
-      const crag = 14 + ridged * 12
-      h += ridgeMask * crag
+    const rimW = 12
+    if (cd < rimW) {
+      const u = Math.max(0, cd) / rimW
+      const t = 1 - Math.pow(1 - u, 2.2)
+      h = SHORE + (Math.max(h, 0.35) - SHORE) * t
+    }
+    if (cd < 0) {
+      const d = -cd
+      h = SHORE - 1.45 * smoothstep(0, 22, d) - 2.2 * smoothstep(22, 80, d)
     }
   }
 
   // Apply Sunhaven hilltop flattening
   h *= townMask
 
-  // 7. Wide gentle river valley (±18u) & continuous riverbed (NEVER dammed at bridges!)
-  const { dist, hw } = exactRiverDistance(x, z)
-  if (dist < hw + 18) {
-    const valleyFlatten = smoothstep(hw + 18, hw + 2.8, dist)
-    h = h * (1 - valleyFlatten) + 0.1 * valleyFlatten
-
-    const channel = smoothstep(hw + 2.5, Math.max(0.5, hw - 1.2), dist)
-    h = h * (1 - channel) + -1.65 * channel
+  // 7. Bridge approaches: level, dry ground on both banks of each walkable bridge
+  if (cd > 0) {
+    for (const b of WALKABLE_BRIDGES) {
+      const dx = x - b.x
+      const dz = z - b.z
+      const sn = Math.sin(b.rot)
+      const cs = Math.cos(b.rot)
+      const aa = Math.abs(dx * sn + dz * cs)
+      const ac = Math.abs(dx * cs - dz * sn)
+      const half = b.len * 0.5
+      if (aa < half + 30 && ac < 28) {
+        const w = (1 - smoothstep(half - 4, half + 30, aa)) * (1 - smoothstep(8, 28, ac))
+        h = h * (1 - w) + 0.24 * w
+      }
+    }
   }
 
   return h
@@ -383,8 +423,8 @@ export function getTempleMoatBlock(x: number, z: number): { x: number; z: number
  * when crossing over the carved riverbed!
  */
 export function getWalkableHeight(x: number, z: number): number {
-  const halfL = BRIDGE_L * 0.5
-  for (const b of BRIDGES) {
+  for (const b of WALKABLE_BRIDGES) {
+    const halfL = b.len * 0.5
     const dx = x - b.x
     const dz = z - b.z
     const sn = Math.sin(b.rot)
@@ -392,7 +432,7 @@ export function getWalkableHeight(x: number, z: number): number {
     const along = dx * sn + dz * cs
     const across = dx * cs - dz * sn
     if (Math.abs(along) < halfL + 0.4 && Math.abs(across) < BRIDGE_W / 2 + 1.2) {
-      const t = Math.max(-0.5, Math.min(0.5, along / BRIDGE_L))
+      const t = Math.max(-0.5, Math.min(0.5, along / b.len))
       return 0.24 + 0.32 * (1 - 4 * t * t)
     }
   }

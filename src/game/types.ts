@@ -335,11 +335,15 @@ export type ModalId =
   | 'dev'
   | null
 
+export type CameraMode = 'isometric' | 'third_person'
+
 export interface DevCheatFlags {
   godMode: boolean
   noCooldown: boolean
   oneHitKill: boolean
   skillsInTown: boolean
+  ghostMode: boolean
+  revealMap: boolean
 }
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'
@@ -1201,5 +1205,6 @@ export interface GameUISnapshot {
   } | null
   feed: FeedEntry[]
   devCheats: DevCheatFlags
+  cameraMode?: CameraMode
   revision: number
 }

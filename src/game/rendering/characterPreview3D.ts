@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import type { ClonedCharacter } from '@/game/assets/assetLoader'
 import { applyEquipmentToCharacter, type CloneModelFn } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
+import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
+import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface CharacterPreviewOptions {
   autoRotate?: boolean
@@ -289,6 +291,7 @@ export class CharacterPreview3D {
     this.canvas = canvas
     this.options = { ...DEFAULT_OPTIONS, ...options }
 
+    installToonShading()
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas,
@@ -297,10 +300,9 @@ export class CharacterPreview3D {
         preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       })
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
       this.renderer.outputColorSpace = THREE.SRGBColorSpace
-      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-      this.renderer.toneMappingExposure = 1.08
+      applyToonRendererSettings(this.renderer, 1.0)
       this.renderer.shadowMap.enabled = true
       this.renderer.shadowMap.type = THREE.PCFShadowMap
       if (this.options.bgAlpha) {
@@ -612,7 +614,7 @@ export class CharacterPreview3D {
     const h = this.canvas.clientHeight || 0
     if (w <= 0 || h <= 0) return false
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
     if (w !== this.lastWidth || h !== this.lastHeight || this.renderer.getPixelRatio() !== dpr) {
       this.lastWidth = w
       this.lastHeight = h
@@ -634,7 +636,7 @@ export class CharacterPreview3D {
     this.elapsed += dt
 
     if (!this.resize()) return
-    if (this.mixer) this.mixer.update(dt)
+    updateStylizedMixer(this.mixer, dt)
 
     if (!this.isDragging) {
       if (Math.abs(this.yawVelocity) > 0.002) {
@@ -681,7 +683,7 @@ export class CharacterPreview3D {
 
   public renderOnce(): void {
     if (this.disposed || !this.renderer || !this.scene || !this.camera) return
-    if (this.mixer) this.mixer.update(0.016)
+    updateStylizedMixer(this.mixer, 0.016)
     this.renderer.render(this.scene, this.camera)
   }
 

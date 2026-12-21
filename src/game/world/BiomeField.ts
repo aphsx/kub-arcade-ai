@@ -4,6 +4,9 @@
  * Zero boxy borders, zero square corners.
  */
 
+import { BIOME_SITES, SUNHAVEN_CENTER } from '@/game/world/worldLayout'
+import { getCoastDistance, sampleZoneWeights } from '@/game/world/worldMap'
+
 export const NUM_BIOMES = 9
 
 export interface BiomeSeed {
@@ -17,26 +20,36 @@ export interface BiomeSeed {
   mapRgb: [number, number, number]
 }
 
-export const BIOME_SEEDS: BiomeSeed[] = [
-  { id: 0, name: 'Sunhaven Citadel', x: 0, z: 140, weight: 0.55, mapRgb: [212, 182, 120] },
-  { id: 1, name: 'Emerald Deepwood', x: 128, z: 116, weight: 1.08, mapRgb: [64, 148, 68] },
-  { id: 2, name: "Sunlit Coast & Smuggler's Cove", x: -10, z: 336, weight: 1.05, mapRgb: [204, 184, 122] },
-  { id: 3, name: 'Whispering Jungle Ruins', x: -212, z: 112, weight: 1.08, mapRgb: [42, 128, 114] },
-  { id: 4, name: 'Sunscarred Badlands', x: 302, z: 192, weight: 1.02, mapRgb: [194, 126, 74] },
-  { id: 5, name: 'Ironcrag Highlands', x: 185, z: -148, weight: 1.02, mapRgb: [96, 116, 134] },
-  { id: 6, name: 'Frostpeak Tundra', x: 316, z: -302, weight: 1.04, mapRgb: [208, 226, 238] },
-  { id: 7, name: 'Ashen Caldera', x: -14, z: -216, weight: 1.02, mapRgb: [108, 52, 46] },
-  { id: 8, name: 'Obsidian Frontier', x: -260, z: -202, weight: 1.08, mapRgb: [64, 38, 102] },
+/** Names + map tints per biome id; positions/weights live in `worldLayout.ts`. */
+const BIOME_META: ReadonlyArray<{ name: string; mapRgb: [number, number, number] }> = [
+  { name: 'Sunhaven Citadel', mapRgb: [212, 182, 120] },
+  { name: 'Emerald Deepwood', mapRgb: [64, 148, 68] },
+  { name: "Sunlit Coast & Smuggler's Cove", mapRgb: [204, 184, 122] },
+  { name: 'Whispering Jungle Ruins', mapRgb: [42, 128, 114] },
+  { name: 'Sunscarred Badlands', mapRgb: [194, 126, 74] },
+  { name: 'Ironcrag Highlands', mapRgb: [96, 116, 134] },
+  { name: 'Frostpeak Tundra', mapRgb: [208, 226, 238] },
+  { name: 'Ashen Caldera', mapRgb: [108, 52, 46] },
+  { name: 'Obsidian Frontier', mapRgb: [64, 38, 102] },
 ]
 
+export const BIOME_SEEDS: BiomeSeed[] = BIOME_META.map((m, id) => ({
+  id,
+  name: m.name,
+  x: BIOME_SITES[id].x,
+  z: BIOME_SITES[id].z,
+  weight: BIOME_SITES[id].weight,
+  mapRgb: m.mapRgb,
+}))
+
 /** Sunhaven 7-sided organic hilltop citadel parameters (compact inner footprint) */
-export const SUNHAVEN_CENTER = { x: 0, z: 140 } as const
+export { SUNHAVEN_CENTER }
 export const SUNHAVEN_TILT = 0.192 // legacy alias preserved for compatibility
 export const SUNHAVEN_RADIUS = 27.5
 export const SUNHAVEN_SIDES = 7
 
 /**
- * Exact 7-sided Sunhaven Fortress polygon vertices relative to SUNHAVEN_CENTER (0, 82).
+ * Exact 7-sided Sunhaven Fortress polygon vertices relative to SUNHAVEN_CENTER (0, 140).
  * Clockwise in XZ (+X East, +Z South):
  *   V0(-14,-24), V1(+11,-26), V2(+27,-8), V3(+24,+15),
  *   V4(+6,+27),  V5(-15,+23), V6(-27,+2)
@@ -52,7 +65,7 @@ export const SUNHAVEN_POLYGON_VERTS: ReadonlyArray<{ readonly x: number; readonl
 ] as const
 
 /**
- * 3 Citadel Gates relative to SUNHAVEN_CENTER (0, 82).
+ * 3 Citadel Gates relative to SUNHAVEN_CENTER (0, 140).
  * South edges (edgeIdx 3, 4, 5: V3->V4->V5->V6) use camera-safe low parapets.
  */
 export const SUNHAVEN_GATES = [
@@ -180,54 +193,28 @@ export function isInsideSunhaven(x: number, z: number, pad = 0): boolean {
 }
 
 /**
- * Polar-warped natural continent boundary radius (370..470u).
- * Eliminates square ±480 world corners.
- */
-export function maxPlayableRadius(angleRad: number): number {
-  const c = Math.cos(angleRad)
-  const s = Math.sin(angleRad)
-  const n1 = fbm2D(c * 1.6 + 11.3, s * 1.6 + 7.1, 3)
-  const n2 = valueNoise2D(c * 3.8 + 4.2, s * 3.8 + 19.7)
-  // Slightly wider E/W & N/S coves
-  const organic = 384 + n1 * 62 + n2 * 24
-  return Math.max(370, Math.min(470, organic))
-}
-
-/**
- * Returns 0..1 ocean coast factor along South & Southwest edges.
+ * 0..1 "how close to / under the sea" factor: 0 inland (>=16u from the shore),
+ * 1 once 8u out to sea. Used for wet-sand tinting and prop/camp exclusion.
  */
 export function getOceanCoastFactor(x: number, z: number): number {
-  const ang = Math.atan2(z, x)
-  // South & Southwest arc
-  const southArc =
-    ang > 0.25 && ang < 2.88
-      ? Math.sin(((ang - 0.25) / (2.88 - 0.25)) * Math.PI)
-      : 0
-  if (southArc <= 0.001) return 0
-  const r = Math.hypot(x, z)
-  const maxR = maxPlayableRadius(ang)
-  const t = (r - (maxR - 78)) / 88
-  const clamped = t < 0 ? 0 : t > 1 ? 1 : t
-  return clamped * clamped * (3 - 2 * clamped) * Math.min(1, southArc * 1.35)
+  const cd = getCoastDistance(x, z)
+  const t = (16 - cd) / 24
+  const c = t < 0 ? 0 : t > 1 ? 1 : t
+  return c * c * (3 - 2 * c)
 }
 
-/**
- * Low-frequency FBM domain warp (±140u) so biome borders curve organically across 960x960.
- */
+/** Low-amplitude FBM wobble (+-13u) so painted zone borders are not ruler-straight. */
 export function warpCoords(x: number, z: number): { wx: number; wz: number } {
-  const nx = fbm2D(x * 0.0028 + 13.7, z * 0.0028 + 5.2, 3) - 0.5
-  const nz = fbm2D(x * 0.0028 + 41.3, z * 0.0028 + 29.8, 3) - 0.5
-  return {
-    wx: x + nx * 280,
-    wz: z + nz * 280,
-  }
+  const nx = fbm2D(x * 0.012 + 13.7, z * 0.012 + 5.2, 3) - 0.5
+  const nz = fbm2D(x * 0.012 + 41.3, z * 0.012 + 29.8, 3) - 0.5
+  return { wx: x + nx * 26, wz: z + nz * 26 }
 }
 
 const _weightsScratch = new Float32Array(NUM_BIOMES)
-const _distsScratch = new Float32Array(NUM_BIOMES)
 
 /**
- * Smooth normalized weights across all 9 biomes (natural 25-35u blended border belts).
+ * Smooth normalized weights across all 9 biomes. Zones 1..8 come from the painted
+ * zone grid (worldMap.ts); zone 0 is the Sunhaven hub polygon with a feathered halo.
  * Zero-allocation: reuses module scratch buffer (consume values before next call).
  */
 export function getOrganicBiomeWeights(x: number, z: number): Float32Array {
@@ -242,30 +229,7 @@ export function getOrganicBiomeWeights(x: number, z: number): Float32Array {
   }
 
   const { wx, wz } = warpCoords(x, z)
-  // Softmin temperature (~46u blend belt across 960x960)
-  const invTemp = 1 / 46
-  let minD = Infinity
-  const dists = _distsScratch
-  dists[0] = 9999
-
-  for (let i = 1; i < NUM_BIOMES; i++) {
-    const s = BIOME_SEEDS[i]
-    const d = Math.hypot(wx - s.x, wz - s.z) / s.weight
-    dists[i] = d
-    if (d < minD) minD = d
-  }
-
-  let sum = 0
-  for (let i = 1; i < NUM_BIOMES; i++) {
-    const w = Math.exp(-(dists[i] - minD) * invTemp)
-    weights[i] = w
-    sum += w
-  }
-  if (sum > 0) {
-    for (let i = 1; i < NUM_BIOMES; i++) {
-      weights[i] /= sum
-    }
-  }
+  sampleZoneWeights(wx, wz, weights)
 
   // Smooth transition halo around Sunhaven outer wall (sunDist in [-1.5, 8.5])
   if (sunDist < 8.5) {

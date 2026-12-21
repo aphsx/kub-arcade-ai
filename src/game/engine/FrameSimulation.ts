@@ -36,6 +36,7 @@ import {
   getWalkableHeight,
 } from '@/game/world/Heightmap'
 import { RIFT_ARENA_CENTER, RIFT_ARENA_RADIUS } from '@/game/world/RiftManager'
+import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 
 export interface FrameSimHost {
   state: GameState
@@ -991,6 +992,10 @@ export function stepVfxAndCamera(
     camFollow: THREE.Vector3
     camFollowReady: boolean
     camShake: number
+    cameraMode: 'isometric' | 'third_person'
+    thirdPersonYaw: number
+    thirdPersonPitch: number
+    thirdPersonDist: number
   },
   dt: number,
 ): void {
@@ -1002,7 +1007,7 @@ export function stepVfxAndCamera(
     if (e.dead) {
       e.despawnIn = (e.despawnIn || 0) - dt
       eAnim?.tick(dt)
-      eMixer?.update(dt)
+      updateStylizedMixer(eMixer, dt)
       if (e.despawnIn <= 0) {
         e.mesh.parent?.remove(e.mesh)
         host.enemies.splice(i, 1)
@@ -1010,7 +1015,7 @@ export function stepVfxAndCamera(
       continue
     }
     eAnim?.tick(dt)
-    eMixer?.update(dt)
+    updateStylizedMixer(eMixer, dt)
   }
 
   for (let i = host.particles.length - 1; i >= 0; i--) {
@@ -1052,10 +1057,11 @@ export function stepVfxAndCamera(
     0,
     Math.min(1, (host.camZoom - host.camZoomMin) / (host.camZoomMax - host.camZoomMin)),
   )
-  const heightMul = 0.28 + zoomT * 0.64
-  const backMul = 1.12 - zoomT * 0.34
-  const lookY = 1.55 * (1 - zoomT)
-  if (!host.camFollowReady) {
+  // True ARPG isometric elevation (~52-60 deg) so it reads clearly distinct from 3PS (~19 deg)
+  const heightMul = 0.85 + zoomT * 0.35
+  const backMul = 0.78 - zoomT * 0.12
+  const lookY = 1.0 * (1 - zoomT)
+  if (!host.camFollowReady || host.cameraMode === 'isometric') {
     host.camFollow.copy(host.playerGroup.position)
     host.camFollowReady = true
   } else {
@@ -1067,16 +1073,38 @@ export function stepVfxAndCamera(
   let shakeX = 0
   let shakeY = 0
   if (host.camShake > 0.005) {
-    shakeX = (Math.random() - 0.5) * host.camShake
-    shakeY = (Math.random() - 0.5) * host.camShake * 0.7
+    if (host.cameraMode === 'third_person') {
+      shakeX = (Math.random() - 0.5) * host.camShake
+      shakeY = (Math.random() - 0.5) * host.camShake * 0.7
+    }
     host.camShake *= Math.exp(-16 * dt)
   } else {
     host.camShake = 0
   }
-  host.camera.position.set(
-    host.camFollow.x + shakeX,
-    host.camFollow.y + Math.max(1.8, host.camZoom * heightMul) + shakeY,
-    host.camFollow.z + host.camZoom * backMul,
-  )
-  host.camera.lookAt(host.camFollow.x, host.camFollow.y + lookY, host.camFollow.z)
+  if (host.cameraMode === 'third_person') {
+    const yaw = host.thirdPersonYaw
+    const rightX = Math.cos(yaw)
+    const rightZ = -Math.sin(yaw)
+    const shoulderOffset = 0.85
+    const horiz = Math.cos(host.thirdPersonPitch) * host.thirdPersonDist
+    const vert = Math.sin(host.thirdPersonPitch) * host.thirdPersonDist
+    const targetLookX = host.camFollow.x + rightX * shoulderOffset
+    const targetLookZ = host.camFollow.z + rightZ * shoulderOffset
+    const desiredX = targetLookX + Math.sin(yaw) * horiz + shakeX
+    const desiredZ = targetLookZ + Math.cos(yaw) * horiz
+    const floorY = getTerrainHeight(desiredX, desiredZ) + 1.2
+    const desiredY = Math.max(floorY, host.camFollow.y + 1.9 + vert + shakeY)
+    const camLerp = 1 - Math.exp(-12 * dt)
+    host.camera.position.x += (desiredX - host.camera.position.x) * camLerp
+    host.camera.position.y += (desiredY - host.camera.position.y) * camLerp
+    host.camera.position.z += (desiredZ - host.camera.position.z) * camLerp
+    host.camera.lookAt(targetLookX, host.camFollow.y + 1.95, targetLookZ)
+  } else {
+    host.camera.position.set(
+      host.camFollow.x,
+      host.camFollow.y + Math.max(1.8, host.camZoom * heightMul),
+      host.camFollow.z + host.camZoom * backMul,
+    )
+    host.camera.lookAt(host.camFollow.x, host.camFollow.y + lookY, host.camFollow.z)
+  }
 }

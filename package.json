@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "world:check": "node scripts/world-check.mjs",
     "lint": "oxlint",
     "fetch:vfx": "node scripts/fetch-vfx-cc0.mjs",
     "fetch:resources": "node scripts/fetch-kaykit-resources.mjs",

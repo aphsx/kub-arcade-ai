@@ -1,8 +1,7 @@
 import type * as THREE from 'three'
-import { BRIDGE_L, BRIDGE_W, BRIDGES, WORLD_HALF } from '@/game/data/zones'
+import { BRIDGE_W, WALKABLE_BRIDGES, WORLD_HALF } from '@/game/data/zones'
 import type { RiverPoint, WorldObstacle } from '@/game/types'
 import {
-  maxPlayableRadius,
   SUNHAVEN_CENTER,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
@@ -21,7 +20,7 @@ export interface CollisionOptions {
 export function resolveCollisions(
   pos: THREE.Vector3,
   radius: number,
-  river: RiverPoint[],
+  _river: RiverPoint[],
   worldObstacles: WorldObstacle[],
   opts?: CollisionOptions,
 ): void {
@@ -29,17 +28,7 @@ export function resolveCollisions(
   pos.x = Math.max(-WORLD_HALF + pad, Math.min(WORLD_HALF - pad, pos.x))
   pos.z = Math.max(-WORLD_HALF + pad, Math.min(WORLD_HALF - pad, pos.z))
 
-  // Polar-warped natural continent boundary (no square world corners)
-  const r = Math.hypot(pos.x, pos.z)
-  if (r > 180) {
-    const ang = Math.atan2(pos.z, pos.x)
-    const limR = maxPlayableRadius(ang) - pad
-    if (r > limR) {
-      const k = limR / r
-      pos.x *= k
-      pos.z *= k
-    }
-  }
+  // (The painted coast / channel is enforced by the water-height slide below.)
 
   // Keep enemies out of the 7-sided Sunhaven Citadel safe zone
   if (opts?.avoidSafeZone) {
@@ -59,11 +48,11 @@ export function resolveCollisions(
   // Bridges: walkable over the water; only engage deck/rails when actually inside the bridge corridor
   // (never snap/teleport walkers from outside the railings, and overlap banks cleanly by +1.6u)
   let onDeck = false
-  const deckHalfL = BRIDGE_L * 0.5 + 1.6
-  const railHalfL = BRIDGE_L * 0.5 - 0.5
   const deckHalfW = BRIDGE_W * 0.5 + 0.15
   const railLim = BRIDGE_W * 0.5 - 0.35
-  for (const b of BRIDGES) {
+  for (const b of WALKABLE_BRIDGES) {
+    const deckHalfL = b.len * 0.5 + 1.6
+    const railHalfL = b.len * 0.5 - 0.5
     const dx = pos.x - b.x
     const dz = pos.z - b.z
     const sn = Math.sin(b.rot)
@@ -81,8 +70,8 @@ export function resolveCollisions(
     }
   }
 
-  // Ocean shoreline collision along South/SW/SE coastline — smooth gradient slide onto dry sand (zero bounce)
-  if (!onDeck && pos.z > 40) {
+  // Sea / Great River channel / lake collision — smooth gradient slide back onto dry land (zero bounce)
+  if (!onDeck) {
     const WATER_LIMIT = -0.2
     let h = getTerrainHeight(pos.x, pos.z)
     if (h < WATER_LIMIT) {
@@ -111,29 +100,19 @@ export function resolveCollisions(
     }
   }
 
-  // River: smooth signed-normal bank sliding using exact asymmetric hwL/hwR (no snapping or getting stuck)
-  if (!onDeck && pos.z > -135 && pos.z < 75 && river.length > 0) {
-    let bi = 0
-    let bd = Infinity
-    for (let i = 0; i < river.length; i++) {
-      const d2 = (pos.x - river[i].x) ** 2 + (pos.z - river[i].z) ** 2
-      if (d2 < bd) {
-        bd = d2
-        bi = i
-      }
-    }
-    const p = river[bi]
-    const rx = pos.x - p.x
-    const rz = pos.z - p.z
-    const signedDist = rx * p.nx + rz * p.nz
-    const absDist = Math.abs(signedDist)
-    const bankHw = signedDist < 0 ? p.hwL : p.hwR
-    const lim = bankHw - 0.25 + radius * 0.35
-    if (absDist < lim) {
-      const side = signedDist >= 0 ? 1 : -1
-      const push = lim - absDist
-      pos.x += p.nx * side * push
-      pos.z += p.nz * side * push
+  // Steep slope / cliff blocking — prevent walkers from climbing vertical hills or mountain walls
+  if (!onDeck) {
+    const CLIFF_SLOPE_LIMIT = 0.85
+    const eps = 0.65
+    for (let iter = 0; iter < 3; iter++) {
+      const gx = getTerrainHeight(pos.x + eps, pos.z) - getTerrainHeight(pos.x - eps, pos.z)
+      const gz = getTerrainHeight(pos.x, pos.z + eps) - getTerrainHeight(pos.x, pos.z - eps)
+      const glen = Math.hypot(gx, gz)
+      const slope = glen / (2 * eps)
+      if (slope <= CLIFF_SLOPE_LIMIT || glen < 0.002) break
+      const step = Math.min(0.65, (slope - CLIFF_SLOPE_LIMIT) * 0.65 + 0.08)
+      pos.x -= (gx / glen) * step
+      pos.z -= (gz / glen) * step
     }
   }
 

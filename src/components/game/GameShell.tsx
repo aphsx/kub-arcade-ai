@@ -1,5 +1,6 @@
 'use client'
 
+import { Camera, Ghost, Sun } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
@@ -16,6 +17,7 @@ import { StartScreen } from './StartScreen'
 const DEFAULT_GAME_SETTINGS: GameSettings = {
   controlMode: 'auto',
   touchScale: 1,
+  cameraPref: 'auto',
   showPerfStats: false,
 }
 
@@ -89,6 +91,10 @@ export function GameShell() {
             parsed.touchScale === 0.85 || parsed.touchScale === 1 || parsed.touchScale === 1.15
               ? parsed.touchScale
               : 1,
+          cameraPref:
+            parsed.cameraPref === 'isometric' || parsed.cameraPref === 'third_person'
+              ? parsed.cameraPref
+              : 'auto',
           showPerfStats: Boolean(parsed.showPerfStats),
         }
       }
@@ -97,12 +103,33 @@ export function GameShell() {
     }
     return DEFAULT_GAME_SETTINGS
   })
-  const [isTouchDevice] = useState(() => {
+  // Primary input is touch when the main pointer is coarse and has no hover (phones, iPad without
+  // a mouse). Laptops with touchscreens and iPads with a mouse/keyboard stay in desktop mode.
+  const [isTouchDevice, setIsTouchDevice] = useState(() => {
     if (typeof window === 'undefined') return false
-    return Boolean(
-      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0,
-    )
+    const coarseNoHover = window.matchMedia?.('(pointer: coarse) and (hover: none)').matches
+    return Boolean(coarseNoHover)
   })
+
+  // Auto mode follows the LAST input device: touch -> joystick HUD, mouse/keyboard -> desktop HUD
+  // (iPad + Magic Keyboard / mouse switches by itself, and back when the screen is touched).
+  useEffect(() => {
+    const onPointer = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') setIsTouchDevice(true)
+      else if (e.pointerType === 'mouse') setIsTouchDevice(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (['w', 'a', 's', 'd', ' ', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) {
+        setIsTouchDevice(false)
+      }
+    }
+    window.addEventListener('pointerdown', onPointer, { passive: true })
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
   const [cameraZoom, setCameraZoom] = useState(26)
   const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>({ master: 0.85, sfx: 0.9, music: 0.65 })
   const [perfStats, setPerfStats] = useState<PerfStatsSnapshot | null>(null)
@@ -209,6 +236,18 @@ export function GameShell() {
   useEffect(() => {
     engineRef.current?.setTouchMode(effectiveTouchMode)
   }, [effectiveTouchMode])
+
+  // Camera scheme: explicit preference wins; auto = isometric for touch, 3rd person for PC
+  const resolvedCamera: 'isometric' | 'third_person' =
+    settings.cameraPref === 'auto'
+      ? effectiveTouchMode
+        ? 'isometric'
+        : 'third_person'
+      : settings.cameraPref
+  const gameStarted = Boolean(snapshot?.started)
+  useEffect(() => {
+    if (gameStarted) engineRef.current?.setCameraMode(resolvedCamera)
+  }, [resolvedCamera, gameStarted])
 
   // Wallet address = player identity: sync save & market order ownership whenever wallet changes
   useEffect(() => {
@@ -691,6 +730,47 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
+          {snapshot.cameraMode === 'third_person' && !snapshot.activeModal && !snapshot.paused && (
+            <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
+              <div className="relative h-5 w-5 opacity-90 drop-shadow-[0_1px_2px_#161820]">
+                <span className="absolute left-1/2 top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
+                <span className="absolute bottom-0 left-1/2 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
+                <span className="absolute left-0 top-1/2 h-[2px] w-1.5 -translate-y-1/2 rounded-full bg-white" />
+                <span className="absolute right-0 top-1/2 h-[2px] w-1.5 -translate-y-1/2 rounded-full bg-white" />
+                <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-300" />
+              </div>
+            </div>
+          )}
+          {(snapshot.cameraMode === 'third_person' ||
+            (IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap))) && (
+            <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-wrap items-center justify-center gap-2">
+              {snapshot.cameraMode === 'third_person' && (
+                <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#7c3aed]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Camera className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">3RD PERSON</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">
+                    [P] มุมสูง ~55° · ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · Scroll ซูม
+                  </span>
+                </div>
+              )}
+              {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.ghostMode && (
+                <div className="flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">GHOST MODE</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">
+                    [G] ปิด · [Space] ขึ้น · [X/Z] ลง · [Shift] เร่ง
+                  </span>
+                </div>
+              )}
+              {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.revealMap && (
+                <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#f59e0b]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Sun className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">FULL MAP</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">[L] ปิด</span>
+                </div>
+              )}
+            </div>
+          )}
           {settings.showPerfStats && perfStats && (
             <div className="fixed bottom-2 left-2 z-50 pointer-events-none px-2.5 py-1 rounded-[6px] border-2 border-[#161820] bg-[#161820]/90 font-mono-code text-[10.5px] font-bold text-[#e2e8f0] shadow-[0_2px_0_#0b0d12] flex items-center gap-2">
               <span className={perfStats.fps >= 55 ? 'text-[#4ade80]' : 'text-[#fbbf24]'}>

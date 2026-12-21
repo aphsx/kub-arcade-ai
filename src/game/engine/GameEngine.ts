@@ -162,6 +162,9 @@ import {
   createResourceNodeEntity,
   createTreasureChestEntity,
 } from './entities'
+import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
+import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
+import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface GameEngineDomRefs {
   worldUiLayer: HTMLDivElement | null
@@ -188,13 +191,21 @@ export interface PreviewHelpers {
 
 const CAM_ZOOM_MIN = 5.5
 const CAM_ZOOM_MAX = 40
-const MOVE_WALK_MULT = 0.48
-const MOVE_RUN_MULT = 1.05
+/**
+ * Gait tuning vs world scale (character ~1.9u, world 960u). Base speed ~12.2u/s (getPlayerSpeed):
+ *   walk 0.36 -> ~4.4u/s (~2.3 body-heights/s), run 0.72 -> ~8.8u/s (~4.6 heights/s),
+ *   road run +25% -> ~11u/s, dash 2.4 -> ~29u/s burst (unchanged distance).
+ * Crossing the 700u southern island takes ~80s running (~65s on a road); monsters chase at
+ * 3.3-6.5u/s, so running out-paces all of them while walking roughly matches the slow ones.
+ */
+const MOVE_WALK_MULT = 0.36
+const MOVE_RUN_MULT = 0.72
 const MOVE_DASH_MULT = 2.4
+const ROAD_RUN_MULT = 1.25
 const PLAYER_RADIUS = 0.65
 /** World units/sec where walk/run clips look correct at timeScale 1 */
-const WALK_CYCLE_SPD = 6.2
-const RUN_CYCLE_SPD = 12.8
+const WALK_CYCLE_SPD = 4.6
+const RUN_CYCLE_SPD = 9.4
 
 type SnapshotListener = (snapshot: GameUISnapshot) => void
 
@@ -223,6 +234,17 @@ export class GameEngine {
   private readonly frameTimesMs: number[] = []
   private readonly frameTimestampsMs: number[] = []
   private lastFrameTimestamp = 0
+  // Adaptive resolution: trades pixel ratio for frame time so slow GPUs stay playable
+  private readonly maxPixelRatio = Math.min(
+    typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    1.5,
+  )
+  private pixelRatioCeiling = this.maxPixelRatio
+  private lastResCheck = 0
+  private cachedTickStats: ReturnType<typeof computePlayerStats> | null = null
+  private cachedTickStatsAt = 0
+  private lastResDropAt = 0
+  private lastResRaiseAt = 0
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
@@ -234,7 +256,10 @@ export class GameEngine {
     noCooldown: false,
     oneHitKill: false,
     skillsInTown: false,
+    ghostMode: false,
+    revealMap: false,
   }
+  private ghostY = 0
   private activeSkillMotion: {
     dirX: number
     dirZ: number
@@ -289,6 +314,7 @@ export class GameEngine {
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: THREE.WebGLRenderer
+  private readonly inkOutline: InkOutlineRenderer
   private readonly scene: THREE.Scene
   private readonly camera: THREE.PerspectiveCamera
   private readonly textures: ProceduralTextures
@@ -315,8 +341,12 @@ export class GameEngine {
   private dashDirZ = 1
   private playerKbX = 0
   private playerKbZ = 0
-  private camZoom = 16
-  private camZoomTarget = 16
+  private camZoom = 24
+  private camZoomTarget = 24
+  private cameraMode: 'isometric' | 'third_person' = 'third_person'
+  private thirdPersonYaw = 0
+  private thirdPersonPitch = 0.34
+  private thirdPersonDist = 8.5
   protected camFollowReady = false
 
   private readonly worldObstacles: WorldObstacle[] = []
@@ -425,6 +455,8 @@ export class GameEngine {
   private disposed = false
 
   constructor(canvas: HTMLCanvasElement) {
+    // Anime look: patch three's lighting chunks before any material compiles
+    installToonShading()
     this.canvas = canvas
     this.state = createInitialGameState()
     this.assets = getSharedAssetLibrary()
@@ -439,7 +471,9 @@ export class GameEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      // The scene renders into InkOutlineRenderer's own MSAA target; the default framebuffer only
+      // receives one full-screen quad, so a second MSAA backbuffer would be pure waste.
+      antialias: false,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
@@ -447,8 +481,10 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.04
+    applyToonRendererSettings(this.renderer, 0.96)
+    // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
+    this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
+    this.inkOutline.setSamples(GameEngine.samplesForRatio(this.renderer.getPixelRatio()))
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
@@ -575,6 +611,10 @@ export class GameEngine {
       set camFollowReady(v) { self.camFollowReady = v },
       get camShake() { return self.camShake },
       set camShake(v) { self.camShake = v },
+      get cameraMode() { return self.cameraMode },
+      get thirdPersonYaw() { return self.thirdPersonYaw },
+      get thirdPersonPitch() { return self.thirdPersonPitch },
+      get thirdPersonDist() { return self.thirdPersonDist },
     }))
 
     this.bindEvents()
@@ -704,6 +744,7 @@ export class GameEngine {
       isNearHome: () => this.isNearHome(),
       feed: this.feed,
       devCheats: this.devCheats,
+      cameraMode: this.cameraMode,
       revision: this.revision,
     })
   }
@@ -940,7 +981,28 @@ export class GameEngine {
     }))
   }
 
-  public devToggleCheat(key: keyof DevCheatFlags): void { DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key) }
+  public devToggleCheat(key: keyof DevCheatFlags): void {
+    DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key)
+    if (key === 'revealMap') {
+      this.fogOfWar.setFullBright(this.devCheats.revealMap)
+      this.lastMiniEventSec = -1
+    } else if (key === 'ghostMode') {
+      const pos = this.playerGroup.position
+      if (this.devCheats.ghostMode) {
+        this.ghostY = pos.y
+        this.playerKbX = 0
+        this.playerKbZ = 0
+        this.activeSkillMotion = null
+        this.state.dashTime = 0
+      } else {
+        resolveCollisions(pos, PLAYER_RADIUS, this.river, this.worldObstacles, {
+          obstacleGrid: this.obstacleGrid,
+        })
+        pos.y = getWalkableHeight(pos.x, pos.z) + 0.05
+        this.ghostY = pos.y
+      }
+    }
+  }
   public devSetLevel(targetLevel: number): void { DevCheatsCtrl.devSetLevel(this.getControllerHost(), targetLevel) }
   public devAddMastery(delta: number): void { DevCheatsCtrl.devAddMastery(this.getControllerHost(), delta) }
   public devAddStatPoints(amount: number): void { DevCheatsCtrl.devAddStatPoints(this.getControllerHost(), amount) }
@@ -2011,6 +2073,9 @@ export class GameEngine {
     }
     this.activeModal = modal
     this.state.paused = modal !== null
+    if (modal !== null && typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.()
+    }
     this.mouseDown = false
     this.virtualAttack = false
     this.virtualMoveX = 0
@@ -2178,6 +2243,49 @@ export class GameEngine {
 
   public toggleSound(): void {
     this.state.soundEnabled = this.audio.toggle()
+    this.emit()
+  }
+
+  public toggleCameraMode(): void {
+    this.setCameraMode(this.cameraMode === 'isometric' ? 'third_person' : 'isometric', true)
+  }
+
+  /** Switch camera scheme. `announce` posts the control hint to the feed (user-initiated only). */
+  public setCameraMode(mode: 'isometric' | 'third_person', announce = false): void {
+    if (this.cameraMode === mode) return
+    this.cameraMode = mode
+    if (this.cameraMode === 'third_person') {
+      // Align camera behind the player's current facing direction for a seamless transition
+      this.thirdPersonYaw = this.playerGroup.rotation.y + Math.PI
+      this.thirdPersonPitch = 0.34
+      if (!this.touchMode) {
+        try {
+          this.canvas.requestPointerLock?.()
+        } catch {
+          // Browser may require a click on the canvas before granting pointer lock
+        }
+      }
+      if (announce) {
+        this.pushFeed(
+          this.touchMode
+            ? 'มุมมอง Third-Person — ลากนิ้วบนจอเพื่อหมุนกล้อง · จอยซ้ายเดิน'
+            : 'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [P] สลับมุมมองบน',
+          'text-sky-300 font-bold',
+        )
+      }
+    } else {
+      if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.()
+      }
+      if (announce) {
+        this.pushFeed(
+          this.touchMode
+            ? 'มุมมอง Isometric — จอยซ้ายเดิน · ปุ่มตีล็อกเป้าอัตโนมัติ'
+            : 'โหมด Isometric มุมสูง (~55°) · กด [P] กลับ 3PS',
+          'text-slate-300',
+        )
+      }
+    }
     this.emit()
   }
 
@@ -2419,6 +2527,49 @@ export class GameEngine {
     return group
   }
 
+  private readonly touchTargetDir = { x: 0, z: 0 }
+
+  /**
+   * Touch aim assist: with no drag-aim, point attacks at the nearest living enemy within
+   * ~15u, preferring the one the stick points toward (within 110°). Writes touchTargetDir.
+   */
+  private findTouchAutoTarget(
+    px: number,
+    pz: number,
+    mvX: number,
+    mvZ: number,
+    mvMag: number,
+  ): boolean {
+    const RANGE = 15
+    const hasMove = mvMag > 0.08
+    const yaw = this.playerGroup.rotation.y
+    const fx = hasMove ? mvX / mvMag : Math.sin(yaw)
+    const fz = hasMove ? mvZ / mvMag : Math.cos(yaw)
+    let best: EnemyEntity | null = null
+    let bestScore = Infinity
+    for (const e of this.enemies) {
+      if (e.dead || e.hp <= 0) continue
+      const dx = e.x - px
+      const dz = e.z - pz
+      const d = Math.hypot(dx, dz)
+      if (d > RANGE || d < 0.01) continue
+      const cos = (dx * fx + dz * fz) / d
+      if (cos < -0.34) continue // behind the player (> ~110°)
+      const score = d * (1.6 - 0.6 * Math.max(0, cos))
+      if (score < bestScore) {
+        bestScore = score
+        best = e
+      }
+    }
+    if (!best) return false
+    const dx = best.x - px
+    const dz = best.z - pz
+    const d = Math.hypot(dx, dz)
+    this.touchTargetDir.x = dx / d
+    this.touchTargetDir.z = dz / d
+    return true
+  }
+
   private updateTouchFacingAim(): void {
     const px = this.playerGroup.position.x
     const py = this.playerGroup.position.y
@@ -2440,6 +2591,9 @@ export class GameEngine {
     if (this.skillAimDir) {
       dirX = this.skillAimDir.x
       dirZ = this.skillAimDir.z
+    } else if (this.touchMode && this.findTouchAutoTarget(px, pz, rawMoveX, rawMoveZ, moveMag)) {
+      dirX = this.touchTargetDir.x
+      dirZ = this.touchTargetDir.z
     } else if (moveMag > 0.08) {
       dirX = rawMoveX / moveMag
       dirZ = rawMoveZ / moveMag
@@ -2528,6 +2682,19 @@ export class GameEngine {
     )
   }
 
+  private readonly centerNDC = new THREE.Vector2(0, 0)
+
+  private transformMoveByCamera(mx: number, mz: number): [number, number] {
+    if (this.cameraMode !== 'third_person' || (mx === 0 && mz === 0)) return [mx, mz]
+    const inputForward = -mz
+    const inputRight = mx
+    const fx = -Math.sin(this.thirdPersonYaw)
+    const fz = -Math.cos(this.thirdPersonYaw)
+    const rx = Math.cos(this.thirdPersonYaw)
+    const rz = -Math.sin(this.thirdPersonYaw)
+    return [rx * inputRight + fx * inputForward, rz * inputRight + fz * inputForward]
+  }
+
   public triggerDash(): void {
     if (this.state.dashCd > 0 || this.state.paused || !this.state.started || this.state.dying) {
       return
@@ -2539,6 +2706,7 @@ export class GameEngine {
     if (this.keys['s'] || this.keys['arrowdown']) mz += 1
     if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
     if (this.keys['d'] || this.keys['arrowright']) mx += 1
+    ;[mx, mz] = this.transformMoveByCamera(mx, mz)
     const len = Math.hypot(mx, mz)
     if (len > 0.01) {
       this.dashDirX = mx / len
@@ -3098,7 +3266,8 @@ export class GameEngine {
    * Falls back to raymarchTerrain() when hovering empty ground.
    */
   private updateCursorAimPoint(): void {
-    this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+    const aimNDC = this.cameraMode === 'third_person' ? this.centerNDC : this.mouseNDC
+    this.raycaster.setFromCamera(aimNDC, this.camera)
     const ray = this.raycaster.ray
     let bestEnemy: EnemyEntity | null = null
     let bestRayDist = Infinity
@@ -3131,6 +3300,16 @@ export class GameEngine {
 
     if (bestEnemy) {
       this.aimPoint.set(bestEnemy.x, getWalkableHeight(bestEnemy.x, bestEnemy.z) + 1.2, bestEnemy.z)
+      return
+    }
+    if (this.cameraMode === 'third_person') {
+      const fx = -Math.sin(this.thirdPersonYaw)
+      const fz = -Math.cos(this.thirdPersonYaw)
+      this.aimPoint.set(
+        this.playerGroup.position.x + fx * 24,
+        this.playerGroup.position.y + 1.2,
+        this.playerGroup.position.z + fz * 24,
+      )
       return
     }
     raymarchTerrain(ray, this.aimPoint)
@@ -3467,8 +3646,17 @@ export class GameEngine {
         set camZoom(v) { self.camZoomTarget = v },
         get pinchLastDist() { return self.pinchLastDist },
         set pinchLastDist(v) { self.pinchLastDist = v },
+        get cameraMode() { return self.cameraMode },
+        get thirdPersonYaw() { return self.thirdPersonYaw },
+        set thirdPersonYaw(v) { self.thirdPersonYaw = v },
+        get thirdPersonPitch() { return self.thirdPersonPitch },
+        set thirdPersonPitch(v) { self.thirdPersonPitch = v },
+        get thirdPersonDist() { return self.thirdPersonDist },
+        set thirdPersonDist(v) { self.thirdPersonDist = v },
+        toggleCameraMode: () => self.toggleCameraMode(),
         closeModal: () => self.closeModal(),
         openModal: (m) => self.openModal(m),
+        devToggleCheat: (k) => self.devToggleCheat(k),
         triggerDash: () => self.triggerDash(),
         useHotbarSlot: (s) => self.useHotbarSlot(s),
         castSkill: (s) => self.castSkill(s),
@@ -3602,7 +3790,12 @@ export class GameEngine {
           skillHudDirty = true
         }
       }
-      const computedTick = computePlayerStats(this.state)
+      // Gear/buff stats change rarely: recompute ~8x/s instead of every frame (same gameplay values)
+      if (!this.cachedTickStats || now - this.cachedTickStatsAt > 120) {
+        this.cachedTickStats = computePlayerStats(this.state)
+        this.cachedTickStatsAt = now
+      }
+      const computedTick = this.cachedTickStats
       this.state.maxResource = computedTick.maxResource
       if (computedTick.resourceRegen > 0 && this.state.resource < this.state.maxResource) {
         this.state.resource = Math.min(
@@ -3692,6 +3885,8 @@ export class GameEngine {
       if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
       if (this.keys['d'] || this.keys['arrowright']) mx += 1
 
+      ;[mx, mz] = this.transformMoveByCamera(mx, mz)
+
       if (this.state.dashCd > 0) this.state.dashCd = Math.max(0, this.state.dashCd - dt)
       if (this.state.dashTime > 0) this.state.dashTime = Math.max(0, this.state.dashTime - dt)
       if (this.state.invuln > 0) this.state.invuln = Math.max(0, this.state.invuln - dt)
@@ -3722,8 +3917,9 @@ export class GameEngine {
         this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
       }
 
-      const attacking = !this.state.dying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
-      const dashing = !this.state.dying && this.state.dashTime > 0
+      const ghostFlying = this.devCheats.ghostMode && !this.state.dying
+      const attacking = !this.state.dying && !ghostFlying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
+      const dashing = !this.state.dying && !ghostFlying && this.state.dashTime > 0
 
       // Recall Channeling tick: cancels cleanly on movement, dash, or attack
       if (this.state.recallChannelTime > 0) {
@@ -3750,7 +3946,30 @@ export class GameEngine {
       }
       const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
 
-      if (dashing || hasMoveInput) {
+      if (ghostFlying) {
+        const sprinting = !!this.keys['shift'] || this.virtualSprint
+        const flySpd = getPlayerSpeed(this.state) * (sprinting ? 2.6 : 1.45)
+        if (hasMoveInput) {
+          const len = Math.hypot(mx, mz) || 1
+          this.playerGroup.position.x += (mx / len) * flySpd * dt
+          this.playerGroup.position.z += (mz / len) * flySpd * dt
+          resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+            flying: true,
+          })
+        }
+        const vertInput =
+          (this.keys[' '] ? 1 : 0) - (this.keys['x'] || this.keys['z'] ? 1 : 0)
+        const vertSpd = sprinting ? 26 : 14
+        const groundY = getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05
+        if (vertInput !== 0) {
+          this.ghostY += vertInput * vertSpd * dt
+        }
+        this.ghostY = Math.max(groundY, Math.min(groundY + 80, this.ghostY))
+        this.playerGroup.position.y = this.ghostY + Math.sin(tSec * 2.8) * 0.1
+        this.setPlayerAnim(this.getWeaponCombatProfile().idle)
+        this.playerKbX = 0
+        this.playerKbZ = 0
+      } else if (dashing || hasMoveInput) {
         const sprinting = !!this.keys['shift'] || this.virtualSprint
         const gaitMult = dashing ? MOVE_DASH_MULT : sprinting ? MOVE_RUN_MULT : MOVE_WALK_MULT
         const dodgeBoost = this.perfectDodgeBuff > 0 && !dashing ? 1.18 : 1.0
@@ -3762,7 +3981,7 @@ export class GameEngine {
           this.roadSprintActive = isRoadSprint
           this.emit()
         }
-        const onRoadSprint = isRoadSprint ? 1.4 : 1.0
+        const onRoadSprint = isRoadSprint ? ROAD_RUN_MULT : 1.0
         const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
@@ -3781,7 +4000,7 @@ export class GameEngine {
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
         const animSpeed = Math.max(0.7, Math.min(2.15, spd / cycleSpd))
         this.setPlayerAnim(useRunAnim ? 'sprint' : 'walk', { speed: animSpeed })
-        // Synced CC0 footsteps (faster cadence during +40% road sprint)
+        // Synced CC0 footsteps (faster cadence during the road run)
         this.footstepTimer -= dt
         if (!dashing && this.footstepTimer <= 0) {
           this.audio.play('footstep')
@@ -3878,8 +4097,10 @@ export class GameEngine {
       }
 
       // Snap player Y cleanly to walkable terrain OR bridge deck (+0.05 lift + active skill jump arc)
-      this.playerGroup.position.y =
-        getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05 + skillJumpY
+      if (!ghostFlying) {
+        this.playerGroup.position.y =
+          getWalkableHeight(this.playerGroup.position.x, this.playerGroup.position.z) + 0.05 + skillJumpY
+      }
 
       // 3D Enemy Cursor Lock-On FIRST, Height-aware terrain raymarch SECOND
       if (this.touchMode) {
@@ -3889,9 +4110,11 @@ export class GameEngine {
       }
       if (!this.state.dying && this.activeSkillMotion) {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
+      } else if (!this.state.dying && this.cameraMode === 'third_person' && !this.touchMode) {
+        this.playerGroup.rotation.y = this.thirdPersonYaw + Math.PI
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
-      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode || !attacking)) {
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode ? !this.virtualAttack : !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x
@@ -4046,7 +4269,7 @@ export class GameEngine {
 
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
-    this.playerMixer?.update(dt)
+    updateStylizedMixer(this.playerMixer, dt)
     FrameSim.stepVfxAndCamera(this.cachedVfxCamHost, dt)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
@@ -4111,7 +4334,41 @@ export class GameEngine {
       }
     }
 
-    this.renderer.render(this.scene, this.camera)
+    this.inkOutline.render(this.scene, this.camera, now / 1000)
+    this.adaptResolution(now)
+  }
+
+  /** Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down. */
+  private static samplesForRatio(ratio: number): number {
+    return ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+  }
+
+  /** Every ~1.5s: lower the render resolution when frames are slow, restore it when there is headroom. */
+  private adaptResolution(now: number): void {
+    if (now - this.lastResCheck < 1500 || this.frameTimesMs.length < 30) return
+    this.lastResCheck = now
+    let sum = 0
+    for (const ms of this.frameTimesMs) sum += ms
+    const avg = sum / this.frameTimesMs.length
+    const cur = this.renderer.getPixelRatio()
+    let next = cur
+    if (avg > 22 && cur > 0.6) {
+      next = Math.max(0.6, cur - 0.2)
+      // Dropped soon after a raise: that resolution is too heavy, stop trying it again
+      if (now - this.lastResRaiseAt < 6000) this.pixelRatioCeiling = Math.min(this.pixelRatioCeiling, next)
+      this.lastResDropAt = now
+    } else if (avg < 17.5 && cur < this.pixelRatioCeiling && now - this.lastResDropAt > 5000) {
+      next = Math.min(this.pixelRatioCeiling, cur + 0.1)
+      this.lastResRaiseAt = now
+    }
+    if (next !== cur) {
+      this.renderer.setPixelRatio(next)
+      this.renderer.setSize(window.innerWidth, window.innerHeight)
+      this.inkOutline.setSamples(GameEngine.samplesForRatio(next))
+      // Old samples were measured at the previous resolution
+      this.frameTimesMs.length = 0
+      this.frameTimestampsMs.length = 0
+    }
   }
 
   private readonly onBeforeUnload = (): void => {
@@ -4158,6 +4415,7 @@ export class GameEngine {
     this.trunkMat.dispose()
     this.textures.dispose()
     this.audio.dispose()
+    this.inkOutline.dispose()
     this.renderer.dispose()
     this.listeners.clear()
   }

@@ -55,6 +55,27 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
   - **Icons:** Use `lucide-react` white SVG icons with `drop-shadow-[0_2px_0_#161820]` or `/stud-ui/icons_ink/*` assets. **NEVER use raw emojis (`🔥`, `🔧`, `⚠️`, `🌀`) inside HUD buttons, tickers, or modal controls.**
   - **HUD Layout:** Keep all bottom-center bars (Resource bar, Materials strip, Main Hotbar Dock) inside the single `flex-col` dock stack so elements never overlap. Forge is camp-only (Sunhaven Citadel Zone 0) — do NOT put a Forge button on the global hotbar.
 
+## 3D Visual Style Rules (Anime JRPG — Mandatory)
+
+- Target look: stylized anime **semi-chibi** characters (~3.5 heads), **cel/toon shading + ink outlines**, and a **hand-painted medieval fantasy** world. Reference games are style direction only — never copy their assets.
+- Lighting style lives in `src/game/rendering/style/toonShading.ts` (a global `THREE.ShaderChunk` patch). Call `installToonShading()` before any new `WebGLRenderer` compiles materials, and keep using `MeshStandardMaterial` / `MeshLambertMaterial` / `MeshPhongMaterial` so props and terrain pick up the banding and painted drift automatically.
+- Ink outlines are for characters, monsters and NPCs only: skinned meshes get an inverted-hull outline from `prepareStylizedCharacterTemplate` (chibiRig.ts). Environment, buildings, trees and terrain get **no** outlines. The main view renders through `InkOutlineRenderer` (`this.inkOutline.render(...)`, constructed with `edges: false`), which only paints the sky and applies tone mapping.
+- Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig and ink hull) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
+- Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
+- Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
+
+## World Layout Rules (Mandatory)
+
+- Terrain-level coordinates (world size, biome seeds, set-piece landmarks, prop/enemy keep-out circles, bridge sites, Great River control points) live **only** in `src/game/world/worldLayout.ts` — a leaf module with no imports. Never retype those numbers as literals elsewhere.
+- Gameplay anchors (`ZONES`, `WAYSTONES`, boss/camp posts, shrines, clearings, roads) stay authored in `src/game/data/zones.ts`.
+- Any change to terrain, biomes, river, bridges, props or landmark positions: **bump `WORLD_GEN_VERSION`** (it keys the IndexedDB splatmap/atlas caches) and run `npm run world:check`. New problems fail the check; do not add to `scripts/world-check.known.json` to hide a regression — only to track a deliberately deferred fix.
+
+## Painted Island Rules (Mandatory)
+
+- The island outline, the Great River channel and the zone borders are **traced from `docs/world/island-map-v2-reference.webp`**. Never hand-edit `src/game/world/worldMapData.ts` (generated); change `scripts/world-map-cuts.json` / `scripts/bake-world-map.mjs` and run `node scripts/bake-world-map.mjs` (add `DEBUG_DIR=<dir>` for preview PNGs). Read the coast / zones only through `src/game/world/worldMap.ts` (`getCoastDistance`, `sampleZoneWeights`).
+- Water exists only where the coast SDF says so (sea + the sea-level channel); `river.ts` no longer carves a spline (`RIVER_CONTROL` is empty). Bridges (`BRIDGE_SITES`) carry their own `len`; the central one is `broken` (visual ruin, never walkable).
+- Mountain ranges / valley floors are `MASSIFS` in `worldLayout.ts` (painting px -> world via `fromPx`).
+
 ## Living Documentation Sync Rule (Mandatory)
 
 Whenever you make a **major architectural, gameplay, UI, map, economy, or contract change**, you MUST update the corresponding `.md` file in the same turn so future agents never work off stale context:

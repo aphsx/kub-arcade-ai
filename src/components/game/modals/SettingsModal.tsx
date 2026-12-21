@@ -21,16 +21,20 @@ import { ModalFrame } from './ModalFrame'
 
 export type ControlModeSetting = 'auto' | 'desktop' | 'touch'
 export type TouchScaleSetting = 0.85 | 1 | 1.15
+/** auto = phones/tablets (touch) -> isometric, keyboard + mouse -> third person */
+export type CameraPrefSetting = 'auto' | 'isometric' | 'third_person'
 
 export interface GameSettings {
   controlMode: ControlModeSetting
   touchScale: TouchScaleSetting
+  cameraPref: CameraPrefSetting
   showPerfStats: boolean
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
   controlMode: 'auto',
   touchScale: 1,
+  cameraPref: 'auto',
   showPerfStats: false,
 }
 
@@ -75,6 +79,12 @@ const CONTROL_MODE_OPTIONS: Array<{
     sub: 'แสดงจอย + ปุ่มตี',
     icon: Gamepad2,
   },
+]
+
+const CAMERA_PREF_OPTIONS: Array<{ id: CameraPrefSetting; label: string; sub: string }> = [
+  { id: 'auto', label: 'อัตโนมัติ', sub: 'จอสัมผัส = Isometric · PC = 3rd Person' },
+  { id: 'isometric', label: 'Isometric', sub: 'มุมสูง เห็นรอบตัว ล็อกเป้าง่าย' },
+  { id: 'third_person', label: '3rd Person', sub: 'กล้องตามหลัง · ลากนิ้ว/เมาส์หมุนกล้อง' },
 ]
 
 const SCALE_OPTIONS: Array<{ value: TouchScaleSetting; label: string }> = [
@@ -187,6 +197,29 @@ export function SettingsModal({
                 </button>
               )
             })}
+          </div>
+
+          {/* Camera scheme */}
+          <div className="pt-2 border-t-2 border-[#161820]/60 space-y-2">
+            <div className="text-xs font-bold text-[#e2e8f0]">มุมกล้อง (กด [P] สลับได้ในเกม)</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {CAMERA_PREF_OPTIONS.map((opt) => {
+                const active = settings.cameraPref === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ cameraPref: opt.id })}
+                    className={`stud-btn p-2 flex flex-col items-center text-center gap-0.5 ${
+                      active ? 'stud-btn-green ring-2 ring-[#ffd624]' : 'stud-btn-slate'
+                    }`}
+                  >
+                    <span className="font-display text-xs font-extrabold stud-text-stroke-sm">{opt.label}</span>
+                    <span className="text-[10px] text-white/85 leading-tight">{opt.sub}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           {/* Touch Controls Fine-Tuning */}

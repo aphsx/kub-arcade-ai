@@ -2,8 +2,6 @@ import * as THREE from 'three'
 import type { BridgeSpec, EnemyType, RoadRect, ZoneDefinition } from '@/game/types'
 import {
   getDominantBiome,
-  getOceanCoastFactor,
-  maxPlayableRadius,
   SUNHAVEN_CENTER,
   sunhavenPolyDistance,
   valueNoise2D,
@@ -13,6 +11,15 @@ import {
   getSunhavenLandmark,
   SUNHAVEN_CITADEL,
 } from '@/game/world/town/sunhavenLandmarks'
+import {
+  BRIDGE_SITES,
+  ENEMY_KEEP_OUT,
+  fromPx,
+  LANDMARKS,
+  RIVER_ENEMY_EXCLUDE,
+  WORLD_HALF as LAYOUT_WORLD_HALF,
+} from '@/game/world/worldLayout'
+import { getCoastDistance } from '@/game/world/worldMap'
 
 /** Authored enemy posts — sit in biome clearings, not random scrub. */
 export interface FrontierEnemySpawn {
@@ -33,7 +40,7 @@ export interface WaystoneSpec {
   costGold: number
 }
 
-export const WORLD_HALF = 480
+export const WORLD_HALF = LAYOUT_WORLD_HALF
 export const BRIDGE_L = 16
 export const BRIDGE_W = 5.2
 
@@ -116,7 +123,7 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'LV 24–34 • หน้าผาหินสูงชัน + เหมืองมิธริล (⛓️ TRADABLE) + Obsidian Colossus',
     color: '#60a5fa',
     mapColor: '#607486',
-    spawn: { x: 175, z: -134 },
+    spawn: { x: 197, z: -170 },
     tier: 'Tier 5 (LV 24-34)',
     desc: 'หุบเขาเหมืองแร่สูงชันทางตะวันออกเฉียงเหนือ ขุด Iron & Mythril Ore และท้าทายบอสย่อย Obsidian Colossus',
   },
@@ -127,7 +134,7 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'LV 30–40 • ธารน้ำแข็ง + พายุหิมะ + บอส Frostpeak Sovereign',
     color: '#bae6fd',
     mapColor: '#d0e2ee',
-    spawn: { x: 298, z: -270 },
+    spawn: { x: 320, z: -320 },
     tier: 'Tier 6 (LV 30-40)',
     desc: 'เทือกเขาหิมะอันหนาวเหน็บทางตะวันออกเฉียงเหนือสุด ถิ่นของหมาป่าหิมะ เยติ และราชาลิชน้ำแข็ง',
   },
@@ -138,7 +145,7 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'LV 36–45 • ผาหินบะซอลต์ + บ่อลาวา + แท่นอัญเชิญ 3-Phase Elder Wyvern',
     color: '#fb7185',
     mapColor: '#6c342e',
-    spawn: { x: -14, z: -148 },
+    spawn: { x: -25, z: -185 },
     tier: 'Tier 7 (World Boss)',
     desc: 'ข้ามสะพานหินผ่านประตูมังกรที่พังทลาย สู่ปล่องภูเขาไฟลาวา อัญเชิญ Elder Wyvern (3 เฟส) ชิง Dragonheart Core',
   },
@@ -149,7 +156,7 @@ export const ZONES: ZoneDefinition[] = [
     hint: 'LV 42+ • Extraction Zone! ป้อมปราการพัง + ป่าสนดำ + Astral Ore & 3 แท่น Extract',
     color: '#c084fc',
     mapColor: '#402666',
-    spawn: { x: -212, z: -110 },
+    spawn: { x: -246, z: -146 },
     tier: 'Tier 8 (Extraction)',
     desc: 'เขตอันตรายสูงสุดฝั่งตะวันตกเฉียงเหนือ ขุด Astral Ore ในป้อมออบซิเดียน แล้ว Extract ที่แท่นแสงเพื่อเก็บเข้าคลังอย่างปลอดภัย',
   },
@@ -178,10 +185,10 @@ export const WAYSTONES: WaystoneSpec[] = [
   { id: 'ws_coast', zoneId: 2, name: "Smuggler's Cove Waystone", th: 'เสาวาร์ปชายฝั่งตะวัน', x: -14, z: 288, costGold: 35 },
   { id: 'ws_ruins', zoneId: 3, name: 'Sunken Temple Waystone', th: 'เสาวาร์ปโบราณสถาน', x: -175, z: 100, costGold: 45 },
   { id: 'ws_badlands', zoneId: 4, name: 'Sunscarred Mesa Waystone', th: 'เสาวาร์ปทะเลทรายผาแดง', x: 270, z: 185, costGold: 55 },
-  { id: 'ws_ironcrag', zoneId: 5, name: 'Ironcrag Quarry Waystone', th: 'เสาวาร์ปเหมืองมิธริล', x: 175, z: -130, costGold: 65 },
-  { id: 'ws_frostpeak', zoneId: 6, name: 'Frostpeak Watch Waystone', th: 'เสาวาร์ปยอดเขาหิมะ', x: 288, z: -260, costGold: 85 },
-  { id: 'ws_caldera', zoneId: 7, name: 'Dragon Gate Waystone', th: 'เสาวาร์ปปล่องภูเขาไฟ', x: -14, z: -128, costGold: 95 },
-  { id: 'ws_obsidian', zoneId: 8, name: 'Obsidian Bastion Waystone', th: 'เสาวาร์ปชายแดนออบซิเดียน', x: -206, z: -96, costGold: 110 },
+  { id: 'ws_ironcrag', zoneId: 5, name: 'Ironcrag Quarry Waystone', th: 'เสาวาร์ปเหมืองมิธริล', x: 197, z: -175, costGold: 65 },
+  { id: 'ws_frostpeak', zoneId: 6, name: 'Frostpeak Watch Waystone', th: 'เสาวาร์ปยอดเขาหิมะ', x: 330, z: -329, costGold: 85 },
+  { id: 'ws_caldera', zoneId: 7, name: 'Dragon Gate Waystone', th: 'เสาวาร์ปปล่องภูเขาไฟ', x: -25, z: -175, costGold: 95 },
+  { id: 'ws_obsidian', zoneId: 8, name: 'Obsidian Bastion Waystone', th: 'เสาวาร์ปชายแดนออบซิเดียน', x: -248, z: -137, costGold: 110 },
 ]
 
 export const SHRINES_OF_POWER: Array<{
@@ -202,11 +209,24 @@ export const EXTRACTION_SHRINES: Array<{ id: string; x: number; z: number; label
   { id: 'extract_ridge', x: -250, z: -305, label: 'Abyssal Ridge Extraction Shrine' },
 ]
 
-export const BRIDGES: BridgeSpec[] = [
-  { x: -202, z: -28, rot: 0.14, style: 'stone' }, // West Cursed Bridge -> Zone 8 Obsidian
-  { x: -14, z: -24, rot: 0.08, style: 'stone' },   // Central Stone Arch Bridge -> Zone 7 Caldera
-  { x: 175, z: -31, rot: -0.07, style: 'wood' },   // East Timber/Ice Bridge -> Zones 5-6
-]
+/** Bridge positions are owned by `worldLayout.ts` (0 West Cursed, 1 Central Arch, 2 East Timber). */
+export interface WorldBridge extends BridgeSpec {
+  /** Deck length (world units). */
+  len: number
+  /** Collapsed span: drawn as ruins, never walkable. */
+  broken: boolean
+}
+/** Every bridge site on the painted Great River channel (walkable or ruined). */
+export const BRIDGES: WorldBridge[] = BRIDGE_SITES.map(({ x, z, rot, style, len, broken }) => ({
+  x,
+  z,
+  rot,
+  style,
+  len,
+  broken: broken === true,
+}))
+/** Bridges the player and enemies can actually cross. */
+export const WALKABLE_BRIDGES: WorldBridge[] = BRIDGES.filter((b) => !b.broken)
 
 const GATE_N_WORLD = [
   TOWN_CENTER.x + SUNHAVEN_CITADEL.gates[0].x,
@@ -225,70 +245,47 @@ const GATE_S_WORLD = [
  * Curved CatmullRom spline trails linking Sunhaven's 3 Gates, all 3 Bridges, and all 9 Waystones.
  * Zero straight grid roads.
  */
+/** Road control points read off the painting's yellow trails (painting px -> world). */
+const trail = (pts: Array<[number, number]>): Array<[number, number]> =>
+  pts.map(([px, py]) => {
+    const p = fromPx(px, py)
+    return [p.x, p.z]
+  })
+
+/**
+ * Curved CatmullRom trails following the painting: Sunhaven's 3 gates, the West Cursed
+ * Bridge, the Tribal Guard (east) Bridge and every waystone. The central bridge is
+ * collapsed, so no trail crosses it; the Caldera is reached from the north.
+ */
 const RAW_ROAD_PATHS: Array<Array<[number, number]>> = [
-  // North Spine: Sunhaven North Gate -> Crossroads -> Central Bridge -> Dragon Gate -> Wyvern Caldera
+  // North-East Trail: Sunhaven North Gate -> East (Tribal Guard) Bridge -> Mithril Waystone
   [
     [GATE_N_WORLD[0], GATE_N_WORLD[1] - 3],
-    [6, 68],
-    [-6, 16],
-    [-14, -24],
-    [-20, -76],
-    [-14, -128],
-    [-14, -178],
+    ...trail([[505, 610], [548, 565], [600, 526], [650, 492], [706, 471], [722, 432], [716, 380], [700, 335]]),
   ],
-  // South Trail: Sunhaven South Gate -> Timberlands -> Sunlit Coast & Smuggler's Cove
+  // Mithril -> Frostpeak Waystone
+  trail([[700, 335], [745, 296], [752, 246], [805, 202], [842, 175]]),
+  // Frostpeak -> the volcano's north-east flank (the long way round to the Caldera)
+  trail([[842, 175], [772, 186], [662, 190], [612, 205], [592, 238], [545, 262], [500, 250]]),
+  // Caldera Waystone -> crater lip, and the collapsed bridge's northern landing
+  trail([[470, 482], [446, 430], [444, 385], [463, 335], [463, 295]]),
+  // South Trail: Sunhaven South Gate -> Sunlit Coast Waystone -> Smuggler's Cove
   [
     [GATE_S_WORLD[0], GATE_S_WORLD[1] + 3],
-    [-10, 214],
-    [6, 256],
-    [-14, 288],
-    [-26, 322],
+    ...trail([[482, 745], [476, 795], [463, 848], [520, 882], [572, 905]]),
   ],
-  // East Trail: Sunhaven East Gate -> Deepwood Waystone -> Sunscarred Badlands (bosses sit OFF main road)
+  // East Trail: Sunhaven East Gate -> Deepwood Waystone -> Sunscarred Badlands
   [
     [GATE_E_WORLD[0] + 3, GATE_E_WORLD[1]],
-    [76, 138],
-    [126, 126],
-    [186, 150],
-    [232, 168],
-    [270, 185],
-    [318, 212],
+    ...trail([[600, 660], [638, 655], [722, 692], [820, 725], [878, 762]]),
   ],
-  // West Trail: Curves from South Gate around SW wall -> Aqueduct -> Whispering Ruins -> West Cursed Bridge
+  // West Trail: Sunhaven -> Whispering Ruins Waystone -> West Cursed Bridge -> Obsidian Waystone
   [
     [GATE_S_WORLD[0] - 4, GATE_S_WORLD[1] + 6],
-    [-46, 178],
-    [-72, 146],
-    [-100, 124],
-    [-140, 110],
-    [-175, 102],
-    [-194, 100], // West stone bridge landing over the temple moat
-    [-198, 44],
-    [-205, 8],
-    [-202, -28],
+    ...trail([[430, 662], [380, 642], [330, 628], [263, 622], [250, 572], [243, 520], [238, 482], [228, 430], [225, 375]]),
   ],
-  // Riverbank Trail: Crossroads -> Watermill -> East Bridge -> Ironcrag Waystone -> Frostpeak Waystone
-  [
-    [-6, 16],
-    [54, 24],
-    [116, 8],
-    [175, -31],
-    [182, -82],
-    [175, -130],
-    [226, -182],
-    [264, -220],
-    [288, -260],
-  ],
-  // Obsidian Frontier Trail: West Bridge -> Obsidian Waystone -> Hollow Keep approach -> Abyssal Ridge
-  [
-    [-202, -28],
-    [-208, -65],
-    [-206, -96],
-    [-228, -148],
-    [-252, -182],
-    [-280, -230],
-    [-254, -296],
-  ],
+  // Obsidian Frontier Trail: Obsidian Waystone -> Hollow Keep approach -> Abyssal Ridge
+  trail([[225, 375], [255, 330], [325, 300], [345, 250], [305, 195], [250, 168], [180, 150]]),
 ]
 
 export interface SampledRoadSpline {
@@ -382,17 +379,17 @@ export const CLEARINGS: Array<[number, number, number]> = [
   [270, 185, 16],
   [348, 246, 18],
   // Zone 5: Ironcrag Highlands, Mines & Colossus Lair (off road)
-  [175, -130, 14],
+  [197, -175, 14],
   [232, -192, 16],
   [266, -118, 16],
   // Zone 6: Frostpeak Tundra & Sovereign Lair (off road)
-  [288, -260, 16],
+  [330, -329, 16],
   [354, -330, 18],
   // Zone 7: Ashen Caldera arena & Dragon Gate
-  [-14, -216, 28],
-  [-14, -128, 12],
+  [LANDMARKS.caldera.x, LANDMARKS.caldera.z, 28],
+  [-25, -175, 12],
   // Zone 8: Obsidian Frontier landmarks & Hollow Keep Boss Lair
-  [-206, -96, 12],
+  [-248, -137, 12],
   [-268, -192, 18],
   [-254, -296, 14],
 ]
@@ -418,7 +415,7 @@ export function warpedClearingDist(
   return d / (r * warp)
 }
 
-const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
+export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   // Zone 1: Emerald Deepwood — Goblin Warlord Fort (off main East Trail) + deep camps
   { type: 'warlord', x: 236, z: 178, homeX: 236, homeZ: 178 },
   { type: 'chieftain', x: 228, z: 174, homeX: 236, homeZ: 178 },
@@ -447,8 +444,8 @@ const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'glacial_yeti', x: 346, z: -324, homeX: 354, homeZ: -330 },
   { type: 'frostfang_wolf', x: 360, z: -324, homeX: 354, homeZ: -330 },
   // Zone 7: Ashen Caldera — Approach Guards (Elder Wyvern is summoned at Altar)
-  { type: 'ash_templar', x: -24, z: -150, homeX: -24, homeZ: -150 },
-  { type: 'flame_drake', x: 2, z: -156, homeX: 2, homeZ: -156 },
+  { type: 'ash_templar', x: -36, z: -190, homeX: -36, homeZ: -190 },
+  { type: 'flame_drake', x: -6, z: -196, homeX: -6, homeZ: -196 },
   // Zone 8: The Obsidian Frontier — Hollow Keep Apex Abyssal Stalker
   { type: 'abyssal_stalker', x: -268, z: -192, homeX: -268, homeZ: -192 },
   { type: 'blighted_knight', x: -260, z: -188, homeX: -268, homeZ: -192 },
@@ -479,17 +476,14 @@ function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
   let attempts = 0
   while (spawns.length < targetCount && attempts < 3600) {
     attempts += 1
-    const ang = rand() * Math.PI * 2
-    const maxR = maxPlayableRadius(ang) - 28
-    const rad = 42 + Math.sqrt(rand()) * Math.max(60, maxR - 42)
-    const cx = Math.cos(ang) * rad
-    const cz = Math.sin(ang) * rad
+    const cx = (rand() * 2 - 1) * (WORLD_HALF - 30)
+    const cz = (rand() * 2 - 1) * (WORLD_HALF - 30)
 
+    if (getCoastDistance(cx, cz) < 16) continue // keep camps on dry painted land
     if (sunhavenPolyDistance(cx, cz) < 20) continue
-    if (getOceanCoastFactor(cx, cz) > 0.30) continue
-    if (Math.abs(cz + 28) < 22) continue // Avoid Great River channel
-    if (Math.hypot(cx + 14, cz + 216) < 34) continue // Keep Wyvern arena clear
-    if (Math.hypot(cx + 175, cz - 100) < 24) continue // Keep Zone 3 temple moat clear
+    if (Math.abs(cz - RIVER_ENEMY_EXCLUDE.z) < RIVER_ENEMY_EXCLUDE.half) continue // Avoid Great River channel
+    // Keep Wyvern arena + Zone 3 temple moat clear
+    if (ENEMY_KEEP_OUT.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue
     if (getRoadDistance(cx, cz) < 5.5) continue // Keep main roads clear
 
     const biomeId = getDominantBiome(cx, cz)
