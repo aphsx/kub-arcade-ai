@@ -166,7 +166,7 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
 }
 
 /**
- * Sculpted deterministic heightmap for the organic 960x960 (WORLD_HALF = 480) Verdant Realms frontier.
+ * Sculpted deterministic heightmap for the organic 960x960 (WORLD_HALF = 480) Riftborn frontier.
  * - Sunhaven 7-sided hilltop plateau: flat y = 0.
  * - 4-octave rolling FBM + Ridged Multifractal Noise in Ironcrag/Frostpeak/Caldera.
  * - Polar-warped natural continent boundary: South/SW slopes into Ocean Coastline;

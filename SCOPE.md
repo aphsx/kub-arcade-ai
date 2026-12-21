@@ -1,5 +1,7 @@
 # SCOPE
 
+**Game name:** **Riftborn** (stylized `RIFTBORN`; formerly *Verdant Realms: Frontier*). The repo (`kub-arcade-ai`) and the live Mainnet contracts (`VerdantRelicNFT`, `VerdantMarketplace`) keep their original names.
+
 ## Full Architecture — Wallet Identity · KUB & USDT P2P Market
 
 ### 1. Identity (Wallet = Login)
@@ -26,6 +28,7 @@
 
 ## Change log
 
+- 2026-12-22: **Rebrand to Riftborn** — Player-facing name changed from *Verdant Realms: Frontier* to **Riftborn**: page `<title>`, StartScreen logo, loading text, WalletConnect metadata, NFT metadata API (`Riftborn Relic #id`), save-export filename (`riftborn-save-v2-*.json`), KUB check-in / P2P buy tx memos (`Riftborn:...`), README/docs headers, script banners. Kept on purpose: contract names, sources, ABIs and the `VERDANT_*_ABI` / `useVerdantContracts` identifiers (they name the deployed contracts; the on-chain ERC-721 collection name stays `Verdant Realms Relics`), the wagmi storage key `verdant-realms.wagmi` and IndexedDB `verdant-cache-v1` (renaming would drop wallet sessions / caches), `vr_*` localStorage keys, in-world item names (`Verdant Runeblade`, `Verdant Timber`) and the archived pre-upgrade prompt snapshots.
 - 2026-12-22: **Ore boulders + vein clusters + respawn variety** — iron/mythril no longer share one recoloured GLB: `buildOreBoulder` (entities.ts) builds a cel-shaded faceted boulder + 2-3 chunks with ore breaking out of the surface (3/5/7 pieces by grade). Iron = dark warm-brown rock, silver ore, rusty flecks; mythril = deep slate-blue rock, glowing cyan crystal. Logs / crystals / herbs keep their existing models (logs read well). Every respawn re-rolls facing and 90-118% size on top of the existing jittered position. `GameEngine.spawnVeinCompanions`: world-placed ore/crystal/wood nodes get 1-2 same-kind neighbours 3.4-4.8u away (flat dry ground, clear of obstacles) so deposits read as veins — raises node count, retune respawn/yields if farming feels too generous.
 - 2026-12-22: **Gather-site look for farmable nodes** — every hittable node (`createResourceNodeEntity`, `buildGatherPad` in `entities.ts`) now stands on a worn ground pad with a ring of kind-coloured chips: ore = dark slate pad + metallic chips, crystal = tinted pad + upright shards, wood = trodden dirt + sawdust flakes, herb/coral = moss/sand pad + tufts; the pad grows with grade (pure ×1.12, pristine ×1.25) and gets no ink hull, so decor rocks/logs without a pad read as non-hittable. Existing sheen rim, outline colour and grade aura unchanged.
 - 2026-12-22: **Solid rocks** — rocks scattered by `wilds.ts` (floor rocks, crags, sea stacks, clutter) now register a movement obstacle (radius ≈ ½ footprint × scale, ≥0.4, cap 3.6) via an instancer proxy; before only trees/props did, so the player walked through them.

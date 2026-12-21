@@ -1,6 +1,6 @@
 # Game Versioning Policy (`vMAJOR.MINOR.PATCH (bBUILD)`)
 
-ระบบเลขเวอร์ชันของ **Verdant Realms (KUB Arcade AI)** ใช้มาตรฐาน **SemVer + Automated Build Number** ซึ่งเป็นแนวทางหลักของเกม Early Access / Steam ที่อัปเดตถี่: แยก **Patch สำหรับผู้เล่น** ออกจาก **Build Number สำหรับไล่บั๊ก** ชัดเจน
+ระบบเลขเวอร์ชันของ **Riftborn (KUB Arcade AI)** ใช้มาตรฐาน **SemVer + Automated Build Number** ซึ่งเป็นแนวทางหลักของเกม Early Access / Steam ที่อัปเดตถี่: แยก **Patch สำหรับผู้เล่น** ออกจาก **Build Number สำหรับไล่บั๊ก** ชัดเจน
 
 ---
 

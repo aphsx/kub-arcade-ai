@@ -1,6 +1,6 @@
 /**
  * Domain-warped Voronoi Biome Field & Polar-Warped Continent Boundary
- * for the organic 960x960 (WORLD_HALF = 480) Verdant Realms world.
+ * for the organic 960x960 (WORLD_HALF = 480) Riftborn world.
  * Zero boxy borders, zero square corners.
  */
 

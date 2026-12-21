@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Resilient CC0 1.0 VFX sprite fetcher for Verdant Realms: Frontier.
+ * Resilient CC0 1.0 VFX sprite fetcher for Riftborn.
  * Downloads curated Kenney Particle Pack sprites from Calinou/kenney-particle-pack
  * into public/vfx/cc0/particles/ (total <= 3 MB). Skips already-present valid PNGs.
  */
@@ -75,7 +75,7 @@ async function fetchOne(filename) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const res = await fetch(url, {
-          headers: { 'User-Agent': 'verdant-realms-vfx-fetcher/1.0' },
+          headers: { 'User-Agent': 'riftborn-vfx-fetcher/1.0' },
           signal: AbortSignal.timeout(15000),
         })
         if (!res.ok) {

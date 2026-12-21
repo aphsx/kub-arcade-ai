@@ -170,7 +170,7 @@ export function StartScreen({
           </span>
         </div>
         <h1 className="font-display text-3xl sm:text-5xl font-black tracking-[0.08em] uppercase stud-text-stroke leading-none pt-0.5">
-          VERDANT REALMS
+          RIFTBORN
         </h1>
         <p className="text-xs font-semibold text-[#cfd7e8] max-w-2xl mx-auto leading-snug stud-text-stroke-sm">
           ฟาร์มของฟรี · ซื้อขาย P2P ด้วย KUB

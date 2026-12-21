@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Resilient CC0 Asset Ingest for Verdant Realms: Frontier
+ * Resilient CC0 Asset Ingest for Riftborn
  * - KayKit: Resource Bits (CC0) -> public/models/cc0/kaykit_resources/
  * - Poly Pizza Crystal Pack by iPoly3D (CC0) -> public/models/cc0/crystals/
  *
@@ -84,7 +84,7 @@ async function tryRemoteCheck(label, url) {
       method: 'GET',
       redirect: 'follow',
       signal: ctrl.signal,
-      headers: { 'User-Agent': 'VerdantRealms-AssetFetcher/1.0' },
+      headers: { 'User-Agent': 'Riftborn-AssetFetcher/1.0' },
     })
     clearTimeout(timer)
     if (!res.ok) {
@@ -152,7 +152,7 @@ async function downloadDirectCrystals() {
       const res = await fetch(spec.polyUrl, {
         redirect: 'follow',
         signal: ctrl.signal,
-        headers: { 'User-Agent': 'VerdantRealms-AssetFetcher/1.0' },
+        headers: { 'User-Agent': 'Riftborn-AssetFetcher/1.0' },
       })
       clearTimeout(timer)
       if (res.ok) {
@@ -223,7 +223,7 @@ async function main() {
     }
   }
 
-  console.log('\n=== Verdant Realms Resource Asset Ingest ===')
+  console.log('\n=== Riftborn Resource Asset Ingest ===')
   console.log(`Updated public/models/cc0/index.json (${indexedTotal} .glb files indexed)`)
   console.log(`KayKit Resource Bits: ${kaykitNet.note}`)
   console.log(`  copied: ${kaykitRes.copied.length} | existing: ${kaykitRes.already.length} | missing: ${kaykitRes.missing.length}`)

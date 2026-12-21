@@ -6,7 +6,7 @@ const GameShell = dynamic(() => import('./GameShell').then((mod) => mod.GameShel
   ssr: false,
   loading: () => (
     <div className="fixed inset-0 flex items-center justify-center bg-[#14171a] text-[#d8ccb8] font-mono-code text-xs">
-      Initializing Verdant Realms…
+      Initializing Riftborn…
     </div>
   ),
 })

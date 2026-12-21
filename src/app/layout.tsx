@@ -33,7 +33,7 @@ const notoSansThai = Noto_Sans_Thai({
 })
 
 export const metadata: Metadata = {
-  title: 'VERDANT REALMS: FRONTIER — 3D Fantasy Open-World ARPG & KUB P2P Economy',
+  title: 'RIFTBORN — 3D Fantasy Open-World ARPG & KUB P2P Economy',
   description:
     '3D Fantasy Open-World ARPG on KUB Chain with KayKit Adventurers, Tetris Inventory, 3D Equipment, Blacksmith Forge, and KUB Grand Exchange.',
   icons: {

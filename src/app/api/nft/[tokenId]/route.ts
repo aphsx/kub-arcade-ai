@@ -24,8 +24,8 @@ export async function GET(
   if (!GAME_CONTRACTS.RELIC_NFT) {
     return NextResponse.json(
       {
-        name: `Verdant Relic #${rawId}`,
-        description: 'Verdant Realms: Frontier on-chain RPG Relic NFT on KUB Chain.',
+        name: `Riftborn Relic #${rawId}`,
+        description: 'Riftborn on-chain RPG Relic NFT on KUB Chain.',
         image: 'https://kub-arcade-ai.vercel.app/favicon.svg',
       },
       { headers: { 'Cache-Control': 'public, s-maxage=30' } },
@@ -51,7 +51,7 @@ export async function GET(
     return NextResponse.json(
       {
         name: `${displayName} #${rawId}`,
-        description: `Forged on ${ACTIVE_KUB_CHAIN.name} in Verdant Realms: Frontier. Tradeable P2P ERC-721 RPG Relic.`,
+        description: `Forged on ${ACTIVE_KUB_CHAIN.name} in Riftborn. Tradeable P2P ERC-721 RPG Relic.`,
         image: 'https://kub-arcade-ai.vercel.app/favicon.svg',
         external_url: 'https://kub-arcade-ai.vercel.app',
         attributes: [

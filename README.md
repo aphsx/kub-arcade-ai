@@ -1,4 +1,6 @@
-# KUB Arcade AI — Verdant Realms: Frontier
+# Riftborn (KUB Arcade AI)
+
+> Formerly **Verdant Realms: Frontier**. The repo name (`kub-arcade-ai`) and the live contract names (`VerdantRelicNFT`, `VerdantMarketplace`) keep their original names.
 
 3D Fantasy Open-World ARPG web game built on **Next.js (App Router)**, **Three.js**, **Tailwind CSS**, and **wagmi / viem** for **AI Arcade on KUB Chain**.
 

@@ -60,7 +60,7 @@ export class LocalStoragePersistenceAdapter implements IPersistenceAdapter {
       typeof parsed.gold !== 'number' ||
       !Array.isArray(parsed.gridItems)
     ) {
-      throw new Error('Invalid Verdant Realms backup JSON')
+      throw new Error('Invalid Riftborn backup JSON')
     }
     return this.migrate(parsed as VersionedSavePayload)
   }
