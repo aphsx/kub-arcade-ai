@@ -13,6 +13,7 @@ import {
   CHUNK_SIZE,
   chunkCenter,
   type ChunkManager,
+  type TerrainChunkBuildJob,
 } from '@/game/world/ChunkManager'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import { TEMPLE_BRIDGES, WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
@@ -542,7 +543,14 @@ export function buildChunkedTerrainSplatMeshes(
   const SEG = 36
   const NORM_EPS = 1.0
 
-  const buildSingleChunkMesh = (cx: number, cz: number): THREE.Mesh => {
+  /**
+   * Builds one terrain chunk in resumable slices: `step(deadline)` fills vertices until the
+   * performance.now() deadline and returns true once every vertex is done; `finish()` makes the
+   * mesh. A chunk costs ~18 ms of height sampling on a desktop CPU (several times that on an
+   * iPad), so prefetching it in small slices avoids a long frame when the player crosses a chunk
+   * border. The geometry is identical to a one-shot build.
+   */
+  const createChunkBuildJob = (cx: number, cz: number): TerrainChunkBuildJob => {
     const centerX = chunkCenter(cx)
     const centerZ = chunkCenter(cz)
     const geo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, SEG, SEG)
@@ -550,27 +558,42 @@ export function buildChunkedTerrainSplatMeshes(
 
     const pos = geo.attributes.position as THREE.BufferAttribute
     const nrm = geo.attributes.normal as THREE.BufferAttribute
-    for (let i = 0; i < pos.count; i++) {
-      const wx = pos.getX(i) + centerX
-      const wz = pos.getZ(i) + centerZ
-      pos.setY(i, getTerrainHeight(wx, wz))
-      // Seamless world-space analytical normals across 80u chunk borders
-      const hL = getTerrainHeight(wx - NORM_EPS, wz)
-      const hR = getTerrainHeight(wx + NORM_EPS, wz)
-      const hD = getTerrainHeight(wx, wz - NORM_EPS)
-      const hU = getTerrainHeight(wx, wz + NORM_EPS)
-      const nx = hL - hR
-      const ny = 2 * NORM_EPS
-      const nz = hD - hU
-      const invLen = 1 / (Math.hypot(nx, ny, nz) || 1)
-      nrm.setXYZ(i, nx * invLen, ny * invLen, nz * invLen)
+    let i = 0
+    return {
+      step(deadline: number): boolean {
+        while (i < pos.count) {
+          const wx = pos.getX(i) + centerX
+          const wz = pos.getZ(i) + centerZ
+          pos.setY(i, getTerrainHeight(wx, wz))
+          // Seamless world-space analytical normals across 80u chunk borders
+          const hL = getTerrainHeight(wx - NORM_EPS, wz)
+          const hR = getTerrainHeight(wx + NORM_EPS, wz)
+          const hD = getTerrainHeight(wx, wz - NORM_EPS)
+          const hU = getTerrainHeight(wx, wz + NORM_EPS)
+          const nx = hL - hR
+          const ny = 2 * NORM_EPS
+          const nz = hD - hU
+          const invLen = 1 / (Math.hypot(nx, ny, nz) || 1)
+          nrm.setXYZ(i, nx * invLen, ny * invLen, nz * invLen)
+          i++
+          if ((i & 31) === 0 && i < pos.count && performance.now() >= deadline) return false
+        }
+        return true
+      },
+      finish(): THREE.Mesh {
+        nrm.needsUpdate = true
+        const mesh = new THREE.Mesh(geo, mat)
+        mesh.position.set(centerX, 0, centerZ)
+        mesh.receiveShadow = true
+        return mesh
+      },
     }
-    nrm.needsUpdate = true
+  }
 
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.position.set(centerX, 0, centerZ)
-    mesh.receiveShadow = true
-    return mesh
+  const buildSingleChunkMesh = (cx: number, cz: number): THREE.Mesh => {
+    const job = createChunkBuildJob(cx, cz)
+    job.step(Number.POSITIVE_INFINITY)
+    return job.finish()
   }
 
   if (chunkManager) {
@@ -587,7 +610,7 @@ export function buildChunkedTerrainSplatMeshes(
         initialBuiltKeys.push(`${cx},${cz}`)
       }
     }
-    chunkManager.registerLazyTerrainBuilder(scene, buildSingleChunkMesh, initialBuiltKeys)
+    chunkManager.registerLazyTerrainBuilder(scene, buildSingleChunkMesh, initialBuiltKeys, createChunkBuildJob)
   } else {
     for (let cz = CHUNK_MIN; cz <= CHUNK_MAX; cz++) {
       for (let cx = CHUNK_MIN; cx <= CHUNK_MAX; cx++) {
