@@ -30,6 +30,14 @@ export class PersistenceController {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange)
     }
+    if (typeof window !== 'undefined') {
+      // iOS Safari can drop a tab without beforeunload; pagehide is the reliable last chance
+      window.addEventListener('pagehide', this.onPageHide)
+    }
+  }
+
+  private readonly onPageHide = (): void => {
+    if (this.dirty) this.flushSave()
   }
 
   private readonly onVisibilityChange = (): void => {
@@ -161,6 +169,9 @@ export class PersistenceController {
     this.cancelPendingTimers()
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', this.onPageHide)
     }
   }
 }

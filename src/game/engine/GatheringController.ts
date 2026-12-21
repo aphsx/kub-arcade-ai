@@ -505,7 +505,7 @@ export function harvestResourceNode(host: GatheringHost, n: ResourceNode): void 
   }
 
   host.state.nearbyNodeTarget = null
-  host.persistWalletProfile()
+  // host.emit() schedules the debounced idle-time save (no synchronous profile write per node)
   host.emit()
 }
 

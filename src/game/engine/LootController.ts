@@ -794,7 +794,8 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   }
 
   tryDropLootFromEnemy(host, e, 1 + streakBonus)
-  host.persistWalletProfile()
+  // No synchronous full-profile save per kill (it stalled the kill frame on tablets): host.emit()
+  // at the end schedules the debounced idle-time save, flushed on tab hide / page close.
   e.despawnIn = 0.9
 
   if (e.type !== 'wyvern' && !e.isEvent) {
