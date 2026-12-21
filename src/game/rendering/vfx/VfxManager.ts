@@ -58,6 +58,8 @@ interface ManagedBurst {
 interface ActiveSlashMesh {
   mesh: THREE.Mesh
   mat: THREE.ShaderMaterial
+  /** false = geometry comes from slashGeoCache and must not be disposed */
+  ownsGeo: boolean
   life: number
   maxLife: number
 }
@@ -246,6 +248,10 @@ export class VfxManager {
   private readonly glowGeo: THREE.SphereGeometry
   private readonly meteorGeo: THREE.IcosahedronGeometry
   private readonly tempPos = new THREE.Vector3()
+  // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
+  // and recycle finished ribbon materials instead of allocating both on every swing.
+  private readonly slashGeoCache = new Map<string, THREE.BufferGeometry>()
+  private readonly slashMatPool: THREE.ShaderMaterial[] = []
   private disposed = false
 
   constructor(scene: THREE.Scene) {
@@ -275,6 +281,20 @@ export class VfxManager {
     })
     this.materialCache.set(cacheKey, mat)
     return mat
+  }
+
+  /**
+   * True while a one-shot effect is still playing (bursts, slashes, shockwaves, ground sprites,
+   * meteors). Persistent weapon auras are not counted.
+   */
+  public hasActiveOneShotEffects(): boolean {
+    return (
+      this.bursts.length > 0 ||
+      this.slashes.length > 0 ||
+      this.shockwaves.length > 0 ||
+      this.groundSprites.length > 0 ||
+      this.fallingMeteors.length > 0
+    )
   }
 
   private getActiveParticleCount(): number {
@@ -501,21 +521,36 @@ export class VfxManager {
     const arcAngle = opts.arcAngle ?? d.arc
     const dur = opts.duration ?? d.dur
 
-    const geo = buildCurvedSlashGeometry(radius, arcAngle, d.thick)
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uProgress: { value: 0 },
-        uColor: { value: new THREE.Color(opts.color ?? d.col) },
-        uEdgeColor: { value: new THREE.Color(d.edge) },
-        uFlip: { value: opts.flip ? 1.0 : 0.0 },
-      },
-      vertexShader: SLASH_VERTEX,
-      fragmentShader: SLASH_FRAGMENT,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
+    const geoKey = `${radius}|${arcAngle}|${d.thick}`
+    let geo = this.slashGeoCache.get(geoKey)
+    let ownsGeo = false
+    if (!geo) {
+      geo = buildCurvedSlashGeometry(radius, arcAngle, d.thick)
+      // Bounded: unusual one-off radii stay uncached and are disposed after the swing
+      if (this.slashGeoCache.size < 48) this.slashGeoCache.set(geoKey, geo)
+      else ownsGeo = true
+    }
+    const pooled = this.slashMatPool.pop()
+    const mat =
+      pooled ??
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uProgress: { value: 0 },
+          uColor: { value: new THREE.Color() },
+          uEdgeColor: { value: new THREE.Color() },
+          uFlip: { value: 0 },
+        },
+        vertexShader: SLASH_VERTEX,
+        fragmentShader: SLASH_FRAGMENT,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    mat.uniforms.uProgress.value = 0
+    ;(mat.uniforms.uColor.value as THREE.Color).setHex(opts.color ?? d.col)
+    ;(mat.uniforms.uEdgeColor.value as THREE.Color).setHex(d.edge)
+    mat.uniforms.uFlip.value = opts.flip ? 1.0 : 0.0
 
     const mesh = new THREE.Mesh(geo, mat)
     mesh.position.copy(pos)
@@ -523,7 +558,7 @@ export class VfxManager {
     mesh.rotation.y = opts.yaw ?? 0
     mesh.rotation.z = opts.roll ?? (opts.flip ? -0.22 : 0.22)
     this.scene.add(mesh)
-    this.slashes.push({ mesh, mat, life: dur, maxLife: dur })
+    this.slashes.push({ mesh, mat, ownsGeo, life: dur, maxLife: dur })
 
     if (style === 'finisher' || style === 'axe' || style === 'boss') {
       this.spawnQuarksBurst({
@@ -1849,8 +1884,9 @@ export class VfxManager {
       s.life -= clampedDt
       if (s.life <= 0) {
         this.scene.remove(s.mesh)
-        s.mesh.geometry.dispose()
-        s.mat.dispose()
+        if (s.ownsGeo) s.mesh.geometry.dispose()
+        if (this.slashMatPool.length < 16) this.slashMatPool.push(s.mat)
+        else s.mat.dispose()
         this.slashes.splice(i, 1)
         continue
       }
@@ -1924,10 +1960,14 @@ export class VfxManager {
     }
     for (const s of this.slashes) {
       this.scene.remove(s.mesh)
-      s.mesh.geometry.dispose()
+      if (s.ownsGeo) s.mesh.geometry.dispose()
       s.mat.dispose()
     }
     this.slashes.length = 0
+    for (const g of this.slashGeoCache.values()) g.dispose()
+    this.slashGeoCache.clear()
+    for (const m of this.slashMatPool) m.dispose()
+    this.slashMatPool.length = 0
     for (const sw of this.shockwaves) {
       this.scene.remove(sw.mesh)
       sw.mesh.geometry.dispose()

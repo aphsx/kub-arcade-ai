@@ -18,6 +18,12 @@ import type {
   Rarity,
   WorldDropEntity,
 } from '@/game/types'
+import {
+  getSharedBasicMaterial,
+  getSharedCylinderGeometry,
+  getSharedSphereGeometry,
+  markSharedGpuResources,
+} from '@/game/rendering/sharedGpuResources'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 export interface SpawnHost {
@@ -158,10 +164,7 @@ export function spawnEnemyProjectile(
   const len = Math.hypot(dirX, dirZ) || 1
   const nx = dirX / len
   const nz = dirZ / len
-  const orb = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 10, 10),
-    new THREE.MeshBasicMaterial({ color }),
-  )
+  const orb = new THREE.Mesh(getSharedSphereGeometry(radius, 10, 10), getSharedBasicMaterial(color))
   const spawnDist = e.r + 0.5
   orb.position.set(e.x + nx * spawnDist, 1.45, e.z + nz * spawnDist)
   host.scene.add(orb)
@@ -249,6 +252,8 @@ export function spawnWorldDrop(
     const shardGlb =
       dropGlbKey && host.assets ? host.assets.clonePropOrTownV2(dropGlbKey, 1) : null
     if (shardGlb) {
+      // The clone shares the prop template's geometry/materials: picking the drop up must not free them
+      markSharedGpuResources(shardGlb)
       fitToBounds(shardGlb, 0.72, 0.78, 0.72)
       shardGlb.position.y = -0.22
       group.add(shardGlb)
@@ -347,13 +352,13 @@ export function spawnWeaponProjectiles(
     let proj: THREE.Mesh
     if (pStyle.shape === 'orb') {
       proj = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
-        new THREE.MeshBasicMaterial({ color }),
+        getSharedSphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
+        getSharedBasicMaterial(color),
       )
     } else {
       proj = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 1.25, 5),
-        new THREE.MeshBasicMaterial({ color }),
+        getSharedCylinderGeometry(0.06, 0.06, 1.25, 5),
+        getSharedBasicMaterial(color),
       )
       proj.rotation.x = Math.PI / 2
       proj.rotation.z = -ang

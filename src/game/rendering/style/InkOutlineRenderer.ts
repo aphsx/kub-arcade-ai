@@ -22,6 +22,11 @@ import * as THREE from 'three'
  */
 export class InkOutlineRenderer {
   public enabled = true
+  /**
+   * Draw calls of the whole last frame (scene incl. shadow pass + composite quad). three resets
+   * renderer.info on every render() call, so reading it afterwards only shows the quad.
+   */
+  public lastFrameDrawCalls = 0
 
   private readonly renderer: THREE.WebGLRenderer
   private readonly target: THREE.WebGLRenderTarget | null
@@ -156,6 +161,7 @@ export class InkOutlineRenderer {
     const material = this.material
     if (!this.enabled || !target || !material) {
       this.renderer.render(scene, camera)
+      this.lastFrameDrawCalls = this.renderer.info.render.calls
       return
     }
 
@@ -175,8 +181,10 @@ export class InkOutlineRenderer {
     const prevTarget = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(target)
     this.renderer.render(scene, camera)
+    const sceneCalls = this.renderer.info.render.calls
     this.renderer.setRenderTarget(prevTarget)
     this.renderer.render(this.quadScene, this.quadCamera)
+    this.lastFrameDrawCalls = sceneCalls + this.renderer.info.render.calls
   }
 
   /** MSAA sample count of the scene target (0 = off). Reallocates only when it changes. */

@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { ParticlePool } from '@/game/rendering/vfx/ParticlePool'
+import { isSharedGpuResource } from '@/game/rendering/sharedGpuResources'
 import {
   getSharedAssetLibrary,
   makeAnimController,
@@ -148,7 +150,6 @@ import type {
   MarketTab,
   MaterialKey,
   ModalId,
-  ParticleEntity,
   ProjectileEntity,
   ProjectileStyle,
   QuestCounts,
@@ -172,8 +173,8 @@ import {
   createTreasureChestEntity,
 } from './entities'
 import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
+import { QUALITY_PRESETS, resolveQualityTier, type QualityTier } from '@/game/rendering/qualityTier'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface GameEngineDomRefs {
   worldUiLayer: HTMLDivElement | null
@@ -189,6 +190,16 @@ export interface PerfStatsSnapshot {
   maxSpikeMs: number
   drawCalls: number
   programs: number
+  /** Main-thread time spent inside one rendered frame (simulation + render submit), ms. */
+  cpuMs: number
+  pixelRatio: number
+  qualityTier: QualityTier
+  /** 1 = every display refresh; 2 = every other refresh (120 Hz screens held at 60 fps). */
+  refreshDivisor: number
+  enemiesAlive: number
+  enemiesVisible: number
+  geometries: number
+  textures: number
 }
 
 export interface PreviewHelpers {
@@ -243,12 +254,30 @@ export class GameEngine {
   private readonly frameTimesMs: number[] = []
   private readonly frameTimestampsMs: number[] = []
   private lastFrameTimestamp = 0
+  // Graphics tier: sets the pixel-ratio / MSAA / shadow-map ceilings the scaler works under
+  private qualityTier: QualityTier = resolveQualityTier('auto')
   // Adaptive resolution: trades pixel ratio for frame time so slow GPUs stay playable
-  private readonly maxPixelRatio = Math.min(
+  private maxPixelRatio = Math.min(
     typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-    1.5,
+    QUALITY_PRESETS[this.qualityTier].maxPixelRatio,
   )
   private pixelRatioCeiling = this.maxPixelRatio
+  // Frame pacing: high-refresh screens (120/144/240 Hz) render every Nth refresh so the game holds
+  // ~60 fps instead of doing 2-4x the simulation + GPU work for the same gameplay (dt-based sim).
+  private lastRafAt = 0
+  private rafIntervalEma = 1000 / 60
+  private rafSkipCounter = 0
+  private refreshDivisor = 1
+  // While a modal is open the simulation is paused and the world sits behind a 72% dark, blurred
+  // <dialog> backdrop, so the scene is only redrawn a few times per second.
+  private lastModalRenderAt = 0
+  // Thermal guard (Auto graphics only): a device that keeps missing its frame budget for ~30 s
+  // (typically an iPad heating up and throttling) steps down one tier for the rest of the session.
+  private qualityAuto = true
+  private readonly slowCheckTimes: number[] = []
+  private lastAutoTierDropAt = 0
+  private prevFrameModalIdle = false
+  private cpuFrameMsEma = 0
   private lastResCheck = 0
   private cachedTickStats: ReturnType<typeof computePlayerStats> | null = null
   private cachedTickStatsAt = 0
@@ -347,6 +376,9 @@ export class GameEngine {
   private readonly aimPoint = new THREE.Vector3(0, 0, 38)
   private readonly camFollow = new THREE.Vector3(HUB_SPAWN.x, 0, HUB_SPAWN.z)
   private readonly enemyPosScratch = new THREE.Vector3()
+  private readonly aimCenterScratch = new THREE.Vector3()
+  private readonly aimClosestScratch = new THREE.Vector3()
+  private readonly aiSortScratch: EnemyEntity[] = []
   private dashDirX = 0
   private dashDirZ = 1
   private playerKbX = 0
@@ -369,7 +401,7 @@ export class GameEngine {
   private readonly projectiles: ProjectileEntity[] = []
   protected readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
   private readonly aoeWarnings: AoeWarning[] = []
-  private readonly particles: ParticleEntity[] = []
+  private readonly particlePool: ParticlePool
   private readonly worldDrops: WorldDropEntity[] = []
   private readonly enemyFlashTimers = new Map<string, number>()
   private readonly shrineStates = new Map<
@@ -465,8 +497,6 @@ export class GameEngine {
   private disposed = false
 
   constructor(canvas: HTMLCanvasElement) {
-    // Anime look: patch three's lighting chunks before any material compiles
-    installToonShading()
     this.canvas = canvas
     this.state = createInitialGameState()
     this.assets = getSharedAssetLibrary()
@@ -486,18 +516,20 @@ export class GameEngine {
       antialias: false,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+    this.renderer.setPixelRatio(this.maxPixelRatio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    applyToonRendererSettings(this.renderer, 0.96)
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.04
     // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
-    this.inkOutline.setSamples(GameEngine.samplesForRatio(this.renderer.getPixelRatio()))
+    this.inkOutline.setSamples(this.samplesForRatio(this.renderer.getPixelRatio()))
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
+    this.particlePool = new ParticlePool(this.scene)
     this.combatVfx = new CombatVfxManager(this.scene, this.vfxManager)
     this.scene.background = new THREE.Color(0x8bc6e8)
     this.scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068)
@@ -515,8 +547,8 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
     this.sunLight.position.set(42, 68, 36)
     this.sunLight.castShadow = true
-    this.sunLight.shadow.mapSize.width = 1024
-    this.sunLight.shadow.mapSize.height = 1024
+    this.sunLight.shadow.mapSize.width = QUALITY_PRESETS[this.qualityTier].shadowMapSize
+    this.sunLight.shadow.mapSize.height = QUALITY_PRESETS[this.qualityTier].shadowMapSize
     this.sunLight.shadow.camera.near = 10
     this.sunLight.shadow.camera.far = 160
     const d = 46
@@ -608,7 +640,7 @@ export class GameEngine {
       camera: self.camera,
       playerGroup: self.playerGroup,
       enemies: self.enemies,
-      particles: self.particles,
+      particlePool: self.particlePool,
       slashArcs: self.slashArcs,
       vfxManager: self.vfxManager,
       get camZoom() { return self.camZoom },
@@ -641,13 +673,91 @@ export class GameEngine {
     }
     const avgMs = n > 0 ? sum / n : 16.6
     const fps = avgMs > 0.1 ? Math.min(240, Math.round(1000 / avgMs)) : 60
+    let enemiesAlive = 0
+    let enemiesVisible = 0
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      enemiesAlive++
+      if (e.mesh.visible) enemiesVisible++
+    }
     return {
       fps,
       avgMs: Math.round(avgMs * 10) / 10,
       maxSpikeMs: Math.round(maxSpike * 10) / 10,
-      drawCalls: this.renderer.info.render.calls,
+      drawCalls: this.inkOutline.lastFrameDrawCalls,
       programs: this.renderer.info.programs?.length ?? 0,
+      cpuMs: Math.round(this.cpuFrameMsEma * 10) / 10,
+      pixelRatio: Math.round(this.renderer.getPixelRatio() * 100) / 100,
+      qualityTier: this.qualityTier,
+      refreshDivisor: this.refreshDivisor,
+      enemiesAlive,
+      enemiesVisible,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
     }
+  }
+
+  public getQualityTier(): QualityTier {
+    return this.qualityTier
+  }
+
+  /** True when the player's setting is Auto: only then may the thermal guard lower the tier. */
+  public setQualityAuto(auto: boolean): void {
+    this.qualityAuto = auto
+    this.slowCheckTimes.length = 0
+  }
+
+  /**
+   * Called on every resolution-scaler check. When most checks in the last 30 s were slow, the
+   * Auto tier steps down once (High -> Balanced -> Low), at most once a minute. The current pixel
+   * ratio is kept, so the step only lowers the ceilings the scaler can climb back to.
+   */
+  private thermalGuard(now: number, slow: boolean): void {
+    if (!this.qualityAuto || this.qualityTier === 'low') return
+    if (slow) this.slowCheckTimes.push(now)
+    while (this.slowCheckTimes.length > 0 && now - this.slowCheckTimes[0] > 30_000) this.slowCheckTimes.shift()
+    // Checks run every ~1.5 s, so 30 s holds ~20; 14 slow ones = struggling ~70% of the time
+    if (this.slowCheckTimes.length < 14 || now - this.lastAutoTierDropAt < 60_000) return
+    this.lastAutoTierDropAt = now
+    this.slowCheckTimes.length = 0
+    const next: QualityTier = this.qualityTier === 'high' ? 'balanced' : 'low'
+    this.applyQualityTier(next, true)
+    this.pushFeed(
+      `ลดคุณภาพกราฟิกเป็น ${next === 'balanced' ? 'Balanced' : 'Low'} อัตโนมัติเพื่อไม่ให้เครื่องร้อน (ปรับเองได้ใน Settings)`,
+      'text-[#94a3b8]',
+    )
+  }
+
+  /**
+   * Switches the graphics tier at runtime: resets the resolution scaler to the tier's pixel-ratio
+   * ceiling, caps MSAA, and resizes the sun shadow map. Models, lights, shaders and effects are
+   * the same in every tier, so no material recompiles.
+   */
+  public setQualityTier(tier: QualityTier): void {
+    if (this.disposed || tier === this.qualityTier) return
+    this.applyQualityTier(tier, false)
+  }
+
+  /** keepRatio: lower the ceilings but stay at the current (already reduced) pixel ratio. */
+  private applyQualityTier(tier: QualityTier, keepRatio: boolean): void {
+    this.qualityTier = tier
+    const preset = QUALITY_PRESETS[tier]
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio)
+    this.pixelRatioCeiling = this.maxPixelRatio
+    const ratio = keepRatio ? Math.min(this.renderer.getPixelRatio(), this.maxPixelRatio) : this.maxPixelRatio
+    this.renderer.setPixelRatio(ratio)
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+    this.inkOutline.setSamples(this.samplesForRatio(ratio))
+    const shadow = this.sunLight.shadow
+    if (shadow.mapSize.width !== preset.shadowMapSize) {
+      shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize)
+      shadow.map?.dispose()
+      shadow.map = null
+    }
+    this.frameTimesMs.length = 0
+    this.frameTimestampsMs.length = 0
+    this.lastResDropAt = 0
+    this.lastResRaiseAt = 0
   }
 
   public setDomRefs(refs: Partial<GameEngineDomRefs>): void {
@@ -1316,13 +1426,17 @@ export class GameEngine {
   private scheduleTerrainTrickle(): void {
     const runSlice = (deadline?: { timeRemaining?: () => number }) => {
       if (this.disposed) return
-      const hasIdleBudget =
-        !deadline || typeof deadline.timeRemaining !== 'function' || deadline.timeRemaining() > 10
+      const idleMs =
+        !deadline || typeof deadline.timeRemaining !== 'function' ? 6 : deadline.timeRemaining()
 
-      // Build at most 1 chunk per idle slice, and skip while player is actively sprinting/moving fast
+      // Background backlog in resumable slices that fit the idle period (never a whole ~18 ms
+      // chunk in one go); skipped while the player is sprinting/moving fast
       let remaining = 1
-      if (hasIdleBudget && !this.isPlayerMovingFast) {
-        remaining = this.chunkManager.trickleBuildPendingTerrain(1)
+      if (idleMs > 2 && !this.isPlayerMovingFast) {
+        const px = this.playerGroup.position.x
+        const pz = this.playerGroup.position.z
+        this.chunkManager.stepTerrainBuild(performance.now() + Math.min(8, idleMs - 1), px, pz, true)
+        remaining = this.chunkManager.getPendingTerrainCount()
       }
       if (remaining > 0) {
         if ('requestIdleCallback' in window) {
@@ -2363,6 +2477,9 @@ export class GameEngine {
       if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
         document.exitPointerLock?.()
       }
+      // Align character with the fixed north-facing Isometric camera (-Z)
+      this.thirdPersonYaw = 0
+      this.playerGroup.rotation.y = Math.PI
       if (announce) {
         this.pushFeed(
           this.touchMode
@@ -3044,20 +3161,18 @@ export class GameEngine {
   }
 
   private spawnParticles(x: number, y: number, z: number, colorHex: number, count = 8): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex })
-    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22)
     const baseGround = getWalkableHeight(x, z)
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat)
-      m.position.set(x, baseGround + y, z)
-      this.scene.add(m)
-      this.particles.push({
-        mesh: m,
-        vx: (Math.random() - 0.5) * 8,
-        vy: 3 + Math.random() * 5,
-        vz: (Math.random() - 0.5) * 8,
-        life: 0.45 + Math.random() * 0.25,
-      })
+      this.particlePool.spawnDebris(
+        x,
+        baseGround + y,
+        z,
+        (Math.random() - 0.5) * 8,
+        3 + Math.random() * 5,
+        (Math.random() - 0.5) * 8,
+        0.45 + Math.random() * 0.25,
+        colorHex,
+      )
     }
   }
 
@@ -3072,27 +3187,24 @@ export class GameEngine {
     speed = 14,
   ): void {
     const colors = [0xf97316, 0xef4444, 0xfbbf24, 0xfb923c]
-    const geo = new THREE.SphereGeometry(0.18, 5, 5)
     const len = Math.hypot(dirX, dirZ) || 1
     const nx = dirX / len
     const nz = dirZ / len
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: colors[i % colors.length],
-        transparent: true,
-        opacity: 0.92,
-      })
-      const m = new THREE.Mesh(geo, mat)
-      m.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.6)
-      this.scene.add(m)
+      const px = x + (Math.random() - 0.5) * 0.6
+      const py = y + Math.random() * 0.4
+      const pz = z + (Math.random() - 0.5) * 0.6
       const spd = speed * (0.65 + Math.random() * 0.55)
-      this.particles.push({
-        mesh: m,
-        vx: nx * spd + (Math.random() - 0.5) * 4,
-        vy: 1.2 + Math.random() * 3.5,
-        vz: nz * spd + (Math.random() - 0.5) * 4,
-        life: 0.35 + Math.random() * 0.35,
-      })
+      this.particlePool.spawnFire(
+        px,
+        py,
+        pz,
+        nx * spd + (Math.random() - 0.5) * 4,
+        1.2 + Math.random() * 3.5,
+        nz * spd + (Math.random() - 0.5) * 4,
+        0.35 + Math.random() * 0.35,
+        colors[i % colors.length],
+      )
     }
   }
 
@@ -3121,10 +3233,11 @@ export class GameEngine {
     this.scene.remove(obj)
     obj.traverse((child) => {
       const m = child as THREE.Mesh
-      if (m.geometry) m.geometry.dispose()
+      // Shared projectile geometry/materials stay alive for the next shot
+      if (m.geometry && !isSharedGpuResource(m.geometry)) m.geometry.dispose()
       if (m.material) {
         const mats = Array.isArray(m.material) ? m.material : [m.material]
-        mats.forEach((mat) => mat.dispose())
+        for (const mat of mats) if (!isSharedGpuResource(mat)) mat.dispose()
       }
     })
   }
@@ -3366,22 +3479,28 @@ export class GameEngine {
    * tall Colossus, or hillside Goblin snaps aim dead-center onto them instead of the dirt behind them!).
    * Falls back to raymarchTerrain() when hovering empty ground.
    */
+  private copyIntoScratch<T>(scratch: T[], src: readonly T[]): T[] {
+    scratch.length = src.length
+    for (let i = 0; i < src.length; i++) scratch[i] = src[i]
+    return scratch
+  }
+
   private updateCursorAimPoint(): void {
     const aimNDC = this.cameraMode === 'third_person' ? this.centerNDC : this.mouseNDC
     this.raycaster.setFromCamera(aimNDC, this.camera)
     const ray = this.raycaster.ray
     let bestEnemy: EnemyEntity | null = null
     let bestRayDist = Infinity
-    const center = new THREE.Vector3()
-    const closest = new THREE.Vector3()
+    const center = this.aimCenterScratch
+    const closest = this.aimClosestScratch
+    const ppx = this.playerGroup.position.x
+    const ppz = this.playerGroup.position.z
 
     for (const e of this.enemies) {
       if (e.dead) continue
-      const dToPlayer = Math.hypot(
-        e.x - this.playerGroup.position.x,
-        e.z - this.playerGroup.position.z,
-      )
-      if (dToPlayer > 42) continue
+      const adx = e.x - ppx
+      const adz = e.z - ppz
+      if (adx * adx + adz * adz > 42 * 42) continue
 
       const groundY = getWalkableHeight(e.x, e.z)
       const bodyH = e.type === 'wyvern' ? 3.8 : e.role === 'boss' ? 2.6 : 1.4
@@ -3781,10 +3900,38 @@ export class GameEngine {
     if (this.disposed) return
     this.rafId = window.requestAnimationFrame(this.animate)
 
+    // Frame pacing: measure the display refresh and, on 105 Hz+ screens, run every Nth refresh
+    // (120 Hz -> every 2nd = 60 fps). Whole-refresh skips keep frame spacing perfectly even.
+    if (this.lastRafAt > 0) {
+      const iv = now - this.lastRafAt
+      if (iv > 2 && iv < 40) this.rafIntervalEma += (iv - this.rafIntervalEma) * 0.05
+    }
+    this.lastRafAt = now
+    this.refreshDivisor = this.rafIntervalEma < 9.5 ? Math.max(1, Math.round(16.667 / this.rafIntervalEma)) : 1
+    if (this.refreshDivisor > 1) {
+      this.rafSkipCounter = (this.rafSkipCounter + 1) % this.refreshDivisor
+      if (this.rafSkipCounter !== 0) return
+    }
+
+    // Behind a modal (simulation paused, world under the dimmed/blurred dialog backdrop): redraw
+    // ~5x per second instead of 60, and keep those frames out of the resolution scaler's stats.
+    // Effects started from a modal (e.g. the Forge's enhance burst) still play at full rate.
+    const modalIdle =
+      this.activeModal !== null && this.state.paused && !this.vfxManager.hasActiveOneShotEffects()
+    if (modalIdle) {
+      if (now - this.lastModalRenderAt < 200) return
+      this.lastModalRenderAt = now
+    }
+    const cpuStart = performance.now()
+
     const rawFrameMs = this.lastFrameTimestamp > 0 ? now - this.lastFrameTimestamp : 16.6
     this.lastFrameTimestamp = now
-    this.frameTimesMs.push(rawFrameMs)
-    this.frameTimestampsMs.push(now)
+    // The first full-rate frame after modal-idle frames spans the idle gap: not a slow frame
+    if (!modalIdle && !this.prevFrameModalIdle) {
+      this.frameTimesMs.push(rawFrameMs)
+      this.frameTimestampsMs.push(now)
+    }
+    this.prevFrameModalIdle = modalIdle
     while (this.frameTimestampsMs.length > 0 && now - this.frameTimestampsMs[0] > 2000) {
       this.frameTimestampsMs.shift()
       this.frameTimesMs.shift()
@@ -3801,6 +3948,14 @@ export class GameEngine {
       this.playerGroup.position.x,
       this.playerGroup.position.z,
       this.camZoom,
+    )
+    // Prefetch the terrain ring around the active chunks in ~1.5 ms slices, so walking across a
+    // chunk border no longer builds up to 3-5 chunks (~18 ms each on desktop) in one frame
+    this.chunkManager.stepTerrainBuild(
+      performance.now() + 1.5,
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      false,
     )
     this.lightBudget.update(this.playerGroup.position.x, this.playerGroup.position.z, now, tSec)
     this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
@@ -4217,7 +4372,7 @@ export class GameEngine {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode ? !this.virtualAttack : !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
-      } else {
+      } else if (!this.state.dying && (attacking || this.skillAimDir)) {
         const adx = this.aimPoint.x - this.playerGroup.position.x
         const adz = this.aimPoint.z - this.playerGroup.position.z
         if (adx * adx + adz * adz > 0.04) {
@@ -4316,7 +4471,7 @@ export class GameEngine {
 
       // Follow-player shadow frustum snapped to exact shadow-map texel grid (92 / 1024)
       // so shadows move in crisp texel increments without shimmering/crawling while walking
-      const shadowTexel = (46 * 2) / 1024
+      const shadowTexel = (46 * 2) / this.sunLight.shadow.mapSize.width
       const snapX = Math.round(pPos.x / shadowTexel) * shadowTexel
       const snapZ = Math.round(pPos.z / shadowTexel) * shadowTexel
       this.sunLight.target.position.set(snapX, 0, snapZ)
@@ -4326,7 +4481,7 @@ export class GameEngine {
       const aiEnemies =
         visibleEnemies.length <= 30
           ? visibleEnemies
-          : [...visibleEnemies]
+          : this.copyIntoScratch(this.aiSortScratch, visibleEnemies)
               .sort((a, b) => {
                 const pa = a.role === 'boss' || a.isRift ? -100000 : a.aiState !== 'patrol' ? -50000 : 0
                 const pb = b.role === 'boss' || b.isRift ? -100000 : b.aiState !== 'patrol' ? -50000 : 0
@@ -4445,12 +4600,18 @@ export class GameEngine {
     }
 
     this.inkOutline.render(this.scene, this.camera, now / 1000)
-    this.adaptResolution(now)
+    if (!modalIdle) this.adaptResolution(now)
+    const cpuMs = performance.now() - cpuStart
+    this.cpuFrameMsEma = this.cpuFrameMsEma === 0 ? cpuMs : this.cpuFrameMsEma + (cpuMs - this.cpuFrameMsEma) * 0.1
   }
 
-  /** Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down. */
-  private static samplesForRatio(ratio: number): number {
-    return ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+  /**
+   * Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down.
+   * Never more than the quality tier allows.
+   */
+  private samplesForRatio(ratio: number): number {
+    const byRatio = ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+    return Math.min(byRatio, QUALITY_PRESETS[this.qualityTier].maxSamples)
   }
 
   /** Every ~1.5s: lower the render resolution when frames are slow, restore it when there is headroom. */
@@ -4461,6 +4622,8 @@ export class GameEngine {
     for (const ms of this.frameTimesMs) sum += ms
     const avg = sum / this.frameTimesMs.length
     const cur = this.renderer.getPixelRatio()
+    this.thermalGuard(now, avg > 22)
+    if (this.renderer.getPixelRatio() !== cur) return // the guard just changed tier
     let next = cur
     if (avg > 22 && cur > 0.6) {
       next = Math.max(0.6, cur - 0.2)
@@ -4474,7 +4637,7 @@ export class GameEngine {
     if (next !== cur) {
       this.renderer.setPixelRatio(next)
       this.renderer.setSize(window.innerWidth, window.innerHeight)
-      this.inkOutline.setSamples(GameEngine.samplesForRatio(next))
+      this.inkOutline.setSamples(this.samplesForRatio(next))
       // Old samples were measured at the previous resolution
       this.frameTimesMs.length = 0
       this.frameTimestampsMs.length = 0

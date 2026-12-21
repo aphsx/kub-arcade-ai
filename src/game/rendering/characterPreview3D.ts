@@ -3,7 +3,6 @@ import type { ClonedCharacter } from '@/game/assets/assetLoader'
 import { applyEquipmentToCharacter, type CloneModelFn } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface CharacterPreviewOptions {
   autoRotate?: boolean
@@ -291,7 +290,6 @@ export class CharacterPreview3D {
     this.canvas = canvas
     this.options = { ...DEFAULT_OPTIONS, ...options }
 
-    installToonShading()
     try {
       this.renderer = new THREE.WebGLRenderer({
         canvas,
@@ -302,7 +300,8 @@ export class CharacterPreview3D {
       })
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
       this.renderer.outputColorSpace = THREE.SRGBColorSpace
-      applyToonRendererSettings(this.renderer, 1.0)
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+      this.renderer.toneMappingExposure = 1.08
       this.renderer.shadowMap.enabled = true
       this.renderer.shadowMap.type = THREE.PCFShadowMap
       if (this.options.bgAlpha) {

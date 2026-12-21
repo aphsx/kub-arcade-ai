@@ -3,6 +3,7 @@ import type { GameAdapters } from '@/game/adapters'
 import { applyStatusToEnemy, tickEnemyStatuses } from '@/game/combat/StatusSystem'
 import { DISCOVERY_SPOTS } from '@/game/data/quests'
 import { HUB_SPAWN, WAYSTONES, getZoneAt } from '@/game/data/zones'
+import type { ParticlePool } from '@/game/rendering/vfx/ParticlePool'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
 import {
@@ -18,7 +19,6 @@ import type {
   EnemyEntity,
   GameState,
   ItemInstance,
-  ParticleEntity,
   ProjectileEntity,
   Rarity,
   ResourceNode,
@@ -192,9 +192,22 @@ export function stepAmbientAtmosphere(
   }
   posAttr.needsUpdate = true
   if (host.coordsEl) {
-    host.coordsEl.textContent = `${Math.round(pxAmb)}, ${Math.round(pzAmb)}`
+    // Only touch the DOM when the shown integer coords change (a text write every frame dirties
+    // style/layout for the HUD even when the value is the same)
+    const cx = Math.round(pxAmb)
+    const cz = Math.round(pzAmb)
+    if (host.coordsEl !== lastCoordsEl || cx !== lastCoordsX || cz !== lastCoordsZ) {
+      lastCoordsEl = host.coordsEl
+      lastCoordsX = cx
+      lastCoordsZ = cz
+      host.coordsEl.textContent = `${cx}, ${cz}`
+    }
   }
 }
+
+let lastCoordsEl: HTMLElement | null = null
+let lastCoordsX = Number.NaN
+let lastCoordsZ = Number.NaN
 
 export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
   for (const c of host.treasureChests) {
@@ -590,7 +603,9 @@ export function stepWorldDrops(host: FrameSimHost, dt: number, tSec: number, now
           const res = host.addItemToPlayerPack(d.item, true)
           if (res.ok) {
             syncPhysicalMatsMirror(host.state)
-            host.persistWalletProfile()
+            // Rare loot saves at once; everyday pickups ride the debounced idle-time save that
+            // host.emit() schedules below (a full profile JSON write per pickup stalled the frame)
+            if (d.item.rarity === 'mythic' || d.item.rarity === 'epic') host.persistWalletProfile()
             host.audio.play(d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot')
             host.spawnParticles(d.x, 1.1, d.z, host.rarityBeamColor(d.item.rarity), 12)
             const qtyLabel = (d.item.qty || 1) > 1 ? ` ×${d.item.qty}` : ''
@@ -983,7 +998,7 @@ export function stepVfxAndCamera(
     camera: THREE.Camera
     playerGroup: THREE.Group
     enemies: EnemyEntity[]
-    particles: ParticleEntity[]
+    particlePool: ParticlePool
     slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }>
     vfxManager: VfxManager
     camZoom: number
@@ -1019,19 +1034,7 @@ export function stepVfxAndCamera(
     updateStylizedMixer(eMixer, dt)
   }
 
-  for (let i = host.particles.length - 1; i >= 0; i--) {
-    const p = host.particles[i]
-    p.mesh.position.x += p.vx * dt
-    p.mesh.position.y += p.vy * dt
-    p.mesh.position.z += p.vz * dt
-    p.vy -= 14 * dt
-    p.life -= dt
-    p.mesh.scale.setScalar(Math.max(0.01, p.life * 1.5))
-    if (p.life <= 0) {
-      host.scene.remove(p.mesh)
-      host.particles.splice(i, 1)
-    }
-  }
+  host.particlePool.update(dt)
 
   for (let i = host.slashArcs.length - 1; i >= 0; i--) {
     const s = host.slashArcs[i]
