@@ -243,6 +243,7 @@ export function GameShell() {
   // Graphics tier (auto = High on desktop, Balanced on phones/tablets). Declared after the engine
   // effect so it runs right after construction, before the first frame is rendered.
   useEffect(() => {
+    engineRef.current?.setQualityAuto((settings.graphicsQuality ?? 'auto') === 'auto')
     engineRef.current?.setQualityTier(resolveQualityTier(settings.graphicsQuality))
   }, [settings.graphicsQuality])
 
