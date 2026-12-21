@@ -1,6 +1,6 @@
 'use client'
 
-import { Ghost, Sun } from 'lucide-react'
+import { Camera, Ghost, Sun } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
@@ -692,9 +692,30 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
-          {IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap) && (
+          {snapshot.cameraMode === 'third_person' && !snapshot.activeModal && !snapshot.paused && (
+            <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
+              <div className="relative h-5 w-5 opacity-90 drop-shadow-[0_1px_2px_#161820]">
+                <span className="absolute left-1/2 top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
+                <span className="absolute bottom-0 left-1/2 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
+                <span className="absolute left-0 top-1/2 h-[2px] w-1.5 -translate-y-1/2 rounded-full bg-white" />
+                <span className="absolute right-0 top-1/2 h-[2px] w-1.5 -translate-y-1/2 rounded-full bg-white" />
+                <span className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-sky-300" />
+              </div>
+            </div>
+          )}
+          {(snapshot.cameraMode === 'third_person' ||
+            (IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap))) && (
             <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-wrap items-center justify-center gap-2">
-              {snapshot.devCheats.ghostMode && (
+              {snapshot.cameraMode === 'third_person' && (
+                <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#7c3aed]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Camera className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">3RD PERSON</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">
+                    [P] กลับ · ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · Scroll ซูม
+                  </span>
+                </div>
+              )}
+              {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.ghostMode && (
                 <div className="flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
                   <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
                   <span className="stud-text-stroke-sm">GHOST MODE</span>
@@ -703,7 +724,7 @@ export function GameShell() {
                   </span>
                 </div>
               )}
-              {snapshot.devCheats.revealMap && (
+              {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.revealMap && (
                 <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#f59e0b]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
                   <Sun className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
                   <span className="stud-text-stroke-sm">FULL MAP</span>

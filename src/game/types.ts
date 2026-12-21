@@ -335,6 +335,8 @@ export type ModalId =
   | 'dev'
   | null
 
+export type CameraMode = 'isometric' | 'third_person'
+
 export interface DevCheatFlags {
   godMode: boolean
   noCooldown: boolean
@@ -1203,5 +1205,6 @@ export interface GameUISnapshot {
   } | null
   feed: FeedEntry[]
   devCheats: DevCheatFlags
+  cameraMode?: CameraMode
   revision: number
 }

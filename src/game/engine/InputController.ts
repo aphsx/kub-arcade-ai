@@ -25,6 +25,11 @@ export interface InputHost {
   pendingBuildingClick: WorldLabelEntry | null
   camZoom: number
   pinchLastDist: number | null
+  cameraMode: 'isometric' | 'third_person'
+  thirdPersonYaw: number
+  thirdPersonPitch: number
+  thirdPersonDist: number
+  toggleCameraMode: () => void
   closeModal: () => void
   openModal: (modal: ModalId) => void
   devToggleCheat: (key: keyof DevCheatFlags) => void
@@ -42,6 +47,14 @@ export interface InputHost {
 }
 
 export function bindInputEvents(host: InputHost): () => void {
+  let orbitDragging = false
+  let orbitButton = -1
+  let orbitStartX = 0
+  let orbitStartY = 0
+  let orbitLastX = 0
+  let orbitLastY = 0
+  let orbitMoved = false
+
   const onKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null
     const tag = target?.tagName || ''
@@ -125,6 +138,11 @@ export function bindInputEvents(host: InputHost): () => void {
       if (!host.activeModal) host.recallHome()
     } else if (k === 'm') {
       host.toggleSound()
+    } else if (k === 'p' || e.code === 'KeyP') {
+      if (!host.activeModal) {
+        e.preventDefault()
+        host.toggleCameraMode()
+      }
     } else if (k === 'pageup') {
       if (!host.activeModal) {
         e.preventDefault()
@@ -143,8 +161,33 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onMouseMove = (e: MouseEvent): void => {
+    if (
+      host.cameraMode === 'third_person' &&
+      !host.activeModal &&
+      document.pointerLockElement === host.canvas
+    ) {
+      host.mouseNDC.x = 0
+      host.mouseNDC.y = 0
+      host.thirdPersonYaw -= e.movementX * 0.0032
+      host.thirdPersonPitch = Math.max(0.08, Math.min(1.18, host.thirdPersonPitch + e.movementY * 0.0028))
+      return
+    }
     host.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
     host.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
+    if (orbitDragging && host.cameraMode === 'third_person' && !host.activeModal) {
+      const dx = e.clientX - orbitLastX
+      const dy = e.clientY - orbitLastY
+      orbitLastX = e.clientX
+      orbitLastY = e.clientY
+      if (!orbitMoved && Math.hypot(e.clientX - orbitStartX, e.clientY - orbitStartY) > 5) {
+        orbitMoved = true
+      }
+      if (orbitMoved) {
+        host.thirdPersonYaw -= dx * 0.0065
+        host.thirdPersonPitch = Math.max(0.08, Math.min(1.18, host.thirdPersonPitch + dy * 0.0055))
+        return
+      }
+    }
     const hit = e.target === host.canvas ? host.raycastInteractableBuilding() : null
     if (hit !== host.hoveredPoi) {
       if (host.hoveredPoi?.el) host.hoveredPoi.el.classList.remove('world-poi--hovered')
@@ -155,12 +198,22 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onMouseDown = (e: MouseEvent): void => {
-    if (e.button === 2 && e.target === host.canvas) {
+    if ((e.button === 1 || e.button === 2) && e.target === host.canvas) {
       e.preventDefault()
       host.audio.init()
       host.mouseNDC.x = (e.clientX / window.innerWidth) * 2 - 1
       host.mouseNDC.y = -(e.clientY / window.innerHeight) * 2 + 1
-      host.triggerRmbHeavy()
+      if (host.cameraMode === 'third_person') {
+        orbitDragging = true
+        orbitButton = e.button
+        orbitStartX = e.clientX
+        orbitStartY = e.clientY
+        orbitLastX = e.clientX
+        orbitLastY = e.clientY
+        orbitMoved = false
+        return
+      }
+      if (e.button === 2) host.triggerRmbHeavy()
       return
     }
     if (e.button !== 0) return
@@ -174,6 +227,13 @@ export function bindInputEvents(host: InputHost): () => void {
         return
       }
       host.pendingBuildingClick = null
+      if (host.cameraMode === 'third_person' && document.pointerLockElement !== host.canvas) {
+        try {
+          host.canvas.requestPointerLock?.()
+        } catch {
+          // Ignore browsers rejecting pointer lock
+        }
+      }
       if (!host.touchMode) {
         host.mouseDown = true
       }
@@ -181,6 +241,16 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onMouseUp = (e: MouseEvent): void => {
+    if (orbitDragging && e.button === orbitButton) {
+      const wasClick = e.button === 2 && !orbitMoved
+      orbitDragging = false
+      orbitButton = -1
+      orbitMoved = false
+      if (wasClick && !host.activeModal && !host.state.paused) {
+        host.triggerRmbHeavy()
+      }
+      return
+    }
     if (e.button !== 0) return
     host.mouseDown = false
     const pending = host.pendingBuildingClick
@@ -215,6 +285,11 @@ export function bindInputEvents(host: InputHost): () => void {
     if (host.state.paused || host.activeModal) return
     if (e.target === host.canvas) {
       e.preventDefault()
+    }
+    if (host.cameraMode === 'third_person') {
+      const step = Math.sign(e.deltaY) * Math.min(2.4, Math.max(0.7, Math.abs(e.deltaY) * 0.012))
+      host.thirdPersonDist = Math.max(3.5, Math.min(22, host.thirdPersonDist + step))
+      return
     }
     const step = Math.sign(e.deltaY) * Math.min(4.0, Math.max(1.2, Math.abs(e.deltaY) * 0.02))
     host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + step))

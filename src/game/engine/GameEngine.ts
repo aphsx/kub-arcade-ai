@@ -335,6 +335,10 @@ export class GameEngine {
   private playerKbZ = 0
   private camZoom = 16
   private camZoomTarget = 16
+  private cameraMode: 'isometric' | 'third_person' = 'isometric'
+  private thirdPersonYaw = 0
+  private thirdPersonPitch = 0.34
+  private thirdPersonDist = 8.5
   protected camFollowReady = false
 
   private readonly worldObstacles: WorldObstacle[] = []
@@ -599,6 +603,10 @@ export class GameEngine {
       set camFollowReady(v) { self.camFollowReady = v },
       get camShake() { return self.camShake },
       set camShake(v) { self.camShake = v },
+      get cameraMode() { return self.cameraMode },
+      get thirdPersonYaw() { return self.thirdPersonYaw },
+      get thirdPersonPitch() { return self.thirdPersonPitch },
+      get thirdPersonDist() { return self.thirdPersonDist },
     }))
 
     this.bindEvents()
@@ -728,6 +736,7 @@ export class GameEngine {
       isNearHome: () => this.isNearHome(),
       feed: this.feed,
       devCheats: this.devCheats,
+      cameraMode: this.cameraMode,
       revision: this.revision,
     })
   }
@@ -2056,6 +2065,9 @@ export class GameEngine {
     }
     this.activeModal = modal
     this.state.paused = modal !== null
+    if (modal !== null && typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.()
+    }
     this.mouseDown = false
     this.virtualAttack = false
     this.virtualMoveX = 0
@@ -2223,6 +2235,30 @@ export class GameEngine {
 
   public toggleSound(): void {
     this.state.soundEnabled = this.audio.toggle()
+    this.emit()
+  }
+
+  public toggleCameraMode(): void {
+    this.cameraMode = this.cameraMode === 'isometric' ? 'third_person' : 'isometric'
+    if (this.cameraMode === 'third_person') {
+      // Align camera behind the player's current facing direction for a seamless transition
+      this.thirdPersonYaw = this.playerGroup.rotation.y + Math.PI
+      this.thirdPersonPitch = 0.34
+      try {
+        this.canvas.requestPointerLock?.()
+      } catch {
+        // Browser may require a click on the canvas before granting pointer lock
+      }
+      this.pushFeed(
+        'โหมด Third-Person เปิด — ขยับเมาส์เพื่อหัน/เล็ง (คลิกจอถ้าเมาส์ยังไม่ล็อก) · Esc ปลดเมาส์ · [P] กลับ',
+        'text-sky-300 font-bold',
+      )
+    } else {
+      if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.()
+      }
+      this.pushFeed('กลับสู่มุมมอง Isometric ปกติ [P]', 'text-slate-300')
+    }
     this.emit()
   }
 
@@ -2573,6 +2609,19 @@ export class GameEngine {
     )
   }
 
+  private readonly centerNDC = new THREE.Vector2(0, 0)
+
+  private transformMoveByCamera(mx: number, mz: number): [number, number] {
+    if (this.cameraMode !== 'third_person' || (mx === 0 && mz === 0)) return [mx, mz]
+    const inputForward = -mz
+    const inputRight = mx
+    const fx = -Math.sin(this.thirdPersonYaw)
+    const fz = -Math.cos(this.thirdPersonYaw)
+    const rx = Math.cos(this.thirdPersonYaw)
+    const rz = -Math.sin(this.thirdPersonYaw)
+    return [rx * inputRight + fx * inputForward, rz * inputRight + fz * inputForward]
+  }
+
   public triggerDash(): void {
     if (this.state.dashCd > 0 || this.state.paused || !this.state.started || this.state.dying) {
       return
@@ -2584,6 +2633,7 @@ export class GameEngine {
     if (this.keys['s'] || this.keys['arrowdown']) mz += 1
     if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
     if (this.keys['d'] || this.keys['arrowright']) mx += 1
+    ;[mx, mz] = this.transformMoveByCamera(mx, mz)
     const len = Math.hypot(mx, mz)
     if (len > 0.01) {
       this.dashDirX = mx / len
@@ -3143,7 +3193,8 @@ export class GameEngine {
    * Falls back to raymarchTerrain() when hovering empty ground.
    */
   private updateCursorAimPoint(): void {
-    this.raycaster.setFromCamera(this.mouseNDC, this.camera)
+    const aimNDC = this.cameraMode === 'third_person' ? this.centerNDC : this.mouseNDC
+    this.raycaster.setFromCamera(aimNDC, this.camera)
     const ray = this.raycaster.ray
     let bestEnemy: EnemyEntity | null = null
     let bestRayDist = Infinity
@@ -3176,6 +3227,16 @@ export class GameEngine {
 
     if (bestEnemy) {
       this.aimPoint.set(bestEnemy.x, getWalkableHeight(bestEnemy.x, bestEnemy.z) + 1.2, bestEnemy.z)
+      return
+    }
+    if (this.cameraMode === 'third_person') {
+      const fx = -Math.sin(this.thirdPersonYaw)
+      const fz = -Math.cos(this.thirdPersonYaw)
+      this.aimPoint.set(
+        this.playerGroup.position.x + fx * 24,
+        this.playerGroup.position.y + 1.2,
+        this.playerGroup.position.z + fz * 24,
+      )
       return
     }
     raymarchTerrain(ray, this.aimPoint)
@@ -3512,6 +3573,14 @@ export class GameEngine {
         set camZoom(v) { self.camZoomTarget = v },
         get pinchLastDist() { return self.pinchLastDist },
         set pinchLastDist(v) { self.pinchLastDist = v },
+        get cameraMode() { return self.cameraMode },
+        get thirdPersonYaw() { return self.thirdPersonYaw },
+        set thirdPersonYaw(v) { self.thirdPersonYaw = v },
+        get thirdPersonPitch() { return self.thirdPersonPitch },
+        set thirdPersonPitch(v) { self.thirdPersonPitch = v },
+        get thirdPersonDist() { return self.thirdPersonDist },
+        set thirdPersonDist(v) { self.thirdPersonDist = v },
+        toggleCameraMode: () => self.toggleCameraMode(),
         closeModal: () => self.closeModal(),
         openModal: (m) => self.openModal(m),
         devToggleCheat: (k) => self.devToggleCheat(k),
@@ -3743,6 +3812,8 @@ export class GameEngine {
       if (this.keys['a'] || this.keys['arrowleft']) mx -= 1
       if (this.keys['d'] || this.keys['arrowright']) mx += 1
 
+      ;[mx, mz] = this.transformMoveByCamera(mx, mz)
+
       if (this.state.dashCd > 0) this.state.dashCd = Math.max(0, this.state.dashCd - dt)
       if (this.state.dashTime > 0) this.state.dashTime = Math.max(0, this.state.dashTime - dt)
       if (this.state.invuln > 0) this.state.invuln = Math.max(0, this.state.invuln - dt)
@@ -3966,6 +4037,8 @@ export class GameEngine {
       }
       if (!this.state.dying && this.activeSkillMotion) {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
+      } else if (!this.state.dying && this.cameraMode === 'third_person') {
+        this.playerGroup.rotation.y = this.thirdPersonYaw + Math.PI
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
       } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode || !attacking)) {

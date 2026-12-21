@@ -13,6 +13,7 @@ import { computePlayerStats, getPlayerMaxHp } from '@/game/systems/stats'
 import { STORAGE_TIERS } from '@/game/systems/tetris'
 import type {
   AffixEssence,
+  CameraMode,
   DevCheatFlags,
   EquipmentState,
   FeedEntry,
@@ -37,6 +38,7 @@ export function buildGameUISnapshot(ctx: {
   isNearHome: () => boolean
   feed: FeedEntry[]
   devCheats: DevCheatFlags
+  cameraMode?: CameraMode
   revision: number
 }): GameUISnapshot {
   const pos = ctx.playerGroup.position
@@ -145,6 +147,7 @@ export function buildGameUISnapshot(ctx: {
       : null,
     feed: ctx.feed.slice(),
     devCheats: { ...ctx.devCheats },
+    cameraMode: ctx.cameraMode ?? 'isometric',
     revision: ctx.revision,
   }
 }
