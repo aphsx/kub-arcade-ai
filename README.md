@@ -42,7 +42,7 @@ src/
     ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
     ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps
-    │   └── style/            # Anime look: toon lighting patch, ink outline pass, semi-chibi rig
+    │   └── style/            # Character look: ink outline pass, semi-chibi rig
     └── engine/               # Collision solver, entity spawners, Three.js GameEngine
 hardhat/                      # Solidity 0.8.24 (evmVersion: istanbul) KUB Mainnet contracts
 public/

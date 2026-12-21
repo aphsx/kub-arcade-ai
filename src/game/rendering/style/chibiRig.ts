@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { markNoPaint } from './toonShading'
 
 /**
  * Semi-chibi proportions + ink hull for the KayKit "Rig_Medium" characters.
@@ -192,7 +191,6 @@ function addInkHulls(root: THREE.Object3D): void {
 export function prepareStylizedCharacterTemplate(scene: THREE.Object3D, opts: { inkHull?: boolean } = {}): void {
   if (scene.userData.__stylizedTemplate) return
   scene.userData.__stylizedTemplate = true
-  markNoPaint(scene)
   if (opts.inkHull !== false) addInkHulls(scene)
 }
 

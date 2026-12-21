@@ -165,7 +165,6 @@ import {
 } from './entities'
 import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface GameEngineDomRefs {
   worldUiLayer: HTMLDivElement | null
@@ -457,8 +456,6 @@ export class GameEngine {
   private disposed = false
 
   constructor(canvas: HTMLCanvasElement) {
-    // Anime look: patch three's lighting chunks before any material compiles
-    installToonShading()
     this.canvas = canvas
     this.state = createInitialGameState()
     this.assets = getSharedAssetLibrary()
@@ -483,7 +480,8 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    applyToonRendererSettings(this.renderer, 0.96)
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.04
     // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
     this.inkOutline.setSamples(GameEngine.samplesForRatio(this.renderer.getPixelRatio()))

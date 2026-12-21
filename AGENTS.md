@@ -59,8 +59,8 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 
 ## 3D Visual Style Rules (Anime JRPG — Mandatory)
 
-- Target look: stylized anime **semi-chibi** characters (~3.5 heads), **cel/toon shading + ink outlines**, and a **hand-painted medieval fantasy** world. Reference games are style direction only — never copy their assets.
-- Lighting style lives in `src/game/rendering/style/toonShading.ts` (a global `THREE.ShaderChunk` patch). Call `installToonShading()` before any new `WebGLRenderer` compiles materials, and keep using `MeshStandardMaterial` / `MeshLambertMaterial` / `MeshPhongMaterial` so props and terrain pick up the banding and painted drift automatically.
+- Target look: stylized anime **semi-chibi** characters (~3.5 heads), **ink outlines on characters**, and a medieval fantasy world lit with **standard smooth PBR lighting** (ACES Filmic tone mapping). Reference games are style direction only — never copy their assets.
+- **No toon / painted lighting patch.** The cel-banding + painted colour drift (`toonShading.ts`) was removed on 2026-12-22 at the owner's request — do not re-add a global `THREE.ShaderChunk` lighting patch. Renderers use `ACESFilmicToneMapping` (game 1.04, preview 1.08, portrait 1.22).
 - Ink outlines are for characters, monsters and NPCs only: skinned meshes get an inverted-hull outline from `prepareStylizedCharacterTemplate` (chibiRig.ts). Environment, buildings, trees and terrain get **no** outlines. The main view renders through `InkOutlineRenderer` (`this.inkOutline.render(...)`, constructed with `edges: false`), which only paints the sky and applies tone mapping.
 - Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig and ink hull) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
