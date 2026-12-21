@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
 import type { SnapshotStore } from '@/game/engine/SnapshotStore'
+import { resolveQualityTier } from '@/game/rendering/qualityTier'
 import type { AudioVolumes } from '@/game/systems/audio'
 import type { GameUISnapshot, MapLayerFlags, MapViewTransform, ModalId, StatKey } from '@/game/types'
 import { useKubWallet } from '@/hooks/useKubWallet'
@@ -19,6 +20,7 @@ const DEFAULT_GAME_SETTINGS: GameSettings = {
   touchScale: 1,
   cameraPref: 'auto',
   showPerfStats: false,
+  graphicsQuality: 'auto',
 }
 
 const loadAlchemyModal = () => import('./modals/AlchemyModal')
@@ -96,6 +98,12 @@ export function GameShell() {
               ? parsed.cameraPref
               : 'auto',
           showPerfStats: Boolean(parsed.showPerfStats),
+          graphicsQuality:
+            parsed.graphicsQuality === 'high' ||
+            parsed.graphicsQuality === 'balanced' ||
+            parsed.graphicsQuality === 'low'
+              ? parsed.graphicsQuality
+              : 'auto',
         }
       }
     } catch {
@@ -231,6 +239,12 @@ export function GameShell() {
       setSnapshotStore(null)
     }
   }, [])
+
+  // Graphics tier (auto = High on desktop, Balanced on phones/tablets). Declared after the engine
+  // effect so it runs right after construction, before the first frame is rendered.
+  useEffect(() => {
+    engineRef.current?.setQualityTier(resolveQualityTier(settings.graphicsQuality))
+  }, [settings.graphicsQuality])
 
   // Sync touch mode AFTER GameEngine is instantiated so initial mount on phones/iPads activates it
   useEffect(() => {
@@ -772,7 +786,7 @@ export function GameShell() {
             </div>
           )}
           {settings.showPerfStats && perfStats && (
-            <div className="fixed bottom-2 left-2 z-50 pointer-events-none px-2.5 py-1 rounded-[6px] border-2 border-[#161820] bg-[#161820]/90 font-mono-code text-[10.5px] font-bold text-[#e2e8f0] shadow-[0_2px_0_#0b0d12] flex items-center gap-2">
+            <div className="fixed bottom-2 left-2 z-50 pointer-events-none px-2.5 py-1 rounded-[6px] border-2 border-[#161820] bg-[#161820]/90 font-mono-code text-[10.5px] font-bold text-[#e2e8f0] shadow-[0_2px_0_#0b0d12] flex flex-wrap items-center gap-x-2 gap-y-0.5 max-w-[calc(100vw-1rem)]">
               <span className={perfStats.fps >= 55 ? 'text-[#4ade80]' : 'text-[#fbbf24]'}>
                 {perfStats.fps} FPS
               </span>
@@ -786,6 +800,23 @@ export function GameShell() {
               <span>calls {perfStats.drawCalls}</span>
               <span className="text-[#64748b]">|</span>
               <span className="text-[#38bdf8]">progs {perfStats.programs}</span>
+              <span className="text-[#64748b]">|</span>
+              <span className={perfStats.cpuMs <= 8 ? 'text-[#4ade80]' : 'text-[#fbbf24]'}>
+                cpu {perfStats.cpuMs.toFixed(1)}ms
+              </span>
+              <span className="text-[#64748b]">|</span>
+              <span>
+                {perfStats.qualityTier} ×{perfStats.pixelRatio.toFixed(2)}
+                {perfStats.refreshDivisor > 1 ? ` 1/${perfStats.refreshDivisor}` : ''}
+              </span>
+              <span className="text-[#64748b]">|</span>
+              <span>
+                mobs {perfStats.enemiesVisible}/{perfStats.enemiesAlive}
+              </span>
+              <span className="text-[#64748b]">|</span>
+              <span className="text-[#c084fc]">
+                geo {perfStats.geometries} tex {perfStats.textures}
+              </span>
             </div>
           )}
         </>

@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import type { QualitySetting } from '@/game/rendering/qualityTier'
 import type { AudioVolumes } from '@/game/systems/audio'
 import { ModalFrame } from './ModalFrame'
 
@@ -29,6 +30,8 @@ export interface GameSettings {
   touchScale: TouchScaleSetting
   cameraPref: CameraPrefSetting
   showPerfStats: boolean
+  /** auto = High on desktops/laptops, Balanced on phones and tablets (iPad) */
+  graphicsQuality: QualitySetting
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -36,7 +39,15 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   touchScale: 1,
   cameraPref: 'auto',
   showPerfStats: false,
+  graphicsQuality: 'auto',
 }
+
+const GRAPHICS_QUALITY_OPTIONS: Array<{ id: QualitySetting; label: string; sub: string }> = [
+  { id: 'auto', label: 'Auto', sub: 'PC = High · iPad/มือถือ = Balanced' },
+  { id: 'high', label: 'High', sub: 'ภาพเต็มเหมือนเดิม' },
+  { id: 'balanced', label: 'Balanced', sub: 'ภาพเท่าเดิม ความละเอียดลดนิด เครื่องเย็นกว่า' },
+  { id: 'low', label: 'Low', sub: 'เน้นลื่น/ประหยัดแบต' },
+]
 
 interface SettingsModalProps {
   open: boolean
@@ -347,6 +358,29 @@ export function SettingsModal({
               onChange={(e) => onChangeZoom(Number(e.target.value))}
               className="w-full accent-[#ffd624] cursor-pointer"
             />
+          </div>
+
+          {/* Graphics quality tier */}
+          <div className="pt-2 border-t-2 border-[#161820]/60 space-y-2">
+            <div className="text-xs font-bold text-[#e2e8f0]">คุณภาพกราฟิก</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
+                const active = (settings.graphicsQuality ?? 'auto') === opt.id
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ graphicsQuality: opt.id })}
+                    className={`stud-btn p-2 flex flex-col items-center text-center gap-0.5 ${
+                      active ? 'stud-btn-green ring-2 ring-[#ffd624]' : 'stud-btn-slate'
+                    }`}
+                  >
+                    <span className="font-display text-xs font-extrabold stud-text-stroke-sm">{opt.label}</span>
+                    <span className="text-[10px] text-white/85 leading-tight">{opt.sub}</span>
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div className="pt-2 border-t-2 border-[#161820]/60 flex items-center justify-between gap-2">

@@ -164,6 +164,7 @@ import {
   createTreasureChestEntity,
 } from './entities'
 import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
+import { QUALITY_PRESETS, resolveQualityTier, type QualityTier } from '@/game/rendering/qualityTier'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
@@ -181,6 +182,16 @@ export interface PerfStatsSnapshot {
   maxSpikeMs: number
   drawCalls: number
   programs: number
+  /** Main-thread time spent inside one rendered frame (simulation + render submit), ms. */
+  cpuMs: number
+  pixelRatio: number
+  qualityTier: QualityTier
+  /** 1 = every display refresh; 2 = every other refresh (120 Hz screens held at 60 fps). */
+  refreshDivisor: number
+  enemiesAlive: number
+  enemiesVisible: number
+  geometries: number
+  textures: number
 }
 
 export interface PreviewHelpers {
@@ -235,12 +246,24 @@ export class GameEngine {
   private readonly frameTimesMs: number[] = []
   private readonly frameTimestampsMs: number[] = []
   private lastFrameTimestamp = 0
+  // Graphics tier: sets the pixel-ratio / MSAA / shadow-map ceilings the scaler works under
+  private qualityTier: QualityTier = resolveQualityTier('auto')
   // Adaptive resolution: trades pixel ratio for frame time so slow GPUs stay playable
-  private readonly maxPixelRatio = Math.min(
+  private maxPixelRatio = Math.min(
     typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-    1.5,
+    QUALITY_PRESETS[this.qualityTier].maxPixelRatio,
   )
   private pixelRatioCeiling = this.maxPixelRatio
+  // Frame pacing: high-refresh screens (120/144/240 Hz) render every Nth refresh so the game holds
+  // ~60 fps instead of doing 2-4x the simulation + GPU work for the same gameplay (dt-based sim).
+  private lastRafAt = 0
+  private rafIntervalEma = 1000 / 60
+  private rafSkipCounter = 0
+  private refreshDivisor = 1
+  // While a modal is open the simulation is paused and the world sits behind a 72% dark, blurred
+  // <dialog> backdrop, so the scene is only redrawn a few times per second.
+  private lastModalRenderAt = 0
+  private cpuFrameMsEma = 0
   private lastResCheck = 0
   private cachedTickStats: ReturnType<typeof computePlayerStats> | null = null
   private cachedTickStatsAt = 0
@@ -478,15 +501,18 @@ export class GameEngine {
       antialias: false,
       powerPreference: 'high-performance',
     })
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+    this.renderer.setPixelRatio(this.maxPixelRatio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
+    // Ink pass = 2 render() calls per frame; reset stats once per frame so the perf HUD's draw
+    // calls cover the whole frame instead of only the final full-screen quad.
+    this.renderer.info.autoReset = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     applyToonRendererSettings(this.renderer, 0.96)
     // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
-    this.inkOutline.setSamples(GameEngine.samplesForRatio(this.renderer.getPixelRatio()))
+    this.inkOutline.setSamples(this.samplesForRatio(this.renderer.getPixelRatio()))
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
@@ -507,8 +533,8 @@ export class GameEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff1cf, 2.3)
     this.sunLight.position.set(42, 68, 36)
     this.sunLight.castShadow = true
-    this.sunLight.shadow.mapSize.width = 1024
-    this.sunLight.shadow.mapSize.height = 1024
+    this.sunLight.shadow.mapSize.width = QUALITY_PRESETS[this.qualityTier].shadowMapSize
+    this.sunLight.shadow.mapSize.height = QUALITY_PRESETS[this.qualityTier].shadowMapSize
     this.sunLight.shadow.camera.near = 10
     this.sunLight.shadow.camera.far = 160
     const d = 46
@@ -633,13 +659,58 @@ export class GameEngine {
     }
     const avgMs = n > 0 ? sum / n : 16.6
     const fps = avgMs > 0.1 ? Math.min(240, Math.round(1000 / avgMs)) : 60
+    let enemiesAlive = 0
+    let enemiesVisible = 0
+    for (const e of this.enemies) {
+      if (e.dead) continue
+      enemiesAlive++
+      if (e.mesh.visible) enemiesVisible++
+    }
     return {
       fps,
       avgMs: Math.round(avgMs * 10) / 10,
       maxSpikeMs: Math.round(maxSpike * 10) / 10,
       drawCalls: this.renderer.info.render.calls,
       programs: this.renderer.info.programs?.length ?? 0,
+      cpuMs: Math.round(this.cpuFrameMsEma * 10) / 10,
+      pixelRatio: Math.round(this.renderer.getPixelRatio() * 100) / 100,
+      qualityTier: this.qualityTier,
+      refreshDivisor: this.refreshDivisor,
+      enemiesAlive,
+      enemiesVisible,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
     }
+  }
+
+  public getQualityTier(): QualityTier {
+    return this.qualityTier
+  }
+
+  /**
+   * Switches the graphics tier at runtime: resets the resolution scaler to the tier's pixel-ratio
+   * ceiling, caps MSAA, and resizes the sun shadow map. Models, lights, shaders and effects are
+   * the same in every tier, so no material recompiles.
+   */
+  public setQualityTier(tier: QualityTier): void {
+    if (this.disposed || tier === this.qualityTier) return
+    this.qualityTier = tier
+    const preset = QUALITY_PRESETS[tier]
+    this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio)
+    this.pixelRatioCeiling = this.maxPixelRatio
+    this.renderer.setPixelRatio(this.maxPixelRatio)
+    this.renderer.setSize(window.innerWidth, window.innerHeight)
+    this.inkOutline.setSamples(this.samplesForRatio(this.maxPixelRatio))
+    const shadow = this.sunLight.shadow
+    if (shadow.mapSize.width !== preset.shadowMapSize) {
+      shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize)
+      shadow.map?.dispose()
+      shadow.map = null
+    }
+    this.frameTimesMs.length = 0
+    this.frameTimestampsMs.length = 0
+    this.lastResDropAt = 0
+    this.lastResRaiseAt = 0
   }
 
   public setDomRefs(refs: Partial<GameEngineDomRefs>): void {
@@ -3711,10 +3782,35 @@ export class GameEngine {
     if (this.disposed) return
     this.rafId = window.requestAnimationFrame(this.animate)
 
+    // Frame pacing: measure the display refresh and, on 105 Hz+ screens, run every Nth refresh
+    // (120 Hz -> every 2nd = 60 fps). Whole-refresh skips keep frame spacing perfectly even.
+    if (this.lastRafAt > 0) {
+      const iv = now - this.lastRafAt
+      if (iv > 2 && iv < 40) this.rafIntervalEma += (iv - this.rafIntervalEma) * 0.05
+    }
+    this.lastRafAt = now
+    this.refreshDivisor = this.rafIntervalEma < 9.5 ? Math.max(1, Math.round(16.667 / this.rafIntervalEma)) : 1
+    if (this.refreshDivisor > 1) {
+      this.rafSkipCounter = (this.rafSkipCounter + 1) % this.refreshDivisor
+      if (this.rafSkipCounter !== 0) return
+    }
+
+    // Behind a modal (simulation paused, world under the dimmed/blurred dialog backdrop): redraw
+    // ~5x per second instead of 60, and keep those frames out of the resolution scaler's stats.
+    const modalIdle = this.activeModal !== null && this.state.paused
+    if (modalIdle) {
+      if (now - this.lastModalRenderAt < 200) return
+      this.lastModalRenderAt = now
+    }
+    const cpuStart = performance.now()
+    this.renderer.info.reset()
+
     const rawFrameMs = this.lastFrameTimestamp > 0 ? now - this.lastFrameTimestamp : 16.6
     this.lastFrameTimestamp = now
-    this.frameTimesMs.push(rawFrameMs)
-    this.frameTimestampsMs.push(now)
+    if (!modalIdle) {
+      this.frameTimesMs.push(rawFrameMs)
+      this.frameTimestampsMs.push(now)
+    }
     while (this.frameTimestampsMs.length > 0 && now - this.frameTimestampsMs[0] > 2000) {
       this.frameTimestampsMs.shift()
       this.frameTimesMs.shift()
@@ -4249,7 +4345,7 @@ export class GameEngine {
 
       // Follow-player shadow frustum snapped to exact shadow-map texel grid (92 / 1024)
       // so shadows move in crisp texel increments without shimmering/crawling while walking
-      const shadowTexel = (46 * 2) / 1024
+      const shadowTexel = (46 * 2) / this.sunLight.shadow.mapSize.width
       const snapX = Math.round(pPos.x / shadowTexel) * shadowTexel
       const snapZ = Math.round(pPos.z / shadowTexel) * shadowTexel
       this.sunLight.target.position.set(snapX, 0, snapZ)
@@ -4378,12 +4474,18 @@ export class GameEngine {
     }
 
     this.inkOutline.render(this.scene, this.camera, now / 1000)
-    this.adaptResolution(now)
+    if (!modalIdle) this.adaptResolution(now)
+    const cpuMs = performance.now() - cpuStart
+    this.cpuFrameMsEma = this.cpuFrameMsEma === 0 ? cpuMs : this.cpuFrameMsEma + (cpuMs - this.cpuFrameMsEma) * 0.1
   }
 
-  /** Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down. */
-  private static samplesForRatio(ratio: number): number {
-    return ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+  /**
+   * Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down.
+   * Never more than the quality tier allows.
+   */
+  private samplesForRatio(ratio: number): number {
+    const byRatio = ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+    return Math.min(byRatio, QUALITY_PRESETS[this.qualityTier].maxSamples)
   }
 
   /** Every ~1.5s: lower the render resolution when frames are slow, restore it when there is headroom. */
@@ -4407,7 +4509,7 @@ export class GameEngine {
     if (next !== cur) {
       this.renderer.setPixelRatio(next)
       this.renderer.setSize(window.innerWidth, window.innerHeight)
-      this.inkOutline.setSamples(GameEngine.samplesForRatio(next))
+      this.inkOutline.setSamples(this.samplesForRatio(next))
       // Old samples were measured at the previous resolution
       this.frameTimesMs.length = 0
       this.frameTimestampsMs.length = 0
