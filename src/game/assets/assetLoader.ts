@@ -112,6 +112,10 @@ function fitPropToLegacySize(scene: THREE.Group, fit: PropFit): THREE.Group {
   wrapper.updateMatrixWorld(true)
   const fitted = new THREE.Box3().setFromObject(wrapper)
   scene.position.y -= fitted.min.y + 0.04
+  if (fit.center) {
+    scene.position.x -= (fitted.min.x + fitted.max.x) / 2
+    scene.position.z -= (fitted.min.z + fitted.max.z) / 2
+  }
   // Painted textures are already coloured: biome tints should only nudge them
   wrapper.userData.softTint = true
   wrapper.updateMatrixWorld(true)

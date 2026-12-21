@@ -26,7 +26,7 @@ export const ASSET_URLS = {
   campfire: '/models/props/campfire_stones.glb',
   tent: '/models/props/tent_detailedOpen.glb',
   tent_sm: '/models/props/tent_smallOpen.glb',
-  cart: '/models/town/cart.glb',
+  cart: '/models/quaternius/village/Prop_Wagon.glb',
   fountain: '/models/town/fountain-round-detail.glb',
   stall_g: '/models/town/stall-green.glb',
   stall_r: '/models/town/stall-red.glb',
@@ -98,6 +98,8 @@ export interface PropFit {
   size: number
   /** Optional cap on the larger of width/depth after a height fit (wide canopies). */
   maxFootprint?: number
+  /** Re-centre the footprint on the origin (for kit props whose pivot sits at one end). */
+  center?: boolean
 }
 
 /**
@@ -129,6 +131,7 @@ export const PROP_FIT: Partial<Record<PropAssetKey, PropFit>> = {
   rock_tall2: { mode: 'footprint', size: 0.53 },
   rock_tall3: { mode: 'height', size: 1.0, maxFootprint: 1.3 },
   grass_large: { mode: 'footprint', size: 0.41 },
+  cart: { mode: 'footprint', size: 1.34, center: true },
 }
 
 export type TownV2Pack =
