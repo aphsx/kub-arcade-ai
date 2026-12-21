@@ -5,6 +5,7 @@ import { HUB_SPAWN } from '@/game/data/zones'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
 import type { EnemyEntity, EnemyType, GameState, ItemInstance } from '@/game/types'
+import { disposeEnemyMesh } from '@/game/engine/entities'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import {
   createAbyssalRift,
@@ -55,7 +56,7 @@ export function clearRiftArenaVisuals(host: RiftHost): void {
   }
   for (let i = host.enemies.length - 1; i >= 0; i--) {
     if (host.enemies[i].isRift) {
-      host.scene.remove(host.enemies[i].mesh)
+      disposeEnemyMesh(host.enemies[i].mesh)
       host.enemies.splice(i, 1)
     }
   }

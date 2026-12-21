@@ -114,6 +114,7 @@ export class EncounterDirector {
         const d = 1.6 + this.rand() * 2.6
         const type = roster[Math.floor(this.rand() * roster.length)]
         const e = host.spawnEnemy(type, cx + Math.cos(a) * d, cz + Math.sin(a) * d, cx, cz)
+        e.source = 'director'
         this.mine.add(e)
       }
       return

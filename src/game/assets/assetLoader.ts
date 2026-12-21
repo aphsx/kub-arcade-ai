@@ -22,6 +22,22 @@ import { recolorFoliage } from '@/game/rendering/style/foliageRecolor'
 import type { AnimController } from '@/game/types'
 
 /**
+ * userData flag for a geometry or material that belongs to exactly one spawned instance
+ * (a tinted material clone, an elite ring...). Shared template resources never carry it,
+ * so instance teardown can dispose flagged resources without touching shared ones.
+ */
+export const OWNED_GPU_RESOURCE = '__perfOwned'
+
+export function markOwnedGpuResource<T extends { userData: Record<string, unknown> }>(res: T): T {
+  res.userData[OWNED_GPU_RESOURCE] = true
+  return res
+}
+
+export function isOwnedGpuResource(res: { userData?: Record<string, unknown> } | null | undefined): boolean {
+  return res?.userData?.[OWNED_GPU_RESOURCE] === true
+}
+
+/**
  * Normalizes any loaded 3D group (new CC0 pack or built-in fallback) to fit
  * strictly inside `[targetW, targetH, targetD]` (Heroic Diorama scale where
  * player height = 1.8u) with `box.min.y === 0` and X/Z centered on local origin.
@@ -667,6 +683,8 @@ export class AssetLibrary {
       const cloneMat = (m: THREE.Material) => {
         const c = m.clone() as THREE.MeshStandardMaterial
         if (c.color) c.color.multiply(tint)
+        // This clone belongs to this one instance, so it can be disposed with it
+        markOwnedGpuResource(c)
         return c
       }
       mesh.material = Array.isArray(mesh.material)

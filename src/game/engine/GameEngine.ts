@@ -160,6 +160,7 @@ import type {
 import { resolveCollisions } from './collision'
 import {
   createEnemyEntity,
+  disposeEnemyMesh,
   createResourceNodeEntity,
   createTreasureChestEntity,
 } from './entities'
@@ -4223,7 +4224,7 @@ export class GameEngine {
         isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
         spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
         removeEnemy: (e) => {
-          e.mesh.parent?.remove(e.mesh)
+          disposeEnemyMesh(e.mesh)
           const i = this.enemies.indexOf(e)
           if (i >= 0) this.enemies.splice(i, 1)
         },

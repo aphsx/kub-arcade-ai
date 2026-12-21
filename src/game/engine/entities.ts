@@ -1,6 +1,12 @@
 import * as THREE from 'three'
 import { ENEMY_REGISTRY, getEnemyDef } from '@/game/ai/EnemyRegistry'
-import { fitToBounds, makeAnimController, type AssetLibrary } from '@/game/assets/assetLoader'
+import {
+  fitToBounds,
+  isOwnedGpuResource,
+  makeAnimController,
+  markOwnedGpuResource,
+  type AssetLibrary,
+} from '@/game/assets/assetLoader'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { makeUid } from '@/game/data/catalog'
 import {
@@ -1127,7 +1133,7 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
           ? mesh.material
           : [mesh.material]
         const mapped = src.map((m) => {
-          const c = m.clone() as THREE.MeshStandardMaterial
+          const c = markOwnedGpuResource(m.clone() as THREE.MeshStandardMaterial)
           const name = (m.name || '').toLowerCase()
           if (c.color) {
             if (name.includes('horn')) c.color.setHex(0xfde68a)
@@ -1276,7 +1282,7 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
       pBg.renderOrder = 999
       barGroup.add(pBg)
 
-      const pFillGeo = new THREE.PlaneGeometry(innerW, Math.max(0.04, pH - 0.03))
+      const pFillGeo = markOwnedGpuResource(new THREE.PlaneGeometry(innerW, Math.max(0.04, pH - 0.03)))
       pFillGeo.translate(innerW * 0.5, 0, 0)
       const pFill = new THREE.Mesh(pFillGeo, getSharedHpMat(0xfbbf24, 0.96))
       pFill.name = 'poiseFill'
@@ -1289,6 +1295,38 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
   }
 
   return g
+}
+
+/**
+ * Releases everything one enemy instance owns once it leaves the world for good: the
+ * animation mixer's cached bindings, each cloned skeleton's GPU bone texture, and the
+ * geometries/materials flagged as owned (tinted material clones, elite ring, poise bar).
+ * Shared template geometry/materials (hp bars, untinted rigs, weapons) are left alone.
+ */
+export function disposeEnemyMesh(mesh: THREE.Object3D): void {
+  mesh.parent?.remove(mesh)
+  const mixer = mesh.userData.mixer as THREE.AnimationMixer | undefined
+  if (mixer) {
+    mixer.stopAllAction()
+    mixer.uncacheRoot(mixer.getRoot())
+  }
+  mesh.userData.mixer = undefined
+  mesh.userData.anim = undefined
+  const skeletons = new Set<THREE.Skeleton>()
+  mesh.traverse((o) => {
+    const skinned = o as THREE.SkinnedMesh
+    if (skinned.isSkinnedMesh && skinned.skeleton && !skeletons.has(skinned.skeleton)) {
+      skeletons.add(skinned.skeleton)
+      skinned.skeleton.dispose()
+    }
+    const m = o as THREE.Mesh
+    if (m.geometry && isOwnedGpuResource(m.geometry)) m.geometry.dispose()
+    const mat = m.material
+    if (!mat) return
+    for (const x of Array.isArray(mat) ? mat : [mat]) {
+      if (isOwnedGpuResource(x)) x.dispose()
+    }
+  })
 }
 
 export function createEnemyEntity(
@@ -1344,14 +1382,16 @@ export function createEnemyEntity(
 
     // Golden elite ground ring aura
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(cfg.r * 0.95, cfg.r * 1.28, 24),
-      new THREE.MeshBasicMaterial({
-        color: 0xfbbf24,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
+      markOwnedGpuResource(new THREE.RingGeometry(cfg.r * 0.95, cfg.r * 1.28, 24)),
+      markOwnedGpuResource(
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
     )
     ring.rotation.x = -Math.PI / 2
     ring.position.y = 0.08

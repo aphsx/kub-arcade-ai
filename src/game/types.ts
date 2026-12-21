@@ -876,6 +876,12 @@ export interface EnemyEntity {
   /** Whether spawned by a temporary world event or rift */
   isEvent?: boolean
   isRift?: boolean
+  /**
+   * Where this enemy came from. 'director' = rolled by EncounterDirector while walking
+   * unexplored ground; those never respawn (docs/world/exploration-design.md 5.2).
+   * Undefined = authored/static camp (respawns as before).
+   */
+  source?: 'camp' | 'director'
   mesh: THREE.Group
   dead?: boolean
   despawnIn?: number
