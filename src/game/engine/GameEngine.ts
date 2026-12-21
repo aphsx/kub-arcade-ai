@@ -263,6 +263,11 @@ export class GameEngine {
   // While a modal is open the simulation is paused and the world sits behind a 72% dark, blurred
   // <dialog> backdrop, so the scene is only redrawn a few times per second.
   private lastModalRenderAt = 0
+  // Thermal guard (Auto graphics only): a device that keeps missing its frame budget for ~30 s
+  // (typically an iPad heating up and throttling) steps down one tier for the rest of the session.
+  private qualityAuto = true
+  private readonly slowCheckTimes: number[] = []
+  private lastAutoTierDropAt = 0
   private prevFrameModalIdle = false
   private cpuFrameMsEma = 0
   private lastResCheck = 0
@@ -685,6 +690,33 @@ export class GameEngine {
     return this.qualityTier
   }
 
+  /** True when the player's setting is Auto: only then may the thermal guard lower the tier. */
+  public setQualityAuto(auto: boolean): void {
+    this.qualityAuto = auto
+    this.slowCheckTimes.length = 0
+  }
+
+  /**
+   * Called on every resolution-scaler check. When most checks in the last 30 s were slow, the
+   * Auto tier steps down once (High -> Balanced -> Low), at most once a minute. The current pixel
+   * ratio is kept, so the step only lowers the ceilings the scaler can climb back to.
+   */
+  private thermalGuard(now: number, slow: boolean): void {
+    if (!this.qualityAuto || this.qualityTier === 'low') return
+    if (slow) this.slowCheckTimes.push(now)
+    while (this.slowCheckTimes.length > 0 && now - this.slowCheckTimes[0] > 30_000) this.slowCheckTimes.shift()
+    // Checks run every ~1.5 s, so 30 s holds ~20; 14 slow ones = struggling ~70% of the time
+    if (this.slowCheckTimes.length < 14 || now - this.lastAutoTierDropAt < 60_000) return
+    this.lastAutoTierDropAt = now
+    this.slowCheckTimes.length = 0
+    const next: QualityTier = this.qualityTier === 'high' ? 'balanced' : 'low'
+    this.applyQualityTier(next, true)
+    this.pushFeed(
+      `ลดคุณภาพกราฟิกเป็น ${next === 'balanced' ? 'Balanced' : 'Low'} อัตโนมัติเพื่อไม่ให้เครื่องร้อน (ปรับเองได้ใน Settings)`,
+      'text-[#94a3b8]',
+    )
+  }
+
   /**
    * Switches the graphics tier at runtime: resets the resolution scaler to the tier's pixel-ratio
    * ceiling, caps MSAA, and resizes the sun shadow map. Models, lights, shaders and effects are
@@ -692,13 +724,19 @@ export class GameEngine {
    */
   public setQualityTier(tier: QualityTier): void {
     if (this.disposed || tier === this.qualityTier) return
+    this.applyQualityTier(tier, false)
+  }
+
+  /** keepRatio: lower the ceilings but stay at the current (already reduced) pixel ratio. */
+  private applyQualityTier(tier: QualityTier, keepRatio: boolean): void {
     this.qualityTier = tier
     const preset = QUALITY_PRESETS[tier]
     this.maxPixelRatio = Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio)
     this.pixelRatioCeiling = this.maxPixelRatio
-    this.renderer.setPixelRatio(this.maxPixelRatio)
+    const ratio = keepRatio ? Math.min(this.renderer.getPixelRatio(), this.maxPixelRatio) : this.maxPixelRatio
+    this.renderer.setPixelRatio(ratio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
-    this.inkOutline.setSamples(this.samplesForRatio(this.maxPixelRatio))
+    this.inkOutline.setSamples(this.samplesForRatio(ratio))
     const shadow = this.sunLight.shadow
     if (shadow.mapSize.width !== preset.shadowMapSize) {
       shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize)
@@ -4497,6 +4535,8 @@ export class GameEngine {
     for (const ms of this.frameTimesMs) sum += ms
     const avg = sum / this.frameTimesMs.length
     const cur = this.renderer.getPixelRatio()
+    this.thermalGuard(now, avg > 22)
+    if (this.renderer.getPixelRatio() !== cur) return // the guard just changed tier
     let next = cur
     if (avg > 22 && cur > 0.6) {
       next = Math.max(0.6, cur - 0.2)
