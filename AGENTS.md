@@ -66,6 +66,16 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
 - Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
 
+## Performance Rules (Mandatory)
+
+Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full plan lives in `docs/perf/PERFORMANCE_PLAN.md`.
+
+- **Quality tiers** live in `src/game/rendering/qualityTier.ts` (`high` = original look, `balanced`, `low`). Auto = High on desktop, Balanced on phones/tablets. Tiers may only change pixel ratio / MSAA / shadow-map size, never models, lights, shaders or effects, so switching never recompiles materials. Any new visual cost that is not free on a tablet goes behind a tier with `high` keeping today's look.
+- **Frame pacing:** `GameEngine.animate` holds ~60 fps on 120 Hz+ screens and redraws ~5x/s while a modal is open (sim paused, world under the dialog backdrop). Keep all simulation dt-based so pacing never changes gameplay.
+- **No per-event GPU allocations in hot paths** (kills, hits, projectiles, particles, loot): reuse shared geometry/materials or a pool. A geometry/material that belongs to one spawned instance must be flagged with `markOwnedGpuResource()` so its teardown (`disposeEnemyMesh`, etc.) can free it without touching shared template resources.
+- **Never dispose a shared resource:** only dispose what you created for that one instance.
+- Turn on Settings → Show Perf Stats to see fps, CPU ms per frame, tier, pixel ratio, draw calls, visible/alive mobs and GPU geometry/texture counts (they must stay flat over a long session).
+
 ## World Layout Rules (Mandatory)
 
 - Terrain-level coordinates (world size, biome seeds, set-piece landmarks, prop/enemy keep-out circles, bridge sites, Great River control points) live **only** in `src/game/world/worldLayout.ts` — a leaf module with no imports. Never retype those numbers as literals elsewhere.
