@@ -241,6 +241,14 @@ export function applyWalletSaveToState(
   if (saved.forgeMastery) {
     s.forgeMastery = { ...s.forgeMastery, ...saved.forgeMastery }
   }
+  if (saved.bossRespawnAt && typeof saved.bossRespawnAt === 'object') {
+    // Keep the later deadline per lair (a kill this session may be newer than the save)
+    const merged: Record<string, number> = { ...(s.bossRespawnAt ?? {}) }
+    for (const [k, v] of Object.entries(saved.bossRespawnAt)) {
+      if (typeof v === 'number' && Number.isFinite(v)) merged[k] = Math.max(merged[k] ?? 0, v)
+    }
+    s.bossRespawnAt = merged
+  }
   ensureQuestSystem(s, () => ctx.adapters.rng.nextFloat())
   if (Array.isArray(saved.marketHistory)) {
     s.marketHistory = saved.marketHistory.map((h) => ({ ...h }))

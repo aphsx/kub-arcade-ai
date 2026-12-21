@@ -72,10 +72,18 @@ export function AtlasModal({
     onClose()
   }
 
+  // Redraw once a second while open so boss respawn countdowns tick
+  const [clockTick, setClockTick] = useState(0)
+  useEffect(() => {
+    if (!open) return
+    const id = window.setInterval(() => setClockTick((t) => t + 1), 1000)
+    return () => window.clearInterval(id)
+  }, [open])
+
   useEffect(() => {
     if (!open || !canvasRef.current) return
     onDrawMap(canvasRef.current, selectedZoneId, hoveredZoneId, layers, view)
-  }, [open, selectedZoneId, hoveredZoneId, layers, view, snapshot.revision, onDrawMap])
+  }, [open, selectedZoneId, hoveredZoneId, layers, view, snapshot.revision, onDrawMap, clockTick])
 
   const applyZoomAtCanvasPoint = useCallback((nextZoom: number, pivotX: number, pivotY: number) => {
     setView((prev) => {

@@ -17,6 +17,21 @@ const SAVE_DEBOUNCE_MS = 1_500
  * Coalesces frequent combat/loot mutations into a 1.5s debounced idle write
  * and flushes immediately on critical boundaries (unload, tab hidden, Forge/Vault/Market, wallet switch).
  */
+/** Only timers that are still running are worth saving. */
+function pruneBossTimers(timers: Record<string, number> | undefined): Record<string, number> | undefined {
+  if (!timers) return undefined
+  const now = Date.now()
+  const out: Record<string, number> = {}
+  let any = false
+  for (const [k, v] of Object.entries(timers)) {
+    if (typeof v === 'number' && v > now) {
+      out[k] = v
+      any = true
+    }
+  }
+  return any ? out : undefined
+}
+
 export class PersistenceController {
   private readonly host: PersistenceHost
   private debounceTimer: number | null = null
@@ -77,6 +92,7 @@ export class PersistenceController {
       affixEssences: (state.affixEssences ?? []).slice(),
       forgeMastery: state.forgeMastery ? { ...state.forgeMastery } : undefined,
       atlasPingPos: state.atlasPingPos ?? null,
+      bossRespawnAt: pruneBossTimers(state.bossRespawnAt),
       playerX: playerGroup.position.x,
       playerZ: playerGroup.position.z,
       marketHistory: state.marketHistory.slice(0, 60).map((h) => ({ ...h })),

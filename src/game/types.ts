@@ -1056,6 +1056,8 @@ export interface GameState {
   activeRift: ActiveRiftState | null
   riftBestTier: number
   defeatedBosses: string[]
+  /** Boss lair respawn deadlines (epoch ms) keyed by bossRespawnKey(); saved with the profile. */
+  bossRespawnAt?: Record<string, number>
   gold: number
   /** Connected wallet address = player identity on KUB Chain. */
   walletAddress: string | null

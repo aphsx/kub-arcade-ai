@@ -22,8 +22,8 @@ import type {
   ItemInstance,
   QuestCounts,
 } from '@/game/types'
+import { CAMP_RESPAWN_MS, respawnCampEnemy, respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
 import { releaseEnemyMesh } from '@/game/engine/entities'
-import { worldToChunk } from '@/game/world/ChunkManager'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftManager'
 
@@ -802,23 +802,12 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   // Director packs are pacing, not population: they never respawn, so they cannot turn into
   // permanent camps and grow the world's enemy count (docs/world/exploration-design.md 5.2)
   if (e.type !== 'wyvern' && !e.isEvent && e.source !== 'director') {
-    host.scheduleTimeout(() => {
-      const targetChunk = worldToChunk(e.homeX, e.homeZ)
-      const sameChunkAlive = host.enemies.filter((x) => {
-        if (x.dead) return false
-        const c = worldToChunk(x.homeX, x.homeZ)
-        return c.cx === targetChunk.cx && c.cz === targetChunk.cz
-      }).length
-      if (sameChunkAlive < 10) {
-        host.spawnEnemy(
-          e.type,
-          e.homeX + (Math.random() - 0.5) * 4,
-          e.homeZ + (Math.random() - 0.5) * 4,
-          e.homeX,
-          e.homeZ,
-        )
-      }
-    }, 12000)
+    if (e.role === 'boss') {
+      // Zone bosses 8 min, Abyssal Stalker 15 min (exploration-design 5.2); saved, so a reload can't skip it
+      scheduleBossRespawn(host.state, e.type, e.homeX, e.homeZ, Date.now() + respawnDelayMs(e), host.scheduleTimeout, host)
+    } else {
+      host.scheduleTimeout(() => respawnCampEnemy(host, e.type, e.homeX, e.homeZ), CAMP_RESPAWN_MS)
+    }
   }
   host.emit()
 }

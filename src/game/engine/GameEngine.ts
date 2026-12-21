@@ -89,6 +89,12 @@ import {
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
 import { EncounterDirector, type EncounterHost } from '@/game/engine/EncounterDirector'
+import {
+  bossRespawnKey,
+  isBossOnRespawnTimer,
+  parseBossRespawnKey,
+  scheduleBossRespawn,
+} from '@/game/engine/bossRespawn'
 import { FogOfWar } from '@/game/world/FogOfWar'
 import {
   CALDERA_CENTER,
@@ -1940,6 +1946,8 @@ export class GameEngine {
       const end = Math.min(idx + batchSize, FRONTIER_ENEMY_SPAWNS.length)
       for (; idx < end; idx++) {
         const s = FRONTIER_ENEMY_SPAWNS[idx]
+        // A boss killed before this page load stays away until its saved timer ends
+        if (isBossOnRespawnTimer(this.state, s.type, s.homeX, s.homeZ)) continue
         this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
       }
       if (idx < FRONTIER_ENEMY_SPAWNS.length) {
@@ -2105,6 +2113,39 @@ export class GameEngine {
       saved,
       restoreEquipment,
     )
+    this.applyBossRespawnTimers()
+  }
+
+  /**
+   * After a save loads: every lair still on its respawn timer loses the boss that the world
+   * spawned on boot, and gets its respawn scheduled for the saved deadline. Expired timers are
+   * dropped.
+   */
+  private applyBossRespawnTimers(): void {
+    const timers = this.state.bossRespawnAt
+    if (!timers) return
+    const now = Date.now()
+    for (const [key, due] of Object.entries(timers)) {
+      if (typeof due !== 'number' || due <= now) {
+        delete timers[key]
+        continue
+      }
+      const lair = parseBossRespawnKey(key)
+      if (!lair) continue
+      for (let i = this.enemies.length - 1; i >= 0; i--) {
+        const e = this.enemies[i]
+        if (e.dead || e.role !== 'boss' || e.isEvent || e.isRift) continue
+        if (bossRespawnKey(e.type, e.homeX, e.homeZ) !== key) continue
+        if (this.state.bossActive?.id === e.id) this.state.bossActive = null
+        this.clearEnemyPendingAttack(e)
+        releaseEnemyMesh(e.mesh)
+        this.enemies.splice(i, 1)
+      }
+      scheduleBossRespawn(this.state, lair.type, lair.x, lair.z, due, (fn, ms) => this.scheduleTimeout(fn, ms), {
+        enemies: this.enemies,
+        spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
+      })
+    }
   }
 
   private tagOwnershipFlags(): void {
@@ -3033,6 +3074,20 @@ export class GameEngine {
     return MarketCtrl.fulfillBuyOrder(this.getControllerHost(), orderId)
   }
 
+  /** Lairs whose boss is on its respawn timer, for the Atlas countdown. */
+  private getBossRespawnMarkers(): Array<{ x: number; z: number; msLeft: number }> {
+    const timers = this.state.bossRespawnAt
+    if (!timers) return []
+    const now = Date.now()
+    const out: Array<{ x: number; z: number; msLeft: number }> = []
+    for (const [key, due] of Object.entries(timers)) {
+      if (typeof due !== 'number' || due <= now) continue
+      const lair = parseBossRespawnKey(key)
+      if (lair) out.push({ x: lair.x, z: lair.z, msLeft: due - now })
+    }
+    return out
+  }
+
   public drawAtlasMap(
     canvas: HTMLCanvasElement,
     selectedZoneId: number,
@@ -3055,6 +3110,7 @@ export class GameEngine {
         this.state.atlasPingPos ??
         resolveQuestTargetCoords(ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())),
       fogOfWar: this.fogOfWar,
+      bossRespawns: this.getBossRespawnMarkers(),
       selectedZoneId,
       hoveredZoneId,
       layers,
