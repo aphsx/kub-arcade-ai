@@ -226,6 +226,15 @@ export class GameEngine {
   private readonly frameTimesMs: number[] = []
   private readonly frameTimestampsMs: number[] = []
   private lastFrameTimestamp = 0
+  // Adaptive resolution: trades pixel ratio for frame time so slow GPUs stay playable
+  private readonly maxPixelRatio = Math.min(
+    typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+    1.5,
+  )
+  private pixelRatioCeiling = this.maxPixelRatio
+  private lastResCheck = 0
+  private lastResDropAt = 0
+  private lastResRaiseAt = 0
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
@@ -445,7 +454,9 @@ export class GameEngine {
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      // The scene renders into InkOutlineRenderer's own MSAA target; the default framebuffer only
+      // receives one full-screen quad, so a second MSAA backbuffer would be pure waste.
+      antialias: false,
       powerPreference: 'high-performance',
     })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
@@ -4119,6 +4130,34 @@ export class GameEngine {
     }
 
     this.inkOutline.render(this.scene, this.camera, now / 1000)
+    this.adaptResolution(now)
+  }
+
+  /** Every ~1.5s: lower the render resolution when frames are slow, restore it when there is headroom. */
+  private adaptResolution(now: number): void {
+    if (now - this.lastResCheck < 1500 || this.frameTimesMs.length < 30) return
+    this.lastResCheck = now
+    let sum = 0
+    for (const ms of this.frameTimesMs) sum += ms
+    const avg = sum / this.frameTimesMs.length
+    const cur = this.renderer.getPixelRatio()
+    let next = cur
+    if (avg > 22 && cur > 0.6) {
+      next = Math.max(0.6, cur - 0.2)
+      // Dropped soon after a raise: that resolution is too heavy, stop trying it again
+      if (now - this.lastResRaiseAt < 6000) this.pixelRatioCeiling = Math.min(this.pixelRatioCeiling, next)
+      this.lastResDropAt = now
+    } else if (avg < 17.5 && cur < this.pixelRatioCeiling && now - this.lastResDropAt > 5000) {
+      next = Math.min(this.pixelRatioCeiling, cur + 0.1)
+      this.lastResRaiseAt = now
+    }
+    if (next !== cur) {
+      this.renderer.setPixelRatio(next)
+      this.renderer.setSize(window.innerWidth, window.innerHeight)
+      // Old samples were measured at the previous resolution
+      this.frameTimesMs.length = 0
+      this.frameTimestampsMs.length = 0
+    }
   }
 
   private readonly onBeforeUnload = (): void => {

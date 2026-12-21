@@ -18,6 +18,7 @@ import {
   type TownV2AssetKey,
 } from './assetManifest'
 import { GLB_CACHE_VER, getCached, setCached } from './clientCache'
+import { recolorFoliage } from '@/game/rendering/style/foliageRecolor'
 import type { AnimController } from '@/game/types'
 
 /**
@@ -352,6 +353,7 @@ export class AssetLibrary {
           try {
             const gltf = await this.loadGLTF(url)
             preparePropScene(gltf.scene)
+            recolorFoliage(key, gltf.scene)
             const fit = PROP_FIT[key]
             this.propTemplates[key] = fit ? fitPropToLegacySize(gltf.scene, fit) : gltf.scene
           } catch (err) {

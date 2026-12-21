@@ -300,7 +300,7 @@ export class CharacterPreview3D {
         preserveDrawingBuffer: true,
         powerPreference: 'high-performance',
       })
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
       this.renderer.outputColorSpace = THREE.SRGBColorSpace
       applyToonRendererSettings(this.renderer, 1.0)
       this.renderer.shadowMap.enabled = true
@@ -614,7 +614,7 @@ export class CharacterPreview3D {
     const h = this.canvas.clientHeight || 0
     if (w <= 0 || h <= 0) return false
 
-    const dpr = Math.min(window.devicePixelRatio || 1, 2)
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
     if (w !== this.lastWidth || h !== this.lastHeight || this.renderer.getPixelRatio() !== dpr) {
       this.lastWidth = w
       this.lastHeight = h
