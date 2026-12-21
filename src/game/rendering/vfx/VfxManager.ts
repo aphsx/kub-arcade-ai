@@ -277,6 +277,20 @@ export class VfxManager {
     return mat
   }
 
+  /**
+   * True while a one-shot effect is still playing (bursts, slashes, shockwaves, ground sprites,
+   * meteors). Persistent weapon auras are not counted.
+   */
+  public hasActiveOneShotEffects(): boolean {
+    return (
+      this.bursts.length > 0 ||
+      this.slashes.length > 0 ||
+      this.shockwaves.length > 0 ||
+      this.groundSprites.length > 0 ||
+      this.fallingMeteors.length > 0
+    )
+  }
+
   private getActiveParticleCount(): number {
     let total = 0
     for (let i = 0; i < this.bursts.length; i++) {

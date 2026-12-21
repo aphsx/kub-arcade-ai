@@ -263,6 +263,7 @@ export class GameEngine {
   // While a modal is open the simulation is paused and the world sits behind a 72% dark, blurred
   // <dialog> backdrop, so the scene is only redrawn a few times per second.
   private lastModalRenderAt = 0
+  private prevFrameModalIdle = false
   private cpuFrameMsEma = 0
   private lastResCheck = 0
   private cachedTickStats: ReturnType<typeof computePlayerStats> | null = null
@@ -3794,7 +3795,9 @@ export class GameEngine {
 
     // Behind a modal (simulation paused, world under the dimmed/blurred dialog backdrop): redraw
     // ~5x per second instead of 60, and keep those frames out of the resolution scaler's stats.
-    const modalIdle = this.activeModal !== null && this.state.paused
+    // Effects started from a modal (e.g. the Forge's enhance burst) still play at full rate.
+    const modalIdle =
+      this.activeModal !== null && this.state.paused && !this.vfxManager.hasActiveOneShotEffects()
     if (modalIdle) {
       if (now - this.lastModalRenderAt < 200) return
       this.lastModalRenderAt = now
@@ -3803,10 +3806,12 @@ export class GameEngine {
 
     const rawFrameMs = this.lastFrameTimestamp > 0 ? now - this.lastFrameTimestamp : 16.6
     this.lastFrameTimestamp = now
-    if (!modalIdle) {
+    // The first full-rate frame after modal-idle frames spans the idle gap: not a slow frame
+    if (!modalIdle && !this.prevFrameModalIdle) {
       this.frameTimesMs.push(rawFrameMs)
       this.frameTimestampsMs.push(now)
     }
+    this.prevFrameModalIdle = modalIdle
     while (this.frameTimestampsMs.length > 0 && now - this.frameTimestampsMs[0] > 2000) {
       this.frameTimestampsMs.shift()
       this.frameTimesMs.shift()
