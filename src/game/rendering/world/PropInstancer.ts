@@ -163,6 +163,8 @@ export function patchMaterialForInstancing(
  * and crossed-quad grass tufts into per-chunk InstancedMeshes attached to ChunkManager groups
  * so distant chunks cost 0 GPU draw calls while active chunks run GLSL wind + canopy fade.
  */
+const WHITE = new THREE.Color(0xffffff)
+
 export class PropInstancer {
   public readonly uniforms: InstancerUniforms = {
     uTime: { value: 0 },
@@ -218,7 +220,7 @@ export class PropInstancer {
     // Cache extracted template submeshes + patched materials across all chunks
     const templateCache = new Map<
       string,
-      Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean }>
+      Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean; softTint: boolean }>
     >()
 
     const isBarkOrTrunkSubmesh = (mesh: THREE.Mesh, mat: THREE.Material): boolean => {
@@ -248,7 +250,8 @@ export class PropInstancer {
         return []
       }
       template.updateMatrixWorld(true)
-      const subs: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean }> = []
+      const subs: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4; tintable: boolean; softTint: boolean }> = []
+      const softTint = template.userData.softTint === true
       const isTreeLike = sway && canopyFade
       template.traverse((obj) => {
         const mesh = obj as THREE.Mesh
@@ -259,6 +262,7 @@ export class PropInstancer {
           mat: patchMaterialForInstancing(mat, this.uniforms, { sway, canopyFade }),
           matrix: mesh.matrixWorld.clone(),
           tintable: !(isTreeLike && isBarkOrTrunkSubmesh(mesh, mat)),
+          softTint,
         })
       })
       templateCache.set(cacheKey, subs)
@@ -313,6 +317,8 @@ export class PropInstancer {
             inst.setMatrixAt(i, finalMat)
             if (sub.tintable && it.colorHex !== undefined) {
               color.setHex(it.colorHex)
+              // Painted (textured) props only take a light biome tint
+              if (sub.softTint) color.lerp(WHITE, 0.6)
               inst.setColorAt(i, color)
               hasTint = true
             } else {

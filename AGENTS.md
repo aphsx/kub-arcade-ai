@@ -62,6 +62,7 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - The main view renders through `InkOutlineRenderer` (`this.inkOutline.render(...)`), not `renderer.render(...)` directly. Anything that should get ink lines must write depth.
 - Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig and ink hull) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
+- Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
 
 ## Living Documentation Sync Rule (Mandatory)
 

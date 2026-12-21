@@ -1,27 +1,27 @@
 export const ASSET_URLS = {
-  tree_oak: '/models/trees/tree_oak.glb',
-  tree_oak_fall: '/models/trees/tree_oak_fall.glb',
-  tree_detailed: '/models/trees/tree_detailed.glb',
-  tree_detailed_fall: '/models/trees/tree_detailed_fall.glb',
-  tree_tall: '/models/trees/tree_tall.glb',
-  tree_pine: '/models/trees/tree_pineTallA_detailed.glb',
-  tree_pine_round: '/models/trees/tree_pineRoundC.glb',
-  tree_fat: '/models/trees/tree_fat.glb',
-  tree_simple: '/models/trees/tree_simple.glb',
-  tree_small: '/models/trees/tree_small.glb',
-  tree_plateau: '/models/trees/tree_plateau.glb',
-  bush: '/models/props/plant_bushLarge.glb',
-  bush_sm: '/models/props/plant_bush.glb',
-  flower_purple: '/models/props/flower_purpleA.glb',
-  flower_yellow: '/models/props/flower_yellowA.glb',
+  tree_oak: '/models/quaternius/nature/CommonTree_1.glb',
+  tree_oak_fall: '/models/quaternius/nature/CherryBlossom_5.glb',
+  tree_detailed: '/models/quaternius/nature/CommonTree_2.glb',
+  tree_detailed_fall: '/models/quaternius/nature/CherryBlossom_4.glb',
+  tree_tall: '/models/quaternius/nature/CommonTree_4.glb',
+  tree_pine: '/models/quaternius/nature/Pine_3.glb',
+  tree_pine_round: '/models/quaternius/nature/Pine_2.glb',
+  tree_fat: '/models/quaternius/nature/TallThick_1.glb',
+  tree_simple: '/models/quaternius/nature/Birch_1.glb',
+  tree_small: '/models/quaternius/nature/Birch_4.glb',
+  tree_plateau: '/models/quaternius/nature/TwistedTree_5.glb',
+  bush: '/models/quaternius/nature/Bush_Large.glb',
+  bush_sm: '/models/quaternius/nature/Bush_Common.glb',
+  flower_purple: '/models/quaternius/nature/Flower_3_Group.glb',
+  flower_yellow: '/models/quaternius/nature/Flower_4_Group.glb',
   log_stack: '/models/props/log_stack.glb',
-  rock_a: '/models/props/rock_largeA.glb',
-  rock_b: '/models/props/rock_largeC.glb',
-  rock_c: '/models/props/rock_largeB.glb',
-  rock_tall: '/models/props/rock_tallC.glb',
-  rock_tall2: '/models/props/rock_tallE.glb',
-  rock_tall3: '/models/props/rock_tallA.glb',
-  grass_large: '/models/props/grass_large.glb',
+  rock_a: '/models/quaternius/nature/Rock_Medium_1.glb',
+  rock_b: '/models/quaternius/nature/Rock_Big_2.glb',
+  rock_c: '/models/quaternius/nature/Rock_Medium_3.glb',
+  rock_tall: '/models/quaternius/nature/Rock_Big_1.glb',
+  rock_tall2: '/models/quaternius/nature/Rock_Medium_4.glb',
+  rock_tall3: '/models/quaternius/nature/Rock_Big_2.glb',
+  grass_large: '/models/quaternius/nature/Grass_Common_Tall.glb',
   bridge_wood: '/models/props/bridge_wood.glb',
   campfire: '/models/props/campfire_stones.glb',
   tent: '/models/props/tent_detailedOpen.glb',
@@ -68,9 +68,68 @@ export const ASSET_URLS = {
   cflag: '/models/castle/flag.glb',
   cflag_banner: '/models/castle/flag-banner-short.glb',
   cstairs: '/models/castle/stairs-stone.glb',
+  // Quaternius Medieval Village MegaKit (CC0) — modular pieces for medievalHouse.ts
+  mv_wall_plaster_straight: '/models/quaternius/village/Wall_Plaster_Straight.glb',
+  mv_wall_plaster_wood_grid: '/models/quaternius/village/Wall_Plaster_WoodGrid.glb',
+  mv_wall_plaster_window_wide_round: '/models/quaternius/village/Wall_Plaster_Window_Wide_Round.glb',
+  mv_wall_plaster_door_round: '/models/quaternius/village/Wall_Plaster_Door_Round.glb',
+  mv_wall_uneven_brick_straight: '/models/quaternius/village/Wall_UnevenBrick_Straight.glb',
+  mv_wall_uneven_brick_window_wide_round: '/models/quaternius/village/Wall_UnevenBrick_Window_Wide_Round.glb',
+  mv_corner_exterior_wood: '/models/quaternius/village/Corner_Exterior_Wood.glb',
+  mv_door_1_round: '/models/quaternius/village/Door_1_Round.glb',
+  mv_window_wide_round1: '/models/quaternius/village/Window_Wide_Round1.glb',
+  mv_window_shutters_wide_round_open: '/models/quaternius/village/WindowShutters_Wide_Round_Open.glb',
+  mv_roof_round_tiles_4x4: '/models/quaternius/village/Roof_RoundTiles_4x4.glb',
+  mv_roof_round_tiles_4x6: '/models/quaternius/village/Roof_RoundTiles_4x6.glb',
+  mv_roof_round_tiles_6x6: '/models/quaternius/village/Roof_RoundTiles_6x6.glb',
+  mv_roof_front_brick4: '/models/quaternius/village/Roof_Front_Brick4.glb',
+  mv_roof_front_brick6: '/models/quaternius/village/Roof_Front_Brick6.glb',
+  mv_prop_chimney: '/models/quaternius/village/Prop_Chimney.glb',
+  mv_prop_crate: '/models/quaternius/village/Prop_Crate.glb',
+  mv_prop_wagon: '/models/quaternius/village/Prop_Wagon.glb',
+  mv_prop_wooden_fence_single: '/models/quaternius/village/Prop_WoodenFence_Single.glb',
 } as const
 
 export type PropAssetKey = keyof typeof ASSET_URLS
+
+export interface PropFit {
+  /** 'height' matches total height; 'footprint' matches the larger of width/depth. */
+  mode: 'height' | 'footprint'
+  size: number
+  /** Optional cap on the larger of width/depth after a height fit (wide canopies). */
+  maxFootprint?: number
+}
+
+/**
+ * Quaternius Stylized Nature MegaKit models are authored at real-world scale (trees 7–15m);
+ * every call site was tuned for the old Kenney Nature Kit sizes. Each replacement is
+ * normalised at load time to the old model's measured size so layouts, colliders and
+ * per-site scale factors stay valid.
+ */
+export const PROP_FIT: Partial<Record<PropAssetKey, PropFit>> = {
+  tree_oak: { mode: 'height', size: 1.23, maxFootprint: 1.1 },
+  tree_oak_fall: { mode: 'height', size: 1.23, maxFootprint: 1.15 },
+  tree_detailed: { mode: 'height', size: 1.33, maxFootprint: 1.3 },
+  tree_detailed_fall: { mode: 'height', size: 1.33, maxFootprint: 1.3 },
+  tree_tall: { mode: 'height', size: 1.69, maxFootprint: 0.75 },
+  tree_pine: { mode: 'height', size: 1.53, maxFootprint: 0.75 },
+  tree_pine_round: { mode: 'height', size: 1.25, maxFootprint: 0.9 },
+  tree_fat: { mode: 'height', size: 1.15, maxFootprint: 1.15 },
+  tree_simple: { mode: 'height', size: 1.52, maxFootprint: 0.75 },
+  tree_small: { mode: 'height', size: 1.11, maxFootprint: 0.7 },
+  tree_plateau: { mode: 'height', size: 1.25, maxFootprint: 1.0 },
+  bush: { mode: 'footprint', size: 0.38 },
+  bush_sm: { mode: 'footprint', size: 0.4 },
+  flower_purple: { mode: 'footprint', size: 0.18 },
+  flower_yellow: { mode: 'footprint', size: 0.18 },
+  rock_a: { mode: 'footprint', size: 1.02 },
+  rock_b: { mode: 'footprint', size: 1.06 },
+  rock_c: { mode: 'footprint', size: 1.02 },
+  rock_tall: { mode: 'height', size: 0.78, maxFootprint: 0.9 },
+  rock_tall2: { mode: 'footprint', size: 0.53 },
+  rock_tall3: { mode: 'height', size: 1.0, maxFootprint: 1.3 },
+  grass_large: { mode: 'footprint', size: 0.41 },
+}
 
 export type TownV2Pack =
   | 'kenney_castle'

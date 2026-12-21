@@ -41,7 +41,7 @@ src/
     └── engine/               # Collision solver, entity spawners, Three.js GameEngine
 hardhat/                      # Solidity 0.8.24 (evmVersion: istanbul) KUB Mainnet contracts
 public/
-└── models/                   # CC0 Kenney Nature/Town/Castle & KayKit/Quaternius 3D models
+└── models/                   # CC0 Kenney Nature/Town/Castle, KayKit, Quaternius (nature + village MegaKits)
 ```
 
 Builder Hub: https://builder-hub-three.vercel.app/

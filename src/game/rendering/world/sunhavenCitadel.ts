@@ -14,6 +14,7 @@ import {
   type SunhavenLandmarkId,
 } from '@/game/world/town/sunhavenLandmarks'
 import type { WorldBuilderContext } from './biomes'
+import { buildMedievalKitHouse, type KitCloner } from './medievalHouse'
 
 // =============================================================================
 // 1. DETERMINISTIC NOISE & PROTOTYPE PROCEDURAL TEXTURES (1:1 MATCH)
@@ -362,6 +363,10 @@ export function buildSunhavenFloorMesh(_ctx: WorldBuilderContext): THREE.Mesh {
 // 3. PROTOTYPE HALF-TIMBERED MEDIEVAL HOUSE FACTORY (1:1 SILHOUETTE)
 // =============================================================================
 
+/** Set while Sunhaven is being built so house factories can use the village kit. */
+let activeKitCloner: KitCloner | null = null
+let kitHouseSeed = 0
+
 function createPrototypeHalfTimberHouse(
   w: number,
   d: number,
@@ -375,6 +380,18 @@ function createPrototypeHalfTimberHouse(
     woodDark: THREE.Material
   },
 ): THREE.Group {
+  // Hand-painted modular house from the CC0 Quaternius Medieval Village MegaKit when loaded
+  if (activeKitCloner) {
+    const kitHouse = buildMedievalKitHouse(activeKitCloner, {
+      width: w,
+      depth: d,
+      height: 0.35 + wallH + roofH,
+      roofHex,
+      seed: kitHouseSeed++,
+    })
+    if (kitHouse) return kitHouse
+  }
+
   const g = new THREE.Group()
   const roofMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.78 })
 
@@ -454,6 +471,8 @@ function createPrototypeHalfTimberHouse(
 // =============================================================================
 
 export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
+  activeKitCloner = rawCtx.cloneAsset
+  kitHouseSeed = 0
   const townRoot = new THREE.Group()
   townRoot.name = 'sunhaven_citadel_root'
   townRoot.position.set(0, 0, TOWN_OFFSET_Z)
@@ -1598,4 +1617,5 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       castShadow: false,
     })
   }
+  activeKitCloner = null
 }
