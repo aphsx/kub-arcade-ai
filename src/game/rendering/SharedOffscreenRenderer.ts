@@ -7,10 +7,8 @@ import {
   type CloneModelFn,
 } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
-import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
-export const PORTRAIT_CACHE_VER = 'portrait-v3-toon'
+export const PORTRAIT_CACHE_VER = 'portrait-v2'
 
 const IDLE_DISPOSE_MS = 6_000
 const portraitMemoryCache = new Map<string, string>()
@@ -61,7 +59,6 @@ function ensureSharedRenderer(width: number, height: number): {
     sharedCanvas = document.createElement('canvas')
     sharedCanvas.width = width
     sharedCanvas.height = height
-    installToonShading()
     sharedRenderer = new THREE.WebGLRenderer({
       canvas: sharedCanvas,
       antialias: true,
@@ -72,7 +69,8 @@ function ensureSharedRenderer(width: number, height: number): {
     sharedRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
     sharedRenderer.setClearColor(0x000000, 0)
     sharedRenderer.outputColorSpace = THREE.SRGBColorSpace
-    applyToonRendererSettings(sharedRenderer, 1.12)
+    sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping
+    sharedRenderer.toneMappingExposure = 1.22
   }
 
   sharedRenderer.setSize(width, height, false)
@@ -213,7 +211,7 @@ export async function renderCharacterPortraitSnapshot(
         const mixer = new THREE.AnimationMixer(root)
         const action = mixer.clipAction(idle)
         action.play()
-        updateStylizedMixer(mixer, 0.35)
+        mixer.update(0.35)
         root.updateMatrixWorld(true)
         mixer.stopAllAction()
       }

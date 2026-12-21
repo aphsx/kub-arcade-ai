@@ -2,11 +2,8 @@ import * as THREE from 'three'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { bindChibiRig, prepareStylizedCharacterTemplate } from '@/game/rendering/style/chibiRig'
 import {
   ASSET_URLS,
-  PROP_FIT,
-  type PropFit,
   CHAR_URLS,
   EXPANSION_MONSTERS,
   EXPANSION_PROPS,
@@ -87,39 +84,10 @@ function preparePropScene(root: THREE.Object3D): void {
       mats.forEach((m) => {
         const std = m as THREE.MeshStandardMaterial
         if (std.map) std.map.colorSpace = THREE.SRGBColorSpace
-        // Alpha-cut foliage cards (Quaternius leaves/grass) must stay double-sided
-        if (!(m.alphaTest > 0)) m.side = THREE.FrontSide
+        m.side = THREE.FrontSide
       })
     }
   })
-}
-
-/**
- * Normalises a real-world-scale prop (Quaternius Stylized Nature MegaKit) to the size its
- * Kenney predecessor had, keeping the trunk/base pivot at the origin and the base at y≈0.
- */
-function fitPropToLegacySize(scene: THREE.Group, fit: PropFit): THREE.Group {
-  const box = new THREE.Box3().setFromObject(scene)
-  const size = box.getSize(new THREE.Vector3())
-  const footprint = Math.max(size.x, size.z)
-  let s = fit.mode === 'height' ? fit.size / Math.max(size.y, 1e-4) : fit.size / Math.max(footprint, 1e-4)
-  if (fit.maxFootprint && footprint * s > fit.maxFootprint) s = fit.maxFootprint / Math.max(footprint, 1e-4)
-  const wrapper = new THREE.Group()
-  wrapper.name = `${scene.name || 'prop'}_fit`
-  scene.scale.multiplyScalar(s)
-  scene.position.multiplyScalar(s)
-  wrapper.add(scene)
-  wrapper.updateMatrixWorld(true)
-  const fitted = new THREE.Box3().setFromObject(wrapper)
-  scene.position.y -= fitted.min.y + 0.04
-  if (fit.center) {
-    scene.position.x -= (fitted.min.x + fitted.max.x) / 2
-    scene.position.z -= (fitted.min.z + fitted.max.z) / 2
-  }
-  // Painted textures are already coloured: biome tints should only nudge them
-  wrapper.userData.softTint = true
-  wrapper.updateMatrixWorld(true)
-  return wrapper
 }
 
 function prepareCharScene(root: THREE.Object3D): void {
@@ -136,8 +104,6 @@ function prepareCharScene(root: THREE.Object3D): void {
       })
     }
   })
-  // Anime look: ink hull around skinned meshes, no world-space paint drift on characters
-  prepareStylizedCharacterTemplate(root)
 }
 
 export function retargetClipToRoot(
@@ -352,8 +318,7 @@ export class AssetLibrary {
           try {
             const gltf = await this.loadGLTF(url)
             preparePropScene(gltf.scene)
-            const fit = PROP_FIT[key]
-            this.propTemplates[key] = fit ? fitPropToLegacySize(gltf.scene, fit) : gltf.scene
+            this.propTemplates[key] = gltf.scene
           } catch (err) {
             console.warn('Prop asset failed', key, url, err)
             this.propTemplates[key] = null
@@ -500,7 +465,6 @@ export class AssetLibrary {
     if (!data) return null
     const root = SkeletonUtils.clone(data.scene)
     root.userData.__rigCacheKey = key
-    bindChibiRig(root)
     return {
       root,
       animations: data.animations.length ? data.animations : this.sharedRigAnimations,
@@ -750,7 +714,6 @@ export class AssetLibrary {
     if (cached) {
       const root = monsterMeta ? SkeletonUtils.clone(cached.scene) : cached.scene.clone(true)
       root.userData.__rigCacheKey = `exp:${primaryKey}`
-      if (monsterMeta) bindChibiRig(root)
       const baseScale = monsterMeta?.autoScale ?? propMeta?.autoScale ?? 1
       root.scale.setScalar(scaleOverride ?? baseScale)
       if (tintColor !== undefined) this.applyTint(root, tintColor)

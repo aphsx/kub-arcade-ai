@@ -162,9 +162,6 @@ import {
   createResourceNodeEntity,
   createTreasureChestEntity,
 } from './entities'
-import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
-import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface GameEngineDomRefs {
   worldUiLayer: HTMLDivElement | null
@@ -292,7 +289,6 @@ export class GameEngine {
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
   private readonly renderer: THREE.WebGLRenderer
-  private readonly inkOutline: InkOutlineRenderer
   private readonly scene: THREE.Scene
   private readonly camera: THREE.PerspectiveCamera
   private readonly textures: ProceduralTextures
@@ -429,8 +425,6 @@ export class GameEngine {
   private disposed = false
 
   constructor(canvas: HTMLCanvasElement) {
-    // Anime look: patch three's lighting chunks before any material compiles
-    installToonShading()
     this.canvas = canvas
     this.state = createInitialGameState()
     this.assets = getSharedAssetLibrary()
@@ -453,9 +447,8 @@ export class GameEngine {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
-    applyToonRendererSettings(this.renderer, 0.96)
-    // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
-    this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.04
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
@@ -4053,7 +4046,7 @@ export class GameEngine {
 
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
-    updateStylizedMixer(this.playerMixer, dt)
+    this.playerMixer?.update(dt)
     FrameSim.stepVfxAndCamera(this.cachedVfxCamHost, dt)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
@@ -4118,7 +4111,7 @@ export class GameEngine {
       }
     }
 
-    this.inkOutline.render(this.scene, this.camera, now / 1000)
+    this.renderer.render(this.scene, this.camera)
   }
 
   private readonly onBeforeUnload = (): void => {
@@ -4165,7 +4158,6 @@ export class GameEngine {
     this.trunkMat.dispose()
     this.textures.dispose()
     this.audio.dispose()
-    this.inkOutline.dispose()
     this.renderer.dispose()
     this.listeners.clear()
   }

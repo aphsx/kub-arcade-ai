@@ -36,7 +36,6 @@ import {
   getWalkableHeight,
 } from '@/game/world/Heightmap'
 import { RIFT_ARENA_CENTER, RIFT_ARENA_RADIUS } from '@/game/world/RiftManager'
-import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 
 export interface FrameSimHost {
   state: GameState
@@ -1003,7 +1002,7 @@ export function stepVfxAndCamera(
     if (e.dead) {
       e.despawnIn = (e.despawnIn || 0) - dt
       eAnim?.tick(dt)
-      updateStylizedMixer(eMixer, dt)
+      eMixer?.update(dt)
       if (e.despawnIn <= 0) {
         e.mesh.parent?.remove(e.mesh)
         host.enemies.splice(i, 1)
@@ -1011,7 +1010,7 @@ export function stepVfxAndCamera(
       continue
     }
     eAnim?.tick(dt)
-    updateStylizedMixer(eMixer, dt)
+    eMixer?.update(dt)
   }
 
   for (let i = host.particles.length - 1; i >= 0; i--) {

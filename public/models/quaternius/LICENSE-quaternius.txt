@@ -1,14 +1,4 @@
-Quaternius models used in this folder (https://quaternius.com)
-
-- Dragon Evolved — Ultimate Monsters pack
-  https://quaternius.com/packs/ultimatemonsters.html
-- nature/ — Stylized Nature MegaKit (standard version)
-  https://quaternius.com/packs/stylizednaturemegakit.html
-- village/ — Medieval Village MegaKit (standard version)
-  https://quaternius.com/packs/medievalvillagemegakit.html
-
+Dragon Evolved — Quaternius Ultimate Monsters pack
+https://quaternius.com/packs/ultimatemonsters.html
 License: CC0 1.0 Universal (public domain)
-https://creativecommons.org/publicdomain/zero/1.0/
 Free for personal and commercial use; attribution appreciated, not required.
-Files in nature/ and village/ were re-encoded (WebP textures, meshopt) by
-scripts/ingest-quaternius-stylized.mjs.

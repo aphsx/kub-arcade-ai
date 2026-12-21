@@ -14,8 +14,6 @@ import {
   type SunhavenLandmarkId,
 } from '@/game/world/town/sunhavenLandmarks'
 import type { WorldBuilderContext } from './biomes'
-import { createKitTownMaterials } from './kitMaterials'
-import { buildMedievalKitHouse, type KitCloner } from './medievalHouse'
 
 // =============================================================================
 // 1. DETERMINISTIC NOISE & PROTOTYPE PROCEDURAL TEXTURES (1:1 MATCH)
@@ -364,10 +362,6 @@ export function buildSunhavenFloorMesh(_ctx: WorldBuilderContext): THREE.Mesh {
 // 3. PROTOTYPE HALF-TIMBERED MEDIEVAL HOUSE FACTORY (1:1 SILHOUETTE)
 // =============================================================================
 
-/** Set while Sunhaven is being built so house factories can use the village kit. */
-let activeKitCloner: KitCloner | null = null
-let kitHouseSeed = 0
-
 function createPrototypeHalfTimberHouse(
   w: number,
   d: number,
@@ -381,18 +375,6 @@ function createPrototypeHalfTimberHouse(
     woodDark: THREE.Material
   },
 ): THREE.Group {
-  // Hand-painted modular house from the CC0 Quaternius Medieval Village MegaKit when loaded
-  if (activeKitCloner) {
-    const kitHouse = buildMedievalKitHouse(activeKitCloner, {
-      width: w,
-      depth: d,
-      height: 0.35 + wallH + roofH,
-      roofHex,
-      seed: kitHouseSeed++,
-    })
-    if (kitHouse) return kitHouse
-  }
-
   const g = new THREE.Group()
   const roofMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.78 })
 
@@ -472,8 +454,6 @@ function createPrototypeHalfTimberHouse(
 // =============================================================================
 
 export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
-  activeKitCloner = rawCtx.cloneAsset
-  kitHouseSeed = 0
   const townRoot = new THREE.Group()
   townRoot.name = 'sunhaven_citadel_root'
   townRoot.position.set(0, 0, TOWN_OFFSET_Z)
@@ -591,11 +571,6 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     }),
     rock: new THREE.MeshStandardMaterial({ color: 0x7c8085, roughness: 0.92, flatShading: true }),
   }
-
-  // Hand-painted CC0 village-kit textures for all procedural town masonry & timber
-  const kitMats = createKitTownMaterials(rawCtx.cloneAsset)
-  if (kitMats) Object.assign(mat, kitMats)
-  const useKitLook = kitMats !== null
 
   const dirtDecalMat = new THREE.MeshStandardMaterial({
     map: getDirtPatchTexture(),
@@ -728,7 +703,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     const segLen = len / segCount
     let placedGlbWall = false
     for (let s = 0; s < segCount; s++) {
-      const m = useKitLook ? null : ctx.loadTownModel?.(wallKey)
+      const m = ctx.loadTownModel?.(wallKey)
       if (!m) break
       fitToBounds(m, segLen + 0.22, h, thick)
       // Guarantee seamless wall-to-wall contact along local X before rotating into segment Z
@@ -820,7 +795,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
 
       for (const side of [-1, 1]) {
         const zPos = side * (halfGap + towerW * 0.44)
-        const glbTower = useKitLook ? null : ctx.loadTownModel?.('kc_tower_mid')
+        const glbTower = ctx.loadTownModel?.('kc_tower_mid')
         if (glbTower) {
           fitToBounds(glbTower, towerW, towerH, towerW)
           const tSize = new THREE.Box3().setFromObject(glbTower).getSize(new THREE.Vector3())
@@ -838,7 +813,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
           townBox(towerW + 0.24, 0.28, towerW + 0.24, mat.stoneCap, 0, towerH + 0.14, zPos),
         )
 
-        const glbBanner = useKitLook ? null : ctx.loadTownModel?.('kc_flag_banner_long')
+        const glbBanner = ctx.loadTownModel?.('kc_flag_banner_long')
         if (glbBanner) {
           fitToBounds(glbBanner, 0.85, 1.9, 0.45)
           glbBanner.position.set(towerW * 0.48, towerH * 0.34, zPos - side * (towerW * 0.48))
@@ -1224,15 +1199,7 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
     const st = new THREE.Group()
     st.position.set(x, 0, z)
     st.rotation.y = rotY
-    const glbStall = useKitLook ? null : ctx.cloneAsset(assetKey, 1)
-    if (useKitLook) {
-      const crate = ctx.cloneAsset('mv_prop_crate', 0.62)
-      if (crate) {
-        crate.position.set(1.55 * P, 0, 0.55 * P)
-        crate.rotation.y = 0.4
-        st.add(crate)
-      }
-    }
+    const glbStall = ctx.cloneAsset(assetKey, 1)
     if (glbStall) {
       fitToBounds(glbStall, 3.0 * P, 2.75 * P, 2.1 * P)
       st.add(glbStall)
@@ -1631,5 +1598,4 @@ export function buildSunhavenCitadelV2(rawCtx: WorldBuilderContext): void {
       castShadow: false,
     })
   }
-  activeKitCloner = null
 }
