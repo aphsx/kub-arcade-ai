@@ -7,7 +7,7 @@ import {
   ridgedFbm2D,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
-import { LANDMARKS, MASSIFS } from '@/game/world/worldLayout'
+import { LANDMARKS, MASSIFS, MOUNTAIN_PASSES, PASS_FEATHER, PASS_HALF_WIDTH, RIFT_ISLE } from '@/game/world/worldLayout'
 import { getCoastDistance } from '@/game/world/worldMap'
 import {
   TEMPLE,
@@ -345,6 +345,25 @@ function computeTerrainHeight(x: number, z: number, precomputedBw?: Float32Array
 
   // Apply Sunhaven hilltop flattening
   h *= townMask
+
+  // 6b. Mountain passes: ramps cut through cliff lines so no basin is a dead end
+  for (const p of MOUNTAIN_PASSES) {
+    const ex = p.bx - p.ax
+    const ez = p.bz - p.az
+    const t = clamp01(((x - p.ax) * ex + (z - p.az) * ez) / (ex * ex + ez * ez))
+    const d = Math.hypot(x - p.ax - ex * t, z - p.az - ez * t)
+    if (d < PASS_HALF_WIDTH + PASS_FEATHER) {
+      const w = 1 - smoothstep(PASS_HALF_WIDTH, PASS_HALF_WIDTH + PASS_FEATHER, d)
+      h = h * (1 - w) + (p.ah + (p.bh - p.ah) * t) * w
+    }
+  }
+
+  // 6c. Abyssal Rift arena islet, raised out of the northern sea
+  const riftD = Math.hypot(x - RIFT_ISLE.x, z - RIFT_ISLE.z)
+  if (riftD < RIFT_ISLE.r + 12) {
+    const w = 1 - smoothstep(RIFT_ISLE.r + 2, RIFT_ISLE.r + 12, riftD)
+    h = h * (1 - w) + RIFT_ISLE.y * w
+  }
 
   // 7. Bridge approaches: level, dry ground on both banks of each walkable bridge
   if (cd > 0) {

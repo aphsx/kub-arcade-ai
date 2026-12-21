@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
-import { resolveCollisions } from '@/game/engine/collision'
+import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
 import type { AnimController, EnemyAiState, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
 import { currentWaypoint, requestPath } from '@/game/ai/pathfinding'
 import { getWalkableHeight } from '@/game/world/Heightmap'
@@ -106,8 +106,8 @@ export function updateEnemiesAi(
 
     // Apply & decay knockback velocity
     if (Math.abs(e.kbX) > 0.05 || Math.abs(e.kbZ) > 0.05) {
-      ctx.enemyPosScratch.set(e.x + e.kbX * dt, 0, e.z + e.kbZ * dt)
-      resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, {
+      ctx.enemyPosScratch.set(e.x, 0, e.z)
+      moveWithCollisions(ctx.enemyPosScratch, e.kbX * dt, e.kbZ * dt, e.r, ctx.river, ctx.worldObstacles, {
         flying: e.flying,
         avoidSafeZone: true,
         obstacleGrid: ctx.obstacleGrid,
@@ -175,8 +175,8 @@ export function updateEnemiesAi(
       const easeT = m.kind === 'burrow' || m.kind === 'pounce' ? rawT : 1 - Math.pow(1 - rawT, 2.0)
       const nextX = m.startX + (m.targetX - m.startX) * easeT
       const nextZ = m.startZ + (m.targetZ - m.startZ) * easeT
-      ctx.enemyPosScratch.set(nextX, 0, nextZ)
-      resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+      ctx.enemyPosScratch.set(e.x, 0, e.z)
+      moveWithCollisions(ctx.enemyPosScratch, nextX - e.x, nextZ - e.z, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
       e.x = ctx.enemyPosScratch.x
       e.z = ctx.enemyPosScratch.z
 
@@ -244,8 +244,8 @@ export function updateEnemiesAi(
         const sn = Math.sin(angleRad)
         const sx = baseDirX * cs - baseDirZ * sn
         const sz = baseDirX * sn + baseDirZ * cs
-        ctx.enemyPosScratch.set(prevX + sx * moveDist, 0, prevZ + sz * moveDist)
-        resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+        ctx.enemyPosScratch.set(prevX, 0, prevZ)
+        moveWithCollisions(ctx.enemyPosScratch, sx * moveDist, sz * moveDist, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
         const x = ctx.enemyPosScratch.x
         const z = ctx.enemyPosScratch.z
         return { x, z, moved: Math.hypot(x - prevX, z - prevZ) }
@@ -302,7 +302,7 @@ export function updateEnemiesAi(
           e.stuckTimer = 0
         } else if (e.aiState === 'return' && e.stuckTimer > 2.0) {
           ctx.enemyPosScratch.set(e.homeX, 0, e.homeZ)
-          resolveCollisions(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
+          settleOnGround(ctx.enemyPosScratch, e.r, ctx.river, ctx.worldObstacles, collisionOpts)
           e.x = ctx.enemyPosScratch.x
           e.z = ctx.enemyPosScratch.z
           e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
@@ -838,7 +838,7 @@ export function updateEnemiesAi(
         const ang = Math.random() * Math.PI * 2
         const rad = e.patrolR * (0.35 + Math.random() * 0.65)
         ctx.enemyPosScratch.set(e.homeX + Math.cos(ang) * rad, 0, e.homeZ + Math.sin(ang) * rad)
-        resolveCollisions(ctx.enemyPosScratch, e.r + 0.25, ctx.river, ctx.worldObstacles, collisionOpts)
+        settleOnGround(ctx.enemyPosScratch, e.r + 0.25, ctx.river, ctx.worldObstacles, collisionOpts)
         e.patrolTx = ctx.enemyPosScratch.x
         e.patrolTz = ctx.enemyPosScratch.z
         e.think = 1.6 + Math.random() * 2.8

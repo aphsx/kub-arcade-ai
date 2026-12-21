@@ -1,7 +1,8 @@
 import type { ActiveRiftState } from '@/game/types'
+import { RIFT_ISLE } from '@/game/world/worldLayout'
 
-export const RIFT_ARENA_CENTER = { x: 0, z: -425 } as const
-export const RIFT_ARENA_RADIUS = 34
+export const RIFT_ARENA_CENTER = { x: RIFT_ISLE.x, z: RIFT_ISLE.z } as const
+export const RIFT_ARENA_RADIUS = RIFT_ISLE.r
 
 export const RIFT_MUTATORS = [
   {

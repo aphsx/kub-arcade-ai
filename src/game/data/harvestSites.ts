@@ -1,5 +1,6 @@
 import { getRoadDistance } from '@/game/data/zones'
 import type { OreGrade, ResourceKind } from '@/game/types'
+import { isGroundBlocked } from '@/game/world/groundBlock'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import { getCoastDistance } from '@/game/world/worldMap'
 
@@ -123,7 +124,7 @@ function hashSeed(s: string): number {
 }
 
 export function isHarvestGround(x: number, z: number): boolean {
-  return getCoastDistance(x, z) > 3 && getTerrainHeight(x, z) > -0.1 && getRoadDistance(x, z) >= 4
+  return getCoastDistance(x, z) > 3 && getTerrainHeight(x, z) > -0.1 && getRoadDistance(x, z) >= 4 && !isGroundBlocked(x, z)
 }
 
 const slotCache = new Map<string, HarvestSlot[]>()

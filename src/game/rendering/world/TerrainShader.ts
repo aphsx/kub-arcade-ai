@@ -293,12 +293,15 @@ export function buildChunkedTerrainSplatMeshes(
     shader.vertexShader = shader.vertexShader.replace(
       '#include <common>',
       `#include <common>
+      attribute float aCoast;
+      varying float vCoast;
       varying vec3 vTerrainWorld;
       varying vec3 vTerrainNormal;`,
     )
     shader.vertexShader = shader.vertexShader.replace(
       '#include <worldpos_vertex>',
       `#include <worldpos_vertex>
+      vCoast = aCoast;
       vTerrainWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
       vTerrainNormal = normalize((modelMatrix * vec4(normal, 0.0)).xyz);`,
     )
@@ -318,6 +321,7 @@ export function buildChunkedTerrainSplatMeshes(
       uniform float uFogWorldHalf;
       varying vec3 vTerrainWorld;
       varying vec3 vTerrainNormal;
+      varying float vCoast;
       float vrCrackGlow = 0.0;
       float vrShoreGlow = 0.0;
       float vrWetBank = 0.0;
@@ -487,8 +491,9 @@ export function buildChunkedTerrainSplatMeshes(
 
         // --- Organic Coastal Beach, Wet Sand & Animated Lapping Surf Foam ---
         // Eliminates any harsh grass-meets-cyan-water seam along the South/SW/SE coastline
-        if (vTerrainWorld.z > 55.0 && vTerrainWorld.y < 1.35) {
-          float southFade = smoothstep(55.0, 95.0, vTerrainWorld.z);
+        // Gated by distance to the painted shore, so low inland ground keeps its own biome colour
+        if (vCoast > 0.0 && vTerrainWorld.z > 55.0 && vTerrainWorld.y < 1.35) {
+          float southFade = smoothstep(55.0, 95.0, vTerrainWorld.z) * smoothstep(0.0, 0.25, vCoast);
           float coastNoise = vrVNoise(vTerrainWorld.xz * 0.14) * 0.55 + vrVNoise(vTerrainWorld.xz * 0.42) * 0.45;
           float beachBand = (1.0 - smoothstep(-0.15, 0.95 + (coastNoise - 0.5) * 0.55, vTerrainWorld.y)) * southFade;
           vec3 beachSand = mix(vec3(0.84, 0.77, 0.58), vec3(0.74, 0.66, 0.48), coastNoise);
@@ -558,6 +563,7 @@ export function buildChunkedTerrainSplatMeshes(
 
     const pos = geo.attributes.position as THREE.BufferAttribute
     const nrm = geo.attributes.normal as THREE.BufferAttribute
+    const coast = new Float32Array(pos.count)
     let i = 0
     return {
       step(deadline: number): boolean {
@@ -565,6 +571,7 @@ export function buildChunkedTerrainSplatMeshes(
           const wx = pos.getX(i) + centerX
           const wz = pos.getZ(i) + centerZ
           pos.setY(i, getTerrainHeight(wx, wz))
+          coast[i] = getOceanCoastFactor(wx, wz)
           // Seamless world-space analytical normals across 80u chunk borders
           const hL = getTerrainHeight(wx - NORM_EPS, wz)
           const hR = getTerrainHeight(wx + NORM_EPS, wz)
@@ -582,6 +589,7 @@ export function buildChunkedTerrainSplatMeshes(
       },
       finish(): THREE.Mesh {
         nrm.needsUpdate = true
+        geo.setAttribute('aCoast', new THREE.BufferAttribute(coast, 1))
         const mesh = new THREE.Mesh(geo, mat)
         mesh.position.set(centerX, 0, centerZ)
         mesh.receiveShadow = true

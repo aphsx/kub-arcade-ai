@@ -5,8 +5,10 @@ import {
   SUNHAVEN_CENTER,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
+import { findOpenGround, isGroundBlocked } from '@/game/world/groundBlock'
 import { getTempleMoatBlock, getTerrainHeight } from '@/game/world/Heightmap'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
+import { getCoastDistance } from '@/game/world/worldMap'
 
 export interface CollisionOptions {
   /** Flying entities ignore river and ground obstacles but stay in world bounds */
@@ -17,6 +19,82 @@ export interface CollisionOptions {
   obstacleGrid?: SpatialHashGrid<WorldObstacle>
 }
 
+/** Longest move checked in one go, so dashes and knockback cannot jump across a cliff face. */
+const MOVE_SUBSTEP = 0.4
+/** Directions tried when the straight path is blocked: slide along the edge, nearest angle first. */
+const SLIDE_ANGLES = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.35, -1.35]
+
+/**
+ * Moves a body by (dx, dz) with full collision. Cliff edges and deep water act as fences from
+ * both sides: the body slides along them and never climbs up or falls off.
+ * Every walk, dash, knockback, lunge and shove must go through here; use `settleOnGround`
+ * after a teleport.
+ */
+export function moveWithCollisions(
+  pos: THREE.Vector3,
+  dx: number,
+  dz: number,
+  radius: number,
+  river: RiverPoint[],
+  worldObstacles: WorldObstacle[],
+  opts?: CollisionOptions,
+): void {
+  if (opts?.flying) {
+    pos.x += dx
+    pos.z += dz
+    resolveCollisions(pos, radius, river, worldObstacles, opts)
+    return
+  }
+  if (isGroundBlocked(pos.x, pos.z)) {
+    settleOnGround(pos, radius, river, worldObstacles, opts)
+    return
+  }
+  const dist = Math.hypot(dx, dz)
+  if (dist < 1e-6) return
+  const n = Math.ceil(dist / MOVE_SUBSTEP)
+  const sx = dx / n
+  const sz = dz / n
+  for (let i = 0; i < n; i++) {
+    const x0 = pos.x
+    const z0 = pos.z
+    let moved = false
+    for (const a of SLIDE_ANGLES) {
+      const cs = Math.cos(a)
+      const sn = Math.sin(a)
+      pos.x = x0 + (sx * cs - sz * sn) * cs
+      pos.z = z0 + (sx * sn + sz * cs) * cs
+      resolveCollisions(pos, radius, river, worldObstacles, opts)
+      if (!isGroundBlocked(pos.x, pos.z)) {
+        moved = true
+        break
+      }
+    }
+    if (!moved) {
+      pos.x = x0
+      pos.z = z0
+      return
+    }
+  }
+}
+
+/** After a teleport or spawn: resolve overlaps, then leave any cliff face or water. */
+export function settleOnGround(
+  pos: THREE.Vector3,
+  radius: number,
+  river: RiverPoint[],
+  worldObstacles: WorldObstacle[],
+  opts?: CollisionOptions,
+): void {
+  resolveCollisions(pos, radius, river, worldObstacles, opts)
+  if (opts?.flying || !isGroundBlocked(pos.x, pos.z)) return
+  const open = findOpenGround(pos.x, pos.z)
+  if (open) {
+    pos.x = open.x
+    pos.z = open.z
+  }
+}
+
+/** Pushes a body out of obstacles, water and the safe zone. Knows nothing about cliffs. */
 export function resolveCollisions(
   pos: THREE.Vector3,
   radius: number,
@@ -70,8 +148,9 @@ export function resolveCollisions(
     }
   }
 
-  // Sea / Great River channel / lake collision — smooth gradient slide back onto dry land (zero bounce)
-  if (!onDeck) {
+  // Sea / Great River channel / lake collision — smooth gradient slide back onto dry land (zero bounce).
+  // Shore only: the inland temple moat has its own bridge-aware block below.
+  if (!onDeck && getCoastDistance(pos.x, pos.z) < 16) {
     const WATER_LIMIT = -0.2
     let h = getTerrainHeight(pos.x, pos.z)
     if (h < WATER_LIMIT) {
@@ -97,22 +176,6 @@ export function resolveCollisions(
         pos.z += uz * step
         h = getTerrainHeight(pos.x, pos.z)
       }
-    }
-  }
-
-  // Steep slope / cliff blocking — prevent walkers from climbing vertical hills or mountain walls
-  if (!onDeck) {
-    const CLIFF_SLOPE_LIMIT = 0.85
-    const eps = 0.65
-    for (let iter = 0; iter < 3; iter++) {
-      const gx = getTerrainHeight(pos.x + eps, pos.z) - getTerrainHeight(pos.x - eps, pos.z)
-      const gz = getTerrainHeight(pos.x, pos.z + eps) - getTerrainHeight(pos.x, pos.z - eps)
-      const glen = Math.hypot(gx, gz)
-      const slope = glen / (2 * eps)
-      if (slope <= CLIFF_SLOPE_LIMIT || glen < 0.002) break
-      const step = Math.min(0.65, (slope - CLIFF_SLOPE_LIMIT) * 0.65 + 0.08)
-      pos.x -= (gx / glen) * step
-      pos.z -= (gz / glen) * step
     }
   }
 
