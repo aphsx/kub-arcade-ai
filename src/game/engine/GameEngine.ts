@@ -86,7 +86,7 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
-import { EncounterDirector } from '@/game/engine/EncounterDirector'
+import { EncounterDirector, type EncounterHost } from '@/game/engine/EncounterDirector'
 import { FogOfWar } from '@/game/world/FogOfWar'
 import {
   CALDERA_CENTER,
@@ -1789,6 +1789,18 @@ export class GameEngine {
     const chest = createTreasureChestEntity(parent, x, z, goldAmount, isEvent, this.assets)
     this.treasureChests.push(chest)
     return chest
+  }
+
+  /** Built once: the director is ticked every frame and used to get a fresh object + 3 closures each time. */
+  private readonly encounterHost: EncounterHost = {
+    enemies: this.enemies,
+    isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
+    spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
+    removeEnemy: (e) => {
+      disposeEnemyMesh(e.mesh)
+      const i = this.enemies.indexOf(e)
+      if (i >= 0) this.enemies.splice(i, 1)
+    },
   }
 
   private spawnEnemy(
@@ -4219,16 +4231,13 @@ export class GameEngine {
       FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
 
       // Extra roaming packs while walking through ground not yet uncovered on the map
-      this.encounters.tick(dt, this.playerGroup.position.x, this.playerGroup.position.z, curZone.id === 0 || this.state.dying, {
-        enemies: this.enemies,
-        isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
-        spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
-        removeEnemy: (e) => {
-          disposeEnemyMesh(e.mesh)
-          const i = this.enemies.indexOf(e)
-          if (i >= 0) this.enemies.splice(i, 1)
-        },
-      })
+      this.encounters.tick(
+        dt,
+        this.playerGroup.position.x,
+        this.playerGroup.position.z,
+        curZone.id === 0 || this.state.dying,
+        this.encounterHost,
+      )
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position
