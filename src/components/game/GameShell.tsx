@@ -1,6 +1,6 @@
 'use client'
 
-import { Ghost } from 'lucide-react'
+import { Ghost, Sun } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
@@ -692,13 +692,24 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
-          {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.ghostMode && (
-            <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
-              <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
-              <span className="stud-text-stroke-sm">GHOST MODE</span>
-              <span className="font-mono-code text-[10px] font-bold text-white/95">
-                [G] ปิด · [Space] ขึ้น · [X/Ctrl] ลง · [Shift] เร่ง
-              </span>
+          {IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap) && (
+            <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-wrap items-center justify-center gap-2">
+              {snapshot.devCheats.ghostMode && (
+                <div className="flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">GHOST MODE</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">
+                    [G] ปิด · [Space] ขึ้น · [X/Ctrl] ลง · [Shift] เร่ง
+                  </span>
+                </div>
+              )}
+              {snapshot.devCheats.revealMap && (
+                <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#f59e0b]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
+                  <Sun className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
+                  <span className="stud-text-stroke-sm">FULL MAP</span>
+                  <span className="font-mono-code text-[10px] font-bold text-white/95">[L] ปิด</span>
+                </div>
+              )}
             </div>
           )}
           {settings.showPerfStats && perfStats && (

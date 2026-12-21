@@ -341,6 +341,7 @@ export interface DevCheatFlags {
   oneHitKill: boolean
   skillsInTown: boolean
   ghostMode: boolean
+  revealMap: boolean
 }
 export type MarketTab = 'buy' | 'bids' | 'sell' | 'mine' | 'history'
 export type MarketSort = 'price_asc' | 'price_desc' | 'rarity_desc'

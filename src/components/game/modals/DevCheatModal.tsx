@@ -16,6 +16,7 @@ import {
   Shield,
   Skull,
   Sparkles,
+  Sun,
   Swords,
   Terminal,
   Zap,
@@ -228,6 +229,11 @@ export function DevCheatModal({
                 GHOST
               </span>
             )}
+            {cheats.revealMap && (
+              <span className="rounded border-2 border-[#161820] bg-amber-500 px-1.5 py-0.5 font-display text-[10px] font-extrabold text-white">
+                FULL-MAP
+              </span>
+            )}
           </div>
         </div>
 
@@ -324,13 +330,24 @@ export function DevCheatModal({
                   <button
                     type="button"
                     onClick={() => onToggleCheat('ghostMode')}
-                    className={`stud-btn ${cheats.ghostMode ? 'stud-btn-blue' : 'stud-btn-slate'} flex items-center justify-between px-3 py-2 text-xs font-extrabold stud-text-stroke-sm sm:col-span-2`}
+                    className={`stud-btn ${cheats.ghostMode ? 'stud-btn-blue' : 'stud-btn-slate'} flex items-center justify-between px-3 py-2 text-xs font-extrabold stud-text-stroke-sm`}
                   >
                     <span className="inline-flex items-center gap-2">
                       <Ghost className="h-4 w-4 text-white drop-shadow-[0_2px_0_#161820]" />
-                      Ghost / Fly Mode บินทะลุทุกอย่าง [G] (Space ขึ้น · X/Ctrl ลง · Shift เร่ง)
+                      Ghost / Fly Mode บินทะลุ [G] (Space ขึ้น · X/Ctrl ลง · Shift เร่ง)
                     </span>
                     <span className="font-mono-code">{cheats.ghostMode ? 'ON' : 'OFF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleCheat('revealMap')}
+                    className={`stud-btn ${cheats.revealMap ? 'stud-btn-gold' : 'stud-btn-slate'} flex items-center justify-between px-3 py-2 text-xs font-extrabold stud-text-stroke-sm`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Sun className="h-4 w-4 text-white drop-shadow-[0_2px_0_#161820]" />
+                      เปิดแมพสว่างทั้งโลก [L] (ปิดหมอกชั่วคราว ไม่ทับเซฟ)
+                    </span>
+                    <span className="font-mono-code">{cheats.revealMap ? 'ON' : 'OFF'}</span>
                   </button>
                 </div>
               </section>

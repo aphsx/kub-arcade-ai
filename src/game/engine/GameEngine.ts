@@ -249,6 +249,7 @@ export class GameEngine {
     oneHitKill: false,
     skillsInTown: false,
     ghostMode: false,
+    revealMap: false,
   }
   private ghostY = 0
   private activeSkillMotion: {
@@ -965,7 +966,10 @@ export class GameEngine {
 
   public devToggleCheat(key: keyof DevCheatFlags): void {
     DevCheatsCtrl.devToggleCheat(this.getControllerHost(), key)
-    if (key === 'ghostMode') {
+    if (key === 'revealMap') {
+      this.fogOfWar.setFullBright(this.devCheats.revealMap)
+      this.lastMiniEventSec = -1
+    } else if (key === 'ghostMode') {
       const pos = this.playerGroup.position
       if (this.devCheats.ghostMode) {
         this.ghostY = pos.y

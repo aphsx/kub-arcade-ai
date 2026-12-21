@@ -62,6 +62,11 @@ export function bindInputEvents(host: InputHost): () => void {
         e.preventDefault()
         host.devToggleCheat('ghostMode')
       }
+    } else if (IS_DEV_CHEATS_ENABLED && (k === 'l' || e.code === 'KeyL')) {
+      if (!host.activeModal) {
+        e.preventDefault()
+        host.devToggleCheat('revealMap')
+      }
     } else if (k === ' ') {
       if (!host.activeModal) {
         e.preventDefault()

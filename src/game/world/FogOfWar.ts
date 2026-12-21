@@ -23,6 +23,7 @@ export class FogOfWar {
   private storageDirty = false
   private exploredCount = 0
   private lastSaveAt = 0
+  private fullBright = false
   private storageKey = `${STORAGE_PREFIX}guest`
 
   constructor() {
@@ -149,8 +150,18 @@ export class FogOfWar {
     return changed
   }
 
+  /** Temporarily renders the entire map fully bright without overwriting saved exploration. */
+  public setFullBright(enabled: boolean): void {
+    if (this.fullBright === enabled) return
+    this.fullBright = enabled
+    this.canvasDirty = true
+    this.texDirty = true
+    this.syncThreeTexture()
+  }
+
   /** Returns true if world position (wx, wz) has been uncovered past the fog threshold. */
   public isExplored(wx: number, wz: number, threshold = 72): boolean {
+    if (this.fullBright) return true
     const gx = Math.floor(((wx + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE)
     const gy = Math.floor(((wz + WORLD_HALF) / WORLD_SPAN) * FOG_GRID_SIZE)
     if (gx < 0 || gx >= FOG_GRID_SIZE || gy < 0 || gy >= FOG_GRID_SIZE) return false
@@ -184,7 +195,7 @@ export class FogOfWar {
     // Deep POE-style dark shroud (#090b10, max alpha ~91% so unexplored areas feel dark & mysterious)
     for (let i = 0; i < TOTAL_CELLS; i++) {
       const p = i * 4
-      const v = this.cells[i]
+      const v = this.fullBright ? 255 : this.cells[i]
       data[p] = 9
       data[p + 1] = 11
       data[p + 2] = 16
@@ -221,7 +232,7 @@ export class FogOfWar {
     if (!this.texDirty || !this.threeTex || !this.threeTexData) return
     const buf = this.threeTexData
     for (let i = 0; i < TOTAL_CELLS; i++) {
-      const v = this.cells[i]
+      const v = this.fullBright ? 255 : this.cells[i]
       const p = i * 4
       buf[p] = v
       buf[p + 1] = v
