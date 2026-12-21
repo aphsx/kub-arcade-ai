@@ -155,6 +155,33 @@ interface HudOnChainWallet {
 const NOOP_SUBSCRIBE = () => () => {}
 const NULL_SNAPSHOT = () => null
 
+/**
+ * Live distance (m) from the player to a quest target. Subscribes to the store's position channel
+ * by itself, so walking re-renders only this number instead of the whole HUD.
+ */
+function QuestDistance({
+  store,
+  targetX,
+  targetZ,
+  fallbackX,
+  fallbackZ,
+}: {
+  store: SnapshotStore | null | undefined
+  targetX: number
+  targetZ: number
+  fallbackX: number
+  fallbackZ: number
+}) {
+  const pos = useSyncExternalStore(
+    store ? store.subscribePos : NOOP_SUBSCRIBE,
+    store ? store.getPosSnapshot : NULL_SNAPSHOT,
+    NULL_SNAPSHOT,
+  )
+  const px = pos ? pos.x : fallbackX
+  const pz = pos ? pos.z : fallbackZ
+  return <>{Math.round(Math.hypot(targetX - px, targetZ - pz))}</>
+}
+
 interface GameHudProps {
   snapshot: GameUISnapshot
   snapshotStore?: SnapshotStore | null
@@ -948,9 +975,6 @@ export function GameHud({
                 <div className="p-2 space-y-1.5 bg-[#232834]/95">
                   {qs.activeContract && !qs.activeContract.claimed && (() => {
                     const c = qs.activeContract!
-                    const dist = Math.round(
-                      Math.hypot(c.targetX - (snapshot.playerX ?? 0), c.targetZ - (snapshot.playerZ ?? 0)),
-                    )
                     const pct = Math.min(100, (c.slainTargets / Math.max(1, c.totalTargets)) * 100)
                     return (
                       <div className="rpg-slot border-l-4 border-l-[#c084fc] px-2 py-1.5 space-y-1">
@@ -964,7 +988,15 @@ export function GameHud({
                             className="font-mono-code text-[9px] font-bold px-1 py-0.5 rounded bg-[#161820] text-[#38bdf8] shrink-0 inline-flex items-center gap-0.5 hover:brightness-125"
                           >
                             <MapPin className="h-2.5 w-2.5" />
-                            Z{c.zoneId}·{dist}m
+                            Z{c.zoneId}·
+                            <QuestDistance
+                              store={snapshotStore}
+                              targetX={c.targetX}
+                              targetZ={c.targetZ}
+                              fallbackX={snapshot.playerX ?? 0}
+                              fallbackZ={snapshot.playerZ ?? 0}
+                            />
+                            m
                           </button>
                         </div>
                         <div className="flex items-center justify-between font-mono-code text-[9.5px] text-[#cfd7e8]">
@@ -1002,11 +1034,6 @@ export function GameHud({
                       const prog = qs.quests[qId]
                       if (!def || !prog || prog.claimed) return null
                       const target = resolveQuestTargetCoords(qs, qId)
-                      const dist = target
-                        ? Math.round(
-                            Math.hypot(target.x - (snapshot.playerX ?? 0), target.z - (snapshot.playerZ ?? 0)),
-                          )
-                        : null
                       const isMain = def.layer === 'main'
                       const totalReq = prog.objectives.reduce((acc, o) => acc + o.target, 0)
                       const totalCur = prog.objectives.reduce((acc, o) => acc + Math.min(o.target, o.progress), 0)
@@ -1026,14 +1053,22 @@ export function GameHud({
                             >
                               {def.title}
                             </span>
-                            {target && dist !== null && (
+                            {target && (
                               <button
                                 type="button"
                                 onClick={() => onPingQuestOnAtlas?.(qId)}
                                 className="font-mono-code text-[9px] font-bold px-1 py-0.5 rounded bg-[#161820] text-[#7dd3fc] shrink-0 inline-flex items-center gap-0.5 hover:brightness-125"
                               >
                                 <MapPin className="h-2.5 w-2.5" />
-                                Z{target.zoneId}·{dist}m
+                                Z{target.zoneId}·
+                                <QuestDistance
+                                  store={snapshotStore}
+                                  targetX={target.x}
+                                  targetZ={target.z}
+                                  fallbackX={snapshot.playerX ?? 0}
+                                  fallbackZ={snapshot.playerZ ?? 0}
+                                />
+                                m
                               </button>
                             )}
                           </div>
