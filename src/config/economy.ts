@@ -168,6 +168,8 @@ export interface WalletPlayerSave {
   affixEssences?: import('@/game/types').AffixEssence[]
   forgeMastery?: import('@/game/types').ForgeMasteryState
   atlasPingPos?: { x: number; z: number; label: string } | null
+  /** Boss lair respawn deadlines (epoch ms), see game/engine/bossRespawn.ts */
+  bossRespawnAt?: Record<string, number>
   playerX?: number
   playerZ?: number
   marketHistory?: MarketHistoryEntry[]

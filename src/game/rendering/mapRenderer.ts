@@ -45,6 +45,8 @@ export interface MinimapRenderData {
 }
 
 export interface WorldMapRenderData extends MinimapRenderData {
+  /** Boss lairs on their respawn timer (drawn as a dim ring + m:ss countdown). */
+  bossRespawns?: Array<{ x: number; z: number; msLeft: number }>
   selectedZoneId: number
   hoveredZoneId: number
   layers: MapLayerFlags
@@ -827,6 +829,32 @@ export function drawWorldMapCanvas(
       } else {
         cells.set(key, { x: e.x, z: e.z, n: 1 })
       }
+    }
+    // Boss lairs waiting to respawn: dim ring + countdown where the boss will return
+    for (const b of data.bossRespawns ?? []) {
+      if (fog && !fog.isExplored(b.x, b.z)) continue
+      const bx = toX(b.x)
+      const by = toY(b.z)
+      if (bx < -20 || bx > W + 20 || by < -20 || by > H + 20) continue
+      ctx.save()
+      ctx.strokeStyle = 'rgba(255, 106, 26, 0.55)'
+      ctx.lineWidth = 2
+      ctx.setLineDash([3, 3])
+      ctx.beginPath()
+      ctx.arc(bx, by, 7, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.setLineDash([])
+      const secs = Math.ceil(b.msLeft / 1000)
+      const label = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+      ctx.font = 'bold 10px ui-monospace, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#161820'
+      ctx.strokeText(label, bx, by + 9)
+      ctx.fillStyle = '#ffb27a'
+      ctx.fillText(label, bx, by + 9)
+      ctx.restore()
     }
     for (const c of cells.values()) {
       const cx = toX(c.x / c.n)
