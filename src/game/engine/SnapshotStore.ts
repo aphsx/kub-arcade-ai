@@ -122,8 +122,8 @@ function hudShallowEqual(a: HudSnapshot, b: HudSnapshot): boolean {
     a.xpNext === b.xpNext &&
     a.level === b.level &&
     a.gold === b.gold &&
-    a.playerX === b.playerX &&
-    a.playerZ === b.playerZ &&
+    // playerX/playerZ deliberately not compared: walking changed them every ~80 ms and re-rendered
+    // the whole HUD at 12 Hz; the only consumer (quest distance) subscribes to the pos channel.
     a.currentZoneId === b.currentZoneId &&
     a.roadSprintActive === b.roadSprintActive &&
     a.nearHome === b.nearHome &&
@@ -217,12 +217,59 @@ export class SnapshotStore {
 
   private readonly uiListeners = new Set<StoreListener>()
   private readonly hudListeners = new Set<StoreListener>()
+  // Player position channel: notifies (<= 12 Hz) only when the rounded position changes
+  private posSnapshot: { x: number; z: number }
+  private lastPosNotifyAt = 0
+  private pendingPosTimer: number | null = null
+  private readonly posListeners = new Set<StoreListener>()
 
   constructor(initial: GameUISnapshot) {
     this.uiSnapshot = initial
     this.latestFullSnapshot = initial
     this.uiSignature = computeUiSignature(initial)
     this.hudSnapshot = extractHudSnapshot(initial, 0)
+    this.posSnapshot = { x: initial.playerX ?? 0, z: initial.playerZ ?? 0 }
+  }
+
+  public readonly subscribePos = (listener: StoreListener): (() => void) => {
+    this.posListeners.add(listener)
+    return () => {
+      this.posListeners.delete(listener)
+    }
+  }
+
+  /** Exact player position, refreshed when its rounded value changes (same trigger the HUD used). */
+  public readonly getPosSnapshot = (): { x: number; z: number } => this.posSnapshot
+
+  private posChanged(): boolean {
+    const s = this.latestFullSnapshot
+    return (
+      Math.round(s.playerX ?? 0) !== Math.round(this.posSnapshot.x) ||
+      Math.round(s.playerZ ?? 0) !== Math.round(this.posSnapshot.z)
+    )
+  }
+
+  private schedulePosPublish(): void {
+    if (!this.posChanged()) return
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const elapsed = now - this.lastPosNotifyAt
+    if (elapsed >= HUD_THROTTLE_MS) {
+      this.commitPos(now)
+      return
+    }
+    if (this.pendingPosTimer === null && typeof window !== 'undefined') {
+      this.pendingPosTimer = window.setTimeout(() => {
+        this.pendingPosTimer = null
+        if (this.posChanged()) this.commitPos(performance.now())
+      }, Math.max(8, HUD_THROTTLE_MS - elapsed))
+    }
+  }
+
+  private commitPos(now: number): void {
+    const s = this.latestFullSnapshot
+    this.posSnapshot = { x: s.playerX ?? 0, z: s.playerZ ?? 0 }
+    this.lastPosNotifyAt = now
+    for (const l of this.posListeners) l()
   }
 
   public readonly subscribeUi = (listener: StoreListener): (() => void) => {
@@ -281,6 +328,7 @@ export class SnapshotStore {
   }
 
   private scheduleHudPublish(next: GameUISnapshot): void {
+    this.schedulePosPublish()
     const candidate = extractHudSnapshot(next, this.hudSnapshot.hudRev + 1)
     if (hudShallowEqual(this.hudSnapshot, candidate)) {
       return
@@ -316,6 +364,11 @@ export class SnapshotStore {
       window.clearTimeout(this.pendingHudTimer)
       this.pendingHudTimer = null
     }
+    if (this.pendingPosTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.pendingPosTimer)
+      this.pendingPosTimer = null
+    }
+    this.posListeners.clear()
     this.uiListeners.clear()
     this.hudListeners.clear()
   }
