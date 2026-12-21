@@ -30,6 +30,11 @@ import type {
   ResourceNode,
   WeaponModelKey,
 } from '@/game/types'
+import {
+  getSharedBasicMaterial,
+  getSharedCylinderGeometry,
+  getSharedSphereGeometry,
+} from '@/game/rendering/sharedGpuResources'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 export interface WeaponCombatProfile {
@@ -612,10 +617,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
   if (wModel === 'bow') {
     host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
     host.audio.play('shoot')
-    const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.04, 1.8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfbbf24 }),
-    )
+    const mesh = new THREE.Mesh(getSharedCylinderGeometry(0.09, 0.04, 1.8, 6), getSharedBasicMaterial(0xfbbf24))
     mesh.rotation.x = Math.PI / 2
     mesh.rotation.z = -yaw
     const sx = px + dirX * 1.0
@@ -641,10 +643,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
   } else if (wModel === 'staff') {
     host.setPlayerAnim('shoot_magic', { force: true, loop: false, lock: 0.38 })
     host.audio.play('shoot')
-    const orb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.36, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xc084fc }),
-    )
+    const orb = new THREE.Mesh(getSharedSphereGeometry(0.36, 10, 10), getSharedBasicMaterial(0xc084fc))
     const sx = px + dirX * 1.0
     const sz = pz + dirZ * 1.0
     orb.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
@@ -928,10 +927,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   } else if (cls === 'mage') {
     if (slot === 0) {
       host.setPlayerAnim('cast_shoot', { force: true, loop: false, lock: 0.34 })
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(0.38, 10, 10),
-        new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-      )
+      const orb = new THREE.Mesh(getSharedSphereGeometry(0.38, 10, 10), getSharedBasicMaterial(0xfef08a))
       const sx = px + dirX * 1.1
       const sz = pz + dirZ * 1.1
       const sy = getWalkableHeight(sx, sz) + 1.3
@@ -1009,10 +1005,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
       )
       for (let i = 0; i < count; i++) {
         const ang = baseAng + (i - (count - 1) / 2) * 0.14
-        const mesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.08, 0.03, 1.45, 5),
-          new THREE.MeshBasicMaterial({ color: 0x4ade80 }),
-        )
+        const mesh = new THREE.Mesh(getSharedCylinderGeometry(0.08, 0.03, 1.45, 5), getSharedBasicMaterial(0x4ade80))
         mesh.rotation.x = Math.PI / 2
         mesh.rotation.z = -ang
         const sx = px + Math.sin(ang)

@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { ParticlePool } from '@/game/rendering/vfx/ParticlePool'
+import { isSharedGpuResource } from '@/game/rendering/sharedGpuResources'
 import {
   getSharedAssetLibrary,
   makeAnimController,
@@ -142,7 +144,6 @@ import type {
   MarketTab,
   MaterialKey,
   ModalId,
-  ParticleEntity,
   ProjectileEntity,
   ProjectileStyle,
   QuestCounts,
@@ -361,7 +362,7 @@ export class GameEngine {
   private readonly projectiles: ProjectileEntity[] = []
   protected readonly slashArcs: Array<{ mesh: THREE.Mesh; life: number; maxLife: number }> = []
   private readonly aoeWarnings: AoeWarning[] = []
-  private readonly particles: ParticleEntity[] = []
+  private readonly particlePool: ParticlePool
   private readonly worldDrops: WorldDropEntity[] = []
   private readonly enemyFlashTimers = new Map<string, number>()
   private readonly shrineStates = new Map<
@@ -490,6 +491,7 @@ export class GameEngine {
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
+    this.particlePool = new ParticlePool(this.scene)
     this.combatVfx = new CombatVfxManager(this.scene, this.vfxManager)
     this.scene.background = new THREE.Color(0x8bc6e8)
     this.scene.fog = new THREE.FogExp2(0x9bd0ec, 0.0068)
@@ -600,7 +602,7 @@ export class GameEngine {
       camera: self.camera,
       playerGroup: self.playerGroup,
       enemies: self.enemies,
-      particles: self.particles,
+      particlePool: self.particlePool,
       slashArcs: self.slashArcs,
       vfxManager: self.vfxManager,
       get camZoom() { return self.camZoom },
@@ -2974,20 +2976,18 @@ export class GameEngine {
   }
 
   private spawnParticles(x: number, y: number, z: number, colorHex: number, count = 8): void {
-    const mat = new THREE.MeshBasicMaterial({ color: colorHex })
-    const geo = new THREE.BoxGeometry(0.22, 0.22, 0.22)
     const baseGround = getWalkableHeight(x, z)
     for (let i = 0; i < count; i++) {
-      const m = new THREE.Mesh(geo, mat)
-      m.position.set(x, baseGround + y, z)
-      this.scene.add(m)
-      this.particles.push({
-        mesh: m,
-        vx: (Math.random() - 0.5) * 8,
-        vy: 3 + Math.random() * 5,
-        vz: (Math.random() - 0.5) * 8,
-        life: 0.45 + Math.random() * 0.25,
-      })
+      this.particlePool.spawnDebris(
+        x,
+        baseGround + y,
+        z,
+        (Math.random() - 0.5) * 8,
+        3 + Math.random() * 5,
+        (Math.random() - 0.5) * 8,
+        0.45 + Math.random() * 0.25,
+        colorHex,
+      )
     }
   }
 
@@ -3002,27 +3002,24 @@ export class GameEngine {
     speed = 14,
   ): void {
     const colors = [0xf97316, 0xef4444, 0xfbbf24, 0xfb923c]
-    const geo = new THREE.SphereGeometry(0.18, 5, 5)
     const len = Math.hypot(dirX, dirZ) || 1
     const nx = dirX / len
     const nz = dirZ / len
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: colors[i % colors.length],
-        transparent: true,
-        opacity: 0.92,
-      })
-      const m = new THREE.Mesh(geo, mat)
-      m.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.4, z + (Math.random() - 0.5) * 0.6)
-      this.scene.add(m)
+      const px = x + (Math.random() - 0.5) * 0.6
+      const py = y + Math.random() * 0.4
+      const pz = z + (Math.random() - 0.5) * 0.6
       const spd = speed * (0.65 + Math.random() * 0.55)
-      this.particles.push({
-        mesh: m,
-        vx: nx * spd + (Math.random() - 0.5) * 4,
-        vy: 1.2 + Math.random() * 3.5,
-        vz: nz * spd + (Math.random() - 0.5) * 4,
-        life: 0.35 + Math.random() * 0.35,
-      })
+      this.particlePool.spawnFire(
+        px,
+        py,
+        pz,
+        nx * spd + (Math.random() - 0.5) * 4,
+        1.2 + Math.random() * 3.5,
+        nz * spd + (Math.random() - 0.5) * 4,
+        0.35 + Math.random() * 0.35,
+        colors[i % colors.length],
+      )
     }
   }
 
@@ -3051,10 +3048,11 @@ export class GameEngine {
     this.scene.remove(obj)
     obj.traverse((child) => {
       const m = child as THREE.Mesh
-      if (m.geometry) m.geometry.dispose()
+      // Shared projectile geometry/materials stay alive for the next shot
+      if (m.geometry && !isSharedGpuResource(m.geometry)) m.geometry.dispose()
       if (m.material) {
         const mats = Array.isArray(m.material) ? m.material : [m.material]
-        mats.forEach((mat) => mat.dispose())
+        for (const mat of mats) if (!isSharedGpuResource(mat)) mat.dispose()
       }
     })
   }
