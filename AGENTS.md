@@ -80,6 +80,7 @@ Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full
 
 - Terrain-level coordinates (world size, biome seeds, set-piece landmarks, prop/enemy keep-out circles, bridge sites, Great River control points) live **only** in `src/game/world/worldLayout.ts` — a leaf module with no imports. Never retype those numbers as literals elsewhere.
 - Gameplay anchors (`ZONES`, `WAYSTONES`, boss/camp posts, shrines, clearings, roads) stay authored in `src/game/data/zones.ts`.
+- **Cliffs are fences both ways** (`src/game/world/groundBlock.ts`). Move walkers with `moveWithCollisions`, and call `settleOnGround` after a teleport; never add to a position and call `resolveCollisions` alone. An area enclosed by cliffs needs a ramp in `MOUNTAIN_PASSES` (`worldLayout.ts`).
 - Any change to terrain, biomes, river, bridges, props or landmark positions: **bump `WORLD_GEN_VERSION`** (it keys the IndexedDB splatmap/atlas caches) and run `npm run world:check`. New problems fail the check; do not add to `scripts/world-check.known.json` to hide a regression — only to track a deliberately deferred fix.
 
 - Farmable resource nodes in zones 1-8 come from **Harvest Sites** in `src/game/data/harvestSites.ts` (centre, radius, slots, active count, band); do not hand-type node coordinates (only event/surge nodes are spawned ad hoc). Camps: authored Zone 1 camps live in `Z1_CAMPS` (data/zones.ts); no camps inside the 50u `SAFE_RING` around Sunhaven. Slots are computed by `getSiteSlots` and checked by `npm run world:check`.

@@ -220,7 +220,7 @@ export const SHRINES_OF_POWER: Array<{
   kind: 'frenzy' | 'fortune' | 'aegis'
   label: string
 }> = [
-  { id: 'shrine_frenzy', x: 192, z: 144, kind: 'frenzy', label: 'Shrine of Frenzy (+22% ATK, +20% ASPD)' },
+  { id: 'shrine_frenzy', x: 184, z: 142, kind: 'frenzy', label: 'Shrine of Frenzy (+22% ATK, +20% ASPD)' },
   { id: 'shrine_fortune', x: -140, z: 56, kind: 'fortune', label: 'Shrine of Fortune (+35% Magic Find)' },
   { id: 'shrine_aegis', x: 216, z: -185, kind: 'aegis', label: 'Shrine of Aegis (+30% DEF)' },
 ]

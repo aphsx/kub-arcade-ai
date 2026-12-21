@@ -27,7 +27,7 @@ import type {
   WorldDropEntity,
   WorldObstacle,
 } from '@/game/types'
-import { resolveCollisions } from '@/game/engine/collision'
+import { moveWithCollisions } from '@/game/engine/collision'
 import { releaseEnemyMesh } from '@/game/engine/entities'
 import {
   CALDERA_CENTER,
@@ -458,14 +458,19 @@ export function stepEnemySeparationAndLava(
         const nz = pdz / pd
         const enemyShare = a.poise >= 0.9 ? 0 : 0.35
         const playerShare = 1 - enemyShare
-        pPos.x += nx * overlap * playerShare
-        pPos.z += nz * overlap * playerShare
         if (enemyShare > 0) {
           a.x -= nx * overlap * enemyShare
           a.z -= nz * overlap * enemyShare
           a.mesh.position.set(a.x, 0, a.z)
         }
-        resolveCollisions(pPos, host.playerRadius, host.river, host.worldObstacles)
+        moveWithCollisions(
+          pPos,
+          nx * overlap * playerShare,
+          nz * overlap * playerShare,
+          host.playerRadius,
+          host.river,
+          host.worldObstacles,
+        )
       }
     }
   }

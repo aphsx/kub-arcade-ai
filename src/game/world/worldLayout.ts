@@ -18,7 +18,7 @@
  */
 
 /** Bump on any world-generation change (invalidates IndexedDB splat/atlas caches). */
-export const WORLD_GEN_VERSION = 'wg6'
+export const WORLD_GEN_VERSION = 'wg7'
 
 export const WORLD_HALF = 480
 
@@ -55,6 +55,9 @@ export const LANDMARKS = {
   frostCitadel: { x: 316, z: -302 },
   smugglerDock: { x: -10, z: 344 },
 } as const
+
+/** Abyssal Rift arena: its own flat islet in the northern sea, reached only by portal. */
+export const RIFT_ISLE = { x: 0, z: -425, r: 34, y: 0.4 } as const
 
 /** Painting px -> world (hub pinned at SUNHAVEN_CENTER); mirrors scripts/bake-world-map.mjs. */
 export const fromPx = (px: number, py: number, rPx = 0): { x: number; z: number; r: number } => ({
@@ -96,6 +99,41 @@ export const MASSIFS: ReadonlyArray<Massif> = (
   return { x: p.x, z: p.z, r: p.r, k }
 })
 
+export interface MountainPass {
+  id: string
+  /** Low end (x, z, ground height) and high end of the ramp centre line. */
+  ax: number
+  az: number
+  ah: number
+  bx: number
+  bz: number
+  bh: number
+}
+
+/** Half width of the flat floor of a pass, and the feather back to natural ground. */
+export const PASS_HALF_WIDTH = 5
+export const PASS_FEATHER = 7
+
+/**
+ * Walkable ramps cut through cliff lines. Cliffs are fences in both directions
+ * (see groundBlock.ts), so every basin a player should enter needs at least one pass.
+ * Heights are the natural ground at each end; `npm run world:check` fails if one stops connecting.
+ */
+export const MOUNTAIN_PASSES: ReadonlyArray<MountainPass> = [
+  { id: 'caldera-gate', ax: -25, az: -264, ah: 0.5, bx: -25, bz: -220, bh: 10.4 },
+  { id: 'mesa-west-in', ax: 185, az: 223, ah: 0.1, bx: 165, bz: 215, bh: 0.1 },
+  { id: 'mesa-west-out', ax: 295, az: 215, ah: 1.7, bx: 312, bz: 208, bh: 2.1 },
+  { id: 'mesa-north-in', ax: 222, az: 138, ah: 0.6, bx: 209, bz: 125, bh: 0.6 },
+  { id: 'mesa-north-out', ax: 282, az: 160, ah: 0.4, bx: 300, bz: 160, bh: 0.4 },
+  { id: 'mesa-east-in', ax: 392, az: 158, ah: 0.9, bx: 382, bz: 134, bh: 7.5 },
+  { id: 'mesa-east-out', ax: 409, az: 181, ah: 1.4, bx: 429, bz: 189, bh: 8.4 },
+  { id: 'mesa-south-in', ax: 355, az: 301, ah: 0.1, bx: 337, bz: 301, bh: 0.1 },
+  { id: 'mesa-south-out', ax: 404, az: 312, ah: 1.0, bx: 386, bz: 294, bh: 7.7 },
+  { id: 'mesa-cove-w', ax: 307, az: 371, ah: 1.6, bx: 317, bz: 347, bh: 8.1 },
+  { id: 'mesa-cove-e', ax: 346, az: 378, ah: 1.5, bx: 336, bz: 354, bh: 8.2 },
+  { id: 'mesa-spur', ax: 408, az: 102, ah: 0.3, bx: 398, bz: 78, bh: 3.7 },
+]
+
 /** Circles where the forest scatter must never plant (radius in world units). */
 export const PROP_KEEP_OUT: ReadonlyArray<{ id: string; x: number; z: number; r: number }> = [
   { id: 'caldera-arena', ...LANDMARKS.caldera, r: 34 },
@@ -104,6 +142,15 @@ export const PROP_KEEP_OUT: ReadonlyArray<{ id: string; x: number; z: number; r:
   { id: 'badlands-pyramid', ...LANDMARKS.badlandsPyramid, r: 12 },
   { id: 'frost-citadel', ...LANDMARKS.frostCitadel, r: 15 },
   { id: 'smuggler-dock', ...LANDMARKS.smugglerDock, r: 12 },
+  // keep the ramps clear of trees and boulders
+  ...MOUNTAIN_PASSES.flatMap((p) =>
+    [0, 0.33, 0.67, 1].map((t) => ({
+      id: `pass-${p.id}`,
+      x: p.ax + (p.bx - p.ax) * t,
+      z: p.az + (p.bz - p.az) * t,
+      r: 7,
+    })),
+  ),
 ]
 
 /** Circles where random enemy camps must not spawn. */

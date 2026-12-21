@@ -9,6 +9,7 @@
  *      dry, walkable ground inside the coast.
  *   3. Every authored anchor is reachable on foot from the Sunhaven hub.
  *   4. INFO: how strongly the river + bridges gate the north (zones 5-8).
+ *      Cliff faces block both ways, and the Rift arena must be fully dry.
  *   5. WARN: randomly generated enemy camps standing in water.
  *   6. Every Harvest Site (data/harvestSites.ts) lays out all its slots on dry, walkable, off-road
  *      ground, and each slot is reachable on foot from the hub.
@@ -18,18 +19,19 @@
  * the run; any NEW problem fails it, and a known entry that no longer occurs is
  * reported as FIXED so it can be deleted from the list.
  *
- * Exit code 1 on any new FAIL. Env: WORLD_CHECK_STEP (grid step, default 2).
+ * Exit code 1 on any new FAIL. Env: WORLD_CHECK_STEP (grid step, default 1: cliff faces are only 2-3u thick).
  */
 import fs from 'node:fs'
 import { register } from 'node:module'
 
 register('./lib/ts-alias-hooks.mjs', import.meta.url)
 
-const STEP = Number(process.env.WORLD_CHECK_STEP ?? 2)
+const STEP = Number(process.env.WORLD_CHECK_STEP ?? 1)
 const WATER_LIMIT = -0.2
 const KNOWN_PATH = new URL('./world-check.known.json', import.meta.url)
 
 const harvest = await import('@/game/data/harvestSites')
+const ground = await import('@/game/world/groundBlock')
 const [zones, heightmap, biome, layout, riverMod, noiseMod, worldMap] = await Promise.all([
   import('@/game/data/zones'),
   import('@/game/world/Heightmap'),
@@ -74,6 +76,7 @@ function blockedReason(x, z, { bridges = true } = {}) {
   if (heightmap.getWalkableHeight(x, z) < WATER_LIMIT) return 'under water (ocean / river bed)'
   if (heightmap.getCalderaLavaDepth(x, z) > 0.35) return 'in lava'
   if (heightmap.getTempleMoatBlock(x, z)) return 'in temple moat'
+  if (ground.isGroundBlocked(x, z)) return 'on a cliff face'
   return null
 }
 
@@ -198,6 +201,19 @@ if (!full.started) {
   if (leaked.length) {
     infos.push(`river gate leaks (reachable without a bridge): ${leaked.map((a) => a.name).join(', ')}`)
   }
+}
+
+// Rift arena: only reachable by portal, so it must be fully clear on its own
+{
+  const { x: rx, z: rz, r: rr } = layout.RIFT_ISLE
+  let blocked = 0
+  for (let x = -rr; x <= rr; x++) {
+    for (let z = -rr; z <= rr; z++) {
+      if (Math.hypot(x, z) <= rr - 1.5 && ground.isGroundBlocked(rx + x, rz + z)) blocked += 1
+    }
+  }
+  if (blocked) problem('rift|arena|blocked', `rift arena: ${blocked} spots are under water or on a cliff`)
+  else oks.push('rift arena is dry, flat ground')
 }
 
 // 5) generated camps in water (warning only — the generator is random, not authored)

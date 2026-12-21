@@ -170,7 +170,8 @@ import type {
   WorldLabelEntry,
   WorldObstacle,
 } from '@/game/types'
-import { resolveCollisions } from './collision'
+import { moveWithCollisions, resolveCollisions, settleOnGround } from './collision'
+import { findOpenGround, isGroundBlocked } from '@/game/world/groundBlock'
 import {
   clearEnemyMeshPool,
   createEnemyEntity,
@@ -1127,7 +1128,7 @@ export class GameEngine {
         this.activeSkillMotion = null
         this.state.dashTime = 0
       } else {
-        resolveCollisions(pos, PLAYER_RADIUS, this.river, this.worldObstacles, {
+        settleOnGround(pos, PLAYER_RADIUS, this.river, this.worldObstacles, {
           obstacleGrid: this.obstacleGrid,
         })
         pos.y = getWalkableHeight(pos.x, pos.z) + 0.05
@@ -1982,7 +1983,23 @@ export class GameEngine {
     isEvent = false,
     forceElite = false,
   ): EnemyEntity {
-    const e = createEnemyEntity(this.scene, this.assets, type, x, z, homeX, homeZ, isEvent, forceElite)
+    // Random camps and summons can land on a cliff face or in water: move them to open ground
+    const spot = isGroundBlocked(x, z) ? findOpenGround(x, z) : null
+    const home =
+      homeX !== undefined && homeZ !== undefined && isGroundBlocked(homeX, homeZ)
+        ? findOpenGround(homeX, homeZ)
+        : null
+    const e = createEnemyEntity(
+      this.scene,
+      this.assets,
+      type,
+      spot?.x ?? x,
+      spot?.z ?? z,
+      home?.x ?? homeX,
+      home?.z ?? homeZ,
+      isEvent,
+      forceElite,
+    )
     this.enemies.push(e)
     if (type === 'wyvern') this.state.bossActive = e
     return e
@@ -2403,7 +2420,7 @@ export class GameEngine {
       }
       const ty = getWalkableHeight(target.x, target.z) + 0.05
       this.playerGroup.position.set(target.x, ty, target.z)
-      resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+      settleOnGround(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
         obstacleGrid: this.obstacleGrid,
       })
       this.playerGroup.position.y =
@@ -4303,9 +4320,7 @@ export class GameEngine {
           dirX = mx / len
           dirZ = mz / len
         }
-        this.playerGroup.position.x += dirX * spd * dt
-        this.playerGroup.position.z += dirZ * spd * dt
-        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+        moveWithCollisions(this.playerGroup.position, dirX * spd * dt, dirZ * spd * dt, PLAYER_RADIUS, this.river, this.worldObstacles, {
           obstacleGrid: this.obstacleGrid,
         })
         this.playerAnimIdleDelay = 0
@@ -4342,9 +4357,7 @@ export class GameEngine {
         this.audio.setBiomeAmbience(zNow.id, Boolean(this.state.activeRift), Boolean(this.state.bossActive))
       }
       if (Math.abs(this.playerKbX) > 0.05 || Math.abs(this.playerKbZ) > 0.05) {
-        this.playerGroup.position.x += this.playerKbX * dt
-        this.playerGroup.position.z += this.playerKbZ * dt
-        resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+        moveWithCollisions(this.playerGroup.position, this.playerKbX * dt, this.playerKbZ * dt, PLAYER_RADIUS, this.river, this.worldObstacles, {
           obstacleGrid: this.obstacleGrid,
         })
         const damp = Math.exp(-9 * dt)
@@ -4366,9 +4379,7 @@ export class GameEngine {
         const stepDist = Math.max(0, targetDist - motion.movedDist)
         if (stepDist > 0.0001) {
           motion.movedDist += stepDist
-          this.playerGroup.position.x += motion.dirX * stepDist
-          this.playerGroup.position.z += motion.dirZ * stepDist
-          resolveCollisions(this.playerGroup.position, PLAYER_RADIUS, this.river, this.worldObstacles, {
+          moveWithCollisions(this.playerGroup.position, motion.dirX * stepDist, motion.dirZ * stepDist, PLAYER_RADIUS, this.river, this.worldObstacles, {
             obstacleGrid: this.obstacleGrid,
           })
         }
