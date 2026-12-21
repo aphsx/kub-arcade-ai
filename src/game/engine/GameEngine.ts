@@ -1420,13 +1420,17 @@ export class GameEngine {
   private scheduleTerrainTrickle(): void {
     const runSlice = (deadline?: { timeRemaining?: () => number }) => {
       if (this.disposed) return
-      const hasIdleBudget =
-        !deadline || typeof deadline.timeRemaining !== 'function' || deadline.timeRemaining() > 10
+      const idleMs =
+        !deadline || typeof deadline.timeRemaining !== 'function' ? 6 : deadline.timeRemaining()
 
-      // Build at most 1 chunk per idle slice, and skip while player is actively sprinting/moving fast
+      // Background backlog in resumable slices that fit the idle period (never a whole ~18 ms
+      // chunk in one go); skipped while the player is sprinting/moving fast
       let remaining = 1
-      if (hasIdleBudget && !this.isPlayerMovingFast) {
-        remaining = this.chunkManager.trickleBuildPendingTerrain(1)
+      if (idleMs > 2 && !this.isPlayerMovingFast) {
+        const px = this.playerGroup.position.x
+        const pz = this.playerGroup.position.z
+        this.chunkManager.stepTerrainBuild(performance.now() + Math.min(8, idleMs - 1), px, pz, true)
+        remaining = this.chunkManager.getPendingTerrainCount()
       }
       if (remaining > 0) {
         if ('requestIdleCallback' in window) {
@@ -3888,6 +3892,14 @@ export class GameEngine {
       this.playerGroup.position.x,
       this.playerGroup.position.z,
       this.camZoom,
+    )
+    // Prefetch the terrain ring around the active chunks in ~1.5 ms slices, so walking across a
+    // chunk border no longer builds up to 3-5 chunks (~18 ms each on desktop) in one frame
+    this.chunkManager.stepTerrainBuild(
+      performance.now() + 1.5,
+      this.playerGroup.position.x,
+      this.playerGroup.position.z,
+      false,
     )
     this.lightBudget.update(this.playerGroup.position.x, this.playerGroup.position.z, now, tSec)
     this.combatVfx.update(dt, this.playerGroup.position, this.state.shieldHp)
