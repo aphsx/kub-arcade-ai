@@ -1,7 +1,11 @@
 import * as THREE from 'three'
 
 /**
- * Screen-space ink outline + painted sky, drawn as one full-screen pass.
+ * Painted sky + optional screen-space ink outline, drawn as one full-screen pass.
+ *
+ * The art direction keeps ink lines on characters only (inverted hull in chibiRig.ts),
+ * so the game constructs this with `edges: false`: the pass then only paints the sky and
+ * applies tone mapping. The edge detector is kept for experiments (`edges: true`).
  *
  * The scene renders into an MSAA half-float target with a depth texture. The composite
  * shader then:
@@ -26,7 +30,7 @@ export class InkOutlineRenderer {
   private readonly material: THREE.ShaderMaterial | null
   private readonly size = new THREE.Vector2()
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, opts: { edges?: boolean } = {}) {
     this.renderer = renderer
     if (!renderer.capabilities.isWebGL2) {
       this.target = null
@@ -47,6 +51,7 @@ export class InkOutlineRenderer {
 
     this.material = new THREE.ShaderMaterial({
       name: 'InkOutlineComposite',
+      defines: opts.edges ? { INK_EDGES: '' } : {},
       uniforms: {
         tColor: { value: this.target.texture },
         tDepth: { value: depthTexture },
@@ -114,6 +119,7 @@ export class InkOutlineRenderer {
             col = sky;
           }
 
+          #ifdef INK_EDGES
           vec2 o = uTexel * uLineWidth;
           float d0 = viewDist( vUv );
           float w0 = 1.0 / d0;
@@ -129,6 +135,7 @@ export class InkOutlineRenderer {
 
           vec3 inked = mix( col * 0.28, uInk, 0.45 );
           col = mix( col, inked, edge * uInkStrength );
+          #endif
 
           gl_FragColor = vec4( col, 1.0 );
           #include <tonemapping_fragment>

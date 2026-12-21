@@ -454,7 +454,8 @@ export class GameEngine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     applyToonRendererSettings(this.renderer, 0.96)
-    this.inkOutline = new InkOutlineRenderer(this.renderer)
+    // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
+    this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)

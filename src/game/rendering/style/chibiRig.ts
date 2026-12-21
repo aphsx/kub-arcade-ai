@@ -11,7 +11,9 @@ import { markNoPaint } from './toonShading'
  * - the head bone is scaled down (helmet/hair meshes follow it),
  * - limb and spine joints are pushed further from their parents, which stretches the
  *   skinned geometry between joints (longer thighs, shins, torso, forearms),
- * - the hips are raised by the leg extension so feet stay on the ground.
+ * - the hips are lifted by however far the stretch pushed the lowest foot down this frame,
+ *   measured in world space, so feet stay planted when standing and nothing floats when
+ *   the legs are horizontal (death, knock-down, sitting).
  *
  * The animation mixer rewrites bone transforms every frame, so `applyChibiPose` runs right
  * after each mixer update. It remembers the value it wrote last, so a bone the mixer did
@@ -51,8 +53,24 @@ interface ChibiRigData {
   headLast: THREE.Vector3 | null
   hips: THREE.Object3D
   hipsLast: THREE.Vector3 | null
-  hipsLift: number
+  /** lift added to the hips last time, in the hips' parent space */
+  lastLift: THREE.Vector3 | null
+  /** lowest points of the leg chains (toes, falling back to feet) */
+  feet: THREE.Object3D[]
   bones: ChibiBoneRef[]
+}
+
+const _tmpWorld = new THREE.Vector3()
+const _tmpA = new THREE.Vector3()
+const _tmpB = new THREE.Vector3()
+
+function lowestFootY(feet: THREE.Object3D[]): number {
+  let minY = Infinity
+  for (const f of feet) {
+    f.getWorldPosition(_tmpWorld)
+    if (_tmpWorld.y < minY) minY = _tmpWorld.y
+  }
+  return minY
 }
 
 const RIG_KEY = '__chibiRig'
@@ -191,19 +209,19 @@ export function bindChibiRig(root: THREE.Object3D): void {
     if (bone) bones.push({ bone, stretch, lastOut: null })
   }
 
-  // Raise the hips by how much the leg chain grows, so feet stay planted.
-  const lower = getBone(map, 'lowerleg.l')!
-  const foot = getBone(map, 'foot.l')!
-  const lift =
-    lower.position.length() * ((LIMB_STRETCH['lowerleg.l'] ?? 1) - 1) +
-    foot.position.length() * ((LIMB_STRETCH['foot.l'] ?? 1) - 1)
+  const feet: THREE.Object3D[] = []
+  for (const side of ['l', 'r']) {
+    const tip = getBone(map, `toes.${side}`) ?? getBone(map, `foot.${side}`)
+    if (tip) feet.push(tip)
+  }
 
   const data: ChibiRigData = {
     head: getBone(map, 'head')!,
     headLast: null,
     hips: getBone(map, 'hips')!,
     hipsLast: null,
-    hipsLift: lift,
+    lastLift: null,
+    feet,
     bones,
   }
   root.userData[RIG_KEY] = data
@@ -215,16 +233,50 @@ export function applyChibiPose(root: THREE.Object3D | null | undefined): void {
   const data = root?.userData?.[RIG_KEY] as ChibiRigData | undefined
   if (!data) return
 
+  const hp = data.hips.position
+  const hipsRewritten = !(data.hipsLast && hp.equals(data.hipsLast))
+  let limbsRewritten = false
   for (const ref of data.bones) {
-    const p = ref.bone.position
-    if (ref.lastOut && p.equals(ref.lastOut)) continue
-    p.multiplyScalar(ref.stretch)
-    ref.lastOut = (ref.lastOut ?? new THREE.Vector3()).copy(p)
+    if (!(ref.lastOut && ref.bone.position.equals(ref.lastOut))) {
+      limbsRewritten = true
+      break
+    }
   }
 
-  const hp = data.hips.position
-  if (!(data.hipsLast && hp.equals(data.hipsLast))) {
-    hp.y += data.hipsLift
+  if (hipsRewritten || limbsRewritten) {
+    // Bring every bone back to the mixer's pose (undo last frame's edit where the mixer
+    // didn't overwrite it), so the measurement below starts from the true animated pose.
+    for (const ref of data.bones) {
+      if (ref.lastOut && ref.bone.position.equals(ref.lastOut)) ref.bone.position.divideScalar(ref.stretch)
+    }
+    if (!hipsRewritten && data.lastLift) hp.sub(data.lastLift)
+
+    const hipsParent = data.hips.parent
+    if (data.feet.length && hipsParent) data.hips.updateMatrixWorld(true)
+    const before = data.feet.length ? lowestFootY(data.feet) : 0
+
+    for (const ref of data.bones) {
+      ref.bone.position.multiplyScalar(ref.stretch)
+      ref.lastOut = (ref.lastOut ?? new THREE.Vector3()).copy(ref.bone.position)
+    }
+
+    // Lift the hips by how far the stretch pushed the lowest foot down (in world space).
+    // Upright legs: lift = leg extension. Horizontal legs (death pose): lift ~ 0.
+    const lift = (data.lastLift ?? new THREE.Vector3()).set(0, 0, 0)
+    if (data.feet.length && hipsParent) {
+      data.hips.updateMatrixWorld(true)
+      const drop = Math.max(0, before - lowestFootY(data.feet))
+      if (drop > 0) {
+        data.hips.getWorldPosition(_tmpA)
+        _tmpB.copy(_tmpA)
+        _tmpB.y += drop
+        hipsParent.worldToLocal(_tmpA)
+        hipsParent.worldToLocal(_tmpB)
+        lift.copy(_tmpB).sub(_tmpA)
+        hp.add(lift)
+      }
+    }
+    data.lastLift = lift
     data.hipsLast = (data.hipsLast ?? new THREE.Vector3()).copy(hp)
   }
 
