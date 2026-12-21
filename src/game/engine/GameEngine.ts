@@ -164,7 +164,6 @@ import {
 } from './entities'
 import { InkOutlineRenderer } from '@/game/rendering/style/InkOutlineRenderer'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
-import { groundHero } from '@/game/rendering/style/heroRig'
 import { applyToonRendererSettings, installToonShading } from '@/game/rendering/style/toonShading'
 
 export interface GameEngineDomRefs {
@@ -1794,8 +1793,7 @@ export class GameEngine {
     const packed = this.assets.cloneChar(cls.modelKey)
     if (packed) {
       const model = packed.root
-      // Hero models are already normalized to 1.8u; KayKit rigs get the legacy 1.05 bump
-      model.scale.setScalar(model.userData.__hero ? 1 : 1.05)
+      model.scale.setScalar(1.05)
       this.playerModelRoot = model
       this.playerGroup.add(model)
       applyEquipmentToCharacter(
@@ -4056,7 +4054,6 @@ export class GameEngine {
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
     updateStylizedMixer(this.playerMixer, dt)
-    groundHero(this.playerModelRoot)
     FrameSim.stepVfxAndCamera(this.cachedVfxCamHost, dt)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)

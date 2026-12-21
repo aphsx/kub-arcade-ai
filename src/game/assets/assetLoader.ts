@@ -3,8 +3,6 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { bindChibiRig, prepareStylizedCharacterTemplate } from '@/game/rendering/style/chibiRig'
-import { buildProceduralKnight } from '@/game/rendering/style/proceduralKnight'
-import { describeHero, prepareHeroTemplate, resolveHeroClips } from '@/game/rendering/style/heroRig'
 import {
   ASSET_URLS,
   PROP_FIT,
@@ -65,13 +63,6 @@ export function fitToBounds(
   group.updateMatrixWorld(true)
   return group
 }
-
-/** Optional external hero models, keyed by the class modelKey they replace. Missing files are skipped silently. */
-const HERO_URLS: Record<string, string> = {
-  knight: '/models/characters/knight.glb',
-}
-
-const FOOT_BONE_RE = /foot|toe|ankle/i
 
 export interface ClonedCharacter {
   root: THREE.Object3D
@@ -246,7 +237,6 @@ export class AssetLibrary {
   private readonly townV2InFlight = new Map<TownV2AssetKey, Promise<THREE.Group | null>>()
   private townV2AvailableUrls: Set<string> | null = null
   private readonly charGLTFs: Partial<Record<CharAssetKey, StoredCharGLTF | null>> = {}
-  private readonly heroTemplates: Record<string, THREE.Group> = {}
   private readonly expansionCache = new Map<string, StoredCharGLTF | null>()
   private readonly expansionInFlight = new Map<string, Promise<StoredCharGLTF | null>>()
   private cachedSharedAnimClips: Record<string, THREE.AnimationClip | null> | null = null
@@ -347,7 +337,7 @@ export class AssetLibrary {
 
       // Tier 0 (Boot Critical): load the 5 hero classes + idle rig + starter weapons first
       // so StartScreen portraits appear immediately without queuing behind world props.
-      await Promise.all([...priorityCharEntries.map(loadCharEntry), this.loadHeroModels()])
+      await Promise.all(priorityCharEntries.map(loadCharEntry))
       this.sharedRigAnimations = [
         ...(this.charGLTFs.rig_general?.animations || []),
         ...(this.charGLTFs.animMelee?.animations || []),
@@ -400,25 +390,6 @@ export class AssetLibrary {
     })()
 
     return this.preloadPromise
-  }
-
-  private async loadHeroModels(): Promise<void> {
-    // Built-in procedural knight is the default; a real GLB at HERO_URLS overrides it.
-    this.heroTemplates.knight = buildProceduralKnight()
-    await Promise.all(
-      Object.entries(HERO_URLS).map(async ([key, url]) => {
-        try {
-          const head = await fetch(url, { method: 'HEAD' })
-          const type = head.headers.get('content-type') || ''
-          if (!head.ok || type.includes('text/html')) return
-          const gltf = await this.loadGLTF(url)
-          console.info(describeHero(gltf.scene, gltf.animations))
-          this.heroTemplates[key] = prepareHeroTemplate(gltf.scene, gltf.animations)
-        } catch (err) {
-          console.warn('Hero model failed, using KayKit', key, err)
-        }
-      }),
-    )
   }
 
   private async preloadTownV2IfPresent(
@@ -525,18 +496,6 @@ export class AssetLibrary {
   }
 
   public cloneChar = (key: string): ClonedCharacter | null => {
-    const hero = this.heroTemplates[key]
-    if (hero) {
-      const root = SkeletonUtils.clone(hero)
-      root.userData.__hero = true
-      root.userData.__heroClips = hero.userData.__heroClips
-      const feet: THREE.Object3D[] = []
-      root.traverse((o) => {
-        if ((o as THREE.Bone).isBone && FOOT_BONE_RE.test(o.name)) feet.push(o)
-      })
-      root.userData.__heroFeet = feet
-      return { root, animations: hero.userData.__heroClips as THREE.AnimationClip[] }
-    }
     const data = this.charGLTFs[key as CharAssetKey]
     if (!data) return null
     const root = SkeletonUtils.clone(data.scene)
@@ -638,17 +597,6 @@ export class AssetLibrary {
     mixer: THREE.AnimationMixer,
     targetRoot: THREE.Object3D,
   ): Record<string, THREE.AnimationAction> {
-    if (targetRoot.userData.__hero) {
-      const heroActions: Record<string, THREE.AnimationAction> = {}
-      const resolved = resolveHeroClips(targetRoot.userData.__heroClips as THREE.AnimationClip[])
-      for (const [alias, clip] of Object.entries(resolved)) {
-        const action = mixer.clipAction(clip)
-        action.enabled = true
-        action.clampWhenFinished = false
-        heroActions[alias] = action
-      }
-      return heroActions
-    }
     const cacheKey = targetRoot.userData.__rigCacheKey as string | undefined
     let adaptedMap = cacheKey ? this.retargetedSharedClipsCache.get(cacheKey) : undefined
 
