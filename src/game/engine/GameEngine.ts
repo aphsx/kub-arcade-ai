@@ -233,6 +233,8 @@ export class GameEngine {
   )
   private pixelRatioCeiling = this.maxPixelRatio
   private lastResCheck = 0
+  private cachedTickStats: ReturnType<typeof computePlayerStats> | null = null
+  private cachedTickStatsAt = 0
   private lastResDropAt = 0
   private lastResRaiseAt = 0
   private readonly propInstancer = new PropInstancer()
@@ -467,6 +469,7 @@ export class GameEngine {
     applyToonRendererSettings(this.renderer, 0.96)
     // Ink lines stay on characters/monsters/NPCs (inverted hull); the pass only paints the sky
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
+    this.inkOutline.setSamples(GameEngine.samplesForRatio(this.renderer.getPixelRatio()))
 
     this.scene = new THREE.Scene()
     this.vfxManager = new VfxManager(this.scene)
@@ -3620,7 +3623,12 @@ export class GameEngine {
           skillHudDirty = true
         }
       }
-      const computedTick = computePlayerStats(this.state)
+      // Gear/buff stats change rarely: recompute ~8x/s instead of every frame (same gameplay values)
+      if (!this.cachedTickStats || now - this.cachedTickStatsAt > 120) {
+        this.cachedTickStats = computePlayerStats(this.state)
+        this.cachedTickStatsAt = now
+      }
+      const computedTick = this.cachedTickStats
       this.state.maxResource = computedTick.maxResource
       if (computedTick.resourceRegen > 0 && this.state.resource < this.state.maxResource) {
         this.state.resource = Math.min(
@@ -4133,6 +4141,11 @@ export class GameEngine {
     this.adaptResolution(now)
   }
 
+  /** Full MSAA at normal resolution; fewer samples once the resolution scaler has had to step down. */
+  private static samplesForRatio(ratio: number): number {
+    return ratio >= 1 ? 4 : ratio >= 0.8 ? 2 : 0
+  }
+
   /** Every ~1.5s: lower the render resolution when frames are slow, restore it when there is headroom. */
   private adaptResolution(now: number): void {
     if (now - this.lastResCheck < 1500 || this.frameTimesMs.length < 30) return
@@ -4154,6 +4167,7 @@ export class GameEngine {
     if (next !== cur) {
       this.renderer.setPixelRatio(next)
       this.renderer.setSize(window.innerWidth, window.innerHeight)
+      this.inkOutline.setSamples(GameEngine.samplesForRatio(next))
       // Old samples were measured at the previous resolution
       this.frameTimesMs.length = 0
       this.frameTimestampsMs.length = 0

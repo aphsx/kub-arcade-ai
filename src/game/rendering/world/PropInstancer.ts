@@ -330,6 +330,9 @@ export class PropInstancer {
           if (hasTint && inst.instanceColor) inst.instanceColor.needsUpdate = true
           inst.computeBoundingSphere()
           inst.frustumCulled = true
+          // Instanced props are static (per-instance matrices live in the buffer)
+          inst.updateMatrix()
+          inst.matrixAutoUpdate = false
           targetParent.add(inst)
           this.createdMeshes.push(inst)
           totalDrawCalls += 1

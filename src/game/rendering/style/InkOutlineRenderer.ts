@@ -179,6 +179,13 @@ export class InkOutlineRenderer {
     this.renderer.render(this.quadScene, this.quadCamera)
   }
 
+  /** MSAA sample count of the scene target (0 = off). Reallocates only when it changes. */
+  public setSamples(samples: number): void {
+    if (!this.target || this.target.samples === samples) return
+    this.target.samples = samples
+    this.target.dispose()
+  }
+
   public dispose(): void {
     this.target?.depthTexture?.dispose()
     this.target?.dispose()
