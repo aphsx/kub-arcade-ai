@@ -86,6 +86,7 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { EncounterDirector } from '@/game/engine/EncounterDirector'
 import { FogOfWar } from '@/game/world/FogOfWar'
 import {
   CALDERA_CENTER,
@@ -248,6 +249,7 @@ export class GameEngine {
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
+  private readonly encounters = new EncounterDirector()
   private fogMistMesh: THREE.Mesh | null = null
   private lastFogX = Number.NaN
   private lastFogZ = Number.NaN
@@ -913,7 +915,11 @@ export class GameEngine {
       get worldObstacles() { return self.worldObstacles },
       get obstacleGrid() { return self.obstacleGrid },
       get shrineStates() { return self.shrineStates },
-      spawnResourceNode: (k, x, z, e, st) => self.spawnResourceNode(k, x, z, e, undefined, st),
+      spawnResourceNode: (k, x, z, e, st) => {
+        const n = self.spawnResourceNode(k, x, z, e, undefined, st)
+        if (!e && !st) self.spawnVeinCompanions(k, x, z)
+        return n
+      },
       attachToChunk: (o, x, z) => self.attachToChunk(o, x, z),
       registerWorldLabel: (o) => self.registerWorldLabel(o),
       openAtlas: () => self.openModal('atlas'),
@@ -1232,6 +1238,7 @@ export class GameEngine {
       registerWorldLabel: (opts) => this.registerWorldLabel(opts),
       spawnResourceNode: (kind, x, z, isEvent) => {
         this.spawnResourceNode(kind, x, z, isEvent)
+        if (!isEvent) this.spawnVeinCompanions(kind, x, z)
       },
       spawnTreasureChest: (x, z, gold, isEvent) => {
         this.spawnTreasureChest(x, z, gold, isEvent)
@@ -1705,6 +1712,30 @@ export class GameEngine {
 
   public evolveWeapon(archetype: import('@/game/types').ForgeArchetype, targetTier: 2 | 3 | 4 | 5): ItemInstance | null {
     return ForgingCtrl.evolveWeapon(this.getForgingHost(), archetype, targetTier)
+  }
+
+  /**
+   * Deposits read as veins, not lone pickups: ore / crystal / wood nodes get 1-2 same-kind
+   * neighbours 3.4-4.8u away (deterministic per site, on flat dry ground only).
+   */
+  private spawnVeinCompanions(kind: ResourceKind, x: number, z: number): void {
+    if (kind === 'herb' || kind === 'coral' || kind === 'cardExtractor') return
+    const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453)
+    const count = (h % 1) < 0.45 ? 1 : 2
+    const base = (h * 7.31) % (Math.PI * 2)
+    const baseY = getTerrainHeight(x, z)
+    let placed = 0
+    for (let i = 0; i < 6 && placed < count; i++) {
+      const a = base + (i * Math.PI * 2) / 3 + (i >= 3 ? 0.9 : 0)
+      const r = 3.4 + ((h * (i + 3)) % 1) * 1.4
+      const nx = x + Math.cos(a) * r
+      const nz = z + Math.sin(a) * r
+      const ny = getTerrainHeight(nx, nz)
+      if (ny < 0.25 || Math.abs(ny - baseY) > 0.9) continue
+      if (this.worldObstacles.some((o) => Math.hypot(o.x - nx, o.z - nz) < o.r + 1.6)) continue
+      this.spawnResourceNode(kind, nx, nz, false)
+      placed++
+    }
   }
 
   private spawnResourceNode(
@@ -4185,6 +4216,18 @@ export class GameEngine {
 
       FrameSim.stepChestsAndNodes(this.cachedFrameSimHost, dt)
       FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
+
+      // Extra roaming packs while walking through ground not yet uncovered on the map
+      this.encounters.tick(dt, this.playerGroup.position.x, this.playerGroup.position.z, curZone.id === 0 || this.state.dying, {
+        enemies: this.enemies,
+        isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
+        spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
+        removeEnemy: (e) => {
+          e.mesh.parent?.remove(e.mesh)
+          const i = this.enemies.indexOf(e)
+          if (i >= 0) this.enemies.splice(i, 1)
+        },
+      })
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position

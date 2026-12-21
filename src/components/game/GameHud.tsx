@@ -238,7 +238,7 @@ export function GameHud({
   )
 
   const [avatarSnapshotUrl, setAvatarSnapshotUrl] = useState<string | null>(null)
-  const [questCollapsed, setQuestCollapsed] = useState(false)
+  const [questCollapsed, setQuestCollapsed] = useState(touchMode) // touch HUD: start as a one-line pill so it never covers the skill buttons
   const [visibleBannerId, setVisibleBannerId] = useState<string | null>(null)
 
   const latestBanner = snapshot.questSystem?.lastBanner ?? null

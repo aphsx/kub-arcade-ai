@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { resolveCollisions } from '@/game/engine/collision'
-import type { AnimController, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
+import type { AnimController, EnemyAiState, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
 import { currentWaypoint, requestPath } from '@/game/ai/pathfinding'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import type { ChunkManager } from '@/game/world/ChunkManager'
@@ -43,6 +43,33 @@ export interface AiTickContext extends BossControllerContext {
     colorHex: number,
   ) => THREE.Mesh
   onBossRegen: (e: EnemyEntity) => void
+}
+
+/**
+ * Combat "feel" layer kept off EnemyEntity: notice beat on first sight, hit-and-run back-off
+ * after a strike, pack attack tokens (max 2 striking at once) and low-HP fleeing.
+ */
+interface CombatFeel {
+  prev: EnemyAiState
+  notice: number
+  backoff: number
+  side: 1 | -1
+  flee: number
+  fled: boolean
+  /** Pack patrol: follow this mate at a fixed offset while calm */
+  leader: EnemyEntity | null
+  offX: number
+  offZ: number
+  packT: number
+}
+const feel = new WeakMap<EnemyEntity, CombatFeel>()
+function combatFeel(e: EnemyEntity): CombatFeel {
+  let c = feel.get(e)
+  if (!c) {
+    c = { prev: e.aiState, notice: 0, backoff: 0, side: Math.random() < 0.5 ? 1 : -1, flee: 0, fled: false, leader: null, offX: 0, offZ: 0, packT: Math.random() * 2 }
+    feel.set(e, c)
+  }
+  return c
 }
 
 /**
@@ -375,6 +402,12 @@ export function updateEnemiesAi(
       if (eAnim && !eAnim.locked()) eAnim.play('idle')
       if (e.recoverTimer <= 0) {
         e.aiState = dist <= e.range ? 'attack' : 'chase'
+        // Hit-and-run: skirmishers step back and circle after a strike instead of standing in the player's face
+        if (e.role === 'skirmisher' && Math.random() < 0.55) {
+          const cf = combatFeel(e)
+          cf.backoff = 0.6 + Math.random() * 0.5
+          cf.side = Math.random() < 0.5 ? 1 : -1
+        }
       }
       continue
     }
@@ -399,6 +432,67 @@ export function updateEnemiesAi(
       } else if (dist < e.vision) {
         e.aiState = dist <= e.range ? 'attack' : 'chase'
         ctx.alertNearbyAllies(e, 8.5)
+      }
+    }
+
+    // 3.5) Combat feel: notice beat, flee at low HP, pack attack tokens, hit-and-run back-off
+    {
+      const cf = combatFeel(e)
+      const aggro = e.aiState === 'chase' || e.aiState === 'attack'
+      const wasCalm = cf.prev === 'patrol' || cf.prev === 'return'
+      cf.prev = e.aiState
+      if (aggro && !inSafe && !ctx.playerDying && e.role !== 'boss' && dist > 0.1) {
+        const faceAway = () => {
+          e.mesh.rotation.y = Math.atan2(dx, dz)
+        }
+        // First sight: freeze for a beat with a "!" flash so the player can read the aggro
+        if (wasCalm && cf.notice <= 0 && dist > e.range) {
+          cf.notice = e.role === 'bruiser' ? 0.55 : 0.35
+          ctx.spawnParticles(e.x, 2.3, e.z, 0xfacc15, 6)
+        }
+        if (cf.notice > 0) {
+          cf.notice -= dt
+          faceAway()
+          if (eAnim && !eAnim.locked()) eAnim.play('idle')
+          continue
+        }
+        // Low HP: weaker non-elite mobs may panic and run for a moment, then come back
+        if (!cf.fled && !e.isElite && e.role !== 'bruiser' && e.hp / e.maxHp < 0.25) {
+          cf.fled = true
+          if (Math.random() < 0.6) {
+            cf.flee = 2.2 + Math.random() * 1.2
+            ctx.spawnParticles(e.x, 2.0, e.z, 0x38bdf8, 6)
+          }
+        }
+        if (cf.flee > 0) {
+          cf.flee -= dt
+          moveToward(e.x - (dx / dist) * 8, e.z - (dz / dist) * 8, 1.05, true, false)
+          continue
+        }
+        const arch = getEnemyDef(e.type).archetype
+        const meleeType = e.role !== 'caster' && arch !== 'ranged_kiter' && arch !== 'caster' && arch !== 'flying_caster'
+        // Attack tokens: at most 2 pack members wind up at once; the rest circle at the ring
+        if (meleeType && e.aiState === 'attack' && e.atkCd <= 0 && cf.backoff <= 0) {
+          let striking = 0
+          for (const o of enemies) {
+            if (o !== e && !o.dead && o.aiState === 'windup' && Math.abs(o.x - pPos.x) < 9 && Math.abs(o.z - pPos.z) < 9) striking++
+          }
+          if (striking >= 2) {
+            cf.backoff = 0.5 + Math.random() * 0.3
+            cf.side = Math.random() < 0.5 ? 1 : -1
+          }
+        }
+        if (meleeType && cf.backoff > 0 && dist < e.range + 4) {
+          cf.backoff -= dt
+          const nx = dx / dist
+          const nz = dz / dist
+          moveToward(e.x - nx * 1.6 - nz * cf.side * 2.2, e.z - nz * 1.6 + nx * cf.side * 2.2, 0.62, false, false)
+          faceAway()
+          continue
+        }
+      } else if (!aggro) {
+        cf.backoff = 0
+        cf.flee = 0
       }
     }
 
@@ -708,6 +802,37 @@ export function updateEnemiesAi(
         }
       }
     } else {
+      // Pack patrol: nearby same-type mates walk together (lowest id leads, the rest trail at an offset)
+      const pcf = combatFeel(e)
+      pcf.packT -= dt
+      if (pcf.packT <= 0) {
+        pcf.packT = 2 + Math.random() * 2
+        const ld = pcf.leader
+        if (ld && (ld.dead || ld.aiState !== 'patrol' || Math.hypot(ld.x - e.x, ld.z - e.z) > 16)) pcf.leader = null
+        if (!pcf.leader && e.role !== 'boss') {
+          for (const o of enemies) {
+            if (o === e || o.dead || o.role === 'boss' || o.type !== e.type || o.aiState !== 'patrol' || o.id >= e.id) continue
+            if (Math.hypot(o.x - e.x, o.z - e.z) > 7 || feel.get(o)?.leader === e) continue
+            pcf.leader = o
+            const a = Math.random() * Math.PI * 2
+            const r = 1.8 + Math.random() * 1.6
+            pcf.offX = Math.cos(a) * r
+            pcf.offZ = Math.sin(a) * r
+            break
+          }
+        }
+      }
+      if (pcf.leader) {
+        const lx = pcf.leader.x + pcf.offX
+        const lz = pcf.leader.z + pcf.offZ
+        const ld = Math.hypot(lx - e.x, lz - e.z)
+        if (ld > 1.3) {
+          moveToward(lx, lz, ld > 6 ? 0.75 : 0.45, false)
+        } else if (eAnim && !eAnim.locked()) {
+          eAnim.play('idle')
+        }
+        continue
+      }
       e.think -= dt
       if (e.think <= 0) {
         const ang = Math.random() * Math.PI * 2

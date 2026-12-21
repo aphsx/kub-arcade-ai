@@ -105,7 +105,28 @@ export function growWilds(
   resourceNodes: ResourceNode[],
   treasureChests: TreasureChest[],
 ): THREE.CanvasTexture | null {
-  const { noise, river, instancer, chunkManager } = ctx
+  const { noise, river, chunkManager } = ctx
+  // Every solid rock scattered here also blocks movement (they used to be walk-through).
+  // Radius ~ half the model footprint x scale; tiny pebbles (< 0.4) stay passable.
+  const ROCK_FOOTPRINT: Record<string, number> = {
+    rock_a: 1.02, rock_b: 1.06, rock_c: 1.02, rock_tall: 0.9, rock_tall2: 0.53, rock_tall3: 1.1, kn_rock_large_a: 1,
+  }
+  const instancer = new Proxy(ctx.instancer, {
+    get(target, prop) {
+      if (prop !== 'add') {
+        const v = Reflect.get(target, prop, target)
+        return typeof v === 'function' ? v.bind(target) : v
+      }
+      return (spec: Parameters<typeof ctx.instancer.add>[0]) => {
+        target.add(spec)
+        const fp = ROCK_FOOTPRINT[spec.key as string]
+        if (fp) {
+          const r = fp * (spec.scale ?? 1) * 0.5
+          if (r >= 0.4) ctx.addObstacle(spec.x, spec.z, Math.min(3.6, r))
+        }
+      }
+    },
+  })
   const pools: PoolInfo[] = []
 
   const inHardLandmark = (x: number, z: number, pad: number): boolean => {
