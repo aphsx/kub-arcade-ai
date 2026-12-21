@@ -37,10 +37,11 @@ src/
     ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
     ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps
+    │   └── style/            # Anime look: toon lighting patch, ink outline pass, semi-chibi rig
     └── engine/               # Collision solver, entity spawners, Three.js GameEngine
 hardhat/                      # Solidity 0.8.24 (evmVersion: istanbul) KUB Mainnet contracts
 public/
-└── models/                   # CC0 Kenney Nature/Town/Castle & KayKit/Quaternius 3D models
+└── models/                   # CC0 Kenney Nature/Town/Castle, KayKit, Quaternius (nature + village MegaKits)
 ```
 
 Builder Hub: https://builder-hub-three.vercel.app/
