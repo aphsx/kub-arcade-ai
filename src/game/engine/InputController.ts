@@ -57,7 +57,7 @@ export function bindInputEvents(host: InputHost): () => void {
     } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
       e.preventDefault()
       host.openModal(host.activeModal === 'dev' ? null : 'dev')
-    } else if (IS_DEV_CHEATS_ENABLED && k === 'g') {
+    } else if (IS_DEV_CHEATS_ENABLED && (k === 'g' || e.code === 'KeyG')) {
       if (!host.activeModal) {
         e.preventDefault()
         host.devToggleCheat('ghostMode')
