@@ -241,13 +241,17 @@ PR ชุดแรก (ทุก PR เปิดไว้ให้รีวิ�
 | P1-5 | Exact height memo | #9 |
 | P1-T | Perf HUD นับ draw call ถูก + CPU ms, tier, pixel ratio, มอน, geometry/texture | #7 |
 
-### P1 — ถัดไป (ผลสูง ความเสี่ยงต่ำ)
+### P1 — รอบที่ 2 (ทำแล้ว รอรีวิว)
 
-1. **P1-E1 Enemy pool ต่อ EnemyType** — ตัด `SkeletonUtils.clone` + `bindChibiRig` + material tint clone ออกจากทุก respawn
-2. **P1-G1 Thermal guard** (ลด tier อัตโนมัติในโหมด Auto เมื่อร้อนต่อเนื่อง)
-3. **P1-C7 Terrain prefetch** ตามทิศที่เดิน
-4. **P1-U1 HUD** แยก quest distance + `memo` แผงนิ่ง → React reconcile ตอนเดินลดลงมาก
-5. **บอสโซน 8 นาที / Abyssal Stalker 15 นาที** (exploration doc ขั้น 2 — ตัดสินแล้ว) เป็น PR gameplay แยก ไม่รวมกับงาน perf
+| # | งาน | PR |
+|---|---|---|
+| P1-E1 | Pool ร่างมอนต่อ EnemyType — respawn ไม่ clone rig ทั้งตัวอีก (`SkeletonUtils.clone` + chibi rig + material tint) | [#11](https://github.com/aphsx/kub-arcade-ai/pull/11) (ต่อจาก #6) |
+| P1-G1 | Thermal guard — โหมด Auto ลด tier ทีละขั้นเมื่อเฟรมเกินงบต่อเนื่อง ~30 วิ | [#12](https://github.com/aphsx/kub-arcade-ai/pull/12) (ต่อจาก #7) |
+| P1-C7 | สร้าง terrain chunk แบบแบ่งช่วง + prefetch วงนอก (เดิมข้ามขอบ chunk = สร้าง 3-5 chunk × ~18 ms ในเฟรมเดียว) | [#13](https://github.com/aphsx/kub-arcade-ai/pull/13) |
+| P1-U1 | HUD ไม่ re-render ทั้งต้นตอนเดิน (ระยะเควสแยกเป็น component ที่ subscribe ตำแหน่งเอง) | [#14](https://github.com/aphsx/kub-arcade-ai/pull/14) |
+| gameplay | บอสโซน 8 นาที / Abyssal Stalker 15 นาที (บันทึกใน save + นับถอยหลังบน Atlas) — PR gameplay แยก | [#15](https://github.com/aphsx/kub-arcade-ai/pull/15) (ต่อจาก #11) |
+
+ทั้ง 10 PR (#6–#15) merge รวมกันได้ไม่ชน (ลองแล้ว) ลำดับที่แนะนำ: #6 → #11 → #15, #7 → #12, ที่เหลือลำดับใดก็ได้
 
 ### P2 — micro / ต่อยอด
 
