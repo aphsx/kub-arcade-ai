@@ -1,5 +1,5 @@
-Verdant Realms: Frontier — Open-Source VFX Licenses
-====================================================
+Riftborn — Open-Source VFX Licenses
+===================================
 
 1. Particle Sprites (public/vfx/cc0/particles/*.png)
    Source: Kenney Particle Pack (mirror: https://github.com/Calinou/kenney-particle-pack)

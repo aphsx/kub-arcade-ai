@@ -1,5 +1,7 @@
 # AGENTS — AI Arcade on KUB Chain
 
+Game name: **Riftborn** (formerly *Verdant Realms: Frontier*). Use Riftborn in all player-facing text; keep the repo name and the deployed contract names (`VerdantRelicNFT`, `VerdantMarketplace`) and existing storage keys as they are.
+
 Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when product intent changes.
 
 ## Event constraints

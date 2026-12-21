@@ -1,7 +1,7 @@
 import type { ClassId, EnemyType, ItemInstance, PlayerStats, WeaponModelKey } from '@/game/types'
 
 /**
- * Pure, deterministic combat & progression math for Verdant Realms: Frontier.
+ * Pure, deterministic combat & progression math for Riftborn.
  * Replaces legacy flat DEF, STR-only ATK, and capped Lv.1 AGI formulas.
  */
 

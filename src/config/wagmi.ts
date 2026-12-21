@@ -50,7 +50,7 @@ export function createWagmiConfig() {
             showQrModal: true,
             customStoragePrefix: 'kubwallet',
             metadata: {
-              name: 'Verdant Realms: Frontier',
+              name: 'Riftborn',
               description: '3D Fantasy Open-World ARPG & NFT Marketplace on KUB Chain',
               url: appOrigin,
               icons: [`${appOrigin}/favicon.svg`],

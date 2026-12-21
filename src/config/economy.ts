@@ -15,7 +15,7 @@ import type {
 } from '@/game/types'
 
 /**
- * Verdant Realms — Wallet Identity & P2P Free Market Economy
+ * Riftborn — Wallet Identity & P2P Free Market Economy
  *
  * 1. Identity = Wallet Address (KUB Mainnet 96):
  *    - Connecting a wallet identifies the player (`0x...`) and binds their character save.

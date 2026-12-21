@@ -1,4 +1,4 @@
-# Verdant Realms: Frontier — Master Upgrade Blueprint (Zero-Infra Vercel Edition)
+# Riftborn (ex-Verdant Realms: Frontier) — Master Upgrade Blueprint (Zero-Infra Vercel Edition)
 
 > **CRITICAL DEPLOYMENT CONSTRAINT:** Hosted on **Vercel** with live KUB Mainnet (`chainId: 96`) contracts. **Zero new `.env` variables, zero external DBs, zero separate WebSocket servers, zero contract redeployments** for Track A. Track B is isolated behind `src/game/adapters/` interfaces with `TODO(FUTURE-...)` markers.
 

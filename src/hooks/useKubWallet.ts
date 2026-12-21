@@ -272,7 +272,7 @@ export function useKubWallet() {
           hash = res.hash
         } else {
           const value = kubPriceToWei(price)
-          const memo = `VerdantRealms:P2P:Buy:${safeName}:${paidLabel}KUB`
+          const memo = `Riftborn:P2P:Buy:${safeName}:${paidLabel}KUB`
           const res = await sendKubLegacyTransaction({
             publicClient,
             walletClient,
@@ -316,7 +316,7 @@ export function useKubWallet() {
       setErrorMessage(null)
       setTxBusyLabel('Signing KUB Check-In…')
       try {
-        const memo = `VerdantRealms:Frontier:CheckIn:${heroName.slice(0, 24)}`
+        const memo = `Riftborn:CheckIn:${heroName.slice(0, 24)}`
         const { hash } = await sendKubLegacyTransaction({
           publicClient,
           walletClient,

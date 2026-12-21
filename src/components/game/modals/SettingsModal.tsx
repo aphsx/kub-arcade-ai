@@ -123,7 +123,7 @@ export function SettingsModal({
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `verdant-realms-save-v2-${new Date().toISOString().slice(0, 10)}.json`
+      a.download = `riftborn-save-v2-${new Date().toISOString().slice(0, 10)}.json`
       a.click()
       URL.revokeObjectURL(url)
       setSaveNotice({ ok: true, text: 'ส่งออกไฟล์เซฟ (.json) สำเร็จ!' })

@@ -14,7 +14,7 @@ SKILLS=(
 )
 
 echo "==> Running clean-room check..."
-if grep -rnIE "ITEM_TEMPLATES|equipmentVisuals|Stud-ink|Verdant|ClassId|KayKit|Kenney|Poly Pizza|Sunhaven|KUB" \
+if grep -rnIE "ITEM_TEMPLATES|equipmentVisuals|Stud-ink|Verdant|Riftborn|ClassId|KayKit|Kenney|Poly Pizza|Sunhaven|KUB" \
   "$ROOT/game-icon-generator" "$ROOT/3d-to-icon" "$ROOT/stud-game-item-ui" >/dev/null 2>&1; then
   echo "ERROR: Found game-specific or third-party references! Aborting."
   exit 1
