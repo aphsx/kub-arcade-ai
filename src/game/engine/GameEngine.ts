@@ -503,9 +503,6 @@ export class GameEngine {
     })
     this.renderer.setPixelRatio(this.maxPixelRatio)
     this.renderer.setSize(window.innerWidth, window.innerHeight)
-    // Ink pass = 2 render() calls per frame; reset stats once per frame so the perf HUD's draw
-    // calls cover the whole frame instead of only the final full-screen quad.
-    this.renderer.info.autoReset = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -670,7 +667,7 @@ export class GameEngine {
       fps,
       avgMs: Math.round(avgMs * 10) / 10,
       maxSpikeMs: Math.round(maxSpike * 10) / 10,
-      drawCalls: this.renderer.info.render.calls,
+      drawCalls: this.inkOutline.lastFrameDrawCalls,
       programs: this.renderer.info.programs?.length ?? 0,
       cpuMs: Math.round(this.cpuFrameMsEma * 10) / 10,
       pixelRatio: Math.round(this.renderer.getPixelRatio() * 100) / 100,
@@ -3803,7 +3800,6 @@ export class GameEngine {
       this.lastModalRenderAt = now
     }
     const cpuStart = performance.now()
-    this.renderer.info.reset()
 
     const rawFrameMs = this.lastFrameTimestamp > 0 ? now - this.lastFrameTimestamp : 16.6
     this.lastFrameTimestamp = now
