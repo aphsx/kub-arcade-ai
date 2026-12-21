@@ -86,6 +86,7 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { EncounterDirector } from '@/game/engine/EncounterDirector'
 import { FogOfWar } from '@/game/world/FogOfWar'
 import {
   CALDERA_CENTER,
@@ -248,6 +249,7 @@ export class GameEngine {
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
+  private readonly encounters = new EncounterDirector()
   private fogMistMesh: THREE.Mesh | null = null
   private lastFogX = Number.NaN
   private lastFogZ = Number.NaN
@@ -4185,6 +4187,18 @@ export class GameEngine {
 
       FrameSim.stepChestsAndNodes(this.cachedFrameSimHost, dt)
       FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
+
+      // Extra roaming packs while walking through ground not yet uncovered on the map
+      this.encounters.tick(dt, this.playerGroup.position.x, this.playerGroup.position.z, curZone.id === 0 || this.state.dying, {
+        enemies: this.enemies,
+        isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
+        spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
+        removeEnemy: (e) => {
+          e.mesh.parent?.remove(e.mesh)
+          const i = this.enemies.indexOf(e)
+          if (i >= 0) this.enemies.splice(i, 1)
+        },
+      })
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position

@@ -452,7 +452,7 @@ export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'void_wraith', x: -274, z: -196, homeX: -268, homeZ: -192 },
 ]
 
-const BIOME_ROSTER: Record<number, EnemyType[]> = {
+export const BIOME_ROSTER: Record<number, EnemyType[]> = {
   1: ['goblin', 'goblin_archer', 'forest_wolf', 'goblin', 'chieftain'],
   2: ['tideclaw_crab', 'smuggler_marauder', 'tideclaw_crab', 'smuggler_marauder'],
   3: ['rootwoken_skeleton', 'moss_golem', 'jungle_spider', 'rootwoken_skeleton'],

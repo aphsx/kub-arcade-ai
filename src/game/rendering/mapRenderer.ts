@@ -54,6 +54,42 @@ export interface WorldMapRenderData extends MinimapRenderData {
 let cachedTopoCanvas: HTMLCanvasElement | null = null
 
 /**
+ * Minimap + Atlas background = the hand-painted island map (public/maps/island-map.webp, the same
+ * painting worldMapData is baked from). Painting px -> world: x = (px - 490) * K, z = (py - 670) * K + 140
+ * with K = 960/1024, so the 960u world square lines up 1:1 on a 1024px canvas offset by (22, -8.7).
+ * Falls back to the procedural topographic bake if the image fails to load.
+ */
+const PAINTED_MAP_URL = '/maps/island-map.webp'
+let paintedCanvas: HTMLCanvasElement | null = null
+let paintedFailed = false
+
+function getPaintedMapCanvas(): HTMLCanvasElement | null {
+  if (paintedFailed || typeof document === 'undefined') return null
+  if (paintedCanvas) return paintedCanvas
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 1024
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  ctx.fillStyle = '#3f8fa0' // sea colour until the painting arrives (and beyond its bottom edge)
+  ctx.fillRect(0, 0, 1024, 1024)
+  paintedCanvas = canvas
+  const img = new Image()
+  img.onload = () => {
+    ctx.fillStyle = '#3f8fa0'
+    ctx.fillRect(0, 0, 1024, 1024)
+    ctx.imageSmoothingEnabled = true
+    ctx.drawImage(img, 22, -8.7, 1024, 1024)
+  }
+  img.onerror = () => {
+    paintedFailed = true
+    paintedCanvas = null
+  }
+  img.src = PAINTED_MAP_URL
+  return canvas
+}
+
+/**
  * Bakes a 1024x1024 Organic Topographic Map Canvas once on first call:
  * - Domain-warped 9-biome colors (zero rectangular zone boxes)
  * - NW hill-shading + elevation contour lines every 3.5u
@@ -403,7 +439,7 @@ export function drawMinimap(
   const worldSizePx = WORLD_HALF * 2 * scale
 
   // Crisp local crop of the 1024x1024 topographic map centered on player
-  const topo = getBakedTopographicCanvas(data.river)
+  const topo = getPaintedMapCanvas() ?? getBakedTopographicCanvas(data.river)
   if (topo) {
     mctx.imageSmoothingEnabled = true
     mctx.drawImage(topo, worldLeft, worldTop, worldSizePx, worldSizePx)
@@ -694,7 +730,7 @@ export function drawWorldMapCanvas(
   const mapH = H * zoom
 
   // 1) Baked 1024x1024 Organic Topographic Map
-  const topo = getBakedTopographicCanvas(data.river)
+  const topo = getPaintedMapCanvas() ?? getBakedTopographicCanvas(data.river)
   if (topo) {
     ctx.imageSmoothingEnabled = true
     ctx.drawImage(topo, mapLeft, mapTop, mapW, mapH)
@@ -708,12 +744,18 @@ export function drawWorldMapCanvas(
     data.resourceNodes.forEach((n) => {
       if (!n.alive) return
       if (fog && !fog.isExplored(n.x, n.z)) return
+      // Plain ore/wood veins are noise at world scale: only valuable resources until zoomed in
+      const valuable =
+        n.kind === 'astralOre' || n.kind === 'mythril' || n.kind === 'rune' || n.kind === 'herb' ||
+        n.kind === 'coral' || n.kind === 'sunstone' || n.kind === 'frostcrystal' ||
+        n.grade === 'pure' || n.grade === 'pristine'
+      if (!valuable && zoom < 2) return
       const nx = toX(n.x)
       const ny = toY(n.z)
       if (nx < -8 || nx > W + 8 || ny < -8 || ny > H + 8) return
       ctx.fillStyle = '#161820'
       ctx.beginPath()
-      ctx.arc(nx, ny, 3.6, 0, Math.PI * 2)
+      ctx.arc(nx, ny, 3.2, 0, Math.PI * 2)
       ctx.fill()
       ctx.fillStyle =
         n.kind === 'astralOre'
@@ -737,23 +779,67 @@ export function drawWorldMapCanvas(
     })
   }
 
-  // 3) Hostiles layer (only inside explored fog)
+  // 3) Hostiles layer (explored ground only). World scale shows DANGER, not 380 dots:
+  //    one soft red haze per 36u cell (size = pack count), bosses as marked rings;
+  //    individual dots return when zoomed in (>= 2.5x).
   if (data.layers.enemies) {
-    data.enemies.forEach((e) => {
-      if (e.dead) return
-      if (fog && !fog.isExplored(e.x, e.z)) return
+    const CELL = 36
+    const cells = new Map<number, { x: number; z: number; n: number }>()
+    for (const e of data.enemies) {
+      if (e.dead) continue
+      if (fog && !fog.isExplored(e.x, e.z)) continue
       const ex = toX(e.x)
       const ey = toY(e.z)
-      if (ex < -10 || ex > W + 10 || ey < -10 || ey > H + 10) return
-      ctx.fillStyle = '#161820'
+      if (ex < -20 || ex > W + 20 || ey < -20 || ey > H + 20) continue
+      if (e.role === 'boss') {
+        ctx.strokeStyle = '#ff6a1a'
+        ctx.lineWidth = 2.5
+        ctx.beginPath()
+        ctx.arc(ex, ey, 8 + 1.5 * Math.sin(now * 0.004), 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.fillStyle = '#161820'
+        ctx.beginPath()
+        ctx.arc(ex, ey, 5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#ff6a1a'
+        ctx.beginPath()
+        ctx.arc(ex, ey, 3.4, 0, Math.PI * 2)
+        ctx.fill()
+        continue
+      }
+      if (zoom >= 2.5) {
+        ctx.fillStyle = '#161820'
+        ctx.beginPath()
+        ctx.arc(ex, ey, 3.2, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#ef4444'
+        ctx.beginPath()
+        ctx.arc(ex, ey, 2.1, 0, Math.PI * 2)
+        ctx.fill()
+        continue
+      }
+      const key = Math.floor((e.x + WORLD_HALF) / CELL) * 1000 + Math.floor((e.z + WORLD_HALF) / CELL)
+      const c = cells.get(key)
+      if (c) {
+        c.x += e.x
+        c.z += e.z
+        c.n++
+      } else {
+        cells.set(key, { x: e.x, z: e.z, n: 1 })
+      }
+    }
+    for (const c of cells.values()) {
+      const cx = toX(c.x / c.n)
+      const cy = toY(c.z / c.n)
+      const r = (9 + Math.min(c.n, 5) * 2.6) * Math.min(1.6, zoom)
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+      g.addColorStop(0, `rgba(239, 68, 68, ${0.42 + Math.min(c.n, 5) * 0.06})`)
+      g.addColorStop(1, 'rgba(239, 68, 68, 0)')
+      ctx.fillStyle = g
       ctx.beginPath()
-      ctx.arc(ex, ey, e.role === 'boss' ? 6 : 3.2, 0, Math.PI * 2)
+      ctx.arc(cx, cy, r, 0, Math.PI * 2)
       ctx.fill()
-      ctx.fillStyle = e.role === 'boss' ? '#ff6a1a' : '#ef4444'
-      ctx.beginPath()
-      ctx.arc(ex, ey, e.role === 'boss' ? 4.2 : 2.1, 0, Math.PI * 2)
-      ctx.fill()
-    })
+    }
   }
 
   // 3.5) POE-style Dark Fog of War Shroud
@@ -825,7 +911,8 @@ export function drawWorldMapCanvas(
       // Biome label pill
       ctx.font = 'bold 10px sans-serif'
       ctx.textAlign = 'center'
-      const label = z.name.split('&')[0].trim()
+      const lvMatch = /LV\s*([0-9]+\s*-\s*[0-9]+|[0-9]+\+?)/i.exec(z.tier)
+      const label = z.name.split('&')[0].trim() + (lvMatch ? ` · Lv ${lvMatch[1].replace(/\s/g, '')}` : '')
       const tw = ctx.measureText(label).width
       ctx.fillStyle = discovered ? 'rgba(22, 24, 32, 0.86)' : 'rgba(12, 14, 20, 0.72)'
       ctx.fillRect(wx - tw / 2 - 5, wy + 10, tw + 10, 15)
@@ -868,6 +955,91 @@ export function drawWorldMapCanvas(
     ctx.beginPath()
     ctx.arc(toX(data.activeEvent.x), toY(data.activeEvent.z), 12 + pulse * 4, 0, Math.PI * 2)
     ctx.stroke()
+  }
+
+  // 6.5) Great River crossings: walkable bridges + the collapsed central span (the northern gate)
+  for (const b of BRIDGES) {
+    const bx = toX(b.x)
+    const by = toY(b.z)
+    if (bx < -20 || bx > W + 20 || by < -20 || by > H + 20) continue
+    ctx.save()
+    ctx.translate(bx, by)
+    if (b.broken) {
+      ctx.strokeStyle = '#161820'
+      ctx.lineWidth = 5
+      ctx.beginPath()
+      ctx.moveTo(-6, -6); ctx.lineTo(6, 6); ctx.moveTo(6, -6); ctx.lineTo(-6, 6)
+      ctx.stroke()
+      ctx.strokeStyle = '#ef4444'
+      ctx.lineWidth = 2.5
+      ctx.stroke()
+    } else {
+      ctx.rotate(b.rot + Math.PI / 2)
+      ctx.fillStyle = '#161820'
+      ctx.fillRect(-4.5, -10, 9, 20)
+      ctx.fillStyle = b.style === 'stone' ? '#b8b0c8' : '#d6a15e'
+      ctx.fillRect(-2.8, -8.5, 5.6, 17)
+    }
+    ctx.restore()
+  }
+
+  // 6.8) Legend (what each marker means)
+  {
+    const items: Array<[string, string]> = [
+      ['diamond', 'เสาวาร์ป'],
+      ['bridge', 'สะพาน'],
+      ['cross', 'สะพานพัง (ทางลัดเหนือ)'],
+      ['haze', 'พื้นที่มอน'],
+      ['boss', 'บอส'],
+    ]
+    ctx.font = 'bold 10px sans-serif'
+    ctx.textAlign = 'left'
+    const lw = 150
+    const lh = items.length * 16 + 10
+    const lx = 10
+    const ly = H - lh - 10
+    ctx.fillStyle = 'rgba(12, 15, 22, 0.82)'
+    ctx.fillRect(lx, ly, lw, lh)
+    ctx.strokeStyle = 'rgba(255, 214, 36, 0.4)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(lx, ly, lw, lh)
+    items.forEach(([icon, text], i) => {
+      const iy = ly + 14 + i * 16
+      const ix = lx + 14
+      ctx.save()
+      ctx.translate(ix, iy - 3)
+      if (icon === 'diamond') {
+        ctx.rotate(Math.PI / 4)
+        ctx.fillStyle = '#38bdf8'
+        ctx.fillRect(-3.5, -3.5, 7, 7)
+      } else if (icon === 'bridge') {
+        ctx.fillStyle = '#d6a15e'
+        ctx.fillRect(-2.5, -5, 5, 10)
+      } else if (icon === 'cross') {
+        ctx.strokeStyle = '#ef4444'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(-4, -4); ctx.lineTo(4, 4); ctx.moveTo(4, -4); ctx.lineTo(-4, 4)
+        ctx.stroke()
+      } else if (icon === 'haze') {
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 6)
+        g.addColorStop(0, 'rgba(239,68,68,0.85)')
+        g.addColorStop(1, 'rgba(239,68,68,0)')
+        ctx.fillStyle = g
+        ctx.beginPath()
+        ctx.arc(0, 0, 6, 0, Math.PI * 2)
+        ctx.fill()
+      } else {
+        ctx.strokeStyle = '#ff6a1a'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      ctx.restore()
+      ctx.fillStyle = '#e2e8f0'
+      ctx.fillText(text, lx + 28, iy)
+    })
   }
 
   // 7) Player Marker

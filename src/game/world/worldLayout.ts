@@ -18,7 +18,7 @@
  */
 
 /** Bump on any world-generation change (invalidates IndexedDB splat/atlas caches). */
-export const WORLD_GEN_VERSION = 'wg4'
+export const WORLD_GEN_VERSION = 'wg5'
 
 export const WORLD_HALF = 480
 
@@ -53,7 +53,7 @@ export const LANDMARKS = {
   ironcragMine: { x: 218, z: -162 },
   badlandsPyramid: { x: 320, z: 178 },
   frostCitadel: { x: 316, z: -302 },
-  smugglerDock: { x: -10, z: 348 },
+  smugglerDock: { x: -10, z: 344 },
 } as const
 
 /** Painting px -> world (hub pinned at SUNHAVEN_CENTER); mirrors scripts/bake-world-map.mjs. */
