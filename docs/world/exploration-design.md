@@ -415,6 +415,8 @@ nextRoll = rand(ROLL_MIN_U, ROLL_MAX_U) / max(0.05, biomeMult × exploredMult ×
 
 ### Z1 Emerald Deepwood (Lv 1–10) — "ป่าสอนเล่น"
 
+> ฟาร์ม ค่าย และพื้นที่ย่อยของ Z1 ใช้ [`harvest-and-zone1-design.md`](harvest-and-zone1-design.md) ข้อ 5 แทนรายการด้านล่าง
+
 - **รู้สึก:** ป่าสว่างมีแสงลอด ทางชัด ทึบขึ้นเมื่อไปตะวันออก (ความหนาแน่นต้นไม้ 0.85 ✅)
 - **เส้นทาง:** Waystone (126,126) ✅ → ศาล Frenzy (192,144) ✅ → ค่าย Chieftain (185,78) ✅ → **Goblin Warlord Fort (236,178)** ✅
 - **Deep anchors:** ป้อม Warlord (236,178) · ค่าย Chieftain (185,78) · ค่ายก็อบลิน (114,158) ✅ มีหีบ 55g แต่ไม่มีมอนเฝ้า → 🔲 เพิ่ม goblin 2 + archer 1 เป็นค่ายเขียนมือ · โรงสีริมน้ำ (78,4)

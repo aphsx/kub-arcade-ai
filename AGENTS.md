@@ -82,6 +82,8 @@ Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full
 - Gameplay anchors (`ZONES`, `WAYSTONES`, boss/camp posts, shrines, clearings, roads) stay authored in `src/game/data/zones.ts`.
 - Any change to terrain, biomes, river, bridges, props or landmark positions: **bump `WORLD_GEN_VERSION`** (it keys the IndexedDB splatmap/atlas caches) and run `npm run world:check`. New problems fail the check; do not add to `scripts/world-check.known.json` to hide a regression — only to track a deliberately deferred fix.
 
+- Farmable resource nodes in zones 1-8 come from **Harvest Sites** in `src/game/data/harvestSites.ts` (centre, radius, slots, active count, band); do not hand-type node coordinates (only event/surge nodes are spawned ad hoc). Camps: authored Zone 1 camps live in `Z1_CAMPS` (data/zones.ts); no camps inside the 50u `SAFE_RING` around Sunhaven. Slots are computed by `getSiteSlots` and checked by `npm run world:check`.
+
 ## Painted Island Rules (Mandatory)
 
 - The island outline, the Great River channel and the zone borders are **traced from `docs/world/island-map-v3.webp`** (the clean, label-free painting; `public/maps/island-map.webp` is the same file used as the Minimap + Atlas background; v2 is the older labelled copy with identical geometry). Never hand-edit `src/game/world/worldMapData.ts` (generated); change `scripts/world-map-cuts.json` / `scripts/bake-world-map.mjs` and run `node scripts/bake-world-map.mjs` (add `DEBUG_DIR=<dir>` for preview PNGs). Read the coast / zones only through `src/game/world/worldMap.ts` (`getCoastDistance`, `sampleZoneWeights`).

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { AssetLibrary } from '@/game/assets/assetLoader'
+import { type HarvestSite, HARVEST_SITES } from '@/game/data/harvestSites'
 import { EXTRACTION_SHRINES, SHRINES_OF_POWER, WAYSTONES } from '@/game/data/zones'
 import type { AnimatedProp, ResourceKind, WorldLabelEntry, WorldObstacle } from '@/game/types'
 import { getTerrainHeight } from '@/game/world/Heightmap'
@@ -27,6 +28,7 @@ export interface WorldPoiHost {
     isEvent?: boolean,
     isStarterNode?: boolean,
   ) => unknown
+  spawnHarvestSite: (site: HarvestSite) => void
   attachToChunk: (obj: THREE.Object3D, x: number, z: number) => void
   registerWorldLabel: (opts: {
     kind: 'landmark' | 'interact'
@@ -47,136 +49,8 @@ export interface WorldPoiHost {
 }
 
 export function spawnUpgradedWorldPois(host: WorldPoiHost): void {
-  // Starter Gathering Outskirts on clean open grass outside Sunhaven East & South Gates (capped 95% Normal / 5% Pure / 0% Pristine)
-  host.spawnResourceNode('wood', 66, 26, false, true)
-  host.spawnResourceNode('iron', 72, 34, false, true)
-  host.spawnResourceNode('herb', 64, 42, false, true)
-  host.spawnResourceNode('rune', 78, 22, false, true)
-  host.spawnResourceNode('wood', 28, 76, false, true)
-  host.spawnResourceNode('iron', 38, 82, false, true)
-
-  const z1Wood: Array<[number, number]> = [
-    [154, 152],
-    [96, 98],
-  ]
-  for (const [nx, nz] of z1Wood) host.spawnResourceNode('wood', nx, nz, false)
-
-  const z1Herbs: Array<[number, number]> = [
-    [88, 122],
-    [112, 156],
-    [148, 108],
-    [172, 134],
-    [198, 114],
-    [162, 62],
-    [134, 88],
-    [210, 146],
-  ]
-  for (const [nx, nz] of z1Herbs) host.spawnResourceNode('herb', nx, nz, false)
-
-  const z2Coral: Array<[number, number]> = [
-    [-44, 310],
-    [-26, 344],
-    [12, 338],
-    [42, 318],
-    [-62, 294],
-    [-94, 342],
-    [30, 348],
-    [-4, 368],
-  ]
-  for (const [nx, nz] of z2Coral) host.spawnResourceNode('coral', nx, nz, false)
-  for (const [nx, nz] of [
-    [-28, 266],
-    [18, 282],
-  ] as Array<[number, number]>) {
-    host.spawnResourceNode('wood', nx, nz, false)
-  }
-
-  const z3Herbs: Array<[number, number]> = [
-    [-146, 128],
-    [-164, 72],
-    [-208, 124],
-    [-224, 88],
-    [-186, 144],
-    [-138, 86],
-  ]
-  for (const [nx, nz] of z3Herbs) host.spawnResourceNode('herb', nx, nz, false)
-
-  const z4Sunstone: Array<[number, number]> = [
-    [252, 162],
-    [284, 214],
-    [318, 178],
-    [334, 224],
-    [298, 248],
-    [266, 232],
-    [362, 206],
-    [312, 146],
-  ]
-  for (const [nx, nz] of z4Sunstone) host.spawnResourceNode('sunstone', nx, nz, false)
-
-  for (const [nx, nz] of [
-    [196, -98],
-    [224, -158],
-  ] as Array<[number, number]>) {
-    host.spawnResourceNode('iron', nx, nz, false)
-  }
-  for (const [nx, nz] of [
-    [246, -138],
-    [208, -198],
-  ] as Array<[number, number]>) {
-    host.spawnResourceNode('mythril', nx, nz, false)
-  }
-
-  const z6Frost: Array<[number, number]> = [
-    [268, -242],
-    [304, -282],
-    [338, -264],
-    [322, -318],
-    [286, -328],
-    [368, -296],
-    [344, -356],
-    [252, -278],
-  ]
-  for (const [nx, nz] of z6Frost) host.spawnResourceNode('frostcrystal', nx, nz, false)
-
-  // Zone 7: Ashen Caldera volcanic veins along the North Road & caldera ledges
-  const z7Sunstone: Array<[number, number]> = [
-    [-22, -104],
-    [24, -118],
-    [-34, -148],
-    [32, -166],
-    [-28, -206],
-    [36, -228],
-  ]
-  for (const [nx, nz] of z7Sunstone) host.spawnResourceNode('sunstone', nx, nz, false)
-
-  const z7Mythril: Array<[number, number]> = [
-    [18, -138],
-    [-18, -176],
-    [42, -196],
-    [-44, -224],
-    [26, -252],
-  ]
-  for (const [nx, nz] of z7Mythril) host.spawnResourceNode('mythril', nx, nz, false)
-
-  const z7Iron: Array<[number, number]> = [
-    [16, -96],
-    [-26, -126],
-    [40, -146],
-    [-38, -188],
-  ]
-  for (const [nx, nz] of z7Iron) host.spawnResourceNode('iron', nx, nz, false)
-
-  const astralSpots: Array<[number, number]> = [
-    [-256, -184],
-    [-284, -216],
-    [-248, -284],
-    [-216, -134],
-    [-298, -172],
-    [-236, -238],
-  ]
-  for (const [ax, az] of astralSpots) {
-    host.spawnResourceNode('astralOre', ax, az, false)
-  }
+  // Zone 1 farmables are harvest sites (data/harvestSites.ts): slots + rotation on respawn
+  for (const site of HARVEST_SITES) host.spawnHarvestSite(site)
 
   const wsBaseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.78 })
   const wsGemMat = new THREE.MeshStandardMaterial({

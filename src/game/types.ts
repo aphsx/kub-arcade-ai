@@ -727,6 +727,10 @@ export interface ResourceNode {
   midBurstDone: boolean
   isStarterNode?: boolean
   isSurgeNode?: boolean
+  /** Harvest site this node belongs to (data/harvestSites.ts); respawns hop between its slots. */
+  siteId?: string
+  slotIndex?: number
+  siteBand?: 'starter' | 'outer' | 'mid' | 'deep'
   wobbleTimer: number
   auraMesh?: THREE.Object3D | null
   mesh: THREE.Group

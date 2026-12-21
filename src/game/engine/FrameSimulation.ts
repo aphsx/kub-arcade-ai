@@ -992,6 +992,9 @@ export function stepZoneHazardsAndDiscoveries(
   }
 }
 
+/** Smoothed third-person camera ground clamp (null = re-seed). */
+let camFloorY: number | null = null
+
 export function stepVfxAndCamera(
   host: {
     scene: THREE.Scene
@@ -1066,12 +1069,14 @@ export function stepVfxAndCamera(
   const backMul = 0.78 - zoomT * 0.12
   const lookY = 1.0 * (1 - zoomT)
   if (!host.camFollowReady || host.cameraMode === 'isometric') {
+    camFloorY = null
     host.camFollow.copy(host.playerGroup.position)
     host.camFollowReady = true
   } else {
     const k = 1 - Math.exp(-14 * dt)
     host.camFollow.x += (host.playerGroup.position.x - host.camFollow.x) * k
-    host.camFollow.y += (host.playerGroup.position.y - host.camFollow.y) * k
+    // Vertical follow is softer than x/z so terrain bumps and fly/ghost climbs do not jolt the view
+    host.camFollow.y += (host.playerGroup.position.y - host.camFollow.y) * (1 - Math.exp(-6 * dt))
     host.camFollow.z += (host.playerGroup.position.z - host.camFollow.z) * k
   }
   let shakeX = 0
@@ -1096,7 +1101,10 @@ export function stepVfxAndCamera(
     const targetLookZ = host.camFollow.z + rightZ * shoulderOffset
     const desiredX = targetLookX + Math.sin(yaw) * horiz + shakeX
     const desiredZ = targetLookZ + Math.cos(yaw) * horiz
-    const floorY = getTerrainHeight(desiredX, desiredZ) + 1.2
+    // Smoothed ground clamp: raw terrain height under a moving camera steps every frame on bumpy ground
+    const rawFloorY = getTerrainHeight(desiredX, desiredZ) + 1.2
+    camFloorY = camFloorY === null ? rawFloorY : camFloorY + (rawFloorY - camFloorY) * (1 - Math.exp(-8 * dt))
+    const floorY = Math.max(camFloorY, rawFloorY - 0.35)
     const desiredY = Math.max(floorY, host.camFollow.y + 1.9 + vert + shakeY)
     const camLerp = 1 - Math.exp(-12 * dt)
     host.camera.position.x += (desiredX - host.camera.position.x) * camLerp

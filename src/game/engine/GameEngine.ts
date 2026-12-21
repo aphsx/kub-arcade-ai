@@ -14,6 +14,7 @@ import {
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
+import { getSiteSlots, type HarvestBand, type HarvestSite } from '@/game/data/harvestSites'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import {
   ensureQuestSystem,
@@ -28,6 +29,11 @@ import { updateEnemiesAi } from '@/game/ai/AiController'
 import { type BossControllerContext } from '@/game/ai/BossController'
 import { ChunkManager, worldToChunk } from '@/game/world/ChunkManager'
 import {
+  BIOME_ROSTER,
+  CAMP_BAND_MUL,
+  VISTA_REVEAL_R,
+  VISTA_XP_MULT,
+  VISTAS,
   FRONTIER_ENEMY_SPAWNS,
   getRoadDistance,
   HOME_INTERACT_RADIUS,
@@ -168,6 +174,7 @@ import { resolveCollisions } from './collision'
 import {
   clearEnemyMeshPool,
   createEnemyEntity,
+  ENEMY_CONFIGS,
   releaseEnemyMesh,
   createResourceNodeEntity,
   createTreasureChestEntity,
@@ -1038,6 +1045,7 @@ export class GameEngine {
         if (!e && !st) self.spawnVeinCompanions(k, x, z)
         return n
       },
+      spawnHarvestSite: (site) => self.spawnHarvestSite(site),
       attachToChunk: (o, x, z) => self.attachToChunk(o, x, z),
       registerWorldLabel: (o) => self.registerWorldLabel(o),
       openAtlas: () => self.openModal('atlas'),
@@ -1371,7 +1379,25 @@ export class GameEngine {
         this.openModal('rift')
       },
       addChunkObject: (obj, x, z) => this.attachToChunk(obj, x, z),
+      onVista: (id) => this.visitVista(id),
     }
+  }
+
+  private readonly vistasSeen = new Set<string>()
+  /** First visit: reveal fog + one-time XP (8x the zone's average normal-monster XP). Session-only. */
+  private visitVista(id: string): void {
+    const v = VISTAS.find((k) => k.id === id)
+    if (!v) return
+    if (this.vistasSeen.has(id)) {
+      this.pushFeed(v.th + ' — วิวสวยเหมือนเดิม', 'text-sky-200')
+      return
+    }
+    this.vistasSeen.add(id)
+    this.fogOfWar.reveal(v.x, v.z, VISTA_REVEAL_R)
+    const roster = BIOME_ROSTER[v.zoneId] ?? []
+    const avg = roster.length ? roster.reduce((a, t) => a + ENEMY_CONFIGS[t].xp, 0) / roster.length : 50
+    this.gainXp(Math.round(avg * VISTA_XP_MULT))
+    this.pushFeed(v.th + ': เปิดแผนที่รอบจุดชมวิว + XP', 'text-sky-300 font-bold')
   }
 
   private yieldFrame(): Promise<void> {
@@ -1860,6 +1886,27 @@ export class GameEngine {
     }
   }
 
+  /** Fill a harvest site: `active` random free slots get a node tagged with the site. */
+  private spawnHarvestSite(site: HarvestSite): void {
+    const slots = getSiteSlots(site)
+    const order = slots.map((_, i) => i)
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = Math.floor(this.adapters.rng.nextFloat() * (i + 1))
+      ;[order[i], order[j]] = [order[j], order[i]]
+    }
+    let placed = 0
+    for (const i of order) {
+      if (placed >= site.active) break
+      const s = slots[i]
+      if (this.worldObstacles.some((o) => Math.hypot(o.x - s.x, o.z - s.z) < o.r + 1.1)) continue
+      const node = this.spawnResourceNode(site.kind, s.x, s.z, false, undefined, site.band === 'starter', false, site.band, site.maxGrade)
+      node.siteId = site.id
+      node.slotIndex = i
+      node.siteBand = site.band
+      placed++
+    }
+  }
+
   private spawnResourceNode(
     kind: ResourceKind,
     x: number,
@@ -1868,6 +1915,8 @@ export class GameEngine {
     forcedGrade?: import('@/game/types').OreGrade,
     isStarterNode = false,
     isSurgeNode = false,
+    band?: HarvestBand,
+    maxGrade?: import('@/game/types').OreGrade,
   ): ResourceNode {
     const { cx, cz } = worldToChunk(x, z)
     const parent =
@@ -1879,7 +1928,7 @@ export class GameEngine {
       z,
       () => this.adapters.rng.nextFloat(),
       forcedGrade,
-      { isStarterNode },
+      { isStarterNode, band, maxGrade },
     )
     const node = createResourceNodeEntity(
       parent,
@@ -1948,7 +1997,15 @@ export class GameEngine {
         const s = FRONTIER_ENEMY_SPAWNS[idx]
         // A boss killed before this page load stays away until its saved timer ends
         if (isBossOnRespawnTimer(this.state, s.type, s.homeX, s.homeZ)) continue
-        this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
+        const e = this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
+        if (s.band) {
+          // Deeper = tougher: same monster, scaled by depth band
+          const m = CAMP_BAND_MUL[s.band]
+          e.hp = e.maxHp = Math.round(e.maxHp * m)
+          e.dmg = Math.round(e.dmg * m)
+          e.xp = Math.round(e.xp * m)
+          e.gold = Math.round(e.gold * m)
+        }
       }
       if (idx < FRONTIER_ENEMY_SPAWNS.length) {
         this.scheduleTimeout(spawnBatch, 0)

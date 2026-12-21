@@ -28,7 +28,29 @@ export interface FrontierEnemySpawn {
   z: number
   homeX: number
   homeZ: number
+  /** Authored camp this post belongs to (see Z1_CAMPS). */
+  campId?: string
+  /** Depth band; scales stats (CAMP_BAND_MUL) so the same monster is tougher deeper in. */
+  band?: CampBand
 }
+
+export type CampBand = 'outer' | 'mid' | 'deep'
+export const CAMP_BAND_MUL: Record<CampBand, number> = { outer: 0.85, mid: 1, deep: 1.2 }
+
+export interface CampSpec {
+  id: string
+  name: string
+  band: CampBand
+  x: number
+  z: number
+  members: EnemyType[]
+}
+
+/** No camps within this distance of the Sunhaven walls (safe ring). */
+export const SAFE_RING = 50
+/** Distance from the walls where Zone 1 turns mid / deep (see data/harvestSites.ts bands). */
+export const BAND_MID_DIST = 110
+export const BAND_DEEP_DIST = 200
 
 export interface WaystoneSpec {
   id: string
@@ -415,12 +437,47 @@ export function warpedClearingDist(
   return d / (r * warp)
 }
 
+/** Zone 1 authored camps, one per depth band step (docs/world/harvest-and-zone1-design.md 5.5). */
+export const Z1_CAMPS: CampSpec[] = [
+  { id: 'z1_river_wolves', name: 'River Wolves', band: 'outer', x: 62, z: 22, members: ['forest_wolf', 'forest_wolf'] },
+  { id: 'z1_south_camp', name: 'South Wood Camp', band: 'outer', x: 114, z: 158, members: ['goblin', 'goblin', 'goblin_archer'] },
+  { id: 'z1_glade_camp', name: 'Glade Camp', band: 'mid', x: 185, z: 78, members: ['goblin', 'goblin', 'goblin', 'goblin_archer', 'chieftain'] },
+  { id: 'z1_wolf_den', name: 'Wolf Den', band: 'deep', x: 225, z: 15, members: ['forest_wolf', 'forest_wolf', 'forest_wolf'] },
+  { id: 'z1_pine_raiders', name: 'Pine Raiders', band: 'deep', x: 355, z: 60, members: ['goblin', 'goblin', 'goblin_archer', 'goblin_archer', 'chieftain'] },
+]
+
+export function getCamp(id: string): { x: number; z: number } | null {
+  const c = Z1_CAMPS.find((k) => k.id === id)
+  if (c) return { x: c.x, z: c.z }
+  const f = AUTHORED_BOSS_AND_CAMP_SPAWNS.find((s) => s.campId === id)
+  return f ? { x: f.homeX, z: f.homeZ } : null
+}
+
+function campSpawns(camps: CampSpec[]): FrontierEnemySpawn[] {
+  const out: FrontierEnemySpawn[] = []
+  for (const c of camps) {
+    c.members.forEach((type, i) => {
+      const a = (Math.PI * 2 * i) / c.members.length + 0.4
+      out.push({
+        type,
+        x: Math.round((c.x + Math.cos(a) * 3) * 10) / 10,
+        z: Math.round((c.z + Math.sin(a) * 3) * 10) / 10,
+        homeX: c.x,
+        homeZ: c.z,
+        campId: c.id,
+        band: c.band,
+      })
+    })
+  }
+  return out
+}
+
 export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   // Zone 1: Emerald Deepwood — Goblin Warlord Fort (off main East Trail) + deep camps
-  { type: 'warlord', x: 236, z: 178, homeX: 236, homeZ: 178 },
-  { type: 'chieftain', x: 228, z: 174, homeX: 236, homeZ: 178 },
-  { type: 'goblin_archer', x: 242, z: 172, homeX: 236, homeZ: 178 },
-  { type: 'chieftain', x: 185, z: 78, homeX: 185, homeZ: 78 },
+  { type: 'warlord', x: 236, z: 178, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
+  { type: 'chieftain', x: 228, z: 174, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
+  { type: 'goblin_archer', x: 242, z: 172, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
+  ...campSpawns(Z1_CAMPS),
   // Zone 2: Sunlit Coast — Captain Dreadtide Cove (off main South Trail)
   { type: 'captain_dreadtide', x: -78, z: 326, homeX: -78, homeZ: 326 },
   { type: 'smuggler_marauder', x: -70, z: 322, homeX: -78, homeZ: 326 },
@@ -452,6 +509,21 @@ export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'void_wraith', x: -274, z: -196, homeX: -268, homeZ: -192 },
 ]
 
+/** Lookout points: first visit reveals fog around it and grants one-time XP (no loot). */
+export interface VistaSpec { id: string; zoneId: number; x: number; z: number; th: string }
+export const VISTAS: VistaSpec[] = [
+  { id: 'vista_z1', zoneId: 1, x: 203, z: 176, th: 'จุดชมวิวป่ามรกต' },
+]
+export const VISTA_REVEAL_R = 80
+export const VISTA_XP_MULT = 8
+
+/** Waymarker signs outside the Sunhaven gates / at junctions. */
+export const SIGNPOSTS: Array<{ id: string; x: number; z: number; rot: number; lines: string[] }> = [
+  { id: 'sign_east_gate', x: 100, z: 34, rot: 0.5, lines: ['ป่ามรกต Lv 1–10 →', 'ชายฝั่ง Lv 6–15 ↓', 'ซากโบราณ Lv 12–22 ←'] },
+  { id: 'sign_waystone', x: 134, z: 118, rot: -0.4, lines: ['Waystone ป่ามรกต', 'ค่ายกลางป่า Lv 5–7 ↑', 'ป้อม Warlord Lv 10 →'] },
+  { id: 'sign_bridge', x: 198, z: -12, rot: 0, lines: ['สะพาน Tribal Guard ↑', 'Ironcrag Lv 24+ อันตราย!'] },
+]
+
 export const BIOME_ROSTER: Record<number, EnemyType[]> = {
   1: ['goblin', 'goblin_archer', 'forest_wolf', 'goblin', 'chieftain'],
   2: ['tideclaw_crab', 'smuggler_marauder', 'tideclaw_crab', 'smuggler_marauder'],
@@ -474,21 +546,32 @@ function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
   // Generate ~140 organic camps across 960x960 (380 total world spawns)
   const targetCount = 380
   let attempts = 0
+  let z1Organic = 0
   while (spawns.length < targetCount && attempts < 3600) {
     attempts += 1
     const cx = (rand() * 2 - 1) * (WORLD_HALF - 30)
     const cz = (rand() * 2 - 1) * (WORLD_HALF - 30)
 
     if (getCoastDistance(cx, cz) < 16) continue // keep camps on dry painted land
-    if (sunhavenPolyDistance(cx, cz) < 20) continue
+    const wallDist = sunhavenPolyDistance(cx, cz)
+    if (wallDist < SAFE_RING) continue // safe ring around the citadel
+    if (WAYSTONES.some((w) => Math.hypot(cx - w.x, cz - w.z) < 20)) continue
     if (Math.abs(cz - RIVER_ENEMY_EXCLUDE.z) < RIVER_ENEMY_EXCLUDE.half) continue // Avoid Great River channel
     // Keep Wyvern arena + Zone 3 temple moat clear
     if (ENEMY_KEEP_OUT.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue
     if (getRoadDistance(cx, cz) < 5.5) continue // Keep main roads clear
 
     const biomeId = getDominantBiome(cx, cz)
-    const roster = BIOME_ROSTER[biomeId]
+    let roster = BIOME_ROSTER[biomeId]
     if (!roster || roster.length === 0) continue
+    let band: CampBand | undefined
+    if (biomeId === 1) {
+      // Zone 1: organic camps only in mid/deep, at most 6, bruisers only deep
+      if (wallDist < BAND_MID_DIST || z1Organic >= 6) continue
+      band = wallDist >= BAND_DEEP_DIST ? 'deep' : 'mid'
+      if (band === 'mid') roster = roster.filter((t) => t !== 'chieftain')
+      z1Organic++
+    }
 
     // Keep camps organically spaced
     if (spawns.some((s) => Math.hypot(s.homeX - cx, s.homeZ - cz) < 22)) continue
@@ -504,6 +587,7 @@ function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
         z: Math.round((cz + Math.sin(a) * d) * 10) / 10,
         homeX: Math.round(cx * 10) / 10,
         homeZ: Math.round(cz * 10) / 10,
+        band,
       })
     }
   }

@@ -1,4 +1,5 @@
 import { ATLAS_CACHE_VER, getCached, setCached } from '@/game/assets/clientCache'
+import { HARVEST_SITES } from '@/game/data/harvestSites'
 import { QUEST_CHAIN } from '@/game/data/quests'
 import { SUNHAVEN_CITADEL, SUNHAVEN_LANDMARKS } from '@/game/world/town/sunhavenLandmarks'
 import {
@@ -414,6 +415,18 @@ function getBakedTopographicCanvas(river: RiverPoint[]): HTMLCanvasElement | nul
 
 const MINIMAP_VIEW_HALF = 115
 
+const SITE_KIND_COLOR: Record<string, string> = {
+  astralOre: '#e879f9',
+  mythril: '#60a5fa',
+  rune: '#22d3ee',
+  herb: '#4ade80',
+  coral: '#fb7185',
+  sunstone: '#fb923c',
+  frostcrystal: '#bae6fd',
+  iron: '#e2e8f0',
+  wood: '#d4a05a',
+}
+
 export function drawMinimap(
   canvas: HTMLCanvasElement,
   data: MinimapRenderData,
@@ -743,8 +756,46 @@ export function drawWorldMapCanvas(
 
   // 2) Resource Nodes layer (only inside explored fog)
   if (data.layers.resources) {
+    // Harvest sites read as one icon (kind colour + alive/active count) until zoomed in
+    const showSites = zoom < 2.5
+    if (showSites) {
+      for (const site of HARVEST_SITES) {
+        if (fog && !fog.isExplored(site.x, site.z)) continue
+        const sx = toX(site.x)
+        const sy = toY(site.z)
+        if (sx < -12 || sx > W + 12 || sy < -12 || sy > H + 12) continue
+        let alive = 0
+        let rare = false
+        for (const n of data.resourceNodes) {
+          if (n.siteId !== site.id || !n.alive) continue
+          alive++
+          if (n.grade !== 'normal') rare = true
+        }
+        const col = SITE_KIND_COLOR[site.kind] ?? '#cbd5e1'
+        if (rare) {
+          ctx.strokeStyle = '#fbbf24'
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.arc(sx, sy, 9.5, 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        ctx.fillStyle = '#161820'
+        ctx.beginPath()
+        ctx.arc(sx, sy, 7, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = alive > 0 ? col : '#475569'
+        ctx.beginPath()
+        ctx.arc(sx, sy, 5.4, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.font = 'bold 9px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillStyle = '#0f172a'
+        ctx.fillText(String(alive), sx, sy + 3.2)
+      }
+    }
     data.resourceNodes.forEach((n) => {
       if (!n.alive) return
+      if (showSites && n.siteId) return
       if (fog && !fog.isExplored(n.x, n.z)) return
       // Plain ore/wood veins are noise at world scale: only valuable resources until zoomed in
       const valuable =

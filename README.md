@@ -38,7 +38,7 @@ src/
     ├── economy/              # AffixGenerator, Monster Soul Cards, +1..+15 EnhancementSystem, BountySystem
     ├── ai/                   # (see also) pathfinding.ts: grid A* fallback for stuck monsters
     ├── world/                # worldLayout (coordinate SSOT), worldMap + generated worldMapData (painted coast/zones); tree species/zone recipes live in rendering/world/treeSpecies.ts, BiomeField, Heightmap, SpatialHashGrid (O(1)), RiftManager
-    ├── data/                 # 960x960 Zones, quests, 5-class recipes, rarity styles, item/class catalog
+    ├── data/                 # 960x960 Zones, harvest sites (farm slots), quests, 5-class recipes, rarity styles, item/class catalog
     ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
     ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps

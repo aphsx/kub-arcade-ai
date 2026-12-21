@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
 import { createSoftGlowTexture, type ProceduralTextures } from '@/game/assets/textures'
-import { BRIDGES } from '@/game/data/zones'
+import { BRIDGES, SIGNPOSTS, VISTAS, type VistaSpec } from '@/game/data/zones'
 import { getCoastDistance } from '@/game/world/worldMap'
 import type {
   AnimatedProp,
@@ -106,6 +106,8 @@ export interface WorldBuilderContext {
   spawnTreasureChest: (x: number, z: number, goldAmount: number, isEvent?: boolean) => void
   openModal: (modal: ModalId) => void
   trySummonBoss: () => void
+  /** First visit to a lookout (reveal + one-time XP). */
+  onVista?: (id: string) => void
 }
 
 export function plantBush(
@@ -643,11 +645,90 @@ function buildGoblinCamp(
   ctx.spawnTreasureChest(cx - fx * 2.6 + rx * 2.0, cz - fz * 2.6 + rz * 2.0, 55, false)
 }
 
+let signWoodMat: THREE.MeshStandardMaterial | null = null
+let signBoardMat: THREE.MeshStandardMaterial | null = null
+let signPoleGeo: THREE.CylinderGeometry | null = null
+let signBoardGeo: THREE.BoxGeometry | null = null
+
+/** Wooden waymarker: pole + board. Text shows as a world label (no per-sign texture). */
+function buildSignpost(ctx: WorldBuilderContext, x: number, z: number, rot: number, lines: string[]): void {
+  signWoodMat ??= new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 })
+  signBoardMat ??= new THREE.MeshStandardMaterial({ color: 0xb98a52, roughness: 0.85 })
+  signPoleGeo ??= new THREE.CylinderGeometry(0.1, 0.13, 2.6, 6)
+  signBoardGeo ??= new THREE.BoxGeometry(1.5, 0.55, 0.1)
+  const g = new THREE.Group()
+  const y = getTerrainHeight(x, z)
+  const pole = new THREE.Mesh(signPoleGeo, signWoodMat)
+  pole.position.y = 1.3
+  g.add(pole)
+  for (let i = 0; i < Math.min(3, lines.length); i++) {
+    const b = new THREE.Mesh(signBoardGeo, signBoardMat)
+    b.position.set(0.05 * (i % 2 ? 1 : -1), 2.25 - i * 0.62, 0.1)
+    b.rotation.y = (i % 2 ? 1 : -1) * 0.08
+    g.add(b)
+  }
+  g.position.set(x, y, z)
+  g.rotation.y = rot
+  ctx.scene.add(g)
+  ctx.addObstacle(x, z, 0.5)
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: lines.join('  ·  '),
+    pos: new THREE.Vector3(x, y + 3.4, z),
+    softRadius: 9,
+  })
+}
+
+/** Wolf Den: ring of tall rocks with a bare clearing; the pack sits inside (data/zones.ts camps). */
+function buildWolfDen(ctx: WorldBuilderContext, cx: number, cz: number): void {
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.3
+    const d = 7 + (i % 2) * 1.4
+    plantRock(ctx, cx + Math.cos(a) * d, cz + Math.sin(a) * d, 2.4 + (i % 3) * 0.4, i, a)
+  }
+  ctx.registerWorldLabel({
+    kind: 'landmark',
+    title: 'Wolf Den (ถ้ำหมาป่า)',
+    pos: new THREE.Vector3(cx, getTerrainHeight(cx, cz) + 4, cz),
+    softRadius: 20,
+  })
+}
+
+let vistaStoneMat: THREE.MeshStandardMaterial | null = null
+/** Lookout cairn: stacked stones on the summit; interact once for the view. */
+function buildVista(ctx: WorldBuilderContext, v: VistaSpec): void {
+  vistaStoneMat ??= new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.95 })
+  const y = getTerrainHeight(v.x, v.z)
+  const g = new THREE.Group()
+  for (let i = 0; i < 4; i++) {
+    const s = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75 - i * 0.14, 0), vistaStoneMat)
+    s.position.y = 0.55 + i * 0.7
+    s.rotation.set(i, i * 1.7, 0)
+    g.add(s)
+  }
+  g.position.set(v.x, y, v.z)
+  ctx.scene.add(g)
+  ctx.addObstacle(v.x, v.z, 1.1)
+  ctx.registerWorldLabel({
+    kind: 'interact',
+    title: v.th,
+    action: 'ชมวิว [E]',
+    pos: new THREE.Vector3(v.x, y + 3.6, v.z),
+    radius: 4.5,
+    softRadius: 10,
+    onInteract: () => ctx.onVista?.(v.id),
+  })
+}
+
 export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
   // 1) Three distinct Goblin camps + Pond landmark (960x960 scaled)
   buildGoblinCamp(ctx, 114, 158, { rot: Math.PI, largeTent: false, phase: 1.1 })
   buildGoblinCamp(ctx, 185, 78, { rot: 0.4, largeTent: true, phase: 2.2 })
   placeCampPond(ctx, 150, 116, 4.2)
+  buildGoblinCamp(ctx, 355, 60, { rot: -0.6, largeTent: false, phase: 0.7 }) // Pine Raiders (shoreline camp)
+  buildWolfDen(ctx, 225, 15)
+  for (const sg of SIGNPOSTS) buildSignpost(ctx, sg.x, sg.z, sg.rot, sg.lines)
+  for (const v of VISTAS) if (v.zoneId === 1) buildVista(ctx, v)
 
   // 2) Deepwood Goblin Warlord Timber Fort (236, 178) — off main East Trail
   const fx = 236
@@ -695,18 +776,6 @@ export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
     plantBush(ctx, x, 148, 1.35, Math.floor(x))
     plantBush(ctx, x + 1.5, 134, 1.3, Math.floor(x) + 3)
   }
-
-  // Timber resource nodes framing clearings & Southern Timberlands (8 nodes)
-  ;[
-    [94, 172],
-    [130, 174],
-    [162, 98],
-    [194, 66],
-    [206, 184],
-    [224, 158],
-    [-18, 218],
-    [22, 228],
-  ].forEach(([nx, nz]) => ctx.spawnResourceNode('wood', nx, nz))
 }
 
 /**
@@ -1240,16 +1309,6 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   // ------------------------------------------------------------------
   // 7) Rune nodes, treasure & labels (all coords relative to WHISPERING_TEMPLE SSOT)
   // ------------------------------------------------------------------
-  ;[
-    [cx + 12, cz - 8],
-    [cx - 12, cz + 8],
-    [cx + 7, cz + 18],
-    [cx - 6, cz - 18],
-    [cx + 14, cz + 8],
-    [cx - 14, cz - 6],
-    [cx + 16, cz - 38],
-    [cx + 4, cz - 46],
-  ].forEach(([nx, nz]) => ctx.spawnResourceNode('rune', nx, nz))
   ctx.spawnTreasureChest(cx + 8, cz + 16, 95, false)
   ctx.registerWorldLabel({
     kind: 'landmark',
@@ -1660,20 +1719,6 @@ export function buildIroncragMines(ctx: WorldBuilderContext): void {
     }
     plantBush(ctx, lx + (i - 1) * 1.0, lz + 1.4, 1.4, i, 0x8ea894)
   })
-
-  // Readable progression: Iron veins -> Mythril veins -> Colossus Boss Ledge (266, -118)
-  ;[
-    [154, -90],
-    [172, -114],
-    [194, -142],
-    [210, -164],
-  ].forEach(([nx, nz]) => ctx.spawnResourceNode('iron', nx, nz))
-  ;[
-    [224, -176],
-    [244, -182],
-    [238, -144],
-    [256, -124],
-  ].forEach(([nx, nz]) => ctx.spawnResourceNode('mythril', nx, nz))
 }
 
 /** Flickering GLSL flame cone for braziers (animated purely in-shader via uTime). */

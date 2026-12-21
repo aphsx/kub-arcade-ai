@@ -10,6 +10,8 @@
  *   3. Every authored anchor is reachable on foot from the Sunhaven hub.
  *   4. INFO: how strongly the river + bridges gate the north (zones 5-8).
  *   5. WARN: randomly generated enemy camps standing in water.
+ *   6. Every Harvest Site (data/harvestSites.ts) lays out all its slots on dry, walkable, off-road
+ *      ground, and each slot is reachable on foot from the hub.
  *
  * `scripts/world-check.known.json` lists problems that already exist and are
  * scheduled to be fixed. Known problems are reported as KNOWN and do not fail
@@ -27,6 +29,7 @@ const STEP = Number(process.env.WORLD_CHECK_STEP ?? 2)
 const WATER_LIMIT = -0.2
 const KNOWN_PATH = new URL('./world-check.known.json', import.meta.url)
 
+const harvest = await import('@/game/data/harvestSites')
 const [zones, heightmap, biome, layout, riverMod, noiseMod, worldMap] = await Promise.all([
   import('@/game/data/zones'),
   import('@/game/world/Heightmap'),
@@ -91,6 +94,8 @@ for (const e of zones.AUTHORED_BOSS_AND_CAMP_SPAWNS) {
   seenPost.add(key)
   add('authored enemy post', `${e.type}@${e.homeX},${e.homeZ}`, e.homeX, e.homeZ)
 }
+for (const v of zones.VISTAS) add('vista', v.id, v.x, v.z)
+for (const sg of zones.SIGNPOSTS) add('signpost', sg.id, sg.x, sg.z)
 for (const [id, p] of Object.entries(layout.LANDMARKS)) add('landmark', id, p.x, p.z)
 
 // The temple centre is a sanctum island ringed by a moat; it is only checked for reachability.
@@ -209,6 +214,22 @@ if (wetCamps.length) {
   warns.push(
     `${wetCamps.length}/${seenCamp.size} generated enemy camps stand in water or outside the coast (e.g. ${wetCamps.slice(0, 3).join(', ')})`,
   )
+}
+
+// 6) harvest sites: every slot laid out, dry and reachable
+{
+  let slotCount = 0
+  for (const s of harvest.HARVEST_SITES) {
+    const slots = harvest.getSiteSlots(s)
+    slotCount += slots.length
+    if (slots.length < s.slots) problem(`harvest|${s.id}|slots`, `harvest site ${s.id}: only ${slots.length}/${s.slots} slots fit on dry off-road ground`)
+    if (slots.length < s.active) problem(`harvest|${s.id}|active`, `harvest site ${s.id}: fewer slots than active nodes`)
+    slots.forEach((p, i) => {
+      if (blockedReason(p.x, p.z)) problem(`harvest|${s.id}|slot${i}`, `harvest site ${s.id} slot ${i} (${p.x}, ${p.z}) is not walkable`)
+      else if (!isReached(full, { x: p.x, z: p.z })) problem(`harvest|${s.id}|reach${i}`, `harvest site ${s.id} slot ${i} (${p.x}, ${p.z}) is not reachable on foot from the hub`)
+    })
+  }
+  oks.push(`${harvest.HARVEST_SITES.length} harvest sites, ${slotCount} slots laid out`)
 }
 
 // --------------------------------------------------------------------- report

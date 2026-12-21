@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { createItemInstance } from '@/game/data/catalog'
-import { getZoneAt, ZONES } from '@/game/data/zones'
+import { BAND_GRADE_ODDS, getHarvestSite, getSiteSlots, type HarvestBand } from '@/game/data/harvestSites'
+import { getCamp, getZoneAt, ZONES } from '@/game/data/zones'
 import { applyNodeGradeVisual } from '@/game/engine/entities'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
@@ -204,9 +205,39 @@ export function rollNodeGrade(
     isStarterNode?: boolean
     streakBonus?: number
     inSurgeZone?: boolean
+    band?: HarvestBand
+    maxGrade?: OreGrade
+  },
+): OreGrade {
+  const g = rollNodeGradeRaw(x, z, rng, forcedGrade, opts)
+  return opts?.maxGrade === 'pure' && g === 'pristine' ? 'pure' : g
+}
+
+function rollNodeGradeRaw(
+  x: number,
+  z: number,
+  rng: () => number,
+  forcedGrade?: OreGrade,
+  opts?: {
+    isStarterNode?: boolean
+    streakBonus?: number
+    inSurgeZone?: boolean
+    band?: HarvestBand
   },
 ): OreGrade {
   if (forcedGrade) return forcedGrade
+  if (opts?.band === 'starter') return rng() < 0.05 ? 'pure' : 'normal'
+  if (opts?.band) {
+    // Harvest-site bands: deeper = better. Outer never rolls Pristine.
+    const odds = BAND_GRADE_ODDS[opts.band]
+    const mult = opts.inSurgeZone ? 2.0 : 1.0
+    const st = opts.streakBonus ?? 0
+    const pristine = odds.pristine > 0 ? Math.min(0.32, odds.pristine * mult + st * 0.4) : 0
+    const pure = Math.min(0.45, odds.pure * mult + st * 0.6)
+    const rr = rng()
+    if (rr < pristine) return 'pristine'
+    return rr < pristine + pure ? 'pure' : 'normal'
+  }
   // Starter Gate Anti-Camping Cap: 95% Normal / 5% Pure / 0% Pristine
   if (opts?.isStarterNode) {
     return rng() < 0.05 ? 'pure' : 'normal'
@@ -292,6 +323,13 @@ export function hitResourceNode(
   }
 
   n.hitCount += 1
+  // Guarded sites: the first strike on a node wakes the camp that watches over it
+  const guard = n.hitCount === 1 && n.siteId ? getHarvestSite(n.siteId)?.guardCampId : undefined
+  const guardCamp = guard ? getCamp(guard) : null
+  if (guardCamp) {
+    host.alertEnemiesNear(guardCamp.x, guardCamp.z, 12)
+    host.spawnFloatingText(n.x, 2.7, n.z, 'ค่ายได้ยินเสียง!', 'text-red-300 font-bold')
+  }
   n.hitsLeft = Math.max(0, n.hitsLeft - effectiveHits)
   n.hp = Math.round((n.hitsLeft / Math.max(1, n.hitsRequired)) * n.maxHp)
   n.wobbleTimer = isHeavy || critShatter ? 0.25 : 0.16
@@ -534,6 +572,28 @@ function findJitteredRespawnPos(
   return { x: anchorX, z: anchorZ }
 }
 
+/** Respawn inside the node's harvest site: a free slot away from the player, not on an obstacle. */
+function pickSiteRespawnPos(host: GatheringHost, n: ResourceNode): { x: number; z: number } {
+  const site = n.siteId ? getHarvestSite(n.siteId) : undefined
+  if (!site) return findJitteredRespawnPos(host, n.anchorX, n.anchorZ)
+  const slots = getSiteSlots(site)
+  const taken = new Set<number>()
+  for (const o of host.resourceNodes) if (o !== n && o.siteId === n.siteId && o.slotIndex !== undefined) taken.add(o.slotIndex)
+  const pp = host.playerGroup.position
+  const free: number[] = []
+  for (let i = 0; i < slots.length; i++) {
+    if (taken.has(i) || i === n.slotIndex) continue
+    const s = slots[i]
+    if (Math.hypot(s.x - pp.x, s.z - pp.z) < 8) continue
+    const blocked = host.spatialGrid.queryRadius(s.x, s.z, 3).some((o) => Math.hypot(s.x - o.x, s.z - o.z) < o.r + 1.1)
+    if (!blocked) free.push(i)
+  }
+  if (free.length === 0) return { x: n.x, z: n.z }
+  const pick = free[Math.floor(host.nextRng() * free.length)]
+  n.slotIndex = pick
+  return slots[pick]
+}
+
 function startZoneVeinSurge(host: GatheringHost): void {
   const zoneId = 1 + Math.floor(host.nextRng() * 7) // Z1..Z7
   const zoneDef = ZONES[zoneId]
@@ -767,7 +827,7 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
     } else if (!n.isEvent && !n.isSurgeNode) {
       n.respawn -= dt
       if (n.respawn <= 0) {
-        const pos = findJitteredRespawnPos(host, n.anchorX, n.anchorZ)
+        const pos = n.siteId ? pickSiteRespawnPos(host, n) : findJitteredRespawnPos(host, n.anchorX, n.anchorZ)
         n.x = pos.x
         n.z = pos.z
         const respawnY = getTerrainHeight(pos.x, pos.z)
@@ -782,6 +842,8 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
         const nodeZone = getZoneAt(pos.x, pos.z).id
         const nextGrade = rollNodeGrade(pos.x, pos.z, host.nextRng, undefined, {
           isStarterNode: n.isStarterNode,
+          band: n.siteBand,
+          maxGrade: n.siteId ? getHarvestSite(n.siteId)?.maxGrade : undefined,
           streakBonus,
           inSurgeZone: nodeZone === surgeZoneId,
         })
