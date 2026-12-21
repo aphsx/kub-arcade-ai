@@ -147,7 +147,7 @@ export function buildGameUISnapshot(ctx: {
       : null,
     feed: ctx.feed.slice(),
     devCheats: { ...ctx.devCheats },
-    cameraMode: ctx.cameraMode ?? 'isometric',
+    cameraMode: ctx.cameraMode ?? 'third_person',
     revision: ctx.revision,
   }
 }

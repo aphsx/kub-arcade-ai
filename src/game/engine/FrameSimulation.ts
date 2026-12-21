@@ -1057,9 +1057,10 @@ export function stepVfxAndCamera(
     0,
     Math.min(1, (host.camZoom - host.camZoomMin) / (host.camZoomMax - host.camZoomMin)),
   )
-  const heightMul = 0.28 + zoomT * 0.64
-  const backMul = 1.12 - zoomT * 0.34
-  const lookY = 1.55 * (1 - zoomT)
+  // True ARPG isometric elevation (~52-60 deg) so it reads clearly distinct from 3PS (~19 deg)
+  const heightMul = 0.85 + zoomT * 0.35
+  const backMul = 0.78 - zoomT * 0.12
+  const lookY = 1.0 * (1 - zoomT)
   if (!host.camFollowReady || host.cameraMode === 'isometric') {
     host.camFollow.copy(host.playerGroup.position)
     host.camFollowReady = true

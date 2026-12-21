@@ -333,9 +333,9 @@ export class GameEngine {
   private dashDirZ = 1
   private playerKbX = 0
   private playerKbZ = 0
-  private camZoom = 16
-  private camZoomTarget = 16
-  private cameraMode: 'isometric' | 'third_person' = 'isometric'
+  private camZoom = 24
+  private camZoomTarget = 24
+  private cameraMode: 'isometric' | 'third_person' = 'third_person'
   private thirdPersonYaw = 0
   private thirdPersonPitch = 0.34
   private thirdPersonDist = 8.5
@@ -2250,14 +2250,14 @@ export class GameEngine {
         // Browser may require a click on the canvas before granting pointer lock
       }
       this.pushFeed(
-        'โหมด Third-Person เปิด — ขยับเมาส์เพื่อหัน/เล็ง (คลิกจอถ้าเมาส์ยังไม่ล็อก) · Esc ปลดเมาส์ · [P] กลับ',
+        'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [P] สลับมุมมองบน',
         'text-sky-300 font-bold',
       )
     } else {
       if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
         document.exitPointerLock?.()
       }
-      this.pushFeed('กลับสู่มุมมอง Isometric ปกติ [P]', 'text-slate-300')
+      this.pushFeed('โหมด Isometric มุมสูง (~55°) · กด [P] กลับ 3PS', 'text-slate-300')
     }
     this.emit()
   }

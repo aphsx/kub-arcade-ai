@@ -711,7 +711,7 @@ export function GameShell() {
                   <Camera className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
                   <span className="stud-text-stroke-sm">3RD PERSON</span>
                   <span className="font-mono-code text-[10px] font-bold text-white/95">
-                    [P] กลับ · ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · Scroll ซูม
+                    [P] มุมสูง ~55° · ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · Scroll ซูม
                   </span>
                 </div>
               )}
