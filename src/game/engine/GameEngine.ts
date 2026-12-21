@@ -159,8 +159,9 @@ import type {
 } from '@/game/types'
 import { resolveCollisions } from './collision'
 import {
+  clearEnemyMeshPool,
   createEnemyEntity,
-  disposeEnemyMesh,
+  releaseEnemyMesh,
   createResourceNodeEntity,
   createTreasureChestEntity,
 } from './entities'
@@ -1797,7 +1798,7 @@ export class GameEngine {
     isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
     spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
     removeEnemy: (e) => {
-      disposeEnemyMesh(e.mesh)
+      releaseEnemyMesh(e.mesh)
       const i = this.enemies.indexOf(e)
       if (i >= 0) this.enemies.splice(i, 1)
     },
@@ -4458,6 +4459,7 @@ export class GameEngine {
     for (const l of this.worldLabels) l.el?.remove()
     this.worldLabels.length = 0
 
+    clearEnemyMeshPool()
     this.combatVfx.dispose()
     this.vfxManager.dispose()
     this.lightBudget.clear()

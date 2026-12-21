@@ -28,7 +28,7 @@ import type {
   WorldObstacle,
 } from '@/game/types'
 import { resolveCollisions } from '@/game/engine/collision'
-import { disposeEnemyMesh } from '@/game/engine/entities'
+import { releaseEnemyMesh } from '@/game/engine/entities'
 import {
   CALDERA_CENTER,
   CALDERA_LAVA_Y,
@@ -1010,7 +1010,7 @@ export function stepVfxAndCamera(
       eAnim?.tick(dt)
       updateStylizedMixer(eMixer, dt)
       if (e.despawnIn <= 0) {
-        disposeEnemyMesh(e.mesh)
+        releaseEnemyMesh(e.mesh)
         host.enemies.splice(i, 1)
       }
       continue
