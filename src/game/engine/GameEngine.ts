@@ -2247,25 +2247,44 @@ export class GameEngine {
   }
 
   public toggleCameraMode(): void {
-    this.cameraMode = this.cameraMode === 'isometric' ? 'third_person' : 'isometric'
+    this.setCameraMode(this.cameraMode === 'isometric' ? 'third_person' : 'isometric', true)
+  }
+
+  /** Switch camera scheme. `announce` posts the control hint to the feed (user-initiated only). */
+  public setCameraMode(mode: 'isometric' | 'third_person', announce = false): void {
+    if (this.cameraMode === mode) return
+    this.cameraMode = mode
     if (this.cameraMode === 'third_person') {
       // Align camera behind the player's current facing direction for a seamless transition
       this.thirdPersonYaw = this.playerGroup.rotation.y + Math.PI
       this.thirdPersonPitch = 0.34
-      try {
-        this.canvas.requestPointerLock?.()
-      } catch {
-        // Browser may require a click on the canvas before granting pointer lock
+      if (!this.touchMode) {
+        try {
+          this.canvas.requestPointerLock?.()
+        } catch {
+          // Browser may require a click on the canvas before granting pointer lock
+        }
       }
-      this.pushFeed(
-        'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [P] สลับมุมมองบน',
-        'text-sky-300 font-bold',
-      )
+      if (announce) {
+        this.pushFeed(
+          this.touchMode
+            ? 'มุมมอง Third-Person — ลากนิ้วบนจอเพื่อหมุนกล้อง · จอยซ้ายเดิน'
+            : 'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [P] สลับมุมมองบน',
+          'text-sky-300 font-bold',
+        )
+      }
     } else {
       if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
         document.exitPointerLock?.()
       }
-      this.pushFeed('โหมด Isometric มุมสูง (~55°) · กด [P] กลับ 3PS', 'text-slate-300')
+      if (announce) {
+        this.pushFeed(
+          this.touchMode
+            ? 'มุมมอง Isometric — จอยซ้ายเดิน · ปุ่มตีล็อกเป้าอัตโนมัติ'
+            : 'โหมด Isometric มุมสูง (~55°) · กด [P] กลับ 3PS',
+          'text-slate-300',
+        )
+      }
     }
     this.emit()
   }
@@ -2508,6 +2527,49 @@ export class GameEngine {
     return group
   }
 
+  private readonly touchTargetDir = { x: 0, z: 0 }
+
+  /**
+   * Touch aim assist: with no drag-aim, point attacks at the nearest living enemy within
+   * ~15u, preferring the one the stick points toward (within 110°). Writes touchTargetDir.
+   */
+  private findTouchAutoTarget(
+    px: number,
+    pz: number,
+    mvX: number,
+    mvZ: number,
+    mvMag: number,
+  ): boolean {
+    const RANGE = 15
+    const hasMove = mvMag > 0.08
+    const yaw = this.playerGroup.rotation.y
+    const fx = hasMove ? mvX / mvMag : Math.sin(yaw)
+    const fz = hasMove ? mvZ / mvMag : Math.cos(yaw)
+    let best: EnemyEntity | null = null
+    let bestScore = Infinity
+    for (const e of this.enemies) {
+      if (e.dead || e.hp <= 0) continue
+      const dx = e.x - px
+      const dz = e.z - pz
+      const d = Math.hypot(dx, dz)
+      if (d > RANGE || d < 0.01) continue
+      const cos = (dx * fx + dz * fz) / d
+      if (cos < -0.34) continue // behind the player (> ~110°)
+      const score = d * (1.6 - 0.6 * Math.max(0, cos))
+      if (score < bestScore) {
+        bestScore = score
+        best = e
+      }
+    }
+    if (!best) return false
+    const dx = best.x - px
+    const dz = best.z - pz
+    const d = Math.hypot(dx, dz)
+    this.touchTargetDir.x = dx / d
+    this.touchTargetDir.z = dz / d
+    return true
+  }
+
   private updateTouchFacingAim(): void {
     const px = this.playerGroup.position.x
     const py = this.playerGroup.position.y
@@ -2529,6 +2591,9 @@ export class GameEngine {
     if (this.skillAimDir) {
       dirX = this.skillAimDir.x
       dirZ = this.skillAimDir.z
+    } else if (this.touchMode && this.findTouchAutoTarget(px, pz, rawMoveX, rawMoveZ, moveMag)) {
+      dirX = this.touchTargetDir.x
+      dirZ = this.touchTargetDir.z
     } else if (moveMag > 0.08) {
       dirX = rawMoveX / moveMag
       dirZ = rawMoveZ / moveMag
@@ -4045,11 +4110,11 @@ export class GameEngine {
       }
       if (!this.state.dying && this.activeSkillMotion) {
         this.playerGroup.rotation.y = this.activeSkillMotion.faceYaw
-      } else if (!this.state.dying && this.cameraMode === 'third_person') {
+      } else if (!this.state.dying && this.cameraMode === 'third_person' && !this.touchMode) {
         this.playerGroup.rotation.y = this.thirdPersonYaw + Math.PI
       } else if (!this.state.dying && dashing) {
         this.playerGroup.rotation.y = Math.atan2(this.dashDirX, this.dashDirZ)
-      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode || !attacking)) {
+      } else if (!this.state.dying && (mx !== 0 || mz !== 0) && !this.skillAimDir && (this.touchMode ? !this.virtualAttack : !attacking)) {
         this.playerGroup.rotation.y = Math.atan2(mx, mz)
       } else {
         const adx = this.aimPoint.x - this.playerGroup.position.x

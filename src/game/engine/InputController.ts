@@ -295,7 +295,20 @@ export function bindInputEvents(host: InputHost): () => void {
     host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + step))
   }
 
+  // One-finger drag on the bare canvas orbits the 3rd-person camera (touch / iPad without mouse lock).
+  // Touches on the HUD never reach the canvas, so the stick and buttons are unaffected.
+  let lookTouchId: number | null = null
+  let lookLastX = 0
+  let lookLastY = 0
+
   const onCanvasTouchStart = (e: TouchEvent): void => {
+    if (e.touches.length === 1 && lookTouchId === null) {
+      lookTouchId = e.touches[0].identifier
+      lookLastX = e.touches[0].clientX
+      lookLastY = e.touches[0].clientY
+    } else if (e.touches.length >= 2) {
+      lookTouchId = null
+    }
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX
       const dy = e.touches[0].clientY - e.touches[1].clientY
@@ -304,6 +317,24 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onCanvasTouchMove = (e: TouchEvent): void => {
+    if (
+      e.touches.length === 1 &&
+      lookTouchId !== null &&
+      host.cameraMode === 'third_person' &&
+      host.touchMode &&
+      !host.state.paused &&
+      !host.activeModal
+    ) {
+      const t = Array.from(e.touches).find((x) => x.identifier === lookTouchId)
+      if (t) {
+        e.preventDefault()
+        host.thirdPersonYaw -= (t.clientX - lookLastX) * 0.0075
+        host.thirdPersonPitch = Math.max(0.08, Math.min(1.18, host.thirdPersonPitch + (t.clientY - lookLastY) * 0.0055))
+        lookLastX = t.clientX
+        lookLastY = t.clientY
+      }
+      return
+    }
     if (host.state.paused || host.activeModal || e.touches.length !== 2) return
     e.preventDefault()
     const dx = e.touches[0].clientX - e.touches[1].clientX
@@ -317,6 +348,7 @@ export function bindInputEvents(host: InputHost): () => void {
   }
 
   const onCanvasTouchEnd = (e: TouchEvent): void => {
+    if (e.touches.length === 0) lookTouchId = null
     if (e.touches.length < 2) {
       host.pinchLastDist = null
     }
