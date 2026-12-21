@@ -174,6 +174,42 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
  * - Wide gentle valley (±18u) carved along the Great River spline.
  */
 export function getTerrainHeight(x: number, z: number, precomputedBw?: Float32Array): number {
+  if (precomputedBw) return computeTerrainHeight(x, z, precomputedBw)
+  // Exact memo: the height field is a pure function of (x, z), and gameplay asks for the same
+  // point many times (idle mobs, AI + separation + mesh placement in one frame, loot, chests).
+  // A hit returns the bit-identical value; a miss computes it as before.
+  const i = heightCacheSlot(x, z)
+  if (H_CACHE_X[i] === x && H_CACHE_Z[i] === z) return H_CACHE_V[i]
+  const v = computeTerrainHeight(x, z)
+  H_CACHE_X[i] = x
+  H_CACHE_Z[i] = z
+  H_CACHE_V[i] = v
+  return v
+}
+
+/** Direct-mapped cache, 4096 entries (~96 KB). Starts as NaN keys so nothing matches until written. */
+const H_CACHE_SIZE = 4096
+const H_CACHE_X = new Float64Array(H_CACHE_SIZE).fill(Number.NaN)
+const H_CACHE_Z = new Float64Array(H_CACHE_SIZE).fill(Number.NaN)
+const H_CACHE_V = new Float64Array(H_CACHE_SIZE)
+const H_KEY_F64 = new Float64Array(2)
+const H_KEY_U32 = new Uint32Array(H_KEY_F64.buffer)
+
+function heightCacheSlot(x: number, z: number): number {
+  H_KEY_F64[0] = x
+  H_KEY_F64[1] = z
+  let h =
+    H_KEY_U32[0] ^
+    Math.imul(H_KEY_U32[1], 0x9e3779b1) ^
+    Math.imul(H_KEY_U32[2], 0x85ebca6b) ^
+    Math.imul(H_KEY_U32[3], 0xc2b2ae35)
+  h ^= h >>> 15
+  h = Math.imul(h, 0x2c1b3c6d)
+  h ^= h >>> 12
+  return h & (H_CACHE_SIZE - 1)
+}
+
+function computeTerrainHeight(x: number, z: number, precomputedBw?: Float32Array): number {
   // 1. Sunhaven 7-sided hilltop plateau (flat y = 0 inside citadel)
   const sunDist = sunhavenPolyDistance(x, z)
   const townMask = smoothstep(0, 14, sunDist)

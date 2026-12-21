@@ -340,6 +340,9 @@ export class GameEngine {
   private readonly aimPoint = new THREE.Vector3(0, 0, 38)
   private readonly camFollow = new THREE.Vector3(HUB_SPAWN.x, 0, HUB_SPAWN.z)
   private readonly enemyPosScratch = new THREE.Vector3()
+  private readonly aimCenterScratch = new THREE.Vector3()
+  private readonly aimClosestScratch = new THREE.Vector3()
+  private readonly aiSortScratch: EnemyEntity[] = []
   private dashDirX = 0
   private dashDirZ = 1
   private playerKbX = 0
@@ -3311,22 +3314,28 @@ export class GameEngine {
    * tall Colossus, or hillside Goblin snaps aim dead-center onto them instead of the dirt behind them!).
    * Falls back to raymarchTerrain() when hovering empty ground.
    */
+  private copyIntoScratch<T>(scratch: T[], src: readonly T[]): T[] {
+    scratch.length = src.length
+    for (let i = 0; i < src.length; i++) scratch[i] = src[i]
+    return scratch
+  }
+
   private updateCursorAimPoint(): void {
     const aimNDC = this.cameraMode === 'third_person' ? this.centerNDC : this.mouseNDC
     this.raycaster.setFromCamera(aimNDC, this.camera)
     const ray = this.raycaster.ray
     let bestEnemy: EnemyEntity | null = null
     let bestRayDist = Infinity
-    const center = new THREE.Vector3()
-    const closest = new THREE.Vector3()
+    const center = this.aimCenterScratch
+    const closest = this.aimClosestScratch
+    const ppx = this.playerGroup.position.x
+    const ppz = this.playerGroup.position.z
 
     for (const e of this.enemies) {
       if (e.dead) continue
-      const dToPlayer = Math.hypot(
-        e.x - this.playerGroup.position.x,
-        e.z - this.playerGroup.position.z,
-      )
-      if (dToPlayer > 42) continue
+      const adx = e.x - ppx
+      const adz = e.z - ppz
+      if (adx * adx + adz * adz > 42 * 42) continue
 
       const groundY = getWalkableHeight(e.x, e.z)
       const bodyH = e.type === 'wyvern' ? 3.8 : e.role === 'boss' ? 2.6 : 1.4
@@ -4271,7 +4280,7 @@ export class GameEngine {
       const aiEnemies =
         visibleEnemies.length <= 30
           ? visibleEnemies
-          : [...visibleEnemies]
+          : this.copyIntoScratch(this.aiSortScratch, visibleEnemies)
               .sort((a, b) => {
                 const pa = a.role === 'boss' || a.isRift ? -100000 : a.aiState !== 'patrol' ? -50000 : 0
                 const pb = b.role === 'boss' || b.isRift ? -100000 : b.aiState !== 'patrol' ? -50000 : 0

@@ -192,9 +192,22 @@ export function stepAmbientAtmosphere(
   }
   posAttr.needsUpdate = true
   if (host.coordsEl) {
-    host.coordsEl.textContent = `${Math.round(pxAmb)}, ${Math.round(pzAmb)}`
+    // Only touch the DOM when the shown integer coords change (a text write every frame dirties
+    // style/layout for the HUD even when the value is the same)
+    const cx = Math.round(pxAmb)
+    const cz = Math.round(pzAmb)
+    if (host.coordsEl !== lastCoordsEl || cx !== lastCoordsX || cz !== lastCoordsZ) {
+      lastCoordsEl = host.coordsEl
+      lastCoordsX = cx
+      lastCoordsZ = cz
+      host.coordsEl.textContent = `${cx}, ${cz}`
+    }
   }
 }
+
+let lastCoordsEl: HTMLElement | null = null
+let lastCoordsX = Number.NaN
+let lastCoordsZ = Number.NaN
 
 export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
   for (const c of host.treasureChests) {
@@ -590,7 +603,9 @@ export function stepWorldDrops(host: FrameSimHost, dt: number, tSec: number, now
           const res = host.addItemToPlayerPack(d.item, true)
           if (res.ok) {
             syncPhysicalMatsMirror(host.state)
-            host.persistWalletProfile()
+            // Rare loot saves at once; everyday pickups ride the debounced idle-time save that
+            // host.emit() schedules below (a full profile JSON write per pickup stalled the frame)
+            if (d.item.rarity === 'mythic' || d.item.rarity === 'epic') host.persistWalletProfile()
             host.audio.play(d.item.rarity === 'mythic' || d.item.rarity === 'epic' ? 'levelup' : 'loot')
             host.spawnParticles(d.x, 1.1, d.z, host.rarityBeamColor(d.item.rarity), 12)
             const qtyLabel = (d.item.qty || 1) > 1 ? ` ×${d.item.qty}` : ''
