@@ -151,7 +151,7 @@ function getInkMaterial(width: number): THREE.ShaderMaterial {
  * (so hiding a helmet mesh hides its outline too). Run on a GLTF template: SkeletonUtils.clone
  * rebinds the hull to each clone's skeleton.
  */
-function addInkHulls(root: THREE.Object3D): void {
+export function addInkHulls(root: THREE.Object3D): void {
   const skinned: THREE.SkinnedMesh[] = []
   root.traverse((o) => {
     const sm = o as THREE.SkinnedMesh
