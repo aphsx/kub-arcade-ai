@@ -22,6 +22,7 @@ import type {
   ItemInstance,
   QuestCounts,
 } from '@/game/types'
+import { releaseEnemyMesh } from '@/game/engine/entities'
 import { worldToChunk } from '@/game/world/ChunkManager'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftManager'
@@ -499,7 +500,7 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
         rift.guardianSpawned = true
         for (let i = host.enemies.length - 1; i >= 0; i--) {
           if (host.enemies[i].isRift && host.enemies[i].id !== e.id) {
-            host.scene.remove(host.enemies[i].mesh)
+            releaseEnemyMesh(host.enemies[i].mesh)
             host.enemies.splice(i, 1)
           }
         }
@@ -797,7 +798,9 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   host.persistWalletProfile()
   e.despawnIn = 0.9
 
-  if (e.type !== 'wyvern' && !e.isEvent) {
+  // Director packs are pacing, not population: they never respawn, so they cannot turn into
+  // permanent camps and grow the world's enemy count (docs/world/exploration-design.md 5.2)
+  if (e.type !== 'wyvern' && !e.isEvent && e.source !== 'director') {
     host.scheduleTimeout(() => {
       const targetChunk = worldToChunk(e.homeX, e.homeZ)
       const sameChunkAlive = host.enemies.filter((x) => {
