@@ -444,139 +444,6 @@ export function buildGradeAuraMesh(grade: OreGrade): THREE.Group {
   return aura
 }
 
-function getNodeOutlineColor(kind: ResourceKind, grade: OreGrade): number {
-  if (grade === 'pristine') return 0xfbbf24
-  if (grade === 'pure') return 0x22d3ee
-  return NODE_SHEEN_COLORS[kind] ?? 0xfef08a
-}
-
-type NodeOutlineEntry = {
-  mesh: THREE.Mesh
-  center: THREE.Vector3
-  baseScaleOffset: number
-}
-
-function getOutlineScaleForGrade(grade: OreGrade, isCutout = false): number {
-  if (isCutout) return grade === 'pristine' ? 1.055 : grade === 'pure' ? 1.045 : 1.035
-  return grade === 'pristine' ? 1.06 : grade === 'pure' ? 1.05 : 1.04
-}
-
-function createCutoutOutlineMaterial(srcMat: THREE.MeshStandardMaterial, colorHex: number): THREE.MeshBasicMaterial {
-  const mat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    map: srcMat.map ?? null,
-    alphaMap: srcMat.alphaMap ?? null,
-    alphaTest: Math.max(0.2, srcMat.alphaTest || 0.35),
-    side: THREE.DoubleSide,
-    transparent: false,
-    depthWrite: true,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 3,
-    polygonOffsetUnits: 3,
-  })
-  // Preserve alpha cutout from texture while forcing pure solid outline RGB color.
-  mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
-      '#include <map_fragment>\ndiffuseColor.rgb = vec3(1.0);',
-    )
-  }
-  mat.customProgramCacheKey = () => 'node-outline-cutout-v2'
-  return mat
-}
-
-/** Add a crisp opaque silhouette outline around every resource node mesh (BackSide hull for solids, alpha-cutout for herbs). */
-function attachNodeOutlines(root: THREE.Object3D, kind: ResourceKind, grade: OreGrade): void {
-  const targets: THREE.Mesh[] = []
-  root.traverse((obj) => {
-    if (obj.name === '__node_outline' || obj.name === '__node_grade_aura') return
-    if (obj.parent?.name === '__node_grade_aura') return
-    const mesh = obj as THREE.Mesh
-    if (!mesh.isMesh || !mesh.geometry) return
-    targets.push(mesh)
-  })
-  if (targets.length === 0) return
-
-  const colorHex = getNodeOutlineColor(kind, grade)
-  const solidOutlineMat = new THREE.MeshBasicMaterial({
-    color: colorHex,
-    side: THREE.BackSide,
-    transparent: false,
-    depthWrite: true,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
-  })
-  solidOutlineMat.userData.baseColor = new THREE.Color(colorHex)
-
-  const outlineMats: THREE.MeshBasicMaterial[] = [solidOutlineMat]
-  const entries: NodeOutlineEntry[] = []
-
-  for (const mesh of targets) {
-    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
-    const bb = mesh.geometry.boundingBox
-    const center = new THREE.Vector3()
-    if (bb) bb.getCenter(center)
-
-    const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-    const cutoutMatSrc = srcMats.find(
-      (m) => ((m as THREE.MeshStandardMaterial | undefined)?.alphaTest ?? 0) > 0,
-    ) as THREE.MeshStandardMaterial | undefined
-    const isCutout = cutoutMatSrc !== undefined
-
-    let matToUse = solidOutlineMat
-    if (isCutout) {
-      matToUse = createCutoutOutlineMaterial(cutoutMatSrc, colorHex)
-      matToUse.userData.baseColor = new THREE.Color(colorHex)
-      outlineMats.push(matToUse)
-    }
-
-    const outlineScale = getOutlineScaleForGrade(grade, isCutout)
-    const outlineMesh = new THREE.Mesh(mesh.geometry, matToUse)
-    outlineMesh.name = '__node_outline'
-    outlineMesh.castShadow = false
-    outlineMesh.receiveShadow = false
-    outlineMesh.renderOrder = 0
-    // Scale tightly around geometry center so flat-shaded rock/crystal corners stay watertight without swallowing the mesh.
-    outlineMesh.position.copy(center).multiplyScalar(1 - outlineScale)
-    outlineMesh.scale.setScalar(outlineScale)
-    mesh.add(outlineMesh)
-    entries.push({
-      mesh: outlineMesh,
-      center,
-      baseScaleOffset: isCutout ? -0.005 : 0,
-    })
-  }
-
-  root.userData.outlineMaterial = solidOutlineMat
-  root.userData.outlineMaterials = outlineMats
-  root.userData.outlineEntries = entries
-  root.userData.outlineBaseScale = getOutlineScaleForGrade(grade, false)
-}
-
-function updateNodeOutlineVisual(root: THREE.Object3D, kind: ResourceKind, grade: OreGrade): void {
-  const mats = root.userData.outlineMaterials as THREE.MeshBasicMaterial[] | undefined
-  const colorHex = getNodeOutlineColor(kind, grade)
-  if (mats) {
-    for (const mat of mats) {
-      mat.color.setHex(colorHex)
-      mat.userData.baseColor = new THREE.Color(colorHex)
-    }
-  }
-  const outlineScale = getOutlineScaleForGrade(grade, false)
-  root.userData.outlineBaseScale = outlineScale
-  const entries = root.userData.outlineEntries as NodeOutlineEntry[] | undefined
-  if (entries) {
-    for (const entry of entries) {
-      const s = outlineScale + entry.baseScaleOffset
-      entry.mesh.position.copy(entry.center).multiplyScalar(1 - s)
-      entry.mesh.scale.setScalar(s)
-    }
-  }
-}
-
 export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void {
   node.grade = grade
   const hits = getHitsRequiredForNode(node.kind, grade, node.x, node.z)
@@ -594,7 +461,6 @@ export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void 
     node.mesh.add(aura)
     node.auraMesh = aura
   }
-  updateNodeOutlineVisual(node.mesh, node.kind, grade)
   const sheen = node.mesh.userData.sheenUniforms as NodeSheenUniforms | undefined
   if (sheen) {
     sheen.uSheenStrength.value = sheenStrengthForGrade(grade)
@@ -977,8 +843,7 @@ export function createResourceNodeEntity(
   }
 
   if (nodeSheenUniforms) g.userData.sheenUniforms = nodeSheenUniforms
-  attachNodeOutlines(g, kind, grade)
-  g.add(buildGatherPad(kind, grade, x, z)) // added after outlines: the pad itself gets no ink hull
+  g.add(buildGatherPad(kind, grade, x, z))
   g.position.set(x, groundY, z)
   const auraMesh = buildGradeAuraMesh(grade)
   if (auraMesh) g.add(auraMesh)

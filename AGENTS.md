@@ -59,10 +59,10 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 
 ## 3D Visual Style Rules (Anime JRPG — Mandatory)
 
-- Target look: stylized anime **semi-chibi** characters (~3.5 heads), **ink outlines on characters**, and a medieval fantasy world lit with **standard smooth PBR lighting** (ACES Filmic tone mapping). Reference games are style direction only — never copy their assets.
+- Target look: stylized **semi-chibi** characters (~3.5 heads) with **no ink outlines**, and a medieval fantasy world lit with **standard smooth PBR lighting** (ACES Filmic tone mapping). Reference games are style direction only — never copy their assets.
 - **No toon / painted lighting patch.** The cel-banding + painted colour drift (`toonShading.ts`) was removed on 2026-12-22 at the owner's request — do not re-add a global `THREE.ShaderChunk` lighting patch. Renderers use `ACESFilmicToneMapping` (game 1.04, preview 1.08, portrait 1.22).
-- Ink outlines are for characters, monsters and NPCs only: skinned meshes get an inverted-hull outline from `prepareStylizedCharacterTemplate` (chibiRig.ts). Environment, buildings, trees and terrain get **no** outlines. The main view renders through `InkOutlineRenderer` (`this.inkOutline.render(...)`, constructed with `edges: false`), which only paints the sky and applies tone mapping.
-- Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig and ink hull) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
+- **No outlines anywhere** (removed 2026-12-22 at the owner's request): no inverted-hull ink on characters/monsters/NPCs and no silhouette hull on resource nodes. Do not re-add them. The main view still renders through `InkOutlineRenderer` constructed with `edges: false`, which only paints the sky and applies tone mapping. Farmable nodes read through the gather-site pad, sheen and grade aura instead.
+- Characters: clone through `AssetLibrary.cloneChar()` (binds the semi-chibi rig) and update mixers with `updateStylizedMixer(mixer, dt)` so proportions survive animation.
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
 - Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
 

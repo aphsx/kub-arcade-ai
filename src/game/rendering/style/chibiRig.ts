@@ -37,9 +37,6 @@ const LIMB_STRETCH: Record<string, number> = {
 }
 const REQUIRED_BONES = ['head', 'hips', 'chest', 'lowerleg.l', 'foot.l']
 
-const INK_COLOR = 0x2a1c22
-/** Hull thickness as a fraction of the character's height (~0.022 on a 2-unit KayKit rig). */
-const INK_WIDTH_RATIO = 0.011
 
 interface ChibiBoneRef {
   bone: THREE.Object3D
@@ -91,107 +88,13 @@ function getBone(map: Map<string, THREE.Object3D>, name: string): THREE.Object3D
   return map.get(name) ?? map.get(name.replace(/\./g, ''))
 }
 
-const inkMaterials = new Map<string, THREE.ShaderMaterial>()
-
-/**
- * Ink hull material. A ShaderMaterial (not an onBeforeCompile patch) so it survives the
- * game's `material.clone()` tint passes, and has no `color` so those passes leave it alone.
- */
-function getInkMaterial(width: number): THREE.ShaderMaterial {
-  const key = width.toFixed(5)
-  const cached = inkMaterials.get(key)
-  if (cached) return cached
-  const mat = new THREE.ShaderMaterial({
-    name: 'ChibiInkHull',
-    side: THREE.BackSide,
-    fog: true,
-    uniforms: THREE.UniformsUtils.merge([
-      THREE.UniformsLib.fog,
-      {
-        uInkWidth: { value: width },
-        uInkColor: { value: new THREE.Color(INK_COLOR) },
-      },
-    ]),
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <skinning_pars_vertex>
-      #include <fog_pars_vertex>
-      uniform float uInkWidth;
-      void main() {
-        #include <beginnormal_vertex>
-        #include <skinbase_vertex>
-        #include <skinnormal_vertex>
-        #include <begin_vertex>
-        #include <skinning_vertex>
-        transformed += normalize( objectNormal ) * uInkWidth;
-        #include <project_vertex>
-        #include <fog_vertex>
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <fog_pars_fragment>
-      uniform vec3 uInkColor;
-      void main() {
-        gl_FragColor = vec4( uInkColor, 1.0 );
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <fog_fragment>
-      }
-    `,
-  })
-  inkMaterials.set(key, mat)
-  return mat
-}
-
-/**
- * Adds a back-face "inverted hull" child to each skinned mesh for a bold character outline.
- * As a child with an identity transform it shares the source's world matrix and visibility
- * (so hiding a helmet mesh hides its outline too). Run on a GLTF template: SkeletonUtils.clone
- * rebinds the hull to each clone's skeleton.
- */
-function addInkHulls(root: THREE.Object3D): void {
-  const skinned: THREE.SkinnedMesh[] = []
-  root.traverse((o) => {
-    const sm = o as THREE.SkinnedMesh
-    if (sm.isSkinnedMesh && !sm.userData.__inkHull && !sm.userData.__hasInkHull) skinned.push(sm)
-  })
-  if (!skinned.length) return
-
-  // Size the line from the whole character, then convert into each mesh's own units,
-  // so rigs authored at other scales (cm-based monsters, auto-scaled imports) look the same.
-  root.updateMatrixWorld(true)
-  const size = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3())
-  const height = Math.max(size.x, size.y, size.z)
-  if (!Number.isFinite(height) || height <= 0) return
-  const worldWidth = height * INK_WIDTH_RATIO
-  const meshScale = new THREE.Vector3()
-
-  for (const sm of skinned) {
-    if (!sm.geometry.getAttribute('normal')) continue
-    sm.getWorldScale(meshScale)
-    const s = Math.max(1e-6, (Math.abs(meshScale.x) + Math.abs(meshScale.y) + Math.abs(meshScale.z)) / 3)
-    const hull = new THREE.SkinnedMesh(sm.geometry, getInkMaterial(worldWidth / s))
-    hull.name = 'InkHull'
-    hull.userData.__inkHull = true
-    hull.bindMode = sm.bindMode
-    hull.bind(sm.skeleton, sm.bindMatrix)
-    hull.castShadow = false
-    hull.receiveShadow = false
-    hull.frustumCulled = sm.frustumCulled
-    sm.userData.__hasInkHull = true
-    sm.add(hull)
-  }
-}
-
 /**
  * One-time prep of a loaded character GLTF scene (the template that gets cloned):
- * ink hulls on skinned meshes and opting materials out of the world-space paint drift.
+ * marks it prepared (ink outlines were removed on 2026-12-22; kept as the single prep hook).
  */
-export function prepareStylizedCharacterTemplate(scene: THREE.Object3D, opts: { inkHull?: boolean } = {}): void {
+export function prepareStylizedCharacterTemplate(scene: THREE.Object3D, _opts: { inkHull?: boolean } = {}): void {
   if (scene.userData.__stylizedTemplate) return
   scene.userData.__stylizedTemplate = true
-  if (opts.inkHull !== false) addInkHulls(scene)
 }
 
 /** Binds semi-chibi proportions to a freshly cloned character (KayKit Rig_Medium only). */
