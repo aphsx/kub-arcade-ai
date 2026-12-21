@@ -16,6 +16,7 @@ import {
 import { getZoneAt } from '@/game/data/zones'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
+  AnimController,
   EnemyEntity,
   EnemyType,
   OreGrade,
@@ -1119,6 +1120,9 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     type === 'wyvern' ? undefined : def.tintColor,
     def.scale,
   )
+  // Pool bookkeeping: what this body is, so a later spawn of the same type can reuse it
+  g.userData.enemyType = type
+  g.userData.modelIsFallback = packed ? packed.isFallback === true : null
 
   if (packed) {
     const model = packed.root
@@ -1303,6 +1307,116 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
  * geometries/materials flagged as owned (tinted material clones, elite ring, poise bar).
  * Shared template geometry/materials (hp bars, untinted rigs, weapons) are left alone.
  */
+// ---------------------------------------------------------------------------
+// Enemy body pool
+// ---------------------------------------------------------------------------
+// Respawns used to clone a whole rig every time (SkeletonUtils.clone + chibi rig binding +
+// tinted material clones + mixer/clip bindings), the heaviest allocation in the game, while the
+// dead body of the same type was thrown away 0.9 s after its death animation. Bodies are now
+// parked per type and handed to the next spawn of that type after a reset that restores exactly
+// what a freshly built body looks like (scale, rotation, visibility, bars, emissive, animation).
+const MAX_POOLED_PER_TYPE = 6
+const enemyMeshPool = new Map<EnemyType, THREE.Group[]>()
+
+function isPoolableEnemyMesh(mesh: THREE.Object3D): boolean {
+  const type = mesh.userData.enemyType as EnemyType | undefined
+  return (
+    type !== undefined &&
+    type !== 'wyvern' &&
+    mesh.userData.modelIsFallback !== null &&
+    mesh.userData.modelIsFallback !== undefined &&
+    mesh.userData.anim !== undefined
+  )
+}
+
+/** Puts a body that left the world back to its freshly-built state (pose aside, see acquire). */
+function resetPooledEnemyMesh(mesh: THREE.Group): void {
+  const ring = mesh.getObjectByName('eliteRing') as THREE.Mesh | undefined
+  if (ring) {
+    ring.parent?.remove(ring)
+    ring.geometry.dispose()
+    ;(ring.material as THREE.Material).dispose()
+  }
+  mesh.scale.set(1, 1, 1)
+  mesh.rotation.set(0, 0, 0)
+  mesh.visible = true
+  const bars = mesh.userData.hpBarGroup as THREE.Object3D | undefined
+  if (bars) {
+    bars.visible = true
+    bars.quaternion.identity()
+  }
+  const hpFill = mesh.getObjectByName('hpFill')
+  if (hpFill) hpFill.scale.x = 1
+  const poiseFill = mesh.getObjectByName('poiseFill')
+  if (poiseFill) poiseFill.scale.x = 1
+  // A hit flash may have been running when the body was removed
+  mesh.traverse((o) => {
+    const m = o as THREE.Mesh
+    if (!m.isMesh || !m.material) return
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const std = mat as THREE.MeshStandardMaterial
+      if (!std.emissive || std.userData._origEmissive === undefined) continue
+      std.emissive.setHex(std.userData._origEmissive as number)
+      std.emissiveIntensity = (std.userData._origEmissiveInt as number) ?? 0
+    }
+  })
+  const mixer = mesh.userData.mixer as THREE.AnimationMixer | undefined
+  mixer?.stopAllAction()
+}
+
+/**
+ * Returns a body that leaves the world for good: parked in the pool when it can be reused,
+ * otherwise fully disposed (see disposeEnemyMesh).
+ */
+export function releaseEnemyMesh(mesh: THREE.Group): void {
+  if (!isPoolableEnemyMesh(mesh)) {
+    disposeEnemyMesh(mesh)
+    return
+  }
+  const type = mesh.userData.enemyType as EnemyType
+  const list = enemyMeshPool.get(type) ?? []
+  if (list.length >= MAX_POOLED_PER_TYPE) {
+    disposeEnemyMesh(mesh)
+    return
+  }
+  mesh.parent?.remove(mesh)
+  resetPooledEnemyMesh(mesh)
+  list.push(mesh)
+  enemyMeshPool.set(type, list)
+}
+
+/** A parked body of this type that matches the model a fresh build would use right now. */
+function acquirePooledEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Group | null {
+  const list = enemyMeshPool.get(type)
+  if (!list || list.length === 0) return null
+  const def = getEnemyDef(type)
+  const wantFallback = assets.wouldUseFallback(def.modelKey)
+  while (list.length > 0) {
+    const mesh = list.pop()!
+    if (mesh.userData.modelIsFallback !== wantFallback) {
+      // The real model finished loading since this body was built: build a new one instead
+      disposeEnemyMesh(mesh)
+      continue
+    }
+    const oldAnim = mesh.userData.anim as AnimController
+    const mixer = mesh.userData.mixer as THREE.AnimationMixer
+    // Fresh controller (no leftover state/lock from the death clip), same bound actions
+    const anim = makeAnimController(mixer, oldAnim.actions)
+    mesh.userData.anim = anim
+    anim.play('idle', { force: true })
+    return mesh
+  }
+  return null
+}
+
+/** Disposes every parked body (engine teardown). */
+export function clearEnemyMeshPool(): void {
+  for (const list of enemyMeshPool.values()) {
+    for (const mesh of list) disposeEnemyMesh(mesh)
+  }
+  enemyMeshPool.clear()
+}
+
 export function disposeEnemyMesh(mesh: THREE.Object3D): void {
   mesh.parent?.remove(mesh)
   const mixer = mesh.userData.mixer as THREE.AnimationMixer | undefined
@@ -1341,7 +1455,7 @@ export function createEnemyEntity(
   forceElite = false,
 ): EnemyEntity {
   const cfg = ENEMY_CONFIGS[type]
-  const mesh = createEnemyMesh(type, assets)
+  const mesh = acquirePooledEnemyMesh(type, assets) ?? createEnemyMesh(type, assets)
   mesh.position.set(x, getTerrainHeight(x, z), z)
 
   const canBeElite = cfg.role !== 'boss'
@@ -1393,6 +1507,7 @@ export function createEnemyEntity(
         }),
       ),
     )
+    ring.name = 'eliteRing'
     ring.rotation.x = -Math.PI / 2
     ring.position.y = 0.08
     mesh.add(ring)

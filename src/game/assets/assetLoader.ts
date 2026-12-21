@@ -733,6 +733,16 @@ export class AssetLibrary {
    * - Otherwise triggers background lazy-load (if registered in expansionManifest) and immediately
    *   clones `fallbackKey` (from the built-in 105 `.glb` assets) with `tintColor` + `scaleOverride`.
    */
+  /**
+   * Which model `loadModelWithFallback(primaryKey, …)` would return right now: true = the
+   * built-in fallback, false = the primary (town v2 / lazily loaded expansion) model. Lets the
+   * enemy mesh pool skip reusing a fallback body once the real model has finished loading.
+   */
+  public wouldUseFallback(primaryKey: string): boolean {
+    if (primaryKey in TOWN_V2_ASSETS) return !this.townV2Templates[primaryKey as TownV2AssetKey]
+    return !this.expansionCache.get(primaryKey)
+  }
+
   public loadModelWithFallback(
     primaryKey: string,
     fallbackKey?: CharAssetKey | PropAssetKey,

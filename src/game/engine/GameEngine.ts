@@ -165,8 +165,9 @@ import type {
 } from '@/game/types'
 import { resolveCollisions } from './collision'
 import {
+  clearEnemyMeshPool,
   createEnemyEntity,
-  disposeEnemyMesh,
+  releaseEnemyMesh,
   createResourceNodeEntity,
   createTreasureChestEntity,
 } from './entities'
@@ -1803,7 +1804,7 @@ export class GameEngine {
     isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
     spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
     removeEnemy: (e) => {
-      disposeEnemyMesh(e.mesh)
+      releaseEnemyMesh(e.mesh)
       const i = this.enemies.indexOf(e)
       if (i >= 0) this.enemies.splice(i, 1)
     },
@@ -2023,7 +2024,7 @@ export class GameEngine {
         if (bossRespawnKey(e.type, e.homeX, e.homeZ) !== key) continue
         if (this.state.bossActive?.id === e.id) this.state.bossActive = null
         this.clearEnemyPendingAttack(e)
-        disposeEnemyMesh(e.mesh)
+        releaseEnemyMesh(e.mesh)
         this.enemies.splice(i, 1)
       }
       scheduleBossRespawn(this.state, lair.type, lair.x, lair.z, due, (fn, ms) => this.scheduleTimeout(fn, ms), {
@@ -4514,6 +4515,7 @@ export class GameEngine {
     for (const l of this.worldLabels) l.el?.remove()
     this.worldLabels.length = 0
 
+    clearEnemyMeshPool()
     this.combatVfx.dispose()
     this.vfxManager.dispose()
     this.lightBudget.clear()

@@ -23,7 +23,7 @@ import type {
   QuestCounts,
 } from '@/game/types'
 import { CAMP_RESPAWN_MS, respawnCampEnemy, respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
-import { disposeEnemyMesh } from '@/game/engine/entities'
+import { releaseEnemyMesh } from '@/game/engine/entities'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftManager'
 
@@ -500,7 +500,7 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
         rift.guardianSpawned = true
         for (let i = host.enemies.length - 1; i >= 0; i--) {
           if (host.enemies[i].isRift && host.enemies[i].id !== e.id) {
-            disposeEnemyMesh(host.enemies[i].mesh)
+            releaseEnemyMesh(host.enemies[i].mesh)
             host.enemies.splice(i, 1)
           }
         }
