@@ -18,7 +18,7 @@
  */
 
 /** Bump on any world-generation change (invalidates IndexedDB splat/atlas caches). */
-export const WORLD_GEN_VERSION = 'wg3'
+export const WORLD_GEN_VERSION = 'wg4'
 
 export const WORLD_HALF = 480
 

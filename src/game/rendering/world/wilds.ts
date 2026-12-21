@@ -20,6 +20,7 @@ import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/wo
 import { PROP_KEEP_OUT } from '@/game/world/worldLayout'
 import type { WorldBuilderContext } from './biomes'
 import type { InstancedPropKey } from './PropInstancer'
+import { ZONE_RECIPES, pickSpecies, scaleForHeight } from './treeSpecies'
 import { smoothstep, type SeededNoise } from './noise'
 import { getCoastDistance } from '@/game/world/worldMap'
 import { buildWaterGeometry, riverEdgeDistance } from './river'
@@ -65,54 +66,6 @@ export function computeForestDensity(
   else if (zoneId === 8) d += 0.16 // Obsidian dark pine woods
 
   return d
-}
-
-const ZONE_TREE_PALETTES: Record<number, { primary: InstancedPropKey[]; accent: InstancedPropKey[]; tint: number[] }> = {
-  0: {
-    primary: ['tree_oak', 'tree_detailed', 'tree_fat'],
-    accent: ['tree_oak_fall', 'tree_detailed_fall', 'tree_small'],
-    tint: [0xeaf7dc, 0xd8f0c8, 0xf5e8c4],
-  },
-  1: {
-    primary: ['tree_oak', 'tree_detailed', 'tree_fat', 'tree_simple'],
-    accent: ['tree_oak_fall', 'tree_detailed_fall', 'tree_small'],
-    tint: [0xe6f7d6, 0xd2edbf, 0xf7e3b5, 0xc7e6b2],
-  },
-  2: {
-    primary: ['tree_plateau', 'tree_tall', 'tree_simple'],
-    accent: ['tree_small'],
-    tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8],
-  },
-  3: {
-    primary: ['tree_tall', 'tree_pine_round', 'tree_plateau', 'tree_oak'],
-    accent: ['tree_small', 'tree_simple'],
-    tint: [0x9ed9c4, 0x85c7b4, 0xb2e0ca],
-  },
-  4: {
-    primary: ['tree_plateau', 'tree_simple'],
-    accent: ['tree_small'],
-    tint: [0xd9b382, 0xc79d6b, 0xbfa078],
-  },
-  5: {
-    primary: ['tree_pine', 'tree_tall', 'tree_pine_round'],
-    accent: ['tree_small'],
-    tint: [0xb4d6d9, 0x9fc4cc, 0xc9dfe0],
-  },
-  6: {
-    primary: ['tree_pine', 'tree_tall', 'tree_pine_round'],
-    accent: ['tree_small'],
-    tint: [0xd8effa, 0xc5e4f5, 0xe8f6ff],
-  },
-  7: {
-    primary: ['tree_tall', 'tree_simple', 'tree_oak'],
-    accent: ['tree_small'],
-    tint: [0xb89382, 0xa68374, 0xc7a08e],
-  },
-  8: {
-    primary: ['tree_pine', 'tree_tall', 'tree_plateau'],
-    accent: ['tree_small'],
-    tint: [0x9c8ec4, 0x8b7eb5, 0xae9fd6],
-  },
 }
 
 const ZONE_GRASS_COLORS: Record<number, number[]> = {
@@ -267,34 +220,36 @@ export function growWilds(
     tx: number,
     tz: number,
     zoneId: number,
-    scaleMult: number,
+    sizeMult: number,
     isSapling = false,
   ) => {
+    const rec = ZONE_RECIPES[zoneId] ?? ZONE_RECIPES[1]
     const ty = getTerrainHeight(tx, tz)
-    if (ty < 0.08 || ty > 14.5) return
+    if (ty < 0.08 || ty > rec.treeline) return
     // Prevent trees from clipping/sinking sideways into steep cliffs or slopes
-    if (getSlope(tx, tz, ty) > 0.42) return
-    const pal = ZONE_TREE_PALETTES[zoneId] || ZONE_TREE_PALETTES[1]
-    const useAccent =
-      isSapling ||
-      (zoneId <= 1 && noise.fbm(tx * 0.028 + 500, tz * 0.028 + 500) > 0.61 && noise.srand() < 0.65)
-    const keys = useAccent ? pal.accent : pal.primary
-    const key = keys[Math.floor(noise.srand() * keys.length)]
-    const baseTint = pal.tint[Math.floor(noise.srand() * pal.tint.length)]
-    const baseScale = (isSapling ? 3.2 : 5.5) * scaleMult * noise.srange(0.84, 1.2)
+    if (getSlope(tx, tz, ty) > rec.maxSlope) return
+    // Treeline: last 40% of altitude thins out and shrinks the trees
+    const alt = smoothstep(rec.treeline * 0.6, rec.treeline, ty)
+    if (alt > 0 && noise.srand() < alt * 0.7) return
+    const sp = pickSpecies(zoneId, noise.srand())
+    const baseTint = rec.tint[Math.floor(noise.srand() * rec.tint.length)]
+    // Adult height = species height * zone size * forest-depth * altitude shrink, +-12%
+    const h =
+      sp.h * rec.size * sizeMult * (1 - 0.35 * alt) * noise.srange(0.88, 1.12) * (isSapling ? 0.42 : 1)
+    const baseScale = scaleForHeight(sp, h)
 
     instancer.add({
-      key,
+      key: sp.key,
       x: tx,
       y: ty - (isSapling ? 0.04 : 0.08),
       z: tz,
       rotY: noise.srand() * Math.PI * 2,
-      rotX: noise.srange(-0.07, 0.07),
-      rotZ: noise.srange(-0.07, 0.07),
+      rotX: noise.srange(-0.05, 0.05),
+      rotZ: noise.srange(-0.05, 0.05),
       scale: baseScale,
-      scaleX: baseScale * noise.srange(0.9, 1.1),
-      scaleY: baseScale * noise.srange(0.9, 1.12),
-      scaleZ: baseScale * noise.srange(0.9, 1.1),
+      scaleX: baseScale * noise.srange(0.94, 1.06),
+      scaleY: baseScale * noise.srange(0.96, 1.06),
+      scaleZ: baseScale * noise.srange(0.94, 1.06),
       colorHex: jitterColorHex(baseTint, noise),
       sway: true,
       canopyFade: true,
@@ -376,13 +331,13 @@ export function growWilds(
       // (hard-blocked inside Ashen Caldera core / lava / transition belt)
       if (
         treeProb > 0.16 &&
-        roll < treeProb * 0.78 &&
+        roll < treeProb * (ZONE_RECIPES[zoneId]?.density ?? 0.78) &&
         isClear(x, z, 0.5) &&
         !calderaBlocked &&
         !calderaBelt &&
         !templeClearing
       ) {
-        placeInstancedTree(x, z, zoneId, 0.88 + 0.34 * treeProb, false)
+        placeInstancedTree(x, z, zoneId, 0.82 + 0.3 * treeProb, false)
 
         // 1-2 Companion Saplings around Mother Tree
         const sapCount = noise.srand() < 0.42 ? 2 : 1
@@ -392,7 +347,7 @@ export function growWilds(
           const cx = x + Math.cos(ang) * dist
           const cz = z + Math.sin(ang) * dist
           if (isClear(cx, cz, 0.25) && !calderaBlocked && !calderaBelt && !templeClearing) {
-            placeInstancedTree(cx, cz, zoneId, 0.82, true)
+            placeInstancedTree(cx, cz, zoneId, 1, true)
           }
         }
 

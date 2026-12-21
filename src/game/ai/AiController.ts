@@ -3,6 +3,7 @@ import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { resolveCollisions } from '@/game/engine/collision'
 import type { AnimController, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
+import { currentWaypoint, requestPath } from '@/game/ai/pathfinding'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
@@ -180,14 +181,25 @@ export function updateEnemiesAi(
     }
 
     const moveToward = (
-      tx: number,
-      tz: number,
+      goalX: number,
+      goalZ: number,
       spdMul: number,
       run: boolean,
       faceTarget = true,
     ) => {
       const prevX = e.x
       const prevZ = e.z
+      // Grid A* fallback: when local steering got stuck, follow waypoints around water/cliffs
+      const nowMs = performance.now()
+      let tx = goalX
+      let tz = goalZ
+      if (!e.flying) {
+        const wp = currentWaypoint(e, nowMs, prevX, prevZ, goalX, goalZ)
+        if (wp) {
+          tx = wp.x
+          tz = wp.z
+        }
+      }
       const mx = tx - prevX
       const mz = tz - prevZ
       const md = Math.hypot(mx, mz)
@@ -252,6 +264,7 @@ export function updateEnemiesAi(
 
       if (!e.flying && moveDist > 0.01 && chosen.moved < moveDist * 0.25) {
         e.stuckTimer = (e.stuckTimer ?? 0) + dt
+        if (e.stuckTimer > 0.35) requestPath(e, nowMs, prevX, prevZ, goalX, goalZ)
         if (e.aiState === 'patrol' && e.stuckTimer > 0.4) {
           e.think = 0
           e.stuckTimer = 0
