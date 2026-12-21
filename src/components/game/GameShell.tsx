@@ -730,7 +730,7 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
-          {snapshot.cameraMode === 'third_person' && !snapshot.activeModal && !snapshot.paused && (
+          {snapshot.cameraMode === 'third_person' && !effectiveTouchMode && !snapshot.activeModal && !snapshot.paused && (
             <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
               <div className="relative h-5 w-5 opacity-90 drop-shadow-[0_1px_2px_#161820]">
                 <span className="absolute left-1/2 top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
@@ -741,10 +741,10 @@ export function GameShell() {
               </div>
             </div>
           )}
-          {(snapshot.cameraMode === 'third_person' ||
+          {((snapshot.cameraMode === 'third_person' && !effectiveTouchMode) ||
             (IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap))) && (
             <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-wrap items-center justify-center gap-2">
-              {snapshot.cameraMode === 'third_person' && (
+              {snapshot.cameraMode === 'third_person' && !effectiveTouchMode && (
                 <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#7c3aed]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
                   <Camera className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
                   <span className="stud-text-stroke-sm">3RD PERSON</span>
