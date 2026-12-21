@@ -9,6 +9,7 @@ import {
   ridgedFbm2D,
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
+import { LANDMARKS, RIVER_BAND } from '@/game/world/worldLayout'
 import {
   TEMPLE,
   templeBridgeFrame,
@@ -38,8 +39,8 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
 // Zone 7 Ashen Caldera — organic carved lava basins & fissures
 // =========================================================================
 
-export const CALDERA_CENTER = { x: -14, z: -216 } as const
-export const HOLLOW_KEEP_CENTER = { x: -268, z: -192 } as const
+export const CALDERA_CENTER = LANDMARKS.caldera
+export const HOLLOW_KEEP_CENTER = LANDMARKS.hollowKeep
 /** Shared magma plane height — terrain above this clips the shoreline organically. */
 export const CALDERA_LAVA_Y = -0.55
 const CALDERA_LAVA_BED_Y = -1.65
@@ -164,7 +165,7 @@ export function getAltarDaisHeight(x: number, z: number): number | null {
 }
 
 function exactRiverDistance(x: number, z: number): { dist: number; hw: number } {
-  if (activeRiver.length === 0 || z < -130 || z > 72) {
+  if (activeRiver.length === 0 || z < RIVER_BAND.zMin || z > RIVER_BAND.zMax) {
     return { dist: 99, hw: 3.8 }
   }
   let bestD2 = Infinity
@@ -183,7 +184,7 @@ function exactRiverDistance(x: number, z: number): { dist: number; hw: number } 
 }
 
 /**
- * Sculpted deterministic heightmap for the organic 560x560 Verdant Realms frontier.
+ * Sculpted deterministic heightmap for the organic 960x960 (WORLD_HALF = 480) Verdant Realms frontier.
  * - Sunhaven 7-sided hilltop plateau: flat y = 0.
  * - 4-octave rolling FBM + Ridged Multifractal Noise in Ironcrag/Frostpeak/Caldera.
  * - Polar-warped natural continent boundary: South/SW slopes into Ocean Coastline;

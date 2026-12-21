@@ -8,6 +8,7 @@ import {
 } from '@/game/world/BiomeField'
 import { getTempleMoatBlock, getTerrainHeight } from '@/game/world/Heightmap'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
+import { RIVER_COLLISION_BAND } from '@/game/world/worldLayout'
 
 export interface CollisionOptions {
   /** Flying entities ignore river and ground obstacles but stay in world bounds */
@@ -112,7 +113,12 @@ export function resolveCollisions(
   }
 
   // River: smooth signed-normal bank sliding using exact asymmetric hwL/hwR (no snapping or getting stuck)
-  if (!onDeck && pos.z > -135 && pos.z < 75 && river.length > 0) {
+  if (
+    !onDeck &&
+    pos.z > RIVER_COLLISION_BAND.zMin &&
+    pos.z < RIVER_COLLISION_BAND.zMax &&
+    river.length > 0
+  ) {
     let bi = 0
     let bd = Infinity
     for (let i = 0; i < river.length; i++) {

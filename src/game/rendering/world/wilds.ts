@@ -19,6 +19,7 @@ import {
   sunhavenPolyDistance,
 } from '@/game/world/BiomeField'
 import { CALDERA_CENTER, getCalderaLavaDepth, getTerrainHeight } from '@/game/world/Heightmap'
+import { PROP_KEEP_OUT } from '@/game/world/worldLayout'
 import type { WorldBuilderContext } from './biomes'
 import type { InstancedPropKey } from './PropInstancer'
 import { smoothstep, type SeededNoise } from './noise'
@@ -142,7 +143,7 @@ function jitterColorHex(baseHex: number, noise: SeededNoise): number {
 }
 
 /**
- * Mother-Child Organic Forest & Undergrowth Generator across the 560x560 world.
+ * Mother-Child Organic Forest & Undergrowth Generator across the 960x960 world (WORLD_HALF = 480).
  * - Per-chunk InstancedMeshes via PropInstancer + ChunkManager (60 FPS).
  * - Heavily jittered Mother Trees + 1-2 saplings + 2-4 root-hugging bushes + 1-2 rocks/logs.
  * - Sea-stack rocks along Southern Ocean Coastline & crags along Northern Mountain Ridges.
@@ -162,12 +163,10 @@ export function growWilds(
     if (r > maxPlayableRadius(Math.atan2(z, x)) - 3) return true
     if (sunhavenPolyDistance(x, z) < 3.5 + pad) return true
     if (riverEdgeDistance(river, x, z) < 2.0 + pad) return true
-    if (Math.hypot(x - CALDERA_CENTER.x, z - CALDERA_CENTER.z) < 34 + pad) return true // Wyvern Arena core
-    if (Math.hypot(x - WHISPERING_TEMPLE.x, z - WHISPERING_TEMPLE.z) < 16 + pad) return true // Sunken Temple
-    if (Math.hypot(x - 218, z + 162) < 14 + pad) return true // Ironcrag Mine Shaft
-    if (Math.hypot(x - 320, z - 178) < 12 + pad) return true // Badlands Pyramid
-    if (Math.hypot(x - 316, z + 302) < 15 + pad) return true // Frostpeak Citadel
-    if (Math.hypot(x + 10, z - 348) < 12 + pad) return true // Smuggler's Cove Dock
+    // Wyvern arena, temple, mine shaft, pyramid, citadel, dock (see worldLayout.PROP_KEEP_OUT)
+    for (const k of PROP_KEEP_OUT) {
+      if (Math.hypot(x - k.x, z - k.z) < k.r + pad) return true
+    }
     return false
   }
 

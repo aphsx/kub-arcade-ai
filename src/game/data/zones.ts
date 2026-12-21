@@ -13,6 +13,12 @@ import {
   getSunhavenLandmark,
   SUNHAVEN_CITADEL,
 } from '@/game/world/town/sunhavenLandmarks'
+import {
+  BRIDGE_SITES,
+  ENEMY_KEEP_OUT,
+  RIVER_ENEMY_EXCLUDE,
+  WORLD_HALF as LAYOUT_WORLD_HALF,
+} from '@/game/world/worldLayout'
 
 /** Authored enemy posts — sit in biome clearings, not random scrub. */
 export interface FrontierEnemySpawn {
@@ -33,7 +39,7 @@ export interface WaystoneSpec {
   costGold: number
 }
 
-export const WORLD_HALF = 480
+export const WORLD_HALF = LAYOUT_WORLD_HALF
 export const BRIDGE_L = 16
 export const BRIDGE_W = 5.2
 
@@ -202,11 +208,8 @@ export const EXTRACTION_SHRINES: Array<{ id: string; x: number; z: number; label
   { id: 'extract_ridge', x: -250, z: -305, label: 'Abyssal Ridge Extraction Shrine' },
 ]
 
-export const BRIDGES: BridgeSpec[] = [
-  { x: -202, z: -28, rot: 0.14, style: 'stone' }, // West Cursed Bridge -> Zone 8 Obsidian
-  { x: -14, z: -24, rot: 0.08, style: 'stone' },   // Central Stone Arch Bridge -> Zone 7 Caldera
-  { x: 175, z: -31, rot: -0.07, style: 'wood' },   // East Timber/Ice Bridge -> Zones 5-6
-]
+/** Bridge positions are owned by `worldLayout.ts` (0 West Cursed, 1 Central Arch, 2 East Timber). */
+export const BRIDGES: BridgeSpec[] = BRIDGE_SITES.map(({ x, z, rot, style }) => ({ x, z, rot, style }))
 
 const GATE_N_WORLD = [
   TOWN_CENTER.x + SUNHAVEN_CITADEL.gates[0].x,
@@ -418,7 +421,7 @@ export function warpedClearingDist(
   return d / (r * warp)
 }
 
-const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
+export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   // Zone 1: Emerald Deepwood — Goblin Warlord Fort (off main East Trail) + deep camps
   { type: 'warlord', x: 236, z: 178, homeX: 236, homeZ: 178 },
   { type: 'chieftain', x: 228, z: 174, homeX: 236, homeZ: 178 },
@@ -487,9 +490,9 @@ function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
 
     if (sunhavenPolyDistance(cx, cz) < 20) continue
     if (getOceanCoastFactor(cx, cz) > 0.30) continue
-    if (Math.abs(cz + 28) < 22) continue // Avoid Great River channel
-    if (Math.hypot(cx + 14, cz + 216) < 34) continue // Keep Wyvern arena clear
-    if (Math.hypot(cx + 175, cz - 100) < 24) continue // Keep Zone 3 temple moat clear
+    if (Math.abs(cz - RIVER_ENEMY_EXCLUDE.z) < RIVER_ENEMY_EXCLUDE.half) continue // Avoid Great River channel
+    // Keep Wyvern arena + Zone 3 temple moat clear
+    if (ENEMY_KEEP_OUT.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue
     if (getRoadDistance(cx, cz) < 5.5) continue // Keep main roads clear
 
     const biomeId = getDominantBiome(cx, cz)

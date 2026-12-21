@@ -10,7 +10,10 @@
  * Pure data + math only: NO three.js imports (safe to import anywhere).
  */
 
-export const WHISPERING_TEMPLE = { x: -175, z: 100 } as const
+import { LANDMARKS } from '@/game/world/worldLayout'
+
+/** Temple centre — position is owned by `worldLayout.ts`. */
+export const WHISPERING_TEMPLE = LANDMARKS.temple
 
 export const TEMPLE = {
   /** Raised inner sanctum island radius (walkable stone platform). */

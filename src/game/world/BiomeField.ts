@@ -4,6 +4,8 @@
  * Zero boxy borders, zero square corners.
  */
 
+import { BIOME_SITES, SUNHAVEN_CENTER } from '@/game/world/worldLayout'
+
 export const NUM_BIOMES = 9
 
 export interface BiomeSeed {
@@ -17,26 +19,36 @@ export interface BiomeSeed {
   mapRgb: [number, number, number]
 }
 
-export const BIOME_SEEDS: BiomeSeed[] = [
-  { id: 0, name: 'Sunhaven Citadel', x: 0, z: 140, weight: 0.55, mapRgb: [212, 182, 120] },
-  { id: 1, name: 'Emerald Deepwood', x: 128, z: 116, weight: 1.08, mapRgb: [64, 148, 68] },
-  { id: 2, name: "Sunlit Coast & Smuggler's Cove", x: -10, z: 336, weight: 1.05, mapRgb: [204, 184, 122] },
-  { id: 3, name: 'Whispering Jungle Ruins', x: -212, z: 112, weight: 1.08, mapRgb: [42, 128, 114] },
-  { id: 4, name: 'Sunscarred Badlands', x: 302, z: 192, weight: 1.02, mapRgb: [194, 126, 74] },
-  { id: 5, name: 'Ironcrag Highlands', x: 185, z: -148, weight: 1.02, mapRgb: [96, 116, 134] },
-  { id: 6, name: 'Frostpeak Tundra', x: 316, z: -302, weight: 1.04, mapRgb: [208, 226, 238] },
-  { id: 7, name: 'Ashen Caldera', x: -14, z: -216, weight: 1.02, mapRgb: [108, 52, 46] },
-  { id: 8, name: 'Obsidian Frontier', x: -260, z: -202, weight: 1.08, mapRgb: [64, 38, 102] },
+/** Names + map tints per biome id; positions/weights live in `worldLayout.ts`. */
+const BIOME_META: ReadonlyArray<{ name: string; mapRgb: [number, number, number] }> = [
+  { name: 'Sunhaven Citadel', mapRgb: [212, 182, 120] },
+  { name: 'Emerald Deepwood', mapRgb: [64, 148, 68] },
+  { name: "Sunlit Coast & Smuggler's Cove", mapRgb: [204, 184, 122] },
+  { name: 'Whispering Jungle Ruins', mapRgb: [42, 128, 114] },
+  { name: 'Sunscarred Badlands', mapRgb: [194, 126, 74] },
+  { name: 'Ironcrag Highlands', mapRgb: [96, 116, 134] },
+  { name: 'Frostpeak Tundra', mapRgb: [208, 226, 238] },
+  { name: 'Ashen Caldera', mapRgb: [108, 52, 46] },
+  { name: 'Obsidian Frontier', mapRgb: [64, 38, 102] },
 ]
 
+export const BIOME_SEEDS: BiomeSeed[] = BIOME_META.map((m, id) => ({
+  id,
+  name: m.name,
+  x: BIOME_SITES[id].x,
+  z: BIOME_SITES[id].z,
+  weight: BIOME_SITES[id].weight,
+  mapRgb: m.mapRgb,
+}))
+
 /** Sunhaven 7-sided organic hilltop citadel parameters (compact inner footprint) */
-export const SUNHAVEN_CENTER = { x: 0, z: 140 } as const
+export { SUNHAVEN_CENTER }
 export const SUNHAVEN_TILT = 0.192 // legacy alias preserved for compatibility
 export const SUNHAVEN_RADIUS = 27.5
 export const SUNHAVEN_SIDES = 7
 
 /**
- * Exact 7-sided Sunhaven Fortress polygon vertices relative to SUNHAVEN_CENTER (0, 82).
+ * Exact 7-sided Sunhaven Fortress polygon vertices relative to SUNHAVEN_CENTER (0, 140).
  * Clockwise in XZ (+X East, +Z South):
  *   V0(-14,-24), V1(+11,-26), V2(+27,-8), V3(+24,+15),
  *   V4(+6,+27),  V5(-15,+23), V6(-27,+2)
@@ -52,7 +64,7 @@ export const SUNHAVEN_POLYGON_VERTS: ReadonlyArray<{ readonly x: number; readonl
 ] as const
 
 /**
- * 3 Citadel Gates relative to SUNHAVEN_CENTER (0, 82).
+ * 3 Citadel Gates relative to SUNHAVEN_CENTER (0, 140).
  * South edges (edgeIdx 3, 4, 5: V3->V4->V5->V6) use camera-safe low parapets.
  */
 export const SUNHAVEN_GATES = [

@@ -4,6 +4,7 @@ import { BRIDGE_L, BRIDGE_W, BRIDGES } from '@/game/data/zones'
 import type { BridgeSpec, RiverPoint } from '@/game/types'
 import { getOrganicBiomeWeights } from '@/game/world/BiomeField'
 import { getTerrainHeight } from '@/game/world/Heightmap'
+import { RIVER_BAND, RIVER_CONTROL } from '@/game/world/worldLayout'
 import { smoothstep, type SeededNoise } from './noise'
 import { patchMaterialForInstancing } from './PropInstancer'
 import type { WorldBuilderContext } from './biomes'
@@ -14,20 +15,9 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
   // Natural sweeping river: originates in the NE Frostpeak/Ironcrag mountain headwaters,
   // sweeps gracefully through all 3 bridges without artificial sine-wave zigzags,
   // and widens into a natural western sea estuary.
+  // Control points (incl. the 3 bridge sites) are owned by `worldLayout.ts`.
   const curve = new THREE.CatmullRomCurve3(
-    [
-      [495, -112], // NE Frostpeak mountain headwaters
-      [392, -88],
-      [294, -56],
-      [175, -31], // East Timber/Ice Bridge -> Zones 5-6
-      [88, -16],  // Gentle valley bend past Emerald Watermill
-      [-14, -24], // Central Stone Arch Bridge -> Zone 7 Caldera
-      [-108, -36], // Broad northern arc around Whispering Jungle
-      [-202, -28], // West Cursed Bridge -> Zone 8 Obsidian
-      [-312, -10], // Sweeping descent toward western coast
-      [-418, 22],
-      [-505, 52], // Western estuary draining into the sea
-    ].map(([x, z]) => new THREE.Vector3(x, 0, z)),
+    RIVER_CONTROL.map(([x, z]) => new THREE.Vector3(x, 0, z)),
     false,
     'centripetal',
   )
@@ -62,7 +52,7 @@ export function generateRiverPoints(noise: SeededNoise): RiverPoint[] {
 }
 
 export function riverEdgeDistance(river: RiverPoint[], x: number, z: number): number {
-  if (z < -130 || z > 72) return 99
+  if (z < RIVER_BAND.zMin || z > RIVER_BAND.zMax) return 99
   let best = 99
   for (let i = 0; i < river.length; i += 2) {
     const p = river[i]

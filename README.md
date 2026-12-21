@@ -14,6 +14,7 @@ npm run build     # Next.js production build
 npm run start     # Start production server
 npm run typecheck # TypeScript check
 npm run lint      # oxlint
+npm run world:check # terrain integrity: bridges on river, anchors walkable + reachable (see scripts/world-check.mjs)
 ```
 
 ## Folder Structure
@@ -32,8 +33,8 @@ src/
     ├── adapters/             # Future-proof Zero-Infra boundaries (Persistence, RNG, Mint, WS, Leaderboard)
     ├── combat/               # DamageFormula (5 stats, DEF, APS), SkillSystem (Q/E/R), StatusSystem
     ├── economy/              # AffixGenerator, Monster Soul Cards, +1..+15 EnhancementSystem, BountySystem
-    ├── world/                # Heightmap, SpatialHashGrid (O(1)), RiftManager
-    ├── data/                 # 320x320 Zones, quests, 5-class recipes, rarity styles, item/class catalog
+    ├── world/                # worldLayout (coordinate SSOT), BiomeField, Heightmap, SpatialHashGrid (O(1)), RiftManager
+    ├── data/                 # 960x960 Zones, quests, 5-class recipes, rarity styles, item/class catalog
     ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
     ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps

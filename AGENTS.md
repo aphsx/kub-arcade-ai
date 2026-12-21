@@ -64,6 +64,12 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
 - Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
 
+## World Layout Rules (Mandatory)
+
+- Terrain-level coordinates (world size, biome seeds, set-piece landmarks, prop/enemy keep-out circles, bridge sites, Great River control points) live **only** in `src/game/world/worldLayout.ts` — a leaf module with no imports. Never retype those numbers as literals elsewhere.
+- Gameplay anchors (`ZONES`, `WAYSTONES`, boss/camp posts, shrines, clearings, roads) stay authored in `src/game/data/zones.ts`.
+- Any change to terrain, biomes, river, bridges, props or landmark positions: **bump `WORLD_GEN_VERSION`** (it keys the IndexedDB splatmap/atlas caches) and run `npm run world:check`. New problems fail the check; do not add to `scripts/world-check.known.json` to hide a regression — only to track a deliberately deferred fix.
+
 ## Living Documentation Sync Rule (Mandatory)
 
 Whenever you make a **major architectural, gameplay, UI, map, economy, or contract change**, you MUST update the corresponding `.md` file in the same turn so future agents never work off stale context:
