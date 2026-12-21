@@ -772,6 +772,9 @@ export function stepResourceNodes(host: GatheringHost, dt: number, tSec: number)
         n.z = pos.z
         const respawnY = getTerrainHeight(pos.x, pos.z)
         n.mesh.position.set(pos.x, respawnY, pos.z)
+        // Every respawn looks a little different: random facing + 90-118% size
+        n.mesh.rotation.y = host.nextRng() * Math.PI * 2
+        n.mesh.scale.setScalar(0.9 + host.nextRng() * 0.28)
         const sheen = n.mesh.userData.sheenUniforms as
           | { uSheenOrigin?: { value: THREE.Vector3 } }
           | undefined

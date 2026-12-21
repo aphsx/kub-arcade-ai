@@ -104,40 +104,6 @@ const NODE_GLB_SPECS: Partial<Record<ResourceKind, NodeGlbSpec>> = {
       },
     },
   },
-  iron: {
-    key: 'poly_mineral_cluster',
-    fallbackGlb: 'ks_resource_iron',
-    bounds: [3.2, 2.9, 3.2],
-    materialStyles: {
-      Grey: { color: 0x475569, emissive: 0x000000, emissiveIntensity: 0, metalness: 0.08, roughness: 0.9 },
-      Pink: {
-        color: 0xcbd5e1,
-        emissive: 0x334155,
-        emissiveIntensity: 0.08,
-        metalness: 0.72,
-        roughness: 0.32,
-      },
-    },
-  },
-  mythril: {
-    key: 'poly_mineral_cluster',
-    fallbackGlb: 'ks_resource_iron',
-    bounds: [3.4, 3.1, 3.4],
-    materialStyles: {
-      Grey: { color: 0x334155, emissive: 0x000000, emissiveIntensity: 0, metalness: 0.12, roughness: 0.88 },
-      Pink: {
-        color: 0x38bdf8,
-        emissive: 0x0369a1,
-        emissiveIntensity: 0.18,
-        metalness: 0.55,
-        roughness: 0.28,
-        gem: true,
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.22,
-        iridescence: 0,
-      },
-    },
-  },
   herb: {
     key: 'poly_flower_group',
     fallbackGlb: 'flower_purple',
@@ -636,6 +602,148 @@ export function applyNodeGradeVisual(node: ResourceNode, grade: OreGrade): void 
   }
 }
 
+/**
+ * Stylised cel-shaded ore boulder (replaces the shared recoloured GLB so iron and mythril no longer
+ * look alike): one big faceted rock + 2-3 smaller chunks, with ore crystals breaking out of the surface
+ * (3 / 5 / 7 by grade). Seeded per site; re-rolled (rotation + size) on every respawn.
+ *  iron    = warm brown-grey rock, silver ore with rusty orange flecks
+ *  mythril = cold slate-blue rock, glowing cyan crystal
+ */
+const ORE_PALETTE = {
+  iron: { rock: 0x4a3f3a, rock2: 0x5f524a, ore: 0xdbe4ee, fleck: 0xea580c, glow: 0.45, metal: 0.8, gem: false },
+  mythril: { rock: 0x27324a, rock2: 0x3a4766, ore: 0x38e1f5, fleck: 0xa5f3fc, glow: 1.0, metal: 0.35, gem: true },
+} as const
+function buildOreBoulder(kind: 'iron' | 'mythril', grade: OreGrade, x: number, z: number): THREE.Group {
+  const pal = ORE_PALETTE[kind]
+  const g = new THREE.Group()
+  let seed = Math.floor(Math.abs(Math.sin(x * 4.1414 + z * 9.7373) * 43758.5453) * 1e6) % 2147483647 || 1
+  const rnd = () => {
+    seed = (seed * 48271) % 2147483647
+    return seed / 2147483647
+  }
+  const rockMat = new THREE.MeshStandardMaterial({ color: pal.rock, roughness: 0.92, flatShading: true })
+  const rockMat2 = new THREE.MeshStandardMaterial({ color: pal.rock2, roughness: 0.9, flatShading: true })
+  const glow = grade === 'pristine' ? pal.glow + 0.35 : grade === 'pure' ? pal.glow + 0.2 : pal.glow
+  const oreMat = new THREE.MeshStandardMaterial({
+    color: pal.ore,
+    emissive: pal.ore,
+    emissiveIntensity: glow,
+    metalness: pal.metal,
+    roughness: pal.gem ? 0.18 : 0.28,
+    flatShading: true,
+  })
+  oreMat.userData.baseEmissiveIntensity = glow
+  const fleckMat = new THREE.MeshStandardMaterial({ color: pal.fleck, emissive: pal.fleck, emissiveIntensity: 0.25, roughness: 0.6, flatShading: true })
+  fleckMat.userData.baseEmissiveIntensity = 0.25
+
+  const main = new THREE.Mesh(new THREE.IcosahedronGeometry(0.95, 0), rockMat)
+  main.scale.set(1 + rnd() * 0.3, 0.78 + rnd() * 0.22, 1 + rnd() * 0.3)
+  main.position.y = 0.68
+  main.rotation.set(rnd() * 0.4, rnd() * Math.PI, rnd() * 0.4)
+  main.castShadow = true
+  g.add(main)
+  const nSat = 2 + (rnd() < 0.5 ? 1 : 0)
+  for (let i = 0; i < nSat; i++) {
+    const a = rnd() * Math.PI * 2
+    const sat = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42 + rnd() * 0.22, 0), i % 2 ? rockMat : rockMat2)
+    sat.position.set(Math.cos(a) * (1.3 + rnd() * 0.25), 0.28, Math.sin(a) * (1.3 + rnd() * 0.25))
+    sat.rotation.set(rnd() * 2, rnd() * 3, rnd() * 2)
+    sat.castShadow = true
+    g.add(sat)
+  }
+  const nOre = grade === 'pristine' ? 7 : grade === 'pure' ? 5 : 3
+  const up = new THREE.Vector3(0, 1, 0)
+  for (let i = 0; i < nOre; i++) {
+    const a = (i / nOre) * Math.PI * 2 + rnd() * 0.6
+    const el = 0.25 + rnd() * 0.75
+    const dir = new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)).normalize()
+    const big = i === 0
+    const geo = pal.gem ? new THREE.ConeGeometry(0.28, 1.25, 5) : new THREE.OctahedronGeometry(0.42, 0)
+    const m = new THREE.Mesh(geo, i % 3 === 2 ? fleckMat : oreMat)
+    const sz = big ? 1.7 : 0.9 + rnd() * 0.4
+    m.scale.setScalar(sz)
+    if (!pal.gem) m.scale.y *= 1.35
+    m.position.set(dir.x * 1.0, 0.68 + dir.y * 0.8, dir.z * 1.0)
+    m.quaternion.setFromUnitVectors(up, dir)
+    m.castShadow = true
+    g.add(m)
+  }
+  return g
+}
+
+/**
+ * "Gather site" dressing: every hittable node sits on a worn ground pad with a ring of kind-coloured
+ * chips so the player reads "this one can be struck" at a glance (decor props never get a pad).
+ *  - ore: dark slate pad + metallic chips       - crystal: tinted pad + upright shards
+ *  - wood: trodden dirt + pale sawdust flakes   - herb / coral: mossy or sandy pad + small tufts
+ * Pad grows with grade so pure / pristine nodes feel like richer deposits.
+ */
+const PAD_STYLE: Record<ResourceKind, { pad: number; chip: number; shape: 'rock' | 'shard' | 'flake' | 'tuft'; emissive: number }> = {
+  iron: { pad: 0x2b2f3a, chip: 0xcbd5e1, shape: 'rock', emissive: 0.12 },
+  mythril: { pad: 0x1e2a3a, chip: 0x7dd3fc, shape: 'rock', emissive: 0.45 },
+  astralOre: { pad: 0x1b1840, chip: 0xd8b4fe, shape: 'rock', emissive: 0.6 },
+  rune: { pad: 0x15303a, chip: 0x67e8f9, shape: 'shard', emissive: 0.55 },
+  sunstone: { pad: 0x4a2a16, chip: 0xfdba74, shape: 'shard', emissive: 0.5 },
+  frostcrystal: { pad: 0x27415a, chip: 0xe0f2fe, shape: 'shard', emissive: 0.4 },
+  wood: { pad: 0x5a3b22, chip: 0xe8c48a, shape: 'flake', emissive: 0.05 },
+  herb: { pad: 0x2f5d34, chip: 0x86efac, shape: 'tuft', emissive: 0.2 },
+  coral: { pad: 0xd9c7a0, chip: 0xfb7185, shape: 'tuft', emissive: 0.25 },
+  cardExtractor: { pad: 0x2b2f3a, chip: 0xfbbf24, shape: 'rock', emissive: 0.3 },
+}
+const padGeo = {
+  disc: new THREE.CylinderGeometry(1, 1.08, 0.08, 14),
+  rock: new THREE.DodecahedronGeometry(1, 0),
+  shard: new THREE.ConeGeometry(0.5, 1.6, 4),
+  flake: new THREE.BoxGeometry(1, 0.12, 0.45),
+  tuft: new THREE.ConeGeometry(0.4, 1.1, 4),
+}
+const padMatCache = new Map<number, THREE.MeshStandardMaterial>()
+function padMat(color: number, emissive = 0): THREE.MeshStandardMaterial {
+  const key = color * 7 + Math.round(emissive * 100)
+  let m = padMatCache.get(key)
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, flatShading: true })
+    if (emissive > 0) {
+      m.emissive.setHex(color)
+      m.emissiveIntensity = emissive
+    }
+    padMatCache.set(key, m)
+  }
+  return m
+}
+
+function buildGatherPad(kind: ResourceKind, grade: OreGrade, x: number, z: number): THREE.Group {
+  const st = PAD_STYLE[kind] ?? PAD_STYLE.iron
+  const pad = new THREE.Group()
+  pad.name = '__gather_pad'
+  const gScale = grade === 'pristine' ? 1.25 : grade === 'pure' ? 1.12 : 1
+  let seed = Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) * 1e6) % 2147483647 || 1
+  const rnd = () => {
+    seed = (seed * 48271) % 2147483647
+    return seed / 2147483647
+  }
+  const disc = new THREE.Mesh(padGeo.disc, padMat(st.pad))
+  const r = 1.9 * gScale
+  disc.scale.set(r * (0.92 + rnd() * 0.16), 1, r * (0.92 + rnd() * 0.16))
+  disc.position.y = 0.03
+  disc.receiveShadow = true
+  pad.add(disc)
+  const n = 7 + Math.floor(rnd() * 3)
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd() * 0.5
+    const rr = r * (0.78 + rnd() * 0.42)
+    const sz = 0.12 + rnd() * 0.16
+    const m = new THREE.Mesh(padGeo[st.shape], padMat(i % 3 === 0 ? st.pad : st.chip, i % 3 === 0 ? 0 : st.emissive))
+    m.position.set(Math.cos(a) * rr, st.shape === 'rock' ? sz * 0.5 : st.shape === 'flake' ? 0.08 : sz * 0.8, Math.sin(a) * rr)
+    m.scale.setScalar(sz)
+    m.rotation.set(st.shape === 'flake' ? 0 : (rnd() - 0.5) * 0.5, rnd() * Math.PI, st.shape === 'rock' ? rnd() * 2 : (rnd() - 0.5) * 0.4)
+    m.castShadow = false
+    m.receiveShadow = true
+    pad.add(m)
+  }
+  return pad
+}
+
 export function createResourceNodeEntity(
   parent: THREE.Object3D,
   trunkMat: THREE.MeshStandardMaterial,
@@ -748,67 +856,9 @@ export function createResourceNodeEntity(
     log1.rotation.z = Math.PI / 2
     log1.position.set(0.3, 1.0, 0.28)
     g.add(log1)
-  } else if (kind === 'iron') {
-    maxHp = 65
-    const rock = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(1.08, 0),
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, flatShading: true }),
-    )
-    rock.position.y = 0.85
-    rock.castShadow = true
-    g.add(rock)
-    const veinMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      emissive: 0x475569,
-      emissiveIntensity: 0.65,
-      metalness: 0.88,
-      roughness: 0.22,
-      flatShading: true,
-    })
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2
-      const chunk = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), veinMat)
-      chunk.position.set(Math.cos(a) * 0.68, 0.92 + (i % 2) * 0.32, Math.sin(a) * 0.68)
-      chunk.scale.set(0.9, 1.25, 0.9)
-      g.add(chunk)
-    }
-  } else if (kind === 'rune') {
-    maxHp = 60
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x22d3ee,
-      emissive: 0x0891b2,
-      emissiveIntensity: 0.7,
-      flatShading: true,
-    })
-    const c1 = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), mat)
-    c1.position.y = 1.0
-    c1.scale.set(0.7, 1.4, 0.7)
-    g.add(c1)
-    const c2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mat)
-    c2.position.set(0.55, 0.65, 0.3)
-    g.add(c2)
-  } else if (kind === 'mythril') {
-    maxHp = isEvent ? 55 : 80
-    const base = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.95, 0),
-      new THREE.MeshStandardMaterial({ color: 0x334155, flatShading: true }),
-    )
-    base.position.y = 0.6
-    g.add(base)
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x7dd3fc,
-      emissive: 0x0284c7,
-      emissiveIntensity: 0.9,
-      metalness: 0.4,
-      roughness: 0.2,
-      flatShading: true,
-    })
-    for (let i = 0; i < 3; i++) {
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.45, 5), crystalMat)
-      sp.position.set((i - 1) * 0.42, 1.25, (i % 2) * 0.25)
-      sp.rotation.z = (i - 1) * 0.28
-      g.add(sp)
-    }
+  } else if (kind === 'iron' || kind === 'mythril') {
+    maxHp = kind === 'iron' ? 65 : isEvent ? 55 : 80
+    g.add(buildOreBoulder(kind, grade, x, z))
   } else if (kind === 'astralOre') {
     maxHp = isEvent ? 70 : 110
     const base = new THREE.Mesh(
@@ -928,6 +978,7 @@ export function createResourceNodeEntity(
 
   if (nodeSheenUniforms) g.userData.sheenUniforms = nodeSheenUniforms
   attachNodeOutlines(g, kind, grade)
+  g.add(buildGatherPad(kind, grade, x, z)) // added after outlines: the pad itself gets no ink hull
   g.position.set(x, groundY, z)
   const auraMesh = buildGradeAuraMesh(grade)
   if (auraMesh) g.add(auraMesh)
