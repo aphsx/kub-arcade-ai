@@ -374,7 +374,7 @@ export function GameHud({
           </div>
         </div>
 
-        {/* Road Sprint (+40% SPD / -40% Dash CD) Buff Pill */}
+        {/* Road Sprint (+25% SPD / -40% Dash CD) Buff Pill */}
         {snapshot.roadSprintActive && (
           <div
             className="stud-card relative overflow-hidden px-2.5 py-1 flex items-center justify-between text-[10px]"
@@ -383,7 +383,7 @@ export function GameHud({
             <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-20" />
             <span className="relative z-10 flex items-center gap-1 font-extrabold stud-text-stroke-sm">
               <Wind className="h-3 w-3 text-[#7dd3fc] drop-shadow-[0_2px_0_#161820]" />
-              Road Sprint (+40% SPD · -40% Dash CD)
+              Road Sprint (+25% SPD · -40% Dash CD)
             </span>
           </div>
         )}

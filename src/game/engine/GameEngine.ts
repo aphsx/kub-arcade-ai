@@ -191,13 +191,21 @@ export interface PreviewHelpers {
 
 const CAM_ZOOM_MIN = 5.5
 const CAM_ZOOM_MAX = 40
-const MOVE_WALK_MULT = 0.48
-const MOVE_RUN_MULT = 1.05
+/**
+ * Gait tuning vs world scale (character ~1.9u, world 960u). Base speed ~12.2u/s (getPlayerSpeed):
+ *   walk 0.36 -> ~4.4u/s (~2.3 body-heights/s), run 0.72 -> ~8.8u/s (~4.6 heights/s),
+ *   road run +25% -> ~11u/s, dash 2.4 -> ~29u/s burst (unchanged distance).
+ * Crossing the 700u southern island takes ~80s running (~65s on a road); monsters chase at
+ * 3.3-6.5u/s, so running out-paces all of them while walking roughly matches the slow ones.
+ */
+const MOVE_WALK_MULT = 0.36
+const MOVE_RUN_MULT = 0.72
 const MOVE_DASH_MULT = 2.4
+const ROAD_RUN_MULT = 1.25
 const PLAYER_RADIUS = 0.65
 /** World units/sec where walk/run clips look correct at timeScale 1 */
-const WALK_CYCLE_SPD = 6.2
-const RUN_CYCLE_SPD = 12.8
+const WALK_CYCLE_SPD = 4.6
+const RUN_CYCLE_SPD = 9.4
 
 type SnapshotListener = (snapshot: GameUISnapshot) => void
 
@@ -3908,7 +3916,7 @@ export class GameEngine {
           this.roadSprintActive = isRoadSprint
           this.emit()
         }
-        const onRoadSprint = isRoadSprint ? 1.4 : 1.0
+        const onRoadSprint = isRoadSprint ? ROAD_RUN_MULT : 1.0
         const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
@@ -3927,7 +3935,7 @@ export class GameEngine {
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
         const animSpeed = Math.max(0.7, Math.min(2.15, spd / cycleSpd))
         this.setPlayerAnim(useRunAnim ? 'sprint' : 'walk', { speed: animSpeed })
-        // Synced CC0 footsteps (faster cadence during +40% road sprint)
+        // Synced CC0 footsteps (faster cadence during the road run)
         this.footstepTimer -= dt
         if (!dashing && this.footstepTimer <= 0) {
           this.audio.play('footstep')
