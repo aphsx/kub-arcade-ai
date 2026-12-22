@@ -1507,6 +1507,9 @@ export class GameEngine {
       this.textures.stone,
       this.textures.ripple,
       this.groundDecalTex,
+      // Particle textures (the bank was filled by VfxManager's constructor): uploaded here
+      // instead of on the first hit/cast that draws each one
+      ...VfxTextureBank.loadedTextures(),
     ]
     for (const tex of coreTextures) {
       if (tex) {

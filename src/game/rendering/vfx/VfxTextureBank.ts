@@ -186,6 +186,11 @@ class VfxTextureBankImpl {
     return tex
   }
 
+  /** Every texture created so far (boot pre-uploads them so a skill's first cast doesn't upload mid-fight). */
+  public loadedTextures(): IterableIterator<THREE.Texture> {
+    return this.cache.values()
+  }
+
   public preloadAll(): void {
     for (const key of Object.keys(TEXTURE_URLS) as VfxTextureKey[]) {
       this.get(key)

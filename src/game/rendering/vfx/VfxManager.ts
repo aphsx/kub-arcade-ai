@@ -247,6 +247,32 @@ function buildCurvedSlashGeometry(radius: number, arcAngle: number, thickness: n
  * + custom GLSL slash ribbons & ground shockwaves.
  * Hard budget: <= 45 concurrent bursts, <= 1,200 active particles.
  */
+/** Per-style slash arc look; built once instead of on every swing. */
+const SLASH_DEFAULTS: Record<SlashStyle, { r: number; arc: number; thick: number; col: number; edge: number; dur: number }> = {
+  sword: { r: 2.5, arc: Math.PI * 0.8, thick: 0.85, col: 0x38bdf8, edge: 0xffffff, dur: 0.18 },
+  axe: { r: 3.1, arc: Math.PI * 1.05, thick: 1.15, col: 0xf97316, edge: 0xfef08a, dur: 0.24 },
+  dagger: { r: 1.9, arc: Math.PI * 0.55, thick: 0.55, col: 0xc084fc, edge: 0xf5d0fe, dur: 0.14 },
+  finisher: { r: 3.3, arc: Math.PI * 1.15, thick: 1.25, col: 0xfbbf24, edge: 0xffffff, dur: 0.26 },
+  boss: { r: 4.0, arc: Math.PI * 1.2, thick: 1.35, col: 0xf43f5e, edge: 0xfecdd3, dur: 0.28 },
+}
+
+function createSlashMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uProgress: { value: 0 },
+      uColor: { value: new THREE.Color() },
+      uEdgeColor: { value: new THREE.Color() },
+      uFlip: { value: 0 },
+    },
+    vertexShader: SLASH_VERTEX,
+    fragmentShader: SLASH_FRAGMENT,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+}
+
 export class VfxManager {
   private readonly scene: THREE.Scene
   private readonly batchedRenderer: BatchedRenderer
@@ -261,6 +287,10 @@ export class VfxManager {
   private readonly shockwaveGeo: THREE.PlaneGeometry
   private readonly glowGeo: THREE.SphereGeometry
   private readonly meteorGeo: THREE.IcosahedronGeometry
+  /** One material for every falling meteor core (constant colour, never changed per meteor). */
+  private readonly meteorMat = new THREE.MeshBasicMaterial({ color: 0xffedd5 })
+  /** Hidden slash kept in the scene so boot compiles the slash shader (no hitch on the first swing). */
+  private readonly slashWarm: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   private readonly heavenfall: HeavenfallVfx
   private readonly sun: KnightSunVfx
   /** The lions that run beside the first when he charges from inside Heavenfall */
@@ -304,6 +334,14 @@ export class VfxManager {
     this.summon = new SummonVfx(scene, () => this.mage.bolt(0.5, 0.01, 0))
 
     // Boot compiles whatever is in the scene: one decal of each kind saves the first hit from a hitch
+    const warmD = SLASH_DEFAULTS.sword
+    const warmKey = `${warmD.r}|${warmD.arc}|${warmD.thick}`
+    const warmGeo = buildCurvedSlashGeometry(warmD.r, warmD.arc, warmD.thick)
+    this.slashGeoCache.set(warmKey, warmGeo)
+    this.slashWarm = new THREE.Mesh(warmGeo, createSlashMaterial())
+    this.slashWarm.position.set(0, -500, 0)
+    this.slashWarm.visible = false
+    scene.add(this.slashWarm)
     for (const kind of ['wave', 'sprite'] as const) {
       for (const segs of [8, 12]) this.returnDecal(this.takeDecal(kind, 0, 0, 1, segs, 0))
     }
@@ -587,14 +625,7 @@ export class VfxManager {
   public spawnSlashArc(pos: THREE.Vector3, opts: SlashArcOptions = {}): void {
     if (this.disposed) return
     const style = opts.style ?? 'sword'
-    const defaults: Record<SlashStyle, { r: number; arc: number; thick: number; col: number; edge: number; dur: number }> = {
-      sword: { r: 2.5, arc: Math.PI * 0.8, thick: 0.85, col: 0x38bdf8, edge: 0xffffff, dur: 0.18 },
-      axe: { r: 3.1, arc: Math.PI * 1.05, thick: 1.15, col: 0xf97316, edge: 0xfef08a, dur: 0.24 },
-      dagger: { r: 1.9, arc: Math.PI * 0.55, thick: 0.55, col: 0xc084fc, edge: 0xf5d0fe, dur: 0.14 },
-      finisher: { r: 3.3, arc: Math.PI * 1.15, thick: 1.25, col: 0xfbbf24, edge: 0xffffff, dur: 0.26 },
-      boss: { r: 4.0, arc: Math.PI * 1.2, thick: 1.35, col: 0xf43f5e, edge: 0xfecdd3, dur: 0.28 },
-    }
-    const d = defaults[style]
+    const d = SLASH_DEFAULTS[style]
     const radius = opts.radius ?? d.r
     const arcAngle = opts.arcAngle ?? d.arc
     const dur = opts.duration ?? d.dur
@@ -608,23 +639,7 @@ export class VfxManager {
       if (this.slashGeoCache.size < 48) this.slashGeoCache.set(geoKey, geo)
       else ownsGeo = true
     }
-    const pooled = this.slashMatPool.pop()
-    const mat =
-      pooled ??
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uProgress: { value: 0 },
-          uColor: { value: new THREE.Color() },
-          uEdgeColor: { value: new THREE.Color() },
-          uFlip: { value: 0 },
-        },
-        vertexShader: SLASH_VERTEX,
-        fragmentShader: SLASH_FRAGMENT,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
+    const mat = this.slashMatPool.pop() ?? createSlashMaterial()
     mat.uniforms.uProgress.value = 0
     ;(mat.uniforms.uColor.value as THREE.Color).setHex(opts.color ?? d.col)
     ;(mat.uniforms.uEdgeColor.value as THREE.Color).setHex(d.edge)
@@ -2428,9 +2443,7 @@ export class VfxManager {
 
     // Plummeting fiery meteor core from sky
     const startPos = new THREE.Vector3(pos.x - 4.2, pos.y + 15.5, pos.z - 2.6)
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0xffedd5,
-    })
+    const mat = this.meteorMat
     const mesh = new THREE.Mesh(this.meteorGeo, mat)
     mesh.position.copy(startPos)
     this.scene.add(mesh)
@@ -2913,7 +2926,6 @@ export class VfxManager {
       fm.mesh.rotation.z += clampedDt * 6.0
       if (t >= 1) {
         this.scene.remove(fm.mesh)
-        fm.mat.dispose()
         this.fallingMeteors.splice(i, 1)
         this.spawnMeteorImpact(fm.endPos, fm.radius)
         fm.onImpact?.()
@@ -2968,8 +2980,10 @@ export class VfxManager {
     this.decalPool.clear()
     for (const fm of this.fallingMeteors) {
       this.scene.remove(fm.mesh)
-      fm.mat.dispose()
     }
+    this.meteorMat.dispose()
+    this.scene.remove(this.slashWarm)
+    this.slashWarm.material.dispose()
     this.fallingMeteors.length = 0
     this.heavenfall.dispose()
     this.sun.dispose()
