@@ -238,7 +238,7 @@ export function devSpawnItem(
   }
   const res = addItemToGrid(host.state.gridItems, inst)
   if (!res) {
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     host.pushFeed('[DEV] กระเป๋าเต็ม! เคลียร์ช่องก่อนเสกไอเทม', 'text-rose-300 font-bold')
     return
   }

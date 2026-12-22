@@ -167,7 +167,7 @@ export function activateHuntContract(host: QuestEngineHost, offerId?: string, ju
     subtitle: `เป้าหมายปรากฏตัวที่โซน ${contract.zoneId} — ดูหมุดสีทองบนแผนที่!`,
     tone: 'purple',
   }
-  host.audio.play('boss')
+  host.audio.play('alert_horn')
   host.pushFeed(`เริ่ม Hunt Contract: ${contract.title} (โซน ${contract.zoneId})!`, 'text-purple-300 font-bold')
   host.persistWalletProfile()
   host.emit()

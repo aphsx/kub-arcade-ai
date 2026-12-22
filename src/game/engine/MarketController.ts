@@ -44,7 +44,7 @@ export function openMarketForItem(host: MarketHost, itemUid: string): void {
     const res = addItemToGrid(host.state.gridItems, { ...item })
     if (!res.ok) {
       host.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนส่งขายตลาด', 'text-[#e5989b]')
-      host.audio.play('hit')
+      host.audio.play('ui_deny')
       return
     }
     host.state.storageItems.splice(inStorageIdx, 1)

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { nodeSound } from '@/game/audio/cues'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { createItemInstance } from '@/game/data/catalog'
 import { BAND_GRADE_ODDS, getHarvestSite, getSiteSlots, type HarvestBand } from '@/game/data/harvestSites'
@@ -314,7 +315,7 @@ export function hitResourceNode(
     host.setHitStop(0.035) // 35ms crisp hit-stop
     host.triggerCamShake(0.22)
     host.spawnParticles(n.x, 1.35, n.z, 0xfbbf24, 18)
-    host.audio.play('crit')
+    host.audio.play('gather_weak', { x: n.x, z: n.z })
     host.spawnFloatingText(n.x, 2.35, n.z, 'CRIT SHATTER! +1 Ore', 'text-amber-300 font-extrabold')
     const spec = KIND_DROP_MAP[n.kind]
     if (spec) {
@@ -376,7 +377,7 @@ export function hitResourceNode(
 
   if (!critShatter) {
     host.spawnParticles(n.x, 1.05, n.z, sparkColor, isHeavy ? 14 : 6)
-    host.audio.play(isHeavy ? 'crit' : 'hit')
+    host.audio.play(nodeSound(n.kind), { x: n.x, z: n.z, rate: isHeavy ? 0.82 : 1, gain: isHeavy ? 1.25 : 1 })
   }
 
   if (isHeavy || critShatter) {
@@ -445,7 +446,7 @@ function triggerPristineAmbush(host: GatheringHost, n: ResourceNode): void {
     `Living Node Ambush! เหมือง Pristine ปลุกผู้พิทักษ์ ${count} ตัวออกมาปกป้องแร่!`,
     'text-amber-300 font-bold',
   )
-  host.audio.play('boss')
+  host.audio.play('gather_ambush', { x: n.x, z: n.z })
 }
 
 export function harvestResourceNode(host: GatheringHost, n: ResourceNode): void {

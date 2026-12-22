@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { strikeRate } from '@/game/data/monsterRigs'
+import type { SoundId } from '@/game/audio/bank'
 import type { AnimController, AoeWarning, EnemyEntity, EnemyType } from '@/game/types'
 
 export interface GroundRingAoeOpts {
@@ -19,7 +20,7 @@ export interface BossControllerContext {
   scene: THREE.Scene
   playerPos: THREE.Vector3
   aoeWarnings: AoeWarning[]
-  playAudio: (sfx: 'boss' | 'swing') => void
+  playAudio: (sfx: SoundId, at?: { x: number; z: number }, rate?: number, gain?: number) => void
   triggerCamShake: (intensity: number) => void
   spawnParticles: (x: number, y: number, z: number, colorHex: number, count?: number) => void
   spawnFireStream: (
@@ -92,7 +93,7 @@ export function startWyvernFireBreath(e: EnemyEntity, ctx: BossControllerContext
   const eAnim = e.mesh.userData.anim as AnimController | undefined
   const castTime = e.phase >= 3 ? 0.8 : e.phase === 2 ? 0.92 : 1.05
   if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime + 0.2 })
-  ctx.playAudio('boss')
+  ctx.playAudio('breath_charge', e)
 
   const px = ctx.playerPos.x
   const pz = ctx.playerPos.z
@@ -168,7 +169,7 @@ export function startWyvernMeteorBarrage(e: EnemyEntity, ctx: BossControllerCont
   const eAnim = e.mesh.userData.anim as AnimController | undefined
   const castTime = e.phase >= 3 ? 0.92 : e.phase === 2 ? 1.05 : 1.22
   if (eAnim) eAnim.play('breath', { force: true, loop: false, lock: castTime })
-  ctx.playAudio('boss')
+  ctx.playAudio('breath_charge', e)
 
   const px = ctx.playerPos.x
   const pz = ctx.playerPos.z
@@ -217,7 +218,7 @@ export function startWyvernWingGust(e: EnemyEntity, ctx: BossControllerContext):
   const eAnim = e.mesh.userData.anim as AnimController | undefined
   const castTime = e.phase >= 3 ? 0.75 : e.phase === 2 ? 0.85 : 1.0
   if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: castTime + 0.15 })
-  ctx.playAudio('boss')
+  ctx.playAudio('mon_dragon_attack', e)
 
   ctx.spawnGroundRingAoe({
     x: e.x,
@@ -253,7 +254,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
   if (e.type === 'wyvern' && e.phase === 1 && hpPct <= 0.65) {
     e.phase = 2
     e.specialCd = Math.min(e.specialCd, 1.2)
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.45)
     ctx.spawnPillar(e.x, e.z, 0xf97316, 4.2, 1.1)
     ctx.spawnExplosion(e.x, e.z, 0xf97316, 8.5, 0.65, 2.0)
@@ -266,7 +267,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.speed *= 1.2
     e.atkInterval = Math.max(0.95, e.atkInterval * 0.8)
     e.specialCd = Math.min(e.specialCd, 0.9)
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.55)
     ctx.spawnPillar(e.x, e.z, 0xef4444, 5.0, 1.25)
     ctx.spawnExplosion(e.x, e.z, 0xef4444, 10.5, 0.75, 2.2)
@@ -276,7 +277,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.phase = 2
     e.speed *= 1.18
     e.specialCd = 1.0
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.35)
     ctx.spawnExplosion(e.x, e.z, 0xf59e0b, 6.5, 0.55, 1.6)
     ctx.spawnEnemy('goblin', e.x - 4, e.z + 3, e.homeX, e.homeZ, true)
@@ -286,7 +287,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.phase = 2
     e.atkInterval = Math.max(0.95, e.atkInterval * 0.82)
     e.specialCd = 1.0
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.38)
     ctx.spawnExplosion(e.x, e.z, 0x0ea5e9, 7.5, 0.6, 1.8)
     ctx.pushFeed('CAPTAIN DREADTIDE Phase 2: ระดมยิงปืนใหญ่ + น้ำพุคลื่นยักษ์!', 'text-sky-300 font-bold')
@@ -294,7 +295,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.phase = 2
     e.atkInterval = Math.max(0.92, e.atkInterval * 0.8)
     e.specialCd = 0.9
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.42)
     ctx.spawnExplosion(e.x, e.z, 0x38e8d6, 7.2, 0.6, 1.8)
     ctx.spawnEnemy('rootwoken_skeleton', e.x - 4, e.z + 3, e.homeX, e.homeZ, true)
@@ -303,7 +304,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
   } else if (e.type === 'pharaoh_colossus' && e.phase === 1 && hpPct <= 0.55) {
     e.phase = 2
     e.specialCd = 1.0
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.42)
     ctx.spawnPillar(e.x, e.z, 0xfbbf24, 4.5, 1.0)
     ctx.pushFeed("PHARAOH'S COLOSSUS Phase 2: พายุทรายดูด + เสาหินผุด!", 'text-amber-300 font-bold')
@@ -311,14 +312,14 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.phase = 2
     e.speed *= 1.15
     e.specialCd = 0.9
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.45)
     ctx.spawnExplosion(e.x, e.z, 0x9333ea, 8.0, 0.65, 2.0)
     ctx.pushFeed('OBSIDIAN COLOSSUS Phase 2: คลื่นแผ่นดินไหว 3 ชั้น!', 'text-purple-300 font-bold')
   } else if (e.type === 'frostpeak_sovereign' && e.phase === 1 && hpPct <= 0.55) {
     e.phase = 2
     e.specialCd = 1.0
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.42)
     ctx.spawnExplosion(e.x, e.z, 0x7dd3fc, 8.0, 0.65, 1.8)
     ctx.spawnEnemy('frostfang_wolf', e.x - 4.5, e.z + 2.5, e.homeX, e.homeZ, true)
@@ -329,7 +330,7 @@ export function checkBossPhaseTransitions(e: EnemyEntity, ctx: BossControllerCon
     e.speed *= 1.22
     e.atkInterval = Math.max(0.85, e.atkInterval * 0.78)
     e.specialCd = 0.9
-    ctx.playAudio('boss')
+    ctx.playAudio('boss_phase', e)
     ctx.triggerCamShake(0.48)
     ctx.spawnPillar(e.x, e.z, 0xa855f7, 4.8, 1.1)
     ctx.pushFeed('ABYSSAL STALKER Phase 2: วาร์ปเงาสองจังหวะ + ลำแสงสุญญากาศ!', 'text-fuchsia-300 font-bold')
@@ -378,7 +379,6 @@ export function tryBossOrSpecialAbility(
     e.atkCd = Math.max(e.atkCd, 0.9)
     e.mesh.rotation.y = Math.atan2(dx, dz)
     if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15, speed: strikeRate(e.mesh.userData.rig, 'melee_axe', wind) })
-    ctx.playAudio('swing')
     ctx.spawnGroundRingAoe({
       x: e.x + (dx / (dist || 1)) * 1.1,
       z: e.z + (dz / (dist || 1)) * 1.1,
@@ -434,7 +434,6 @@ export function tryBossOrSpecialAbility(
     e.atkCd = Math.max(e.atkCd, 1.0)
     e.mesh.rotation.y = Math.atan2(dx, dz)
     if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
-    ctx.playAudio('boss')
     const isFrost = e.type === 'glacial_yeti'
     const isVoid = e.type === 'abyssal_stalker' || e.type === 'colossus'
     const isCrypt = e.type === 'rootwoken_warden'

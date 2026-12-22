@@ -77,6 +77,13 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - The project's own monsters (Goblin, Crystal Wolf, Undead Knight) are built by `scripts/build-monsters.mjs`; bump the `Monster_*_vN.glb` name on every rebuild. Clip names, contact times and stride speeds live in `src/game/data/monsterRigs.ts`; size, tint and `weaponKey` in `EnemyRegistry.ts`. Play their attacks with `strikeRate()` so the blow lands with the damage.
 - Class skills go in `src/game/engine/ClassSkills.ts`. Delay hits with `skills.after()` (game time, cancelled on death), not `setTimeout`. Summons and decoys go through `AllyController.ts`, which pools their bodies; how summons follow, pick targets and fight is `src/game/ai/SummonBrain.ts` (numbers in `SUMMON_BEHAVIOUR`, `skillTuning.ts`). Give every new decision separate start and stop thresholds so they never jitter.
 
+## Sound Rules
+
+- Combat, character, monster and footstep sounds are synthesised in `src/game/audio/` (`recipes/*.ts`, registry `bank.ts`); only interface sounds use the CC0 files (`ClipId` in `systems/audio.ts`). Which weapon, class or monster gets which sound lives in `audio/cues.ts`.
+- Play through `audio.play(id, { x, z, rate, gain, delay })`; pass a position for anything that is not the player's own body. Never create audio nodes elsewhere.
+- Time sounds to the picture: start a swing `SWING_PEAK` before its contact time, delay skill hits with `skills.after()`, and footsteps come only from `HeroAnimator.footfalls`, read right after the animator updates.
+- A new hero, skill, monster or surface needs its sound. Run `npm run audio:check` after changing recipes and listen at `/sound-lab`.
+
 ## Performance Rules (Mandatory)
 
 - **Culling:** instanced props go through `InstanceCuller` (register with `add` once filled, never move their parent). The scene is a `WorldScene`: matrices of hidden direct children are not refreshed every frame, so call `updateWorldMatrix(true, true)` before reading world positions from a hidden object.

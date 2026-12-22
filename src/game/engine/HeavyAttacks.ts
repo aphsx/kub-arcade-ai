@@ -62,10 +62,11 @@ export function triggerRmbHeavy(host: CombatHost): void {
   /** Runs a blow at its contact frame, unless the player died meanwhile. */
   const later = (sec: number, fn: () => void) => host.skills.after(sec, fn)
 
+  host.audio.play(`voice_${state.classId}_effort`)
   switch (combat.kind) {
     case 'bow': {
       anim('shoot_bow', 0.34)
-      host.audio.play('shoot')
+      host.audio.play('heavy_bow')
       const arrow = new THREE.Mesh(getSharedCylinderGeometry(0.09, 0.04, 1.8, 6), getSharedBasicMaterial(0xfbbf24))
       arrow.rotation.x = Math.PI / 2
       arrow.rotation.z = -yaw
@@ -74,7 +75,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
     }
     case 'staff': {
       anim('shoot_magic', 0.38)
-      host.audio.play('shoot')
+      host.audio.play('heavy_staff')
       const orb = new THREE.Mesh(getSharedSphereGeometry(0.36, 10, 10), getSharedBasicMaterial(0xc084fc))
       shoot(orb, 28, 0xc084fc, { radius: 0.62, splashRadius: 3.4, inflictStatus: 'burn' })
       break
@@ -83,7 +84,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
       anim('shoot_magic', 0.42)
       for (let i = 0; i < 3; i++) {
         later(i * 0.1, () => {
-          host.audio.play('shoot')
+          host.audio.play('heavy_wand')
           const bolt = new THREE.Mesh(getSharedSphereGeometry(0.24, 10, 10), getSharedBasicMaterial(0x38bdf8))
           shoot(bolt, 36, 0x38bdf8, { radius: 0.45, life: 0.55 })
         })
@@ -99,7 +100,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
         const o = host.playerGroup.position
         const x = o.x + dirX * 1.5
         const z = o.z + dirZ * 1.5
-        host.audio.play(quake ? 'boss' : 'crit')
+        host.audio.play(quake ? 'heavy_hammer' : 'heavy_axe')
         host.triggerCamShake(quake ? 0.4 : 0.26)
         host.hitStopTimer = Math.max(host.hitStopTimer, 0.04)
         host.vfxManager.spawnShockwave(at(x, z), r, quake ? 0xfbbf24 : 0xf97316, 0.42)
@@ -116,7 +117,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
         const o = host.playerGroup.position
         const ex = o.x + dirX * reach
         const ez = o.z + dirZ * reach
-        host.audio.play('crit')
+        host.audio.play('heavy_polearm')
         host.triggerCamShake(0.22)
         for (let d = 1.5; d <= reach; d += 1.5) {
           host.vfxManager.spawnMotionTrail(at(o.x + dirX * d, o.z + dirZ * d, 1.1), new THREE.Vector3(dirX, 0, dirZ), 0xe2e8f0)
@@ -132,7 +133,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
           const o = host.playerGroup.position
           const x = o.x + dirX * 1.4
           const z = o.z + dirZ * 1.4
-          host.audio.play('swing')
+          host.audio.play('heavy_dagger')
           host.combatVfx.spawnXSlash(x, z, 0xc084fc, 2.5)
           hit(circle(x, z, 2.4), false, (e) => {
             if (i === 1) applyStatusToEnemy(e, 'bleed', 4, { dps: getPlayerAtk(state) * 0.35 })
@@ -149,7 +150,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
           const x = o.x + dirX * 1.3
           const z = o.z + dirZ * 1.3
           anim(host.getWeaponCombo() ? `melee_combo${(i % 2) + 1}` : 'melee_unarmed', 0.12, 2)
-          host.audio.play('swing')
+          host.audio.play(combat.kind === 'fist' ? 'heavy_fist' : 'heavy_unarmed')
           host.vfxManager.spawnSlashArc(at(o.x, o.z, 1.1), { style: 'dagger', radius: 2.2, yaw, flip: i % 2 === 1, color: 0xfde68a })
           hit(circle(x, z, 2), i === 3)
         })
@@ -158,7 +159,7 @@ export function triggerRmbHeavy(host: CombatHost): void {
     }
     default: {
       anim('melee_blade', 0.36)
-      host.audio.play('crit')
+      host.audio.play('heavy_blade')
       host.startSkillMotion({
         dirX,
         dirZ,

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { SoundId } from '@/game/audio/bank'
 import { SKILL_TUNING } from '@/game/combat/skillTuning'
 import { applyStatusToEnemy, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { AllyController, type Ally, type AllyHost } from '@/game/engine/AllyController'
@@ -107,8 +108,13 @@ export class ClassSkills {
       this.strike(this.summonCast(), e, mul, { poise, quiet: true })
       this.allyHit = false
     }
-    this.allies = new AllyController(allyHost, strike, (a) => {
+    const bite = (e: EnemyEntity, mul: number, poise: number) => {
+      host.audio.play('summon_nimbi_bite', { x: e.x, z: e.z })
+      strike(e, mul, poise)
+    }
+    this.allies = new AllyController(allyHost, bite, (a) => {
       const T = SKILL_TUNING.summoner.moss
+      host.audio.play('summon_moss_slam', { x: a.x, z: a.z })
       host.vfxManager.spawnShockwave(ground(a.x, a.z), T.slamRadius, 0x4ade80, 0.4)
       host.vfxManager.spawnEarthshatter(ground(a.x, a.z), T.slamRadius * 0.6)
       host.vfxManager.spawnLeafBurst(a.x, getWalkableHeight(a.x, a.z) + 0.5, a.z, 8, 6)
@@ -247,10 +253,10 @@ export class ClassSkills {
     return { slot: 0, px: p.x, pz: p.z, len: 1, dirX: 0, dirZ: 1, yaw: 0, atk: 0, forceCrit: false, ...getSkillPower(this.host.state) }
   }
 
-  private impact(shake: number, stop = 0): void {
+  private impact(shake: number, stop = 0, sound?: SoundId): void {
     this.host.triggerCamShake(shake)
     this.host.hitStopTimer = Math.max(this.host.hitStopTimer, stop)
-    this.host.audio.play('boss')
+    if (sound) this.host.audio.play(sound)
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -301,6 +307,7 @@ export class ClassSkills {
     const { x, z } = host.playerGroup.position
     const yaw = host.playerGroup.rotation.y
     host.vfxManager.spawnBladeWave(ground(x, z), yaw, reach * 0.7, T.length)
+    host.audio.play('knight_wave')
     const inLane = lane(x, z, x + Math.sin(yaw) * T.length, z + Math.cos(yaw) * T.length, T.halfWidth)
     let hits = struck.length
     for (const e of host.enemies) {
@@ -330,7 +337,7 @@ export class ClassSkills {
       const x = p.x + c.dirX * 1.6
       const z = p.z + c.dirZ * 1.6
       host.vfxManager.spawnEmberSlam(ground(x, z), T.slamRadius)
-      this.impact(0.45, 0.07)
+      this.impact(0.45, 0.07, 'berserk_slam')
       this.strikeAll(c, circle(x, z, T.slamRadius), T.slamMul, {
         push: true,
         poise: 40,
@@ -370,6 +377,7 @@ export class ClassSkills {
       }
     }
     host.vfxManager.biteHellChain(dragged ?? anchor)
+    if (dragged ?? anchor) host.audio.play('berserk_chain_bite')
     if (dragged || anchor) host.triggerCamShake(0.18)
     if (!anchor || dragged) return
     const d = Math.hypot(anchor.x - px, anchor.z - pz) || 1
@@ -399,6 +407,7 @@ export class ClassSkills {
     w.left = T.waveRange
     w.heals = 0
     w.hit.clear()
+    this.host.audio.play('berserk_wave', { rate: step === 2 ? 0.8 : 1 })
   }
 
   private stepWaves(dt: number): void {
@@ -447,7 +456,7 @@ export class ClassSkills {
     if (!f) return
     this.fissure = null
     host.vfxManager.eruptWorldsplit(f.ax, f.az, f.bx, f.bz)
-    this.impact(0.6, 0.07)
+    this.impact(0.6, 0.07, 'berserk_erupt')
     this.strikeAll(c, lane(f.ax, f.az, f.bx, f.bz, split.halfWidth + 0.6), split.eruptMul, {
       poise: 45,
       status: [{ kind: 'stun', dur: split.eruptStun }],
@@ -468,12 +477,14 @@ export class ClassSkills {
         const x = p.x + c.dirX * 2
         const z = p.z + c.dirZ * 2
         host.vfxManager.spawnEmberSlam(ground(x, z), T.slamRadius, 1 + i * 0.2)
-        this.impact(0.4, 0.05)
+        this.impact(0.4, 0.05, 'berserk_slam')
         this.strikeAll(c, circle(x, z, T.slamRadius), mul, { poise: 40, push: i === 0 })
       })
     })
     // The last blow is a two-handed leap under a far bigger axe
     this.after(0.92, () => {
+      host.audio.play('berserk_leap')
+      host.audio.play('voice_barbarian_big')
       host.setPlayerAnim('skill_skyfall', { force: true, loop: false, lock: 0.75, speed: 1.4 })
       host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0.7, duration: 0.44, jumpHeight: 2, trailColor: 0xf97316, faceYaw: c.yaw })
       host.vfxManager.swingEmberAxe(host.playerGroup, c.yaw, 1.4, 0.44, -0.6)
@@ -484,7 +495,7 @@ export class ClassSkills {
       const inLane = lane(f.ax, f.az, f.bx, f.bz, T.halfWidth)
       host.vfxManager.spawnEmberSlam(ground(p.x + c.dirX * 2, p.z + c.dirZ * 2), T.slamRadius, 1.7)
       host.vfxManager.spawnWorldsplit(ground(p.x + c.dirX * 0.6, p.z + c.dirZ * 0.6), c.yaw, T.length - 0.6, T.halfWidth, T.lavaSec)
-      this.impact(0.85, 0.13)
+      this.impact(0.85, 0.13, 'berserk_split')
       for (const e of host.enemies) {
         if (e.dead || !inLane(e)) continue
         this.strike(c, e, T.lineMul, {
@@ -512,6 +523,7 @@ export class ClassSkills {
       mul: last ? T.finisher : 1,
       style: {
         color: 0x5b8cff,
+        sound: 'shot_star',
         speed,
         size: last ? 0.5 : 0.4,
         shape: 'orb',
@@ -521,6 +533,7 @@ export class ClassSkills {
           if (!gathered) this.gatherStar()
           gathered = true
           if (!last) return
+          host.audio.play('mage_burst', { x, z })
           host.vfxManager.spawnStarBurst(ground(x, z, 1.2), 1.1, false)
           host.vfxManager.spawnStarNova(ground(x, z), T.burstRadius)
           for (const o of host.enemies) {
@@ -553,8 +566,10 @@ export class ClassSkills {
       const e = near[i % near.length]
       const sec = 0.38 + i * 0.09
       host.vfxManager.launchStar(i, ground(p.x, p.z, 1.5), e, sec)
+      this.after(i * 0.09, () => host.audio.play('mage_star_orbit'))
       this.after(sec, () => {
         if (e.dead) return
+        host.audio.play('mage_burst', { x: e.x, z: e.z })
         host.vfxManager.spawnStarBurst(ground(e.x, e.z, 1.1), 0.7, false)
         this.strike(c, e, T.starMul, { poise: 8, quiet: true, crit: false })
       })
@@ -570,6 +585,7 @@ export class ClassSkills {
       if (host.projectiles.includes(l.p)) return true
       const { x, z } = l.p.mesh.position
       host.vfxManager.spawnStarNova(ground(x, z), 2.2)
+      host.audio.play('mage_burst', { x, z })
       return false
     })
     for (const l of [...this.lances]) {
@@ -597,6 +613,7 @@ export class ClassSkills {
     l.p.dmg *= 1 + T.mirrorBonus
     l.p.life = T.range / T.speed
     host.vfxManager.flashNightMirror()
+    host.audio.play('mage_refract', { x, z })
     host.vfxManager.spawnStarBurst(ground(x, z, 1.4), 0.8)
     host.triggerCamShake(0.2)
     for (const side of [-1, 1]) {
@@ -661,7 +678,7 @@ export class ClassSkills {
       yaw: c.yaw,
       onEnd: (a) => {
         host.vfxManager.breakNightMirror(ground(a.x, a.z), T.radius, T.freeze)
-        this.impact(0.3, 0.04)
+        this.impact(0.3, 0.04, 'mage_mirror_break')
         this.strikeAll(c, circle(a.x, a.z, T.radius), T.mul, { poise: 30, status: [{ kind: 'freeze', dur: T.freeze }] })
       },
     })
@@ -707,10 +724,10 @@ export class ClassSkills {
     })
     this.after(T.fall, () => {
       host.vfxManager.landFallingStar(ground(x, z), T.radius, T.bloomSec)
-      this.impact(0.9, 0.1)
+      this.impact(0.9, 0.1, 'mage_star_land')
       this.after(T.bloomSec, () => {
         host.vfxManager.breakStarBloom(ground(x, z), T.radius)
-        this.impact(0.45, 0.05)
+        this.impact(0.45, 0.05, 'mage_bloom')
         this.strikeAll(c, inside, T.bloomMul, { crit: false, poise: 24 })
       })
       for (const e of host.enemies) {
@@ -726,6 +743,7 @@ export class ClassSkills {
       this.allies.end(m)
       host.vfxManager.startStarHail(ground(x, z), T.radius, T.stormTicks * T.stormEvery + 0.2)
       this.repeat(T.stormTicks, T.stormEvery, T.stormEvery, (i) => {
+        host.audio.play('mage_ice', { x, z })
         host.vfxManager.spawnIceBloom(ground(x + Math.sin(i * 2.4) * 2, z + Math.cos(i * 2.4) * 2), T.radius * 0.7, 0.45, 9)
         this.strikeAll(c, inside, T.stormMul, { quiet: true, crit: false, poise: 8, status: [{ kind: 'slow', dur: 1 }] })
       })
@@ -754,6 +772,7 @@ export class ClassSkills {
       mul: last ? T.mul : 1,
       style: {
         color: 0x4ade80,
+        sound: 'shot_wind',
         speed: last ? speed * 1.15 : speed,
         size: 1,
         shape: 'arrow',
@@ -793,9 +812,11 @@ export class ClassSkills {
     const { host } = this
     const p = host.playerGroup.position
     host.vfxManager.diveHawk(ground(p.x, p.z, 7), e, sec)
+    host.audio.play('ranger_hawk')
     const c = this.summonCast()
     this.after(sec, () => {
       if (e.dead) return
+      host.audio.play('ranger_hawk_strike', { x: e.x, z: e.z })
       host.vfxManager.spawnFeatherBurst(ground(e.x, e.z, 1.3), 1.6)
       host.vfxManager.spawnClawMark(ground(e.x, e.z, 1.4), 2.3)
       host.vfxManager.spawnWindRing(ground(e.x, e.z, 0.5), 2.8, 0, true)
@@ -846,6 +867,7 @@ export class ClassSkills {
     // the wind turns round at the far end and brings the arrows home
     this.after(T.outSec, () => {
       const d = T.speed * T.outSec
+      host.audio.play('ranger_gale_return')
       host.vfxManager.spawnWindRing(ground(c.px + c.dirX * d, c.pz + c.dirZ * d, 1.6), 4.5, c.yaw, false, 0.5)
     })
     // Up close the whole fan lands on one target: only the first arrow of each pass hits in full
@@ -971,7 +993,7 @@ export class ClassSkills {
         follow()
         host.vfxManager.spawnStormStrike(ground(at.x, at.z), Math.atan2(at.x - c.px, at.z - c.pz), T.circleRadius)
         host.vfxManager.startGaleAround(at, T.circleRadius, ticks * T.every)
-        this.impact(0.8, 0.1)
+        this.impact(0.8, 0.1, 'ranger_hawk_strike')
         const inside = circle(at.x, at.z, T.circleRadius)
         for (const e of host.enemies) {
           if (e.dead || !inside(e)) continue
@@ -982,12 +1004,13 @@ export class ClassSkills {
         this.repeat(ticks * beats, T.every / beats, T.every / beats, (i) => {
           follow()
           if ((i + 1) % beats) return
+          host.audio.play('ranger_rain', at)
           host.vfxManager.spawnArrowRainTick(ground(at.x, at.z), T.circleRadius)
           this.strikeAll(c, circle(at.x, at.z, T.circleRadius), T.tickMul * scale, { quiet: true, poise: 10 })
         })
         this.after(ticks * T.every + 0.15, () => {
           host.vfxManager.burstGale(ground(at.x, at.z), T.circleRadius)
-          this.impact(0.6, 0.06)
+          this.impact(0.6, 0.06, 'ranger_burst')
           this.strikeAll(c, circle(at.x, at.z, T.circleRadius), T.burstMul * scale, { push: true, poise: 40 })
         })
       })
@@ -1005,7 +1028,7 @@ export class ClassSkills {
       const mz = c.pz + c.dirZ * b
       host.vfxManager.spawnFeatherBurst(ground(mx, mz, 1), 1.4)
       host.vfxManager.spawnWindRing(ground(mx, mz, 1.9), 3.2, c.yaw, false, 0.5)
-      if (i === 0) this.impact(0.7, 0.08)
+      if (i === 0) this.impact(0.7, 0.08, 'ranger_hawk_strike')
       const inside = lane(c.px + c.dirX * a, c.pz + c.dirZ * a, mx, mz, T.halfWidth)
       for (const e of host.enemies) {
         if (e.dead || seen.has(e) || !inside(e)) continue
@@ -1017,12 +1040,13 @@ export class ClassSkills {
     const whole = lane(c.px, c.pz, c.px + c.dirX * T.length, c.pz + c.dirZ * T.length, T.halfWidth)
     this.repeat(ticks, T.every, 0.6 + T.every, (i) => {
       const d = ((i % 3) + 0.5) * (T.length / 3)
+      host.audio.play('ranger_rain', { x: c.px + c.dirX * d, z: c.pz + c.dirZ * d })
       host.vfxManager.spawnArrowRainTick(ground(c.px + c.dirX * d, c.pz + c.dirZ * d), T.halfWidth * 1.6)
       this.strikeAll(c, whole, T.tickMul * scale, { quiet: true, poise: 10 })
     })
     this.after(0.6 + ticks * T.every + 0.15, () => {
       for (const d of [1, 3, 5]) host.vfxManager.burstGale(ground(c.px + (c.dirX * T.length * d) / 6, c.pz + (c.dirZ * T.length * d) / 6), T.halfWidth * 1.3)
-      this.impact(0.6, 0.06)
+      this.impact(0.6, 0.06, 'ranger_burst')
       this.strikeAll(c, whole, T.burstMul * scale, { push: true, poise: 40 })
     })
   }
@@ -1213,7 +1237,7 @@ export class ClassSkills {
           if (e.dead) killed = true
         }
       }
-      if (cut.length > 0 && !shadow) this.impact(0.3, 0.05)
+      if (cut.length > 0 && !shadow) this.impact(0.3, 0.05, 'rogue_wound')
       if (shadow) this.fromShadow({ x: bx, z: bz }, burst)
       else burst()
       if (!killed) return
@@ -1253,7 +1277,7 @@ export class ClassSkills {
     const from = ground(pos.x, pos.z)
     const to = ground(ally.x, ally.z)
     const yaw = Math.atan2(to.x - from.x, to.z - from.z)
-    host.audio.play('dash')
+    host.audio.play('rogue_swap')
     pos.set(to.x, to.y, to.z)
     ally.x = from.x
     ally.z = from.z
@@ -1316,7 +1340,7 @@ export class ClassSkills {
       const tilt = (i % 3) * 0.55 - 0.55
       host.vfxManager.spawnCutLine(ground(ax, az, 1.25 - tilt), ground(bx, bz, 1.25 + tilt), 5, 0.2)
       host.vfxManager.spawnMoonCut(ground(via.x, via.z, 1.1), ang, { radius: 2.7, roll: tilt * 1.4, flip: i % 2 === 1, sec: 0.26 })
-      host.audio.play('swing')
+      host.audio.play('rogue_cut')
       host.triggerCamShake(0.1)
       for (const e of alive) {
         this.strike(c, e, T.mul * scale, { poise: 10, quiet: true })
@@ -1331,7 +1355,7 @@ export class ClassSkills {
     })
     this.after(endAt + T.silence, () => {
       host.vfxManager.breakNightDome()
-      this.impact(0.8, 0.12)
+      this.impact(0.8, 0.12, 'rogue_finish')
       for (const [e, n] of wounds) {
         if (e.dead) continue
         const low = e.hp <= e.maxHp * T.lowHp ? 1 + T.lowHpBonus : 1
@@ -1352,6 +1376,7 @@ export class ClassSkills {
     host.vfxManager.openSpiritGate(ground(p.x + Math.sin(yaw) * 1.3, p.z + Math.cos(yaw) * 1.3, 1.35), yaw, last ? 1.15 : 0.75)
     return {
       color: 0x2dd4bf,
+      sound: 'shot_spirit',
       speed,
       size: last ? 0.5 : 0.4,
       shape: 'orb',
@@ -1370,6 +1395,7 @@ export class ClassSkills {
         this.allies.dismiss(oldest)
         host.vfxManager.spawnShockwave(ground(oldest.x, oldest.z), T.popRadius, 0x5eead4, 0.4)
         host.vfxManager.spawnSummonSparks(oldest.x, getWalkableHeight(oldest.x, oldest.z) + 0.6, oldest.z, 22, 11, 0.7)
+        host.audio.play('summon_nimbi_pop', { x: oldest.x, z: oldest.z })
         this.strikeAll(c, circle(oldest.x, oldest.z, T.popRadius), T.popMul, { poise: 20 })
       }
     }
@@ -1418,7 +1444,7 @@ export class ClassSkills {
       host.vfxManager.spawnShockwave(ground(a.x, a.z), radius, 0x4ade80, 0.5)
       host.vfxManager.spawnEarthshatter(ground(a.x, a.z), radius * 0.7)
       host.vfxManager.spawnLeafBurst(a.x, getWalkableHeight(a.x, a.z) + 0.8, a.z, meteor ? 32 : 20, 7)
-      this.impact(meteor ? 0.7 : 0.35, meteor ? 0.08 : 0.04)
+      this.impact(meteor ? 0.7 : 0.35, meteor ? 0.08 : 0.04, meteor ? 'summon_meteor' : 'summon_moss_land')
       this.strikeAll(c, circle(a.x, a.z, radius), meteor ? T.meteorMul : T.landMul, {
         poise: meteor ? 90 : 40,
         status: meteor ? [{ kind: 'stun', dur: T.meteorStun }] : [{ kind: 'slow', dur: 2 }],
@@ -1451,7 +1477,7 @@ export class ClassSkills {
       host.vfxManager.spawnShockwave(ground(x, z), T.landRadius, 0x818cf8, 0.6)
       host.vfxManager.spawnEarthshatter(ground(x, z), T.landRadius)
       host.vfxManager.spawnSummonSparks(x, getWalkableHeight(x, z) + 1, z, 36, 18, 0.8)
-      this.impact(0.8, 0.09)
+      this.impact(0.8, 0.09, 'summon_dragon_land')
       this.strikeAll(c, circle(x, z, T.landRadius), T.landMul, { poise: 70, status: [{ kind: 'stun', dur: T.stun }] })
     })
     let yaw = c.yaw
@@ -1463,6 +1489,7 @@ export class ClassSkills {
       const fx = Math.sin(yaw)
       const fz = Math.cos(yaw)
       // from the muzzle, three metres up and just ahead of the chest
+      host.audio.play('summon_dragon_breath', { x, z })
       host.vfxManager.spawnStarfire(x + fx * 0.9, getWalkableHeight(x, z) + 2.5, z + fz * 0.9, yaw, T.breathRange, 1.3)
       a.mesh.userData.anim?.play('breath', { force: true })
       // A 90 degree cone; whoever stands under the dragon is caught as well
