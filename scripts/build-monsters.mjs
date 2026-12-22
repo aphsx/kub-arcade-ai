@@ -6,6 +6,7 @@
  *   - drops KHR_materials_specular, which would make three.js use the costlier physical shader
  *   - adds hand nodes the game hangs weapons on: `Grip_blade` (right), `Grip_bow` (left)
  *   - adds the Goblin's `Shoot_Bow` clip, which the pack does not have
+ *   - makes the Forest and Frostfang wolves from the CrystalWolf: no crystals, new fur and eyes
  *
  * Usage: node scripts/build-monsters.mjs [--plain <dir>]
  * `--plain` also writes uncompressed copies for checking in Blender. Model files are cached by
@@ -24,10 +25,15 @@ import * as THREE from 'three'
 const ZIP = 'scripts/assets/MonsterPack.zip'
 const OUT = 'public/models/riftborn'
 const BLADE_LEAN = 1.0
+/** Fur colour at full light, how far the dark paint is lifted, and the eye colour. */
+const FOREST_COAT = { fur: [235, 190, 148], gain: 1.75, gamma: 0.92, eye: (r, g, b) => [r, Math.min(255, g + r * 0.5), Math.round(b * 0.4)] }
+const FROST_COAT = { fur: [112, 164, 222], gain: 2.1, gamma: 0.95, eye: (r, g) => [Math.round(g * 0.6), Math.round(r * 0.8), r] }
 const MONSTERS = [
   { src: 'Goblin/Goblin.glb', out: 'Monster_Goblin_v1.glb', tris: 7000, blade: 0.36, bow: 0.62 },
   { src: 'UndeadKnight/UndeadKnight.glb', out: 'Monster_UndeadKnight_v1.glb', tris: 8000, blade: 0.98 },
   { src: 'CrystalWolf/CrystalWolf.glb', out: 'Monster_CrystalWolf_v1.glb', tris: 7500 },
+  { src: 'CrystalWolf/CrystalWolf.glb', out: 'Monster_ForestWolf_v1.glb', tris: 7000, coat: FOREST_COAT },
+  { src: 'CrystalWolf/CrystalWolf.glb', out: 'Monster_FrostWolf_v2.glb', tris: 7000, coat: FROST_COAT },
 ]
 
 /** Reads one file out of a zip (stored or deflated). */
@@ -146,6 +152,29 @@ function addShootClip(doc) {
   }
 }
 
+/** An ordinary wolf: takes the crystals off and repaints the black-violet fur. */
+async function repaintWolf(doc, coat) {
+  for (const mesh of doc.getRoot().listMeshes()) {
+    for (const p of mesh.listPrimitives()) if (p.getMaterial().getName().endsWith('_Crystal')) p.dispose()
+  }
+  const tex = doc.getRoot().listTextures()[0]
+  const { data, info } = await sharp(tex.getImage()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  for (let i = 0; i < data.length; i += 3) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
+    if (r > b * 1.35 && r > 70) {
+      // Eyes; tongue, gums, teeth and claws stay as painted
+      if (r > 185 && g < 130) data.set(coat.eye(r, g, b), i)
+      continue
+    }
+    // Crystal stains left in the coat count as plain fur
+    const violet = b > g * 1.45 && b > 90
+    const l = violet ? 0.3 : (0.3 * r + 0.59 * g + 0.11 * b) / 255
+    const v = Math.min(1, coat.gain * l ** coat.gamma)
+    data.set(coat.fur.map((c) => Math.round(v * c)), i)
+  }
+  tex.setImage(await sharp(data, { raw: { width: info.width, height: info.height, channels: 3 } }).png().toBuffer()).setMimeType('image/png')
+}
+
 function addGrip(doc, name, socket, quat, scale) {
   const node = doc.createNode(name).setRotation(quat.toArray()).setScale([scale, scale, scale])
   doc.getRoot().listNodes().find((n) => n.getName() === socket).addChild(node)
@@ -164,6 +193,7 @@ const countTris = (doc) =>
 for (const m of MONSTERS) {
   const doc = await io.readBinary(new Uint8Array(unzip(zip, m.src)))
   doc.getRoot().listExtensionsUsed().find((e) => e.extensionName === 'KHR_materials_specular')?.dispose()
+  if (m.coat) await repaintWolf(doc, m.coat)
   if (m.blade) {
     // Socket +Z leaves the fist on the thumb side and +Y points past the knuckles: the blade (its
     // own +Y) leans between them, so it is held forward and leads the hand through a swing

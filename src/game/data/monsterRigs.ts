@@ -18,6 +18,23 @@ export interface MonsterRig {
   deathLen: number
 }
 
+const WOLF_RIG: MonsterRig = {
+  clips: {
+    idle: ['Idle'],
+    walk: ['Walk'],
+    sprint: ['Run'],
+    melee: ['Attack_Bite'],
+    melee_axe: ['Attack_Pounce'],
+    shoot_magic: ['Howl'],
+    pounce: ['Attack_Pounce'],
+    hit: ['Hit'],
+    death: ['Death'],
+  },
+  contact: { melee: 0.62, melee_axe: 0.87, pounce: 0.87 },
+  stride: { walk: 0.738, sprint: 5.594 },
+  deathLen: 2.0,
+}
+
 export const MONSTER_RIGS: Partial<Record<CharAssetKey, MonsterRig>> = {
   monster_goblin: {
     clips: {
@@ -50,22 +67,9 @@ export const MONSTER_RIGS: Partial<Record<CharAssetKey, MonsterRig>> = {
     stride: { walk: 0.529, sprint: 1.67 },
     deathLen: 2.4,
   },
-  monster_crystal_wolf: {
-    clips: {
-      idle: ['Idle'],
-      walk: ['Walk'],
-      sprint: ['Run'],
-      melee: ['Attack_Bite'],
-      melee_axe: ['Attack_Pounce'],
-      shoot_magic: ['Howl'],
-      pounce: ['Attack_Pounce'],
-      hit: ['Hit'],
-      death: ['Death'],
-    },
-    contact: { melee: 0.62, melee_axe: 0.87, pounce: 0.87 },
-    stride: { walk: 0.738, sprint: 5.594 },
-    deathLen: 2.0,
-  },
+  monster_crystal_wolf: WOLF_RIG,
+  monster_forest_wolf: WOLF_RIG,
+  monster_frost_wolf: WOLF_RIG,
 }
 
 /** Legs never cycle faster than this: a short-legged goblin at full run slides a little instead of blurring. */

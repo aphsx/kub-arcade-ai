@@ -17,6 +17,6 @@
 - Riftborn Mage and her staff (`riftborn/Mage_v5.glb`, `riftborn/Mage_Staff_v1.glb`) — original models made for this project from `docs/concepts/characters/mage-sheet.webp`; the body shares the Knight's skeleton and clips.
 - Riftborn Summoner, her horn staff and spellbook (`riftborn/Summoner_v3.glb`, `riftborn/Summoner_Staff_v1.glb`, `riftborn/Summoner_Book_v1.glb`) — original models made for this project from `docs/concepts/characters/summoner-sheet.webp`; the body shares the Knight's skeleton, hands and clips.
 - Riftborn summons Nimbi, Mossback and Astraeon (`riftborn/Summon_Nimbi_v1.glb`, `riftborn/Summon_Mossback_v1.glb`, `riftborn/Summon_Astraeon_v1.glb`) — original models made for this project from the turnaround sheets in `docs/concepts/characters`, built by `scripts/blender/build_summons.py`.
-- Riftborn monsters (`riftborn/Monster_Goblin_v1.glb`, `riftborn/Monster_CrystalWolf_v1.glb`, `riftborn/Monster_UndeadKnight_v1.glb`) — models from the project's own monster pack (`scripts/assets/MonsterPack.zip`), slimmed by `scripts/build-monsters.mjs`
+- Riftborn monsters (`riftborn/Monster_Goblin_v1.glb`, `riftborn/Monster_CrystalWolf_v1.glb`, `riftborn/Monster_ForestWolf_v1.glb` and `riftborn/Monster_FrostWolf_v2.glb` (repainted CrystalWolf), `riftborn/Monster_UndeadKnight_v1.glb`) — models from the project's own monster pack (`scripts/assets/MonsterPack.zip`), slimmed by `scripts/build-monsters.mjs`
 
 Attribution appreciated, not required.
