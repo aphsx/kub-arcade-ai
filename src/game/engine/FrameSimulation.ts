@@ -318,9 +318,17 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
       const segX = nextX - prevX
       const segZ = nextZ - prevZ
       const segLen2 = segX * segX + segZ * segZ
+      const segMinX = Math.min(prevX, nextX)
+      const segMaxX = Math.max(prevX, nextX)
+      const segMinZ = Math.min(prevZ, nextZ)
+      const segMaxZ = Math.max(prevZ, nextZ)
       for (let j = host.enemies.length - 1; j >= 0; j--) {
         const e = host.enemies[j]
         if (e.dead) continue
+        // Cheap reject: an enemy farther than the hit radius from the segment's bounding box
+        // along x or z can't pass the distance test below (tiny slack keeps it exact)
+        const reach = e.r + p.radius + 0.35 + 1e-6
+        if (e.x < segMinX - reach || e.x > segMaxX + reach || e.z < segMinZ - reach || e.z > segMaxZ + reach) continue
         let tSeg = 0
         if (segLen2 > 0.0001) {
           tSeg = Math.max(0, Math.min(1, ((e.x - prevX) * segX + (e.z - prevZ) * segZ) / segLen2))
