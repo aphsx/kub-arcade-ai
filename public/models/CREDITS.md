@@ -8,6 +8,13 @@
 - Medieval Village MegaKit (standard) by [Quaternius](https://quaternius.com/packs/medievalvillagemegakit.html) — CC0 (`quaternius/village/`: modular plaster/brick walls, timber corners, doors, windows, round-tile roofs, chimney; assembled into Sunhaven houses by `src/game/rendering/world/medievalHouse.ts`)
 - Rootwoken Skeleton Pair 0.1.1 by [Flaapjan](https://flaapjan.itch.io/rootwoken-skeleton-pair) — Free personal/commercial license (`rootwoken/basic_skeleton.glb`, `rootwoken/skeleton_swordsman.glb` + 18 embedded animations)
 - Riftborn Knight (`riftborn/Knight_v12.glb`) — original model made for this project; own skeleton with idle, walk, run, combat and death clips. Replaces the KayKit Knight as the player class model
+- Riftborn weapon stances (`riftborn/Weapon_Clips_v2.glb`) — original animation clips made for this project, on the Knight's skeleton.
+- Riftborn hero gaits (`riftborn/Hero_Gaits_v1.glb`) — original walk, run, strafe and dash clips made for this project, on the Knight's skeleton.
 - Riftborn Warrior (`riftborn/Warrior_v3.glb`) — original model made for this project from the project's own character sheet; shares the Knight's skeleton and clips. Replaces the KayKit Barbarian as the player class model
+- Riftborn Berserker and his axe (`riftborn/Berserker_v2.glb`, `riftborn/Berserker_Axe_v2.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips. The Warrior above is kept but not loaded by any class.
+- Riftborn Assassin and his dagger (`riftborn/Assassin_v3.glb`, `riftborn/Assassin_Dagger_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
+- Riftborn Ranger and her bow (`riftborn/Ranger_v1.glb`, `riftborn/Ranger_Bow_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
+- Riftborn Mage and her staff (`riftborn/Mage_v2.glb`, `riftborn/Mage_Staff_v1.glb`) — original models made for this project from `docs/concepts/characters/mage-sheet.webp`; the body shares the Knight's skeleton and clips.
+- Riftborn Summoner, her horn staff and spellbook (`riftborn/Summoner_v2.glb`, `riftborn/Summoner_Staff_v1.glb`, `riftborn/Summoner_Book_v1.glb`) — original models made for this project from `docs/concepts/characters/summoner-sheet.webp`; the body shares the Knight's skeleton, hands and clips.
 
 Attribution appreciated, not required.

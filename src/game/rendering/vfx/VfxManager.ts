@@ -25,7 +25,10 @@ import {
 } from 'three.quarks'
 import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
 import type { Rarity } from '@/game/types'
+import { getWalkableHeight } from '@/game/world/Heightmap'
 import { HeavenfallVfx, type HeavenfallRank } from './HeavenfallVfx'
+import { BerserkerVfx, type ChainTarget } from './BerserkerSkillVfx'
+import { AssassinVfx, type MoonCutOptions } from './AssassinSkillVfx'
 import { LionChargeVfx, SunwallVfx } from './KnightSkillVfx'
 import { buildTerrainConformingPlane } from './terrainDecal'
 import { VfxTextureBank, type VfxTextureKey } from './VfxTextureBank'
@@ -252,6 +255,8 @@ export class VfxManager {
   private readonly heavenfall: HeavenfallVfx
   private readonly lion: LionChargeVfx
   private readonly sunwall: SunwallVfx
+  private readonly berserker: BerserkerVfx
+  private readonly assassin: AssassinVfx
   private readonly tempPos = new THREE.Vector3()
   // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
   // and recycle finished ribbon materials instead of allocating both on every swing.
@@ -273,6 +278,8 @@ export class VfxManager {
     this.heavenfall = new HeavenfallVfx(scene)
     this.lion = new LionChargeVfx(scene)
     this.sunwall = new SunwallVfx(scene)
+    this.berserker = new BerserkerVfx(scene)
+    this.assassin = new AssassinVfx(scene)
 
     VfxTextureBank.preloadAll()
   }
@@ -305,7 +312,9 @@ export class VfxManager {
       this.fallingMeteors.length > 0 ||
       this.heavenfall.hasActive() ||
       this.lion.hasActive() ||
-      this.sunwall.hasActive()
+      this.sunwall.hasActive() ||
+      this.berserker.hasActive() ||
+      this.assassin.hasActive()
     )
   }
 
@@ -1315,6 +1324,343 @@ export class VfxManager {
     })
   }
 
+  // =========================================================================
+  // BERSERKER SKILLS (Q: Hell Chain, E: Blood Howl, R: Worldsplitter)
+  // =========================================================================
+  /** The hook leaves the hand now and reaches full length after CHAIN_FLY_SEC. */
+  public spawnHellChain(follow: THREE.Object3D, yaw: number, reach: number): void {
+    if (this.disposed) return
+    this.berserker.chain.start(follow, yaw, reach)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(follow.position.x + Math.sin(yaw), follow.position.y + 1.1, follow.position.z + Math.cos(yaw)),
+      texKey: 'sparkBurst',
+      count: 14,
+      life: [0.15, 0.32],
+      speed: [8, 16],
+      size: [0.2, 0.45],
+      colorA: 0xffd28a,
+      colorB: 0xf4511e,
+      shape: 'cone',
+      radius: 0.2,
+      coneAngle: 0.35,
+      rotationY: yaw,
+      stretched: true,
+    })
+  }
+
+  /** The hook bites `target` and stays in it, or comes home empty. */
+  public biteHellChain(target: ChainTarget | null): void {
+    if (this.disposed) return
+    this.berserker.chain.bite(target)
+    if (!target) return
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(target.x, getWalkableHeight(target.x, target.z) + 1, target.z),
+      texKey: 'sparkBurst',
+      count: 20,
+      life: [0.2, 0.45],
+      speed: [5, 12],
+      size: [0.25, 0.55],
+      colorA: 0xfff0c0,
+      colorB: 0xf4511e,
+      shape: 'sphere',
+      radius: 0.3,
+      stretched: true,
+    })
+  }
+
+  /** A giant ember axe rises over the shoulder and lands `windup` seconds from now. */
+  public swingEmberAxe(follow: THREE.Object3D, yaw: number, size: number, windup: number, tilt: number): void {
+    if (!this.disposed) this.berserker.axe.start(follow, yaw, size, windup, tilt)
+  }
+
+  /** `power` scales the rocks and fire thrown up. */
+  public spawnEmberSlam(pos: THREE.Vector3, radius: number, power = 1): void {
+    if (this.disposed) return
+    this.berserker.crack(pos, radius, power)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
+      texKey: 'dirtChunk',
+      additive: false,
+      count: 16,
+      life: [0.45, 0.8],
+      speed: [5, 10],
+      size: [0.25, 0.55],
+      colorA: 0x5b4640,
+      colorB: 0x2b2124,
+      shape: 'hemisphere',
+      radius: radius * 0.25,
+      rotationX: -Math.PI / 2,
+      gravity: -20,
+      spin: 6,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
+      texKey: 'sparkBurst',
+      count: 22,
+      life: [0.25, 0.55],
+      speed: [6, 14],
+      size: [0.22, 0.5],
+      colorA: 0xffe0a0,
+      colorB: 0xf4511e,
+      shape: 'hemisphere',
+      radius: 0.5,
+      rotationX: -Math.PI / 2,
+      stretched: true,
+    })
+  }
+
+  /** A horned demon climbs out over `follow` and its roar runs out as a wall of fire. */
+  public spawnBloodHowl(follow: THREE.Object3D, radius: number): void {
+    if (this.disposed) return
+    const pos = follow.position.clone()
+    this.berserker.demon.start(follow, 1.2, radius)
+    this.berserker.crack(pos, radius)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
+      texKey: 'flame',
+      count: 22,
+      life: [0.35, 0.7],
+      speed: [2, 5],
+      size: [0.5, 1.0],
+      colorA: 0xff6a1a,
+      colorB: 0xb91c1c,
+      shape: 'donut',
+      radius: 1.5,
+      rotationX: Math.PI / 2,
+      gravity: 7,
+      spin: 3,
+    })
+  }
+
+  /** The rage meter filled: a column of blood fire. The aura itself comes from `syncRageAura`. */
+  public igniteBerserk(pos: THREE.Vector3): void {
+    if (this.disposed) return
+    this.berserker.crack(pos, 4, 1)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.2, pos.z),
+      texKey: 'flame',
+      count: 30,
+      life: [0.4, 0.85],
+      speed: [1, 3],
+      size: [0.6, 1.2],
+      colorA: 0xff7a2a,
+      colorB: 0x991b1b,
+      shape: 'donut',
+      radius: 0.9,
+      rotationX: Math.PI / 2,
+      gravity: 12,
+      spin: 3,
+    })
+  }
+
+  /** Draws fire wave `slot` (below EMBER_WAVES) where the skill code says it is; null hides it. */
+  public setEmberWave(
+    slot: number,
+    at: { x: number; z: number; yaw: number; roll: number; size: number; age: number; fade: number } | null,
+  ): void {
+    const wave = this.berserker.waves[slot]
+    if (at) wave.place(at.x, at.z, at.yaw, at.roll, at.size, at.age, at.fade)
+    else wave.hide()
+  }
+
+  /** Call every frame: Blood Howl sets the axe alight, Berserk adds horns and a tall blood flame. */
+  public syncRageAura(follow: THREE.Object3D, howl: boolean, berserk: boolean): void {
+    this.berserker.aura.sync(follow, howl, berserk)
+  }
+
+  /** Splits the ground from `from` into a lava rift that burns for `hold` seconds. */
+  public spawnWorldsplit(from: THREE.Vector3, yaw: number, length: number, halfWidth: number, hold: number): void {
+    if (this.disposed) return
+    this.berserker.rift.open(from, yaw, length, halfWidth, hold)
+    for (const f of [0.25, 0.6, 0.9]) {
+      const x = from.x + Math.sin(yaw) * length * f
+      const z = from.z + Math.cos(yaw) * length * f
+      const y = getWalkableHeight(x, z)
+      this.spawnQuarksBurst({
+        pos: new THREE.Vector3(x, y + 0.3, z),
+        texKey: 'dirtChunk',
+        additive: false,
+        count: 14,
+        life: [0.5, 0.95],
+        speed: [6, 12],
+        size: [0.3, 0.7],
+        colorA: 0x5b4640,
+        colorB: 0x2b2124,
+        shape: 'hemisphere',
+        radius: 0.7,
+        rotationX: -Math.PI / 2,
+        gravity: -20,
+        spin: 6,
+      })
+      this.spawnQuarksBurst({
+        pos: new THREE.Vector3(x, y + 0.3, z),
+        texKey: 'smokePuff',
+        additive: false,
+        count: 7,
+        life: [0.6, 1.1],
+        speed: [1.5, 3.5],
+        size: [1.0, 1.9],
+        colorA: 0x6b5450,
+        colorB: 0x2f2628,
+        shape: 'hemisphere',
+        radius: 1,
+        rotationX: -Math.PI / 2,
+      })
+    }
+  }
+
+  /** Blood Howl over an open rift: it blows up in a wave of lava pillars. */
+  public eruptWorldsplit(ax: number, az: number, bx: number, bz: number): void {
+    if (this.disposed) return
+    this.berserker.rift.setOff()
+    for (let i = 0; i < 3; i++) {
+      const f = (i + 0.5) / 3
+      const x = ax + (bx - ax) * f
+      const z = az + (bz - az) * f
+      const pos = new THREE.Vector3(x, getWalkableHeight(x, z), z)
+      this.spawnQuarksBurst({
+        pos: new THREE.Vector3(x, pos.y + 0.4, z),
+        texKey: 'fireAlt',
+        count: 14,
+        life: [0.5, 0.95],
+        speed: [8, 14],
+        size: [0.5, 1.1],
+        colorA: 0xffb347,
+        colorB: 0xdc2626,
+        shape: 'cone',
+        coneAngle: 0.35,
+        radius: 0.6,
+        rotationX: -Math.PI / 2,
+        gravity: -14,
+        spin: 3,
+      })
+    }
+  }
+
+  /** Death or a class change: nothing keeps burning. */
+  public clearBerserker(): void {
+    this.berserker.stop()
+  }
+
+  // =========================================================================
+  // ASSASSIN (moon cuts, Q: Moon Fang, E: Shadow Swap, R: Thousand Cuts)
+  // =========================================================================
+
+  /** One blade stroke. */
+  public spawnMoonCut(pos: THREE.Vector3, yaw: number, opts: MoonCutOptions): void {
+    if (!this.disposed) this.assassin.cut(pos, yaw, opts)
+  }
+
+  /** A wound hanging in the air: it flares open after `hold` seconds, or when the wounds burst. */
+  public spawnCutLine(a: THREE.Vector3, b: THREE.Vector3, hold: number, width = 0.16): void {
+    if (!this.disposed) this.assassin.lines.add(a, b, hold, width)
+  }
+
+  /** Petals of ink and magenta where a wound opens. */
+  public spawnWoundBurst(pos: THREE.Vector3, power = 1): void {
+    if (this.disposed) return
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'sparkBurst',
+      count: Math.round(12 * power),
+      life: [0.18, 0.42],
+      speed: [6 * power, 13 * power],
+      size: [0.22, 0.5],
+      colorA: 0xffd0e8,
+      colorB: 0xec1f7a,
+      shape: 'sphere',
+      radius: 0.25,
+      stretched: true,
+    })
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'smokeDark',
+      additive: false,
+      count: Math.round(5 * power),
+      life: [0.3, 0.6],
+      speed: [1.5, 4],
+      size: [0.5, 1.1],
+      colorA: 0x4a1450,
+      colorB: 0x140a28,
+      radius: 0.3,
+      spin: 3,
+    })
+  }
+
+  /** The shadow rises: an ink pool whose rim burns down with its life, and a gout of ink. */
+  public spawnLivingShadow(pos: THREE.Vector3, sec: number): void {
+    if (this.disposed) return
+    this.assassin.pool(pos, 1.9, sec, true)
+    this.spawnInkGout(pos, 1.2)
+  }
+
+  public moveLivingShadow(pos: THREE.Vector3): void {
+    if (!this.disposed) this.assassin.moveShadowPool(pos, 1.9)
+  }
+
+  public endLivingShadow(pos: THREE.Vector3): void {
+    if (this.disposed) return
+    this.assassin.endShadowPool()
+    this.spawnInkGout(pos, 0.7)
+  }
+
+  public spawnInkGout(pos: THREE.Vector3, power: number): void {
+    if (this.disposed) return
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.6, pos.z),
+      texKey: 'smokeDark',
+      additive: false,
+      count: Math.round(16 * power),
+      life: [0.35, 0.75],
+      speed: [2, 5.5],
+      size: [0.7, 1.4],
+      colorA: 0x3b1460,
+      colorB: 0x0f0a20,
+      radius: 0.5,
+      gravity: 1.5,
+      spin: 3,
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.8, pos.z),
+      texKey: 'sparkBurst',
+      count: Math.round(12 * power),
+      life: [0.2, 0.45],
+      speed: [4, 9],
+      size: [0.18, 0.4],
+      colorA: 0xffb0dc,
+      colorB: 0xc0187a,
+      shape: 'sphere',
+      radius: 0.4,
+      stretched: true,
+    })
+  }
+
+  /** Called every frame for the Assassin: ink licks at whoever is hidden, and at the living shadow. */
+  public syncInkWisps(player: THREE.Vector3 | null, shadow: THREE.Vector3 | null): void {
+    if (!this.disposed) this.assassin.wisps.sync(player, shadow)
+  }
+
+  /** Night falls over the circle until `breakNightDome`. */
+  public spawnNightDome(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.assassin.pool(pos, radius * 1.05, 6, false)
+    this.assassin.dome.start(pos, radius * 1.15)
+    this.spawnInkGout(pos, 1.4)
+  }
+
+  /** Every hanging wound opens, the moon splits and the night falls apart. */
+  public breakNightDome(): void {
+    if (this.disposed) return
+    this.assassin.lines.burst()
+    this.assassin.dome.shatter()
+    this.assassin.endFloors()
+  }
+
+  /** Death or a class change. */
+  public clearAssassin(): void {
+    this.assassin.stop()
+  }
+
   public spawnEarthshatter(pos: THREE.Vector3, radius: number): void {
     this.spawnShockwave(pos, radius, 0xf59e0b, 0.55)
     this.spawnShockwave(pos, radius * 0.72, 0xef4444, 0.38)
@@ -1774,44 +2120,6 @@ export class VfxManager {
   // =========================================================================
   // ROGUE SKILLS (Q: Shadow Strike, E: Smoke Veil, R: Phantom Flurry)
   // =========================================================================
-  public spawnShadowStrike(pos: THREE.Vector3, yaw: number, hitIndex: number): void {
-    const isFinisher = hitIndex >= 2
-    this.spawnSlashArc(pos, {
-      style: isFinisher ? 'finisher' : 'dagger',
-      radius: isFinisher ? 3.7 : 3.2,
-      arcAngle: isFinisher ? Math.PI * 0.95 : Math.PI * 0.72,
-      yaw,
-      roll: hitIndex % 2 === 0 ? 0.36 : -0.36,
-      flip: hitIndex % 2 === 1,
-      color: isFinisher ? 0xf43f5e : 0xec4899,
-      duration: isFinisher ? 0.22 : 0.16,
-    })
-    if (isFinisher) {
-      this.spawnSlashArc(pos, {
-        style: 'dagger',
-        radius: 3.5,
-        arcAngle: Math.PI * 0.85,
-        yaw,
-        roll: -0.45,
-        flip: true,
-        color: 0xc084fc,
-        duration: 0.2,
-      })
-    }
-    this.spawnQuarksBurst({
-      pos,
-      texKey: isFinisher ? 'slashArc' : 'scratch',
-      count: isFinisher ? 14 : 9,
-      life: [0.16, 0.32],
-      speed: [3.2, 7.2],
-      size: [0.35, 0.72],
-      colorA: 0xec4899,
-      colorB: 0xc084fc,
-      radius: 0.65,
-      stretched: true,
-    })
-  }
-
   public spawnSmokeVeil(pos: THREE.Vector3, radius: number): void {
     // Ninja smoke bomb flash ring
     this.spawnGroundSprite({
@@ -2100,6 +2408,8 @@ export class VfxManager {
     this.heavenfall.update(clampedDt)
     this.lion.update(clampedDt)
     this.sunwall.update(clampedDt)
+    this.berserker.update(clampedDt)
+    this.assassin.update(clampedDt)
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -2144,6 +2454,8 @@ export class VfxManager {
     this.heavenfall.dispose()
     this.lion.dispose()
     this.sunwall.dispose()
+    this.berserker.dispose()
+    this.assassin.dispose()
     this.scene.remove(this.batchedRenderer)
     this.shockwaveGeo.dispose()
     this.glowGeo.dispose()

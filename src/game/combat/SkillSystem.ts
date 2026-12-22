@@ -1,3 +1,4 @@
+import { SKILL_TUNING as T } from '@/game/combat/skillTuning'
 import type { ClassId, MasteryPerkKey, ResourceType } from '@/game/types'
 
 export function getSkillUnlockLevel(slot: 0 | 1 | 2): number {
@@ -32,7 +33,6 @@ export interface SkillSpec {
   slot: 0 | 1 | 2
   key: 'Q' | 'E' | 'R'
   name: string
-  icon: string
   cost: number
   cooldown: number
   desc: string
@@ -48,6 +48,14 @@ export interface ClassKitSpec {
   skills: [SkillSpec, SkillSpec, SkillSpec]
 }
 
+/** 1.75 -> "175%" */
+const pct = (mul: number) => `${Math.round(mul * 100)}%`
+const { rage, chain, howl, split } = T.berserker
+const { comet, mirror, star } = T.mage
+const { gale, vault, storm } = T.ranger
+const { ambush, fang, shadow, cuts } = T.assassin
+const { bond, nimbi, moss, dragon } = T.summoner
+
 export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
   knight: {
     resourceType: 'mana',
@@ -60,7 +68,6 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         slot: 0,
         key: 'Q',
         name: 'Lion Charge',
-        icon: '🛡️',
         cost: 20,
         cooldown: 6,
         desc: 'Charge up to 6m behind a lion of light for 175% ATK + Stun (1.2s) + Armor Break (-25% DEF)',
@@ -70,7 +77,6 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         slot: 1,
         key: 'E',
         name: 'Sunwall',
-        icon: '🔰',
         cost: 28,
         cooldown: 11,
         desc: 'Dome absorbs 30% MaxHP for 4s, then bursts for 80-180% ATK. Press again to burst early; inside Heavenfall it shatters the sword',
@@ -80,7 +86,6 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         slot: 2,
         key: 'R',
         name: 'Heavenfall',
-        icon: '☀️',
         cost: 45,
         cooldown: 18,
         desc: 'Giant light sword strikes for 180% ATK + Stun (1s), then a 6s holy field heals you and damages foes',
@@ -93,36 +98,33 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Rage',
     resourceColor: '#ef4444',
     passiveName: 'Bloodfury',
-    passiveDesc: 'Gains up to +35% ATK and +12% Life Leech as HP drops lower.',
+    passiveDesc: `Up to +35% ATK and +12% Life Leech as HP drops. Hitting and getting hit builds Rage; at 100 you go Berserk for ${rage.berserkSec}s: skills cost nothing, +${pct(rage.aspd)} attack speed, +${pct(rage.moveSpd)} move speed.`,
     skills: [
       {
         slot: 0,
         key: 'Q',
-        name: 'Whirlwind',
-        icon: '🌪️',
+        name: 'Hell Chain',
         cost: 20,
-        cooldown: 5,
-        desc: 'Spinning cleave hitting all nearby enemies for 180% ATK',
+        cooldown: 6,
+        desc: `Fiery chain (${chain.reach}m) hits for ${pct(chain.mul)} ATK and drags foes in, then an axe slam for ${pct(chain.slamMul)} + Burn. Bosses cannot be dragged: you are pulled to them instead`,
         color: 0xf97316,
       },
       {
         slot: 1,
         key: 'E',
-        name: 'War Cry',
-        icon: '📣',
-        cost: 15,
-        cooldown: 12,
-        desc: '+20% ATK for 6s and inflicts Bleed on nearby enemies',
+        name: 'Blood Howl',
+        cost: 0,
+        cooldown: 14,
+        desc: `Pay ${pct(howl.hpCost)} of current HP: for ${howl.sec}s every basic attack throws a piercing fire wave (${howl.waveRange}m, ${pct(howl.waveMul)} ATK) that heals you for each foe it hits. Also gives ${howl.rage} Rage, roars for ${pct(howl.mul)} + Slow, and erupts an open Worldsplitter fissure for ${pct(split.eruptMul)}`,
         color: 0xef4444,
       },
       {
         slot: 2,
         key: 'R',
-        name: 'Earthshatter',
-        icon: '🌋',
-        cost: 40,
-        cooldown: 16,
-        desc: 'Leap slam for 320% ATK AoE + instant Poise break & Stun',
+        name: 'Worldsplitter',
+        cost: 45,
+        cooldown: 18,
+        desc: `Three slams (${pct(split.slams[0])}, ${pct(split.slams[1])}, ${pct(split.lineMul)} + Stun ${split.stun}s); the last splits the ground into ${split.lavaSec}s of lava, ${pct(split.lavaMul)} per second`,
         color: 0xdc2626,
       },
     ],
@@ -132,36 +134,33 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Mana',
     resourceColor: '#a855f7',
     passiveName: 'Arcane Surge',
-    passiveDesc: 'Casting 2 skills empowers the next skill with guaranteed 100% Crit.',
+    passiveDesc: `Every 3rd skill is a guaranteed Critical.`,
     skills: [
       {
         slot: 0,
         key: 'Q',
-        name: 'Arcane Fireball',
-        icon: '🔥',
+        name: 'Comet Lance',
         cost: 22,
         cooldown: 4.5,
-        desc: 'Explosive AoE orb dealing 210% ATK + Burn (3s)',
-        color: 0xf97316,
+        desc: `Piercing comet for ${pct(comet.mul)} ATK + Slow (3s). Frozen foes take +${pct(comet.frozenBonus)} more`,
+        color: 0x7dd3fc,
       },
       {
         slot: 1,
         key: 'E',
-        name: 'Frost Nova',
-        icon: '❄️',
+        name: 'Mirror Rift',
         cost: 26,
         cooldown: 10,
-        desc: 'Freezes surrounding enemies (2s) and blinks backward',
+        desc: `Blink back ${mirror.blink}m and leave an ice mirror that taunts foes for ${mirror.sec}s, then bursts for ${pct(mirror.mul)} + Freeze (${mirror.freeze}s)`,
         color: 0x38bdf8,
       },
       {
         slot: 2,
         key: 'R',
-        name: 'Meteor Storm',
-        icon: '☄️',
+        name: 'Falling Sky',
         cost: 50,
-        cooldown: 18,
-        desc: 'Calls down 6 flaming meteors over 4.5s in target area',
+        cooldown: 20,
+        desc: `A giant star falls: ${pct(star.coreMul)} at the core, ${pct(star.mul)} around it + Burn. If it lands on your ice mirror it also starts a 3s ice storm`,
         color: 0xc084fc,
       },
     ],
@@ -171,36 +170,33 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Energy',
     resourceColor: '#22c55e',
     passiveName: 'Deadeye Distance',
-    passiveDesc: 'Deals +20% bonus damage to targets farther than 8 units away.',
+    passiveDesc: `Deals +20% bonus damage to targets farther than 8 units away.`,
     skills: [
       {
         slot: 0,
         key: 'Q',
-        name: 'Volley Fan',
-        icon: '🏹',
+        name: 'Gale Volley',
         cost: 25,
         cooldown: 5,
-        desc: 'Fires 5 piercing arrows in a spread cone (scales with multishot)',
+        desc: `${gale.arrows} piercing arrows (more with multishot) for ${pct(gale.mul)} ATK that fly back and hit again. Extra arrows on the same foe deal ${pct(gale.extraArrowMul)} of that`,
         color: 0x4ade80,
       },
       {
         slot: 1,
         key: 'E',
-        name: 'Caltrop Vault',
-        icon: '💨',
+        name: 'Hawk Vault',
         cost: 20,
         cooldown: 9,
-        desc: 'Backflips away and drops caltrops slowing enemies by 50%',
+        desc: `Backflip ${vault.distance}m, Slow foes left behind, and your hawk hits one target for ${pct(vault.markMul)} and marks it: +${pct(vault.markBonus)} damage from you for ${vault.markSec}s`,
         color: 0x10b981,
       },
       {
         slot: 2,
         key: 'R',
-        name: 'Storm of Arrows',
-        icon: '🌧️',
+        name: 'Stormwing',
         cost: 45,
-        cooldown: 16,
-        desc: 'Rains critical arrows in target zone for 4s + Armor Break',
+        cooldown: 17,
+        desc: `A storm hawk sweeps an ${storm.length}m line for ${pct(storm.mul)} + Stun, leaving a 3s gale (${pct(storm.tickMul)} per 0.5s). It hunts a marked target instead: +${pct(storm.markMul)} and the gale follows it`,
         color: 0xfacc15,
       },
     ],
@@ -210,37 +206,70 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Energy',
     resourceColor: '#ec4899',
     passiveName: 'Shadow Ambush',
-    passiveDesc: 'Attacks after Perfect Dodge or from Stealth deal +40% Crit DMG.',
+    passiveDesc: `Hits from behind deal +${pct(ambush.backMul)}. Attacks after a Perfect Dodge or from Stealth deal +${pct(ambush.critDmg)} Crit DMG. Every third swing that lands gives a Combo Point.`,
     skills: [
       {
         slot: 0,
         key: 'Q',
-        name: 'Shadow Strike',
-        icon: '🗡️',
+        name: 'Moon Fang',
         cost: 25,
         cooldown: 4.5,
-        desc: 'Rapid 3-hit slash building Combo Points + Bleed',
+        desc: `Dash ${fang.distance}m through foes for ${pct(fang.mul)} ATK; the wound bursts behind you for ${pct(fang.burstMul)} + Bleed. Gains 1 Combo Point, 2 on a hit; a kill resets the cooldown`,
         color: 0xec4899,
       },
       {
         slot: 1,
         key: 'E',
-        name: 'Smoke Veil',
-        icon: '🌫️',
+        name: 'Shadow Swap',
         cost: 20,
-        cooldown: 10,
-        desc: '2.5s Stealth + +40% move speed; next hit is a guaranteed Crit',
+        cooldown: 11,
+        desc: `Stealth ${shadow.stealth}s and leave a living shadow for ${shadow.sec}s: it taunts foes, repeats your basic swings for ${pct(shadow.echoMul)} and Moon Fang for ${pct(shadow.fangEcho)}. Press again to swap places, bursting for ${pct(shadow.mul)}`,
         color: 0xa855f7,
       },
       {
         slot: 2,
         key: 'R',
-        name: 'Phantom Flurry',
-        icon: '⚡',
+        name: 'Thousand Cuts',
         cost: 45,
-        cooldown: 16,
-        desc: 'Untargetable blink-strikes hitting nearby targets 7 times',
+        cooldown: 18,
+        desc: `Night falls and you vanish: ${cuts.count} cuts of ${pct(cuts.mul)}, then every wound bursts for ${pct(cuts.woundMul)}. +${pct(cuts.perPoint)} per Combo Point, +${pct(cuts.lowHpBonus)} burst on foes under ${pct(cuts.lowHp)} HP. A living shadow adds ${cuts.shadowCuts} cuts`,
         color: 0xf43f5e,
+      },
+    ],
+  },
+  summoner: {
+    resourceType: 'mana',
+    resourceLabel: 'Mana',
+    resourceColor: '#12a5a0',
+    passiveName: 'Soul Bond',
+    passiveDesc: `Your summons take ${pct(bond.share)} of the damage dealt to you, ${pct(bond.guardShare)} while Mossback stands.`,
+    skills: [
+      {
+        slot: 0,
+        key: 'Q',
+        name: 'Nimbi Call',
+        cost: 20,
+        cooldown: 4,
+        desc: `Summon a cloud fox (max ${nimbi.max}, ${nimbi.sec}s) that pounces for ${pct(nimbi.pounceMul)} ATK and keeps biting for ${pct(nimbi.biteMul)}. At the limit the oldest one bursts for ${pct(nimbi.popMul)}`,
+        color: 0x5eead4,
+      },
+      {
+        slot: 1,
+        key: 'E',
+        name: 'Moss Guard',
+        cost: 28,
+        cooldown: 14,
+        desc: `Mossback lands for ${pct(moss.landMul)}, then taunts and slams foes (${pct(moss.slamMul)}) for ${moss.sec}s`,
+        color: 0x4ade80,
+      },
+      {
+        slot: 2,
+        key: 'R',
+        name: 'Astraeon Descends',
+        cost: 55,
+        cooldown: 24,
+        desc: `The star dragon lands for ${pct(dragon.landMul)} + Stun, breathes ${dragon.breathTicks} times for ${pct(dragon.breathMul)} and speeds up your summons. Moss Guard during it drops Mossback as a meteor: ${pct(moss.meteorMul)}`,
+        color: 0x818cf8,
       },
     ],
   },

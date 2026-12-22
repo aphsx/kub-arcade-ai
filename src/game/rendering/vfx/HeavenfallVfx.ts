@@ -143,7 +143,7 @@ const BEAM_FRAGMENT = /* glsl */ `
 `
 
 /** Glowing fissures that race outward from the blade and cool from white to ember. */
-const CRACK_FRAGMENT = /* glsl */ `
+export const CRACK_FRAGMENT = /* glsl */ `
   uniform float uOpacity;
   uniform float uGrow;
   uniform float uHeat;

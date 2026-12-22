@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
 import { ItemDetailBody } from '@/components/game/gear/ItemDetailBody'
 import { ItemIcon } from '@/components/game/ItemIcon'
+import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
 import { CLASSES, resolveItemReqLevel } from '@/game/data/catalog'
@@ -987,11 +988,19 @@ export function InventoryModal({
                           </span>
                         ) : meta ? (
                           <span className="font-mono-code text-[9px] font-bold px-1.5 py-0.5 rounded-[5px] bg-[#1e232e] border border-[#334155] text-[#9aa5bd]">
-                            Mastery: {meta.masteryClasses.map((c) => CLASS_LABELS[c] || c).join('/')}
+                            Mastery: {meta.masteryClasses.map((c) => CLASS_LABELS[c]?.name ?? c).join('/')}
                           </span>
                         ) : null
                       })()}
                     </div>
+                    {selItem.slot === 'weapon' && (() => {
+                      const { heavy } = resolveWeaponCombatProfile(selItem.weaponModel, selItem)
+                      return (
+                        <div className="mt-1 text-[10.5px] font-bold text-[#ffd98a]">
+                          ท่าหนัก (คลิกขวา): {heavy.name} · {heavy.desc} · คูลดาวน์ {heavy.cd} วิ
+                        </div>
+                      )
+                    })()}
                     <div className="font-mono-code text-[10px] text-[#b4bed4] mt-0.5 flex items-center gap-2 flex-wrap">
                       <span>
                         Slot:{' '}

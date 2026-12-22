@@ -25,7 +25,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { ModalFrame } from '@/components/game/modals/ModalFrame'
 import { CLASSES, ITEM_TEMPLATES } from '@/game/data/catalog'
-import { RARITY_STYLE } from '@/game/data/rarity'
+import { CLASS_ORDER, RARITY_STYLE } from '@/game/data/rarity'
 import { ZONES } from '@/game/data/zones'
 import { countUsedCells, TOTAL_CELLS } from '@/game/systems/tetris'
 import type {
@@ -61,7 +61,6 @@ interface DevCheatModalProps {
   onOpenForgeAnywhere: () => void
 }
 
-const CLASS_ORDER: ClassId[] = ['knight', 'barbarian', 'mage', 'ranger', 'rogue']
 
 const SPAWN_MOBS: Array<{ type: EnemyType; label: string; isBoss?: boolean }> = [
   { type: 'goblin', label: 'Goblin Scout' },

@@ -29,7 +29,8 @@ export type WeaponModelKey =
   | 'wand'
   | 'fist'
 export type OffhandModelKey = 'shield' | 'quiver' | 'tome'
-export type ClassId = 'knight' | 'barbarian' | 'mage' | 'ranger' | 'rogue'
+/** `barbarian` and `rogue` are the saved ids of the Berserker and the Assassin. */
+export type ClassId = 'knight' | 'barbarian' | 'mage' | 'ranger' | 'rogue' | 'summoner'
 export type MaterialKey =
   | 'wood'
   | 'iron'
@@ -909,6 +910,11 @@ export interface ProjectileEntity {
   splashRadius?: number
   /** Status applied on hit/splash */
   inflictStatus?: StatusEffectKind
+  forceCrit?: boolean
+  /** Damage multiplier for this particular enemy, asked once per hit */
+  dmgScale?: (e: EnemyEntity) => number
+  /** Turns back to the player after `turnIn` seconds and hits again on the way */
+  returning?: { turnIn: number; turned: boolean }
   /** Poise damage dealt on hit */
   poiseDmg?: number
 }
@@ -1037,12 +1043,18 @@ export interface GameState {
   maxResource: number
   resourceType: ResourceType
   comboPoints: number
+  /** Second-press label of the E skill while it is up (Sunwall, Shadow Swap) */
+  skillRecast: 'BURST' | 'SWAP' | 'ERUPT' | null
+  /** Living Nimbi foxes, shown on the Summoner's Q */
+  summonCount: number
   skillCds: [number, number, number]
   skillMaxCds: [number, number, number]
   shieldHp: number
   shieldTime: number
   stealthTime: number
   warCryTime: number
+  /** Seconds of Berserk left (full rage meter) */
+  berserkTime: number
   mageCastCount: number
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
@@ -1138,6 +1150,13 @@ export interface GameUISnapshot {
   maxResource: number
   resourceType: ResourceType
   comboPoints: number
+  /** Second-press label of the E skill while it is up (Sunwall, Shadow Swap) */
+  skillRecast: 'BURST' | 'SWAP' | 'ERUPT' | null
+  /** Living Nimbi foxes, shown on the Summoner's Q */
+  /** Seconds of Blood Howl fire waves left */
+  howlTime: number
+  berserkTime: number
+  summonCount: number
   skillCds: [number, number, number]
   skillMaxCds: [number, number, number]
   shieldHp: number

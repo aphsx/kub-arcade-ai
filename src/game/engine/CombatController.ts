@@ -9,6 +9,11 @@ import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat
 import { applyStatusToEnemy, getEnemyEffectiveDef } from '@/game/combat/StatusSystem'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { getZoneAt, HUB_SPAWN } from '@/game/data/zones'
+import type { WeaponCombatProfile } from '@/game/combat/weaponProfiles'
+import type { WeaponStance } from '@/game/combat/weaponStances'
+import { gainRage, hurtRage, isBerserk, swingRage } from '@/game/combat/rage'
+import { SKILL_TUNING } from '@/game/combat/skillTuning'
+import type { ClassSkills } from '@/game/engine/ClassSkills'
 import type { CombatVfxManager } from '@/game/rendering/combatVfx'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
@@ -18,213 +23,12 @@ import type {
   DevCheatFlags,
   EnemyEntity,
   GameState,
-  ItemInstance,
   ModalId,
   ProjectileEntity,
   ResourceNode,
   WeaponModelKey,
 } from '@/game/types'
-import {
-  getSharedBasicMaterial,
-  getSharedCylinderGeometry,
-  getSharedSphereGeometry,
-} from '@/game/rendering/sharedGpuResources'
 import { getWalkableHeight } from '@/game/world/Heightmap'
-
-export interface WeaponCombatProfile {
-  mode: 'melee' | 'ranged'
-  range: number
-  minDot: number
-  maxTargets: number
-  dmgMul: number
-  cdMult: number
-  attack: string
-  attackLock: number
-  idle: string
-  arcAngle: number
-}
-
-/**
- * Resolves weapon-driven combat feel (range, cleave arc, speed, animations)
- * keyed off equipped weaponModel rather than class alone.
- */
-export function resolveWeaponCombatProfile(
-  model: WeaponModelKey | null,
-  weapon: ItemInstance | null | undefined,
-): WeaponCombatProfile {
-  if (model === 'bow') {
-    return {
-      mode: 'ranged',
-      range: 25,
-      minDot: -1,
-      maxTargets: 1,
-      dmgMul: 1.0,
-      cdMult: 0.96,
-      attack: 'shoot_bow',
-      attackLock: 0.34,
-      idle: 'idle_bow',
-      arcAngle: 0,
-    }
-  }
-  if (model === 'staff') {
-    return {
-      mode: 'ranged',
-      range: 17,
-      minDot: -1,
-      maxTargets: 1,
-      dmgMul: 1.12,
-      cdMult: 1.08,
-      attack: 'shoot_magic',
-      attackLock: 0.42,
-      idle: 'idle',
-      arcAngle: 0,
-    }
-  }
-  if (model === 'wand') {
-    return {
-      mode: 'ranged',
-      range: 15,
-      minDot: -1,
-      maxTargets: 1,
-      dmgMul: 0.92,
-      cdMult: 0.78,
-      attack: 'shoot_magic',
-      attackLock: 0.28,
-      idle: 'idle',
-      arcAngle: 0,
-    }
-  }
-  if (model === 'axe') {
-    return {
-      mode: 'melee',
-      range: 3.35,
-      minDot: 0.05,
-      maxTargets: 5,
-      dmgMul: 1.38,
-      cdMult: 1.28,
-      attack: 'melee_axe',
-      attackLock: 0.5,
-      idle: 'idle_2h',
-      arcAngle: Math.PI * 1.05,
-    }
-  }
-  if (model === 'hammer') {
-    return {
-      mode: 'melee',
-      range: 3.25,
-      minDot: 0.08,
-      maxTargets: 4,
-      dmgMul: 1.48,
-      cdMult: 1.35,
-      attack: 'melee_axe',
-      attackLock: 0.52,
-      idle: 'idle_2h',
-      arcAngle: Math.PI * 0.95,
-    }
-  }
-  if (model === 'polearm') {
-    return {
-      mode: 'melee',
-      range: 4.35,
-      minDot: 0.22,
-      maxTargets: 4,
-      dmgMul: 1.26,
-      cdMult: 1.12,
-      attack: 'melee_axe',
-      attackLock: 0.42,
-      idle: 'idle_2h',
-      arcAngle: Math.PI * 0.72,
-    }
-  }
-  if (model === 'dagger') {
-    return {
-      mode: 'melee',
-      range: 2.55,
-      minDot: 0.32,
-      maxTargets: 2,
-      dmgMul: 0.88,
-      cdMult: 0.72,
-      attack: 'melee',
-      attackLock: 0.24,
-      idle: 'idle',
-      arcAngle: Math.PI * 0.55,
-    }
-  }
-  if (model === 'fist') {
-    return {
-      mode: 'melee',
-      range: 2.35,
-      minDot: 0.35,
-      maxTargets: 2,
-      dmgMul: 0.82,
-      cdMult: 0.62,
-      attack: 'melee',
-      attackLock: 0.2,
-      idle: 'idle',
-      arcAngle: Math.PI * 0.5,
-    }
-  }
-  if (model === 'blade') {
-    const tpl = weapon ? ITEM_TEMPLATES[weapon.templateId] : undefined
-    const isDagger = Boolean(
-      (weapon?.name ?? tpl?.name ?? '').toLowerCase().match(/fang|dagger|claw/),
-    )
-    if (isDagger) {
-      return {
-        mode: 'melee',
-        range: 2.55,
-        minDot: 0.32,
-        maxTargets: 2,
-        dmgMul: 0.86,
-        cdMult: 0.72,
-        attack: 'melee',
-        attackLock: 0.24,
-        idle: 'idle',
-        arcAngle: Math.PI * 0.55,
-      }
-    }
-    return {
-      mode: 'melee',
-      range: 3.1,
-      minDot: 0.22,
-      maxTargets: 3,
-      dmgMul: 1.16,
-      cdMult: 0.98,
-      attack: 'melee',
-      attackLock: 0.36,
-      idle: 'idle',
-      arcAngle: Math.PI * 0.78,
-    }
-  }
-  return {
-    mode: 'melee',
-    range: 2.6,
-    minDot: 0.3,
-    maxTargets: 2,
-    dmgMul: 0.85,
-    cdMult: 0.85,
-    attack: 'melee',
-    attackLock: 0.3,
-    idle: 'idle',
-    arcAngle: Math.PI * 0.6,
-  }
-}
-
-export function getComboStepParams(comboStep: 0 | 1 | 2): {
-  dmgMul: number
-  reachMul: number
-  arcMul: number
-  poiseDmg: number
-  isFinisher: boolean
-} {
-  if (comboStep === 2) {
-    return { dmgMul: 1.45, reachMul: 1.25, arcMul: 1.2, poiseDmg: 35, isFinisher: true }
-  }
-  if (comboStep === 1) {
-    return { dmgMul: 1.08, reachMul: 1.0, arcMul: 1.15, poiseDmg: 15, isFinisher: false }
-  }
-  return { dmgMul: 0.95, reachMul: 1.0, arcMul: 1.0, poiseDmg: 14, isFinisher: false }
-}
 
 export interface CombatHost {
   state: GameState
@@ -232,6 +36,8 @@ export interface CombatHost {
   activeModal: ModalId
   disposed: boolean
   touchMode: boolean
+  /** Class skills, summons and decoys */
+  skills: ClassSkills
   scene: THREE.Scene
   playerGroup: THREE.Group
   aimPoint: THREE.Vector3
@@ -255,7 +61,7 @@ export interface CombatHost {
   playerKbX: number
   playerKbZ: number
   activeSkillZones: Array<{
-    kind: 'holy' | 'arrow_rain'
+    kind: 'holy'
     x: number
     z: number
     radius: number
@@ -269,6 +75,10 @@ export interface CombatHost {
   updateTouchFacingAim: () => void
   getEquippedWeaponModel: () => WeaponModelKey | null
   getWeaponCombatProfile: () => WeaponCombatProfile
+  /** The three blows of the held weapon, or nothing for heroes without weapon clips */
+  getWeaponCombo: () => WeaponStance['combo']
+  /** Hides the hero's body while something else plays its part (Thousand Cuts) */
+  setPlayerHidden: (hidden: boolean) => void
   setPlayerAnim: (
     name: string,
     opts?: { force?: boolean; loop?: boolean; lock?: number; speed?: number },
@@ -372,8 +182,11 @@ export function applyHitToEnemy(
   isMelee = false,
   forceCrit = false,
   poiseDmg = 14,
+  /** A repeating tick (lava, breath, summon bite): no camera shake or hit stop */
+  quiet = false,
 ): void {
   host.combatIdleTimer = 0
+  host.skills.noteHit(e)
   const computed = computePlayerStats(host.state)
   const critChance = getPlayerCrit(host.state) + (host.perfectDodgeBuff > 0 ? 0.22 : 0)
   const isStealthCrit = host.state.stealthTime > 0
@@ -382,7 +195,7 @@ export function applyHitToEnemy(
 
   let critDmg = getPlayerCritDmg(host.state)
   if (host.state.classId === 'rogue' && host.state.level >= 5 && (host.perfectDodgeBuff > 0 || isStealthCrit)) {
-    critDmg += 0.4
+    critDmg += SKILL_TUNING.assassin.ambush.critDmg
   }
 
   let bonusDmgMult = 1
@@ -393,6 +206,10 @@ export function applyHitToEnemy(
     const dist = Math.hypot(e.x - host.playerGroup.position.x, e.z - host.playerGroup.position.z)
     if (dist >= 8) bonusDmgMult += 0.2
   }
+
+  bonusDmgMult += host.skills.bonusAgainst(e)
+  const backstab = host.skills.isBackstab(e)
+  if (backstab) bonusDmgMult += SKILL_TUNING.assassin.ambush.backMul
 
   const enemyDef = getEnemyEffectiveDef(e)
   const baseDmg = calcDamageToEnemy(
@@ -416,10 +233,6 @@ export function applyHitToEnemy(
     } else if (host.state.oilBuffType === 'frost') {
       applyStatusToEnemy(e, 'slow', 2.5, { magnitude: 0.4 })
     }
-  }
-
-  if (host.state.classId === 'barbarian') {
-    host.state.resource = Math.min(host.state.maxResource, host.state.resource + 6)
   }
 
   if (computed.lifeLeech > 0 && dmg > 0) {
@@ -464,22 +277,24 @@ export function applyHitToEnemy(
     }
   }
 
-  host.flashEnemyMesh(e)
-  if (isCrit) {
+  const critColor = host.state.classId === 'rogue' ? 0xec1f7a : 0xfbbf24
+  // the cuts of Thousand Cuts come too fast to flash each one: the foe would just stay white
+  if (!host.skills.vanished) host.flashEnemyMesh(e)
+  if (isCrit && !quiet) {
     host.triggerCamShake(0.14)
     host.hitStopTimer = Math.max(host.hitStopTimer, 0.032)
-    host.combatVfx.spawnShockwave(e.x, e.z, 0xfbbf24, Math.max(1.8, e.r * 1.4), 0.26)
+    host.combatVfx.spawnShockwave(e.x, e.z, critColor, Math.max(1.8, e.r * 1.4), 0.26)
   }
   host.vfxManager.spawnHitImpact(
     new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z) + 1.25, e.z),
-    { crit: isCrit, heavy: mul >= 1.35, color: isCrit ? 0xfbbf24 : 0xef4444 },
+    { crit: isCrit, heavy: mul >= 1.35, color: isCrit ? critColor : 0xef4444 },
   )
   host.spawnFloatingText(
     e.x,
     e.type === 'wyvern' ? 4.2 : 2.3,
     e.z,
     isCrit ? `💥 ${dmg}!` : `${dmg}`,
-    isCrit ? 'text-amber-300 text-sm font-bold' : 'text-white',
+    backstab ? 'text-pink-300 text-sm font-bold' : isCrit ? 'text-amber-300 text-sm font-bold' : 'text-white',
   )
   host.audio.play(isCrit ? 'crit' : 'hit')
 
@@ -522,12 +337,16 @@ export function applyHitToEnemy(
   }
 }
 
-/** Seconds at normal speed, matching the clips in scripts/build-riftborn-knight.mjs. */
-const KNIGHT_COMBO = [
-  { anim: 'melee_combo1', clip: 0.5, hit: 0.17, lock: 0.32 },
-  { anim: 'melee_combo2', clip: 0.5, hit: 0.17, lock: 0.32 },
-  { anim: 'melee_combo3', clip: 0.62, hit: 0.25, lock: 0.44 },
-] as const
+/** Berserker only: feeds the rage meter and announces Berserk when it fills. */
+export function addRage(host: CombatHost, amount: number): void {
+  if (!gainRage(host.state, amount)) return
+  const p = host.playerGroup.position
+  host.vfxManager.igniteBerserk(new THREE.Vector3(p.x, getWalkableHeight(p.x, p.z), p.z))
+  host.spawnFloatingText(p.x, 2.9, p.z, 'BERSERK!', 'text-red-300 font-bold')
+  host.audio.play('boss')
+  host.triggerCamShake(0.3)
+  host.emit()
+}
 
 export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): void {
   const combat = profile || host.getWeaponCombatProfile()
@@ -541,38 +360,45 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
 
   const step = host.comboStep
   const stepDmgMul = step === 2 ? 1.45 : step === 1 ? 1.08 : 0.95
+  // Berserker's Blood Howl: every swing throws a fire wave
+  const howl = host.state.classId === 'barbarian' && host.state.warCryTime > 0
   const stepReach = step === 2 ? combat.range * 1.25 : combat.range
   const stepArc = step === 1 ? combat.arcAngle * 1.15 : step === 2 ? combat.arcAngle * 1.2 : combat.arcAngle
   const wModel = host.getEquippedWeaponModel()
-  const basePoise = wModel === 'axe' ? 24 : wModel === 'blade' && combat.attack !== 'melee_stab' ? 18 : 12
-  const stepPoise = step === 2 ? basePoise * 2.5 : basePoise
+  const stepPoise = step === 2 ? combat.poise * 2.5 : combat.poise
 
   host.comboStep = ((step + 1) % 3) as 0 | 1 | 2
   host.state.comboStep = host.comboStep
   host.comboResetTimer = 1.1
 
-  // The knight's sword combo: the clip is fitted into the attack interval and the blade,
-  // slash trail and damage all land together at the contact frame.
-  const swing = host.state.classId === 'knight' && combat.attack === 'melee' && wModel === 'blade' ? KNIGHT_COMBO[step] : null
-  const speed = swing ? Math.max(1, swing.clip * getPlayerAps(host.state)) : 1
+  // The clip is fitted into the attack interval, and the weapon, slash trail and damage all land
+  // together at its contact frame.
+  const swing = host.getWeaponCombo()?.[step]
+  const aps = getPlayerAps(host.state)
+  const speed = swing ? Math.max(1, swing.clip * aps) : 1
   if (swing) {
-    host.setPlayerAnim(swing.anim, { force: true, loop: false, lock: swing.lock / speed, speed })
+    host.setPlayerAnim(`melee_combo${step + 1}`, { force: true, loop: false, lock: swing.lock / speed, speed })
     host.audio.play('swing')
   } else {
     host.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
     host.audio.play(step === 2 ? 'crit' : 'swing')
   }
 
-  const land = () => {
+  const kage = host.state.classId === 'rogue'
+  if (kage) host.skills.shadowSwing(step, speed)
+
+  /** `share` splits one blow into several cuts */
+  const land = (share: number, cut: number) => {
     const slashStyle =
       step === 2
         ? 'finisher'
-        : wModel === 'axe'
+        : wModel === 'axe' || wModel === 'hammer'
           ? 'axe'
-          : combat.attack === 'melee_stab'
+          : combat.kind === 'dagger' || combat.kind === 'fist'
             ? 'dagger'
             : 'sword'
-    host.vfxManager.spawnSlashArc(
+    if (kage) host.skills.drawSwing(host.playerGroup.position, host.playerGroup.rotation.y, step, cut, stepReach, false)
+    else host.vfxManager.spawnSlashArc(
       new THREE.Vector3(
         host.playerGroup.position.x,
         host.playerGroup.position.y + 1.15,
@@ -581,12 +407,12 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
       {
         style: slashStyle,
         radius: stepReach,
-        arcAngle: stepArc,
+        // a thrust leaves a narrow streak, an overhead blow an upright one
+        arcAngle: swing?.trail === 'thrust' ? Math.PI * 0.3 : stepArc,
         yaw: host.playerGroup.rotation.y,
-        flip: step === 1,
-        // the knight's finisher is an overhead cleave, so its trail stands upright
-        roll: swing && step === 2 ? -Math.PI / 2 : undefined,
-        color: step === 2 ? 0xfbbf24 : slashColor,
+        flip: swing ? swing.trail === 'backhand' : step === 1,
+        roll: swing?.trail === 'overhead' ? -Math.PI / 2 : undefined,
+        color: howl ? 0xf97316 : step === 2 ? 0xfbbf24 : slashColor,
       },
     )
 
@@ -597,164 +423,25 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
     } else if (swing && targets.length > 0) {
       host.hitStopTimer = Math.max(host.hitStopTimer, 0.03)
     }
+    addRage(host, swingRage(targets.length, step === 2))
     for (const e of targets) {
-      applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
+      applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul * share, true, false, stepPoise * share)
     }
+    if (kage) host.skills.noteSwing(step, cut, targets.length, combat.dmgMul * stepDmgMul * share)
+
+    if (howl) host.skills.throwEmberWave(step)
 
     const nodeReach = combat.range + 1.35
     host.tryMeleeHitResourceNode(nodeReach, combat.minDot, 1, false)
   }
 
-  if (!swing) {
-    land()
-    return
-  }
-  host.scheduleTimeout(() => {
-    if (host.disposed || host.state.dying) return
-    land()
-  }, (swing.hit / speed) * 1000)
-}
-
-export function triggerRmbHeavy(host: CombatHost): void {
-  if (!host.state.started || host.state.dying || host.activeModal) return
-  if ((host.state.rmbHeavyCd ?? 0) > 0) return
-  const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
-  if (curZone.id === 0) return
-
-  host.state.rmbHeavyCd = host.state.rmbHeavyMaxCd ?? 2.2
-  host.combatIdleTimer = 0
-  if (host.touchMode) host.updateTouchFacingAim()
-
-  const px = host.playerGroup.position.x
-  const pz = host.playerGroup.position.z
-  const dx = host.aimPoint.x - px
-  const dz = host.aimPoint.z - pz
-  const len = Math.hypot(dx, dz) || 1
-  const dirX = dx / len
-  const dirZ = dz / len
-  const yaw = Math.atan2(dirX, dirZ)
-  host.playerGroup.rotation.y = yaw
-
-  const wModel = host.getEquippedWeaponModel()
-  const combat = host.getWeaponCombatProfile()
-  const isDagger = combat.attack === 'melee_stab'
-  const computed = computePlayerStats(host.state)
-
-  if (wModel === 'bow') {
-    host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
-    host.audio.play('shoot')
-    const mesh = new THREE.Mesh(getSharedCylinderGeometry(0.09, 0.04, 1.8, 6), getSharedBasicMaterial(0xfbbf24))
-    mesh.rotation.x = Math.PI / 2
-    mesh.rotation.z = -yaw
-    const sx = px + dirX * 1.0
-    const sz = pz + dirZ * 1.0
-    mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-    host.scene.add(mesh)
-    host.vfxManager.spawnProjectileTrail(mesh, 0xfbbf24)
-    host.projectiles.push({
-      mesh,
-      vx: dirX * 42,
-      vz: dirZ * 42,
-      life: 0.85,
-      ax: dirX,
-      az: dirZ,
-      owner: 'player',
-      dmg: 1.95,
-      radius: 0.55,
-      color: 0xfbbf24,
-      pierceLeft: 4,
-      hitEnemyIds: new Set<string>(),
-      poiseDmg: 36,
-    })
-  } else if (wModel === 'staff') {
-    host.setPlayerAnim('shoot_magic', { force: true, loop: false, lock: 0.38 })
-    host.audio.play('shoot')
-    const orb = new THREE.Mesh(getSharedSphereGeometry(0.36, 10, 10), getSharedBasicMaterial(0xc084fc))
-    const sx = px + dirX * 1.0
-    const sz = pz + dirZ * 1.0
-    orb.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-    host.scene.add(orb)
-    host.vfxManager.spawnProjectileTrail(orb, 0xc084fc)
-    host.projectiles.push({
-      mesh: orb,
-      vx: dirX * 28,
-      vz: dirZ * 28,
-      life: 0.85,
-      ax: dirX,
-      az: dirZ,
-      owner: 'player',
-      dmg: 1.85,
-      radius: 0.62,
-      color: 0xc084fc,
-      splashRadius: 3.4,
-      inflictStatus: 'burn',
-      poiseDmg: 34,
-    })
-  } else if (wModel === 'axe') {
-    host.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.45 })
-    host.audio.play('crit')
-    host.triggerCamShake(0.26)
-    const tx = px + dirX * 1.5
-    const tz = pz + dirZ * 1.5
-    host.vfxManager.spawnShockwave(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 3.8, 0xf97316, 0.42)
-    host.vfxManager.spawnSlashArc(new THREE.Vector3(px, host.playerGroup.position.y + 1.2, pz), {
-      style: 'finisher',
-      radius: 3.6,
-      yaw,
-      color: 0xf97316,
-    })
-    for (const e of host.enemies) {
-      if (e.dead) continue
-      if (Math.hypot(e.x - tx, e.z - tz) <= 3.8 + e.r) {
-        applyHitToEnemy(host, e, 2.1, true, false, 58)
-      }
-    }
-  } else if (isDagger) {
-    host.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.28 })
-    host.audio.play('swing')
-    const tx = px + dirX * 1.4
-    const tz = pz + dirZ * 1.4
-    host.combatVfx.spawnXSlash(tx, tz, 0xc084fc, 2.5)
-    for (const e of host.enemies) {
-      if (e.dead) continue
-      if (Math.hypot(e.x - tx, e.z - tz) <= 2.8 + e.r) {
-        const bonusCrit = Math.random() < 0.25
-        applyHitToEnemy(host, e, 0.85, true, bonusCrit, 18)
-        if (!e.dead) {
-          applyHitToEnemy(host, e, 0.85, true, bonusCrit, 18)
-          if (!e.dead) applyStatusToEnemy(e, 'bleed', 4.0, { dps: computed.atk * 0.35 })
-        }
-      }
-    }
-  } else {
-    host.setPlayerAnim('melee_blade', { force: true, loop: false, lock: 0.36 })
-    host.audio.play('crit')
-    host.startSkillMotion({
-      dirX,
-      dirZ,
-      distance: 2.3,
-      duration: 0.16,
-      jumpHeight: 0.2,
-      trailColor: 0x38bdf8,
-      faceYaw: yaw,
-      onArrive: (nx, nz) => {
-        if (host.disposed || host.state.dying) return
-        host.vfxManager.spawnSlashArc(new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.15, nz), {
-          style: 'finisher',
-          radius: 3.3,
-          yaw,
-          color: 0x38bdf8,
-        })
-        const targets = host.enemiesInMeleeArc(3.4, 0.15, 4)
-        for (const e of targets) {
-          applyHitToEnemy(host, e, 1.85, true, false, 46)
-        }
-      },
-    })
-  }
-  // RMB Heavy Strike deals 2 fixed mining hits + heavy spark burst to nearby resource nodes
-  host.tryMeleeHitResourceNode(combat.range + 1.65, -0.1, 2, true)
-  host.emit()
+  // Everyone else's blow lands at the weapon's own contact time, always before the next swing starts
+  const hitAt = swing ? swing.hit / speed : Math.min(combat.hitDelay, 0.4 / aps)
+  if (kage && step === 2) {
+    // The Assassin's third swing is a spin with both blades: two cuts
+    host.skills.after(hitAt, () => land(0.5, 0))
+    host.skills.after(hitAt + 0.08 / speed, () => land(0.5, 1))
+  } else host.skills.after(hitAt, () => land(1, 0))
 }
 
 /** How far ahead of the knight the Heavenfall sword lands; the knight stays inside the field. */
@@ -765,7 +452,7 @@ const HEAVENFALL_STANDOFF = 2.7
 const LION_CHARGE_MIN = 2.5
 const LION_CHARGE_MAX = 6
 
-function distanceToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+export function distanceToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax
   const dz = bz - az
   const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)))
@@ -818,6 +505,12 @@ export function burstSunwall(host: CombatHost, byHand: boolean): void {
   host.emit()
 }
 
+/** Rank and Skill DMG scaling shared by every class skill and summon. */
+export function getSkillPower(state: GameState): { power: number; poise: number } {
+  const rank = getSkillRankInfo(state.level)
+  return { power: rank.dmgMult * (1 + (computePlayerStats(state).skillDmgPct ?? 0)), poise: rank.poiseMult }
+}
+
 export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   if (!host.state.started || host.state.dying || host.activeModal) return
   const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
@@ -842,21 +535,24 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
     }
     return
   }
+  if (host.skills.recast(slot)) return
   if (!host.devCheats.noCooldown && host.state.skillCds[slot] > 0) return
 
   const computed = computePlayerStats(host.state)
   const rankInfo = getSkillRankInfo(host.state.level)
+  const { power } = getSkillPower(host.state)
   if (!hasClassWeaponMastery(host.state.classId, host.state.equipment.weapon)) {
     host.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${host.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
     return
   }
-  if (!host.devCheats.noCooldown && host.state.resource < spec.cost) {
+  const berserk = isBerserk(host.state)
+  if (!host.devCheats.noCooldown && host.state.resource < spec.cost && !berserk) {
     host.pushFeed(`⚡ ${kit.resourceLabel} ไม่พอ (ต้องการ ${spec.cost})`, 'text-sky-300')
     return
   }
 
   if (!host.devCheats.noCooldown) {
-    host.state.resource = Math.max(0, host.state.resource - spec.cost)
+    if (!berserk) host.state.resource = Math.max(0, host.state.resource - spec.cost)
     const cd = Math.max(1.2, spec.cooldown * rankInfo.cdMult * (1 - computed.cdr))
     host.state.skillCds[slot] = cd
     host.state.skillMaxCds[slot] = cd
@@ -902,7 +598,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
         applyHitToEnemy(
           host,
           e,
-          mul * rankInfo.dmgMult * (1 + (computed.skillDmgPct ?? 0)),
+          mul * power,
           true,
           overrideCrit ?? forceCrit,
           poiseDmg * rankInfo.poiseMult,
@@ -1012,270 +708,14 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
             tickAcc: 0,
             interval: 1.0,
             forceCrit,
-            rankMul: rankInfo.dmgMult,
+            rankMul: power,
             poiseMul: rankInfo.poiseMult,
           })
         },
       })
     }
-  } else if (cls === 'barbarian') {
-    if (slot === 0) {
-      host.setPlayerAnim('spin', { force: true, loop: false, lock: 0.42 })
-      host.startSkillMotion({
-        dirX,
-        dirZ,
-        distance: 1.1,
-        duration: 0.36,
-        spinTurns: 1.5,
-        trailColor: 0xf97316,
-        faceYaw: aimYaw,
-      })
-      host.vfxManager.spawnWhirlwindBurst(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.2)
-      hitInRadius(px, pz, 5.2, 1.85, undefined, 34)
-    } else if (slot === 1) {
-      host.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.44 })
-      host.state.warCryTime = 6.0
-      host.vfxManager.spawnWarCry(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.4)
-      hitInRadius(px, pz, 6.0, 0.85, [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.35 }], 26)
-    } else {
-      host.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.46 })
-      host.startSkillMotion({
-        dirX,
-        dirZ,
-        distance: 4.8,
-        duration: 0.34,
-        jumpHeight: 2.6,
-        trailColor: 0xf97316,
-        faceYaw: aimYaw,
-        onArrive: (nx, nz) => {
-          if (host.disposed || host.state.dying) return
-          host.setPlayerAnim('melee_axe', { force: true, loop: false, lock: 0.28 })
-          host.triggerCamShake(0.45)
-          host.audio.play('boss')
-          host.vfxManager.spawnEarthshatter(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), 6.0)
-          for (const e of host.enemies) {
-            if (e.dead) continue
-            if (Math.hypot(e.x - nx, e.z - nz) <= 6.0 + e.r) {
-              const massivePoise = e.role === 'boss' ? e.maxPoise * 0.6 : e.maxPoise * 1.1
-              applyHitToEnemy(host, e, 3.2 * rankInfo.dmgMult, true, forceCrit, massivePoise)
-              if (!e.dead) applyStatusToEnemy(e, 'stun', 1.4)
-            }
-          }
-        },
-      })
-    }
-  } else if (cls === 'mage') {
-    if (slot === 0) {
-      host.setPlayerAnim('cast_shoot', { force: true, loop: false, lock: 0.34 })
-      const orb = new THREE.Mesh(getSharedSphereGeometry(0.38, 10, 10), getSharedBasicMaterial(0xfef08a))
-      const sx = px + dirX * 1.1
-      const sz = pz + dirZ * 1.1
-      const sy = getWalkableHeight(sx, sz) + 1.3
-      orb.position.set(sx, sy, sz)
-      host.scene.add(orb)
-      host.vfxManager.spawnFireballCast(new THREE.Vector3(sx, sy, sz), aimYaw)
-      host.vfxManager.spawnFireballTrail(orb)
-      host.projectiles.push({
-        mesh: orb,
-        vx: dirX * 28,
-        vz: dirZ * 28,
-        life: 0.9,
-        ax: dirX,
-        az: dirZ,
-        owner: 'player',
-        dmg: 2.1 * rankInfo.dmgMult,
-        radius: 0.65,
-        color: 0xf97316,
-        splashRadius: 3.6,
-        inflictStatus: 'burn',
-        poiseDmg: 32 * rankInfo.poiseMult,
-      })
-    } else if (slot === 1) {
-      host.setPlayerAnim('dodge_back', { force: true, loop: false, lock: 0.3 })
-      const fromPos = new THREE.Vector3(px, getWalkableHeight(px, pz) + 1.0, pz)
-      host.vfxManager.spawnFrostNova(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 5.5)
-      hitInRadius(px, pz, 5.5, 1.25, [{ kind: 'freeze', dur: 2.0 }], 30)
-      host.startSkillMotion({
-        dirX: -dirX,
-        dirZ: -dirZ,
-        distance: 4.5,
-        duration: 0.2,
-        jumpHeight: 0.55,
-        trailColor: 0x38bdf8,
-        faceYaw: aimYaw,
-        onArrive: (nx, nz) => {
-          if (host.disposed || host.state.dying) return
-          host.vfxManager.spawnArcaneBlink(fromPos, new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 1.0, nz))
-        },
-      })
-    } else {
-      host.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.52 })
-      const tx = px + dirX * Math.min(15, len)
-      const tz = pz + dirZ * Math.min(15, len)
-      for (let m = 0; m < 6; m++) {
-        const ang = (m / 6) * Math.PI * 2 + Math.random() * 0.6
-        const rad = m === 0 ? 0 : 1.5 + Math.random() * 4.2
-        const mx = tx + Math.cos(ang) * rad
-        const mz = tz + Math.sin(ang) * rad
-        host.scheduleTimeout(() => {
-          if (host.disposed || host.state.dying) return
-          host.vfxManager.spawnMeteorStrike(
-            new THREE.Vector3(mx, getWalkableHeight(mx, mz), mz),
-            4.2,
-            0.46,
-            () => {
-              if (host.disposed || host.state.dying) return
-              host.triggerCamShake(0.28)
-              host.audio.play('boss')
-              hitInRadius(mx, mz, 4.2, 0.95, [{ kind: 'burn', dur: 4, dps: computed.atk * 0.45 }], 24)
-            },
-          )
-        }, m * 700)
-      }
-    }
-  } else if (cls === 'ranger') {
-    if (slot === 0) {
-      host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
-      const w = host.state.equipment.weapon || host.state.equipped
-      const count = 5 + Math.max(0, (w.multishot || 1) - 1)
-      const baseAng = aimYaw
-      host.vfxManager.spawnVolleyMuzzle(
-        new THREE.Vector3(px + dirX * 0.8, getWalkableHeight(px, pz) + 1.25, pz + dirZ * 0.8),
-        baseAng,
-      )
-      for (let i = 0; i < count; i++) {
-        const ang = baseAng + (i - (count - 1) / 2) * 0.14
-        const mesh = new THREE.Mesh(getSharedCylinderGeometry(0.08, 0.03, 1.45, 5), getSharedBasicMaterial(0x4ade80))
-        mesh.rotation.x = Math.PI / 2
-        mesh.rotation.z = -ang
-        const sx = px + Math.sin(ang)
-        const sz = pz + Math.cos(ang)
-        mesh.position.set(sx, getWalkableHeight(sx, sz) + 1.28, sz)
-        host.scene.add(mesh)
-        host.vfxManager.spawnProjectileTrail(mesh, 0x4ade80, 'traceArrow')
-        host.projectiles.push({
-          mesh,
-          vx: Math.sin(ang) * 38,
-          vz: Math.cos(ang) * 38,
-          life: 0.75,
-          ax: Math.sin(ang),
-          az: Math.cos(ang),
-          owner: 'player',
-          dmg: 1.25 * rankInfo.dmgMult,
-          radius: 0.55,
-          color: 0x4ade80,
-          pierceLeft: 6,
-          hitEnemyIds: new Set<string>(),
-          poiseDmg: 16 * rankInfo.poiseMult,
-        })
-      }
-    } else if (slot === 1) {
-      host.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.36 })
-      const dropPos = new THREE.Vector3(px, getWalkableHeight(px, pz), pz)
-      host.vfxManager.spawnCaltropBurst(dropPos)
-      hitInRadius(px, pz, 4.8, 0.9, [{ kind: 'slow', dur: 3.5 }], 22)
-      host.startSkillMotion({
-        dirX: -dirX,
-        dirZ: -dirZ,
-        distance: 5.0,
-        duration: 0.32,
-        jumpHeight: 1.8,
-        backflip: true,
-        trailColor: 0x4ade80,
-        faceYaw: aimYaw,
-        onArrive: (nx, nz) => {
-          if (host.disposed || host.state.dying) return
-          host.vfxManager.spawnDashBurst(
-            new THREE.Vector3(nx, getWalkableHeight(nx, nz) + 0.5, nz),
-            new THREE.Vector3(-dirX, 0, -dirZ),
-            false,
-          )
-        },
-      })
-    } else {
-      host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.44 })
-      const tx = px + dirX * Math.min(16, len)
-      const tz = pz + dirZ * Math.min(16, len)
-      host.vfxManager.spawnArrowRainZone(new THREE.Vector3(tx, getWalkableHeight(tx, tz), tz), 6.5, 4.0)
-      host.activeSkillZones.push({
-        kind: 'arrow_rain',
-        x: tx,
-        z: tz,
-        radius: 6.5,
-        remaining: 4.0,
-        tickAcc: 0.5,
-        interval: 0.5,
-        forceCrit: true,
-        rankMul: rankInfo.dmgMult,
-        poiseMul: rankInfo.poiseMult,
-      })
-    }
-  } else if (cls === 'rogue') {
-    if (slot === 0) {
-      host.state.comboPoints = Math.min(5, host.state.comboPoints + 2)
-      host.startSkillMotion({
-        dirX,
-        dirZ,
-        distance: 1.6,
-        duration: 0.24,
-        trailColor: 0xec4899,
-        faceYaw: aimYaw,
-      })
-      for (let s = 0; s < 3; s++) {
-        host.scheduleTimeout(() => {
-          if (host.disposed || host.state.dying) return
-          host.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.45 })
-          const cx = host.playerGroup.position.x + dirX * 1.6
-          const cz = host.playerGroup.position.z + dirZ * 1.6
-          host.vfxManager.spawnShadowStrike(
-            new THREE.Vector3(cx, getWalkableHeight(cx, cz) + 1.15, cz),
-            aimYaw,
-            s,
-          )
-          host.audio.play('swing')
-          hitInRadius(cx, cz, 3.6, 0.68, s === 2 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.4 }] : undefined, 16)
-        }, s * 120)
-      }
-    } else if (slot === 1) {
-      host.setPlayerAnim('dash', { force: true, loop: false, lock: 0.28 })
-      host.state.stealthTime = 2.5
-      host.perfectDodgeBuff = Math.max(host.perfectDodgeBuff, 2.5)
-      host.vfxManager.spawnSmokeVeil(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 3.2)
-    } else {
-      host.skillInvulnTimer = Math.max(host.skillInvulnTimer, 1.1)
-      host.state.invuln = Math.max(host.state.invuln, 1.1)
-      const bonus = 1 + host.state.comboPoints * 0.25
-      host.state.comboPoints = 0
-      const anchorX = px
-      const anchorZ = pz
-      for (let s = 0; s < 7; s++) {
-        host.scheduleTimeout(() => {
-          if (host.disposed || host.state.dying) return
-          host.setPlayerAnim('melee_stab', { force: true, loop: false, lock: 0.16, speed: 1.6 })
-          const ang = (s / 7) * Math.PI * 2
-          const curX = host.playerGroup.position.x
-          const curZ = host.playerGroup.position.z
-          const targetX = s === 6 ? anchorX : anchorX + Math.cos(ang) * 2.4
-          const targetZ = s === 6 ? anchorZ : anchorZ + Math.sin(ang) * 2.4
-          const ddx = targetX - curX
-          const ddz = targetZ - curZ
-          const dLen = Math.hypot(ddx, ddz) || 1
-          const from = new THREE.Vector3(curX, getWalkableHeight(curX, curZ) + 1, curZ)
-          const to = new THREE.Vector3(targetX, getWalkableHeight(targetX, targetZ) + 1, targetZ)
-          host.vfxManager.spawnShadowBlink(from, to)
-          host.startSkillMotion({
-            dirX: ddx / dLen,
-            dirZ: ddz / dLen,
-            distance: Math.min(3.8, dLen),
-            duration: 0.11,
-            trailColor: 0xf43f5e,
-            faceYaw: Math.atan2(ddx, ddz),
-          })
-          host.audio.play('swing')
-          hitInRadius(anchorX, anchorZ, 6.2, 0.45 * bonus, s === 6 ? [{ kind: 'bleed', dur: 4, dps: computed.atk * 0.45 }] : undefined, 14)
-        }, s * 145)
-      }
-    }
+  } else {
+    host.skills.cast(cls, { slot, px, pz, len, dirX, dirZ, yaw: aimYaw, power, poise: rankInfo.poiseMult, forceCrit, atk: computed.atk })
   }
   host.emit()
 }
@@ -1305,9 +745,9 @@ export function damagePlayer(
     if (host.state.shieldHp <= 0) host.state.shieldTime = 1e-6
   }
 
-  if (host.state.classId === 'barbarian') {
-    host.state.resource = Math.min(host.state.maxResource, host.state.resource + 10)
-  }
+  if (host.state.classId === 'summoner' && host.state.level >= 5) finalDmg = host.skills.allies.shareDamage(finalDmg)
+
+  if (finalDmg > 0) addRage(host, hurtRage(host.state, finalDmg))
 
   if (finalDmg > 0 && Math.random() < 0.25) {
     const body = host.state.equipment.body

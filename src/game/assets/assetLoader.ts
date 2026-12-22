@@ -260,6 +260,7 @@ export class AssetLibrary {
   private readonly retargetedSharedClipsCache = new Map<string, Record<string, THREE.AnimationClip>>()
   private preloadPromise: Promise<void> | null = null
   public sharedRigAnimations: THREE.AnimationClip[] = []
+  private readonly heroClips = new WeakMap<StoredCharGLTF, THREE.AnimationClip[]>()
   public ready = false
 
   constructor() {
@@ -305,6 +306,11 @@ export class AssetLibrary {
       'mage',
       'ranger',
       'rogue',
+      'summoner',
+      'wpn_summoner_staff',
+      'wpn_summoner_book',
+      'weapon_clips',
+      'hero_gaits',
       'rig_general',
       'animMelee',
       'animRanged',
@@ -521,8 +527,17 @@ export class AssetLibrary {
     bindChibiRig(root)
     return {
       root,
-      animations: data.animations.length ? data.animations : this.sharedRigAnimations,
+      animations: data.animations.length ? this.withWeaponClips(data) : this.sharedRigAnimations,
     }
+  }
+
+  /** Heroes on the Riftborn rig share the weapon stances (weaponStances.ts) and gaits (HeroAnimator.ts). */
+  private withWeaponClips(data: StoredCharGLTF): THREE.AnimationClip[] {
+    const extra = this.charGLTFs.weapon_clips?.animations
+    if (!extra || !data.animations.some((c) => c.name === 'Backslash')) return data.animations
+    let all = this.heroClips.get(data)
+    if (!all) this.heroClips.set(data, (all = [...data.animations, ...extra, ...(this.charGLTFs.hero_gaits?.animations ?? [])]))
+    return all
   }
 
   public cloneWeaponModel = (key: string): THREE.Object3D | null => {

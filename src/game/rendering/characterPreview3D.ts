@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
+import { WEAPON_STANCES } from '@/game/combat/weaponStances'
 import type { ClonedCharacter } from '@/game/assets/assetLoader'
 import { applyEquipmentToCharacter, type CloneModelFn } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
@@ -547,10 +549,14 @@ export class CharacterPreview3D {
   }
 
   private pickIdleClip(): THREE.AnimationClip | null {
-    const wModel = this.equipment?.weapon?.weaponModel
+    const weapon = this.equipment?.weapon
+    const wModel = weapon?.weaponModel
+    const stance = WEAPON_STANCES[resolveWeaponCombatProfile(wModel ?? null, weapon).kind].clips.idle
+    const own = stance && this.animClips.some((c) => c.name === 'Backslash') && findClip(this.animClips, [stance])
+    if (own) return own
     const preferred =
       wModel === 'bow'
-        ? ['Ranged_Bow_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
+        ? ['Bow_Idle', 'Ranged_Bow_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
         : wModel === 'axe' || wModel === 'hammer' || wModel === 'polearm'
           ? ['Melee_2H_Idle', 'Idle_A', 'Idle_B', 'Idle', 'idle']
           : ['Idle_A', 'Idle_B', 'Idle', 'idle']

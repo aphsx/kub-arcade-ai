@@ -104,6 +104,8 @@ export interface FrameSimHost {
   spawnFloatingText: (x: number, y: number, z: number, text: string, colorClass?: string) => void
   triggerCamShake: (amount: number) => void
   disposeObject3D: (obj: THREE.Object3D) => void
+  /** Enemy damage landing on a summon or decoy at this spot. True when one was struck. */
+  damageAlliesAt: (x: number, z: number, radius: number, amount: number) => boolean
   canFitItemInPack: (item: ItemInstance) => boolean
   addItemToPlayerPack: (item: ItemInstance, silent?: boolean) => { ok: boolean }
   rarityBeamColor: (rarity: Rarity) => number
@@ -280,6 +282,26 @@ export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
 export function stepProjectiles(host: FrameSimHost, dt: number): void {
   for (let i = host.projectiles.length - 1; i >= 0; i--) {
     const p = host.projectiles[i]
+    if (p.returning) {
+      p.returning.turnIn -= dt
+      if (p.returning.turnIn <= 0) {
+        // Fly home: steer at the player, and let every foe be hit once more on the way back
+        if (!p.returning.turned) {
+          p.returning.turned = true
+          p.hitEnemyIds?.clear()
+        }
+        const hx = host.playerGroup.position.x - p.mesh.position.x
+        const hz = host.playerGroup.position.z - p.mesh.position.z
+        const hd = Math.hypot(hx, hz)
+        const speed = Math.hypot(p.vx, p.vz)
+        if (hd <= Math.max(0.8, speed * dt)) p.life = 0
+        else {
+          p.vx = (hx / hd) * speed
+          p.vz = (hz / hd) * speed
+          p.mesh.rotation.z = -Math.atan2(hx, hz)
+        }
+      }
+    }
     const prevX = p.mesh.position.x
     const prevZ = p.mesh.position.z
     const nextX = prevX + p.vx * dt
@@ -307,7 +329,7 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
         if (d < e.r + p.radius + 0.35) {
           if (p.hitEnemyIds?.has(e.id)) continue
           p.hitEnemyIds?.add(e.id)
-          host.applyHitToEnemy(e, p.dmg || 1, false, false, p.poiseDmg ?? 10)
+          host.applyHitToEnemy(e, (p.dmg || 1) * (p.dmgScale?.(e) ?? 1), false, p.forceCrit ?? false, p.poiseDmg ?? 10)
           if (p.inflictStatus && !e.dead) {
             const cAtk = computePlayerStats(host.state).atk
             applyStatusToEnemy(e, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })
@@ -358,7 +380,9 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
           p.mesh.position.x - host.playerGroup.position.x,
           p.mesh.position.z - host.playerGroup.position.z,
         )
-        if (pd < host.playerRadius + p.radius) {
+        if (host.damageAlliesAt(p.mesh.position.x, p.mesh.position.z, p.radius, p.dmg)) {
+          hit = true
+        } else if (pd < host.playerRadius + p.radius) {
           host.spawnParticles(p.mesh.position.x, 1.2, p.mesh.position.z, p.color ?? 0x22d3ee, 8)
           if (host.state.invuln > 0) {
             host.triggerPerfectDodge('⚡ หลบเวทย์ได้!')
@@ -522,6 +546,7 @@ export function stepAoeWarnings(host: FrameSimHost, dt: number): void {
       } else {
         host.spawnParticles(a.x, 0.7, a.z, a.fxColor ?? 0xf97316, 18)
         if (a.r >= 3.5) host.triggerCamShake(0.26)
+        host.damageAlliesAt(a.x, a.z, a.r, a.dmg)
         if (Math.hypot(pPos.x - a.x, pPos.z - a.z) < a.r + host.playerRadius * 0.35) {
           if (host.state.invuln > 0) {
             host.triggerPerfectDodge('⚡ หลบได้!')
@@ -702,7 +727,7 @@ export function stepCompassAndBeacon(host: FrameSimHost): void {
 }
 
 export interface ActiveSkillZone {
-  kind: 'holy' | 'arrow_rain'
+  kind: 'holy'
   x: number
   z: number
   radius: number
@@ -762,24 +787,13 @@ export function stepActiveSkillZonesAndRift(
     z.tickAcc += dt
     if (z.tickAcc >= z.interval) {
       z.tickAcc -= z.interval
-      if (z.kind === 'holy') {
-        host.vfxManager.spawnHolyZoneTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
-        host.state.hp = Math.min(host.state.maxHp, host.state.hp + Math.round(host.state.maxHp * 0.06))
-        for (const e of host.enemies) {
-          if (e.dead) continue
-          if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
-            host.applyHitToEnemy(e, 0.45 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
-            if (!e.dead) applyStatusToEnemy(e, 'armor_break', 4)
-          }
-        }
-      } else {
-        host.vfxManager.spawnArrowRainTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
-        for (const e of host.enemies) {
-          if (e.dead) continue
-          if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
-            host.applyHitToEnemy(e, 0.55 * z.rankMul, false, true, 10 * z.poiseMul)
-            if (!e.dead) applyStatusToEnemy(e, 'armor_break', 5)
-          }
+      host.vfxManager.spawnHolyZoneTick(new THREE.Vector3(z.x, getWalkableHeight(z.x, z.z), z.z), z.radius)
+      host.state.hp = Math.min(host.state.maxHp, host.state.hp + Math.round(host.state.maxHp * 0.06))
+      for (const e of host.enemies) {
+        if (e.dead) continue
+        if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
+          host.applyHitToEnemy(e, 0.45 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
+          if (!e.dead) applyStatusToEnemy(e, 'armor_break', 4)
         }
       }
     }

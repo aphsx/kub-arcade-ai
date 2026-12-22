@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { EquipmentState, ItemInstance, ItemTemplate, Rarity } from '@/game/types'
@@ -713,6 +714,28 @@ export function applyWeaponAttachTransform(
   }
 }
 
+/** Weapon meshes whose cutting edge faces -X instead of +X */
+const EDGE_ON_MINUS_X = new Set(['wpn_axe_c', 'wpn_halberd'])
+
+/**
+ * Riftborn rig: +Y of either hand slot runs out of the fist at the thumb, and the knuckles face +X
+ * in the right hand (`side` 1) or -X in the left (`side` -1). Shafts and handles go straight through
+ * the fist; the stance clips do the aiming.
+ */
+function gripInFist(obj: THREE.Object3D, weaponModel: string, meshKey: string, side: 1 | -1): void {
+  const frame = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>
+    obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z))
+  if (weaponModel === 'bow') {
+    // limbs along the fist, belly toward the knuckles of the left hand
+    frame(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-1, 0, 0))
+  } else if (weaponModel === 'fist') {
+    // handle along the fist, claws over the knuckles
+    frame(new THREE.Vector3(-side, 0, 0), new THREE.Vector3(0, 0, side), new THREE.Vector3(0, 1, 0))
+  } else if (weaponModel === 'axe' || weaponModel === 'hammer' || weaponModel === 'polearm' || weaponModel === 'staff') {
+    obj.rotation.set(0, EDGE_ON_MINUS_X.has(meshKey) ? Math.PI : 0, 0)
+  }
+}
+
 /**
  * Align a KayKit (or fallback) shield mesh to `handslot.l`:
  * - Shield local +Y (top) maps to handslot.l +X (world up in Idle/Walk/Run/Attack)
@@ -732,6 +755,8 @@ export function applyEquipmentToCharacter(
 ): void {
   if (!modelRoot) return
   const eq = equipment || {}
+  // Mirelle carries her own horn staff and spellbook; the Mage shares the same items but not the look
+  const isSummoner = modelRoot.userData.__rigCacheKey === 'summoner'
 
   // 1. Remove prior custom equipment attachments
   const toRemove: THREE.Object3D[] = []
@@ -850,7 +875,7 @@ export function applyEquipmentToCharacter(
 
     if (weaponBone) {
       let wObj: THREE.Object3D | null = null
-      const meshKey = eq.weapon.meshKey || wModel
+      const meshKey = isSummoner && wModel === 'staff' ? 'wpn_summoner_staff' : eq.weapon.meshKey || wModel
       if (cloneModelFn) {
         try {
           wObj = cloneModelFn(meshKey) || (meshKey !== wModel ? cloneModelFn(wModel) : null)
@@ -880,8 +905,29 @@ export function applyEquipmentToCharacter(
       wObj.scale.multiplyScalar(eq.weapon.weaponScale || 1.0)
 
       applyWeaponAttachTransform(wObj, wModel, isFallback)
+      const ownRig = Boolean(findBone(modelRoot, 'mixamorigHips'))
+      if (ownRig && !isFallback) gripInFist(wObj, wModel, meshKey, 1)
 
       weaponBone.add(wObj)
+
+      // Claws come in pairs
+      if (ownRig && wModel === 'fist' && !isFallback && !eq.offhand && handL) {
+        const twin = wObj.clone()
+        twin.userData = { isEquipAttachment: true }
+        gripInFist(twin, wModel, meshKey, -1)
+        handL.add(twin)
+      }
+
+      // The crescent daggers are a pair: mirror one into the free left hand (edge down, tip up and out)
+      const daggers = meshKey === 'wpn_dagger_a' || (ownRig && resolveWeaponCombatProfile(wModel, eq.weapon).kind === 'dagger')
+      if (daggers && !isFallback && !eq.offhand && handL && weaponBone === handR) {
+        const twin = wObj.clone()
+        twin.userData = { isEquipAttachment: true }
+        // on the Riftborn rig the blade runs straight out of the fist, as the stance clips expect
+        if (ownRig) twin.rotation.set(0, Math.PI, 0)
+        else twin.rotation.set(0.45, Math.PI, 0.25)
+        handL.add(twin)
+      }
       if (vfxManager && (eq.weapon.plus || 0) >= 7) {
         vfxManager.attachEnhanceAura(wObj, eq.weapon.plus || 0)
       }
@@ -943,7 +989,16 @@ export function applyEquipmentToCharacter(
         sObj.userData.isEquipAttachment = true
         offBone.add(sObj)
       } else if (eq.offhand.offhandModel === 'tome') {
-        offBone.add(buildProceduralTome(eq.offhand))
+        const book = isSummoner ? cloneModelFn?.('wpn_summoner_book') : null
+        if (book) {
+          // floats beside the hand, top up and cover outwards
+          book.userData.isEquipAttachment = true
+          book.rotation.set(0, 0, -Math.PI / 2)
+          book.position.set(0.3, 0.25, 0.35)
+          offBone.add(book)
+        } else {
+          offBone.add(buildProceduralTome(eq.offhand))
+        }
       }
     }
   }

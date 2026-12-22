@@ -7,9 +7,11 @@ import {
   type CloneModelFn,
 } from '@/game/rendering/equipmentVisuals'
 import type { EquipmentState } from '@/game/types'
+import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
+import { WEAPON_STANCES } from '@/game/combat/weaponStances'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 
-export const PORTRAIT_CACHE_VER = 'portrait-v19'
+export const PORTRAIT_CACHE_VER = 'portrait-v25'
 
 const IDLE_DISPOSE_MS = 6_000
 const portraitMemoryCache = new Map<string, string>()
@@ -202,23 +204,28 @@ export async function renderCharacterPortraitSnapshot(
 
       // Apply first idle pose frame with retargeting so KayKit shared rig clips bind cleanly (no T-pose)
       const clips = cloned.animations.length ? cloned.animations : req.sharedRigAnimations || []
+      // Heroes on the Riftborn rig hold each weapon in its own stance
+      const weapon = req.equipment?.weapon
+      const stance = WEAPON_STANCES[resolveWeaponCombatProfile(weapon?.weaponModel ?? null, weapon).kind].clips.idle
       const rawIdle =
+        (stance && clips.some((c) => c.name === 'Backslash') && clips.find((c) => c.name === stance)) ||
         clips.find((c) => /^idle(_a|_b)?$/i.test(c.name)) ||
         clips.find((c) => /idle/i.test(c.name)) ||
         clips[0] ||
         null
       const idle = rawIdle ? retargetClipToRoot(rawIdle, root) || rawIdle : null
+      let mixer: THREE.AnimationMixer | null = null
       if (idle) {
-        const mixer = new THREE.AnimationMixer(root)
+        mixer = new THREE.AnimationMixer(root)
         const action = mixer.clipAction(idle)
         action.play()
         updateStylizedMixer(mixer, 0.35)
         root.updateMatrixWorld(true)
-        mixer.stopAllAction()
       }
 
       renderer.setClearColor(0x000000, 0)
       renderer.render(scene, camera)
+      mixer?.stopAllAction() // after the render: stopping puts the bones back in the bind pose
 
       let url: string | null = null
       try {

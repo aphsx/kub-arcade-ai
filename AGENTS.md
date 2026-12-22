@@ -66,6 +66,13 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 - Prefer saturated, warm palettes; let the hemisphere light supply cool shadow colour instead of darkening albedo.
 - Foliage/rocks come from the Quaternius Stylized Nature MegaKit and houses from the Medieval Village MegaKit (both CC0). Add new pieces via `scripts/ingest-quaternius-stylized.mjs`, give real-world-scale props a `PROP_FIT` entry, and credit every new pack in `public/models/CREDITS.md`.
 
+## Combat Tuning Rules
+
+- Skill numbers live only in `src/game/combat/skillTuning.ts` and weapon numbers in `src/game/combat/weaponProfiles.ts`; never retype them in code or UI text (descriptions are built from them). The Knight's skills still sit in `CombatController.ts`.
+- Weapon stances and basic combos: poses in `scripts/riftborn-weapon-clips.mjs`, matching contact times in `src/game/combat/weaponStances.ts`. Change both together, and bump the `Weapon_Clips_vN.glb` name.
+- Walk, run, strafe, back-step and dash belong to each hero: styles in `scripts/riftborn-gaits.mjs`, arms per weapon in `gaitArms` (`scripts/riftborn-weapon-clips.mjs`), played by `src/game/engine/HeroAnimator.ts`. Rebuild with `--gaits` and bump the `Hero_Gaits_vN.glb` name. A new hero needs an entry in `HERO_GAITS` and `src/game/data/heroGaits.ts`. Clips are made for the speeds in `HeroAnimator.ts` (`WALK_CYCLE_SPD` / `RUN_CYCLE_SPD`); keep them equal to `GAITS` in the build script or feet will slide.
+- Class skills go in `src/game/engine/ClassSkills.ts`. Delay hits with `skills.after()` (game time, cancelled on death), not `setTimeout`. Summons and decoys go through `AllyController.ts`, which pools their bodies.
+
 ## Performance Rules (Mandatory)
 
 Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full plan lives in `docs/perf/PERFORMANCE_PLAN.md`.

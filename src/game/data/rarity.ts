@@ -94,17 +94,17 @@ export const SLOT_META: Record<
 export const LEFT_EQUIP_SLOTS: EquipmentSlotId[] = ['head', 'weapon', 'body']
 export const RIGHT_EQUIP_SLOTS: EquipmentSlotId[] = ['cloak', 'offhand', 'accessory']
 
-export const CLASS_ORDER: ClassId[] = ['knight', 'barbarian', 'mage', 'ranger', 'rogue']
+export const CLASS_ORDER: ClassId[] = ['knight', 'barbarian', 'mage', 'ranger', 'rogue', 'summoner']
 
 export const CLASS_LABELS: Record<string, { name: string; color: string }> = {
   ranger: { name: 'Ranger', color: '#4ade80' },
   knight: { name: 'Knight', color: '#60a5fa' },
-  barbarian: { name: 'Barbarian', color: '#f97316' },
+  barbarian: { name: 'Berserker', color: '#f97316' },
   warrior: { name: 'Warrior', color: '#f87171' },
   paladin: { name: 'Paladin', color: '#fbbf24' },
   mage: { name: 'Mage', color: '#c084fc' },
-  rogue: { name: 'Rogue', color: '#ec4899' },
-  assassin: { name: 'Assassin', color: '#f472b6' },
+  rogue: { name: 'Assassin', color: '#ec4899' },
+  summoner: { name: 'Summoner', color: '#12a5a0' },
 }
 
 export function hexToRgba(hex: string, alpha: number): string {

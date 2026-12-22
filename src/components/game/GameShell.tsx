@@ -315,6 +315,7 @@ export function GameShell() {
     [],
   )
   const handleInteractPoi = useCallback(() => engineRef.current?.interactNearestPoi(), [])
+  const handleHeavyAttack = useCallback(() => engineRef.current?.triggerRmbHeavy(), [])
   const handleCastSkill = useCallback((slot: 0 | 1 | 2) => engineRef.current?.castSkill(slot), [])
   const handleUseHotbarSlot = useCallback(
     (slot: 1 | 2 | 3) => engineRef.current?.useHotbarSlot(slot),
@@ -449,6 +450,7 @@ export function GameShell() {
             touchMode={effectiveTouchMode}
             touchScale={settings.touchScale}
             onCastSkill={handleCastSkill}
+            onHeavyAttack={handleHeavyAttack}
             onSkillAim={handleSkillAim}
             onUseHotbarSlot={handleUseHotbarSlot}
             onExtractRiftSafe={handleExtractRiftSafe}
