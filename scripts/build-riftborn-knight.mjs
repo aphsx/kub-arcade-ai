@@ -1,0 +1,422 @@
+#!/usr/bin/env node
+/**
+ * Builds the in-game Knight from the source rig (65 Mixamo-named bones):
+ * one palette material, one mesh, game scale, Walk/Run clips generated so the planted foot
+ * moves at exactly the speed the engine plays them at (no foot sliding), and keyframed
+ * attack / skill / hit / death clips. Idle and Wave come from the source file.
+ *
+ *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb
+ *
+ * /models is cached as immutable, so bump the file name on every rebuild.
+ */
+import { NodeIO } from '@gltf-transform/core'
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
+import * as F from '@gltf-transform/functions'
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
+import * as THREE from 'three'
+
+const [src, out] = process.argv.slice(2)
+const SCALE = 1.435 // ~2.4u tall in game
+const WORLD_PER_METRE = SCALE * 1.05 // GameEngine scales the player model by 1.05
+
+await MeshoptDecoder.ready
+await MeshoptEncoder.ready
+const io = new NodeIO()
+  .registerExtensions(ALL_EXTENSIONS)
+  .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder })
+const doc = await io.read(src)
+const root = doc.getRoot()
+
+// ---------------------------------------------------------------- skeleton
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
+const bones = new Map()
+for (const n of root.listSkins()[0].listJoints()) bones.set(n.getName().replace('mixamorig:', ''), n)
+const rest = new Map()
+for (const [name, n] of bones) {
+  rest.set(name, {
+    pos: V(...n.getWorldTranslation()),
+    rot: new THREE.Quaternion(...n.getWorldRotation()),
+    local: new THREE.Quaternion(...n.getRotation()),
+    offset: V(...n.getTranslation()),
+    parent: n.getParentNode()?.getName().replace('mixamorig:', ''),
+  })
+}
+const order = [...bones.keys()] // parents come before children in the skin's joint list
+const quat = (axis, deg) => new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(deg))
+const X = V(1, 0, 0)
+const Y = V(0, 1, 0)
+const Z = V(0, 0, 1)
+const rx = (d) => quat(X, d) // + tips "up" forward and "down" backward
+const ry = (d) => quat(Y, d)
+const rz = (d) => quat(Z, d)
+const mul = (...q) => q.reduce((a, b) => a.multiply(b), new THREE.Quaternion())
+const smooth = (t) => t * t * (3 - 2 * t)
+const lerp = THREE.MathUtils.lerp
+
+/** Rotation that carries the rest (bone direction, forward) frame onto the posed one. */
+function aim(fromDir, toDir) {
+  const basis = (d) => {
+    const y = d.clone().normalize()
+    const x = V().crossVectors(y, Z).normalize()
+    return new THREE.Matrix4().makeBasis(x, y, V().crossVectors(x, y))
+  }
+  return new THREE.Quaternion().setFromRotationMatrix(basis(toDir).multiply(basis(fromDir).invert()))
+}
+
+// ---------------------------------------------------------------- gaits
+const GAITS = {
+  // speed = the engine's WALK_CYCLE_SPD / RUN_CYCLE_SPD, in model metres per second
+  Walk: { speed: 4.6 / WORLD_PER_METRE, T: 0.6, duty: 0.38, front: 0.27, lift: 0.13, drop: 0.05, bob: 0.02, lean: 6, arm: 30, elbow: 28, elbowSwing: 18, twist: 7 },
+  Run: { speed: 9.4 / WORLD_PER_METRE, T: 0.5, duty: 0.23, front: 0.25, lift: 0.24, drop: 0.055, bob: 0.035, lean: 15, arm: 48, elbow: 78, elbowSwing: 16, twist: 9 },
+}
+
+/** Ankle position (z forward, y up) and foot pitch (+ = toes down) for one leg. */
+function footAt(g, p, restAnkle, restBall) {
+  const travel = g.speed * g.T * g.duty
+  const heel = restAnkle.clone().sub(restBall) // ankle relative to the ball of the foot
+  const planted = (s) => {
+    // heel strike -> flat -> roll onto the ball before push-off
+    const pitch = s < 0.15 ? lerp(-14, 0, s / 0.15) : s < 0.55 ? 0 : lerp(0, 42, smooth((s - 0.55) / 0.45))
+    const z = g.front - travel * s
+    const ankle = V(restAnkle.x, restAnkle.y, z)
+    if (pitch > 0) {
+      const ball = V(restAnkle.x, restBall.y, z - heel.z)
+      ankle.copy(heel).applyQuaternion(rx(pitch)).add(ball)
+    }
+    return { ankle, pitch }
+  }
+  if (p < g.duty) return { ...planted(p / g.duty), stance: true }
+  const s = (p - g.duty) / (1 - g.duty)
+  const a = planted(1)
+  const b = planted(0)
+  // cubic from toe-off to heel strike, leaving and arriving at ground speed
+  const m = -g.speed * g.T * (1 - g.duty)
+  const s2 = s * s
+  const s3 = s2 * s
+  const z = (2 * s3 - 3 * s2 + 1) * a.ankle.z + (s3 - 2 * s2 + s) * m * 0.45 + (-2 * s3 + 3 * s2) * b.ankle.z + (s3 - s2) * m * 0.45
+  const y = lerp(a.ankle.y, b.ankle.y, smooth(s)) + g.lift * Math.sin(Math.PI * Math.pow(s, 0.75))
+  const pitch = s < 0.45 ? lerp(a.pitch, 25, smooth(s / 0.45)) : lerp(25, b.pitch, smooth((s - 0.45) / 0.55))
+  return { ankle: V(restAnkle.x, y, z), pitch, stance: false }
+}
+
+function pose(g, t) {
+  const p = t / g.T
+  const cycle = 2 * Math.PI * p
+  const world = new Map() // name -> {pos, rot}
+  const delta = new Map() // name -> rotation relative to rest, in model space
+
+  const bob = -g.bob * Math.cos(2 * (cycle - Math.PI * g.duty)) // lowest at mid-stance
+  const hipsPos = rest.get('Hips').pos.clone()
+  hipsPos.y += bob - g.drop
+  hipsPos.x += 0.014 * Math.cos(cycle - Math.PI * g.duty) // weight over the planted (left first) foot
+  const hipYaw = -g.twist * Math.cos(cycle) // left hip forward at left heel strike
+  delta.set('Hips', mul(ry(hipYaw), rz(2.5 * Math.cos(cycle - Math.PI * g.duty)), rx(g.lean * 0.45)))
+  delta.set('Spine', mul(ry(hipYaw * 0.2), rx(g.lean * 0.65)))
+  delta.set('Spine1', mul(ry(-hipYaw * 0.4), rx(g.lean * 0.85)))
+  delta.set('Spine2', mul(ry(-hipYaw), rx(g.lean)))
+  delta.set('Neck', mul(ry(-hipYaw * 0.4), rx(g.lean * 0.5)))
+  delta.set('Head', rx(g.lean * 0.15 + 1.5 * Math.sin(2 * cycle)))
+
+  for (const [side, sign, phase] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
+    const swing = sign * g.arm * Math.cos(cycle) // + = arm back
+    const flex = g.elbow - (g.elbowSwing * swing) / g.arm
+    const chest = delta.get('Spine2')
+    delta.set(side + 'Shoulder', chest.clone())
+    const upper = mul(chest, rx(swing + 4), rz(-sign * 17))
+    delta.set(side + 'Arm', upper)
+    delta.set(side + 'ForeArm', mul(upper, rx(-flex)))
+
+    const restAnkle = rest.get(side + 'Foot').pos
+    const foot = footAt(g, (p + phase) % 1, restAnkle, rest.get(side + 'ToeBase').pos)
+    legIK(delta, hipsPos, side, foot.ankle, foot.pitch, foot.stance)
+  }
+
+  return solve(delta, hipsPos)
+}
+
+/** Two-bone IK: bends the knee forward so the ankle lands on `target`. */
+function legIK(delta, hipsPos, side, target, pitch, stance) {
+  const hipR = rest.get(side + 'UpLeg')
+  const kneeR = rest.get(side + 'Leg')
+  const ankleR = rest.get(side + 'Foot')
+  const hip = hipR.pos.clone().sub(rest.get('Hips').pos).applyQuaternion(delta.get('Hips')).add(hipsPos)
+  const L1 = kneeR.pos.distanceTo(hipR.pos)
+  const L2 = ankleR.pos.distanceTo(kneeR.pos)
+  const dir = target.clone().sub(hip)
+  const dist = Math.min(dir.length(), (L1 + L2) * 0.999)
+  dir.normalize()
+  const a = Math.acos(THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1))
+  const pole = Z.clone().addScaledVector(dir, -Z.dot(dir)).normalize()
+  const knee = hip.clone().addScaledVector(dir, Math.cos(a) * L1).addScaledVector(pole, Math.sin(a) * L1)
+  const ankle = hip.clone().addScaledVector(dir, dist)
+  delta.set(side + 'UpLeg', aim(kneeR.pos.clone().sub(hipR.pos), knee.clone().sub(hip)))
+  delta.set(side + 'Leg', aim(ankleR.pos.clone().sub(kneeR.pos), ankle.sub(knee)))
+  delta.set(side + 'Foot', rx(pitch))
+  // toes stay on the ground while the heel rolls up
+  delta.set(side + 'ToeBase', rx(stance ? Math.min(0, pitch) : pitch))
+}
+
+/** Turns model-space rotations (relative to rest) into local bone tracks. */
+function solve(delta, hipsPos) {
+  const world = new Map()
+  const local = new Map()
+  for (const name of order) {
+    const r = rest.get(name)
+    const parent = world.get(r.parent)
+    let rot
+    if (delta.has(name)) rot = delta.get(name).clone().multiply(r.rot)
+    else rot = parent ? parent.rot.clone().multiply(r.local) : r.rot.clone()
+    const pos = name === 'Hips' ? hipsPos : r.offset.clone().applyQuaternion(parent.rot).add(parent.pos)
+    world.set(name, { pos, rot })
+    local.set(name, parent ? parent.rot.clone().invert().multiply(rot) : rot)
+  }
+  return { local, hipsPos, world }
+}
+
+/** Height of the lowest boot-sole point (heel, ball, tip) above the floor. */
+function lowestSole(world) {
+  let low = Infinity
+  for (const side of ['Left', 'Right']) {
+    const foot = world.get(side + 'Foot')
+    const turn = foot.rot.clone().multiply(rest.get(side + 'Foot').rot.clone().invert())
+    for (const [y, z] of [[-0.085, -0.045], [-0.085, 0.09], [-0.075, 0.17]]) {
+      low = Math.min(low, V(0, y, z).applyQuaternion(turn).add(foot.pos).y)
+    }
+  }
+  return low
+}
+
+// ---------------------------------------------------------------- actions (keyframed)
+/**
+ * A key is a full-body pose. Arms are [upper-arm direction, forearm direction] in chest space
+ * (x = character's left, y = up, z = forward). Feet are [x, y, z, pitch] ankle targets;
+ * without them the legs follow the hips with `thigh` / `knee` bend in degrees.
+ * yaw: + turns toward the character's left. lean: + bends forward.
+ */
+const GUARD = {
+  hips: [0, -0.02, 0], yaw: 0, lean: 3, roll: 0, twist: 0, head: 0,
+  L: [[0.26, -0.96, 0.02], [0.18, -0.9, 0.38]],
+  R: [[-0.26, -0.96, 0.02], [-0.18, -0.9, 0.38]],
+  footL: [0.14, 0.085, 0.02, 0], footR: [-0.14, 0.085, -0.04, 0],
+  thigh: [0, 0], knee: [0, 0],
+}
+const key = (t, over = {}) => ({ ...GUARD, ...over, t })
+const BRACED = { hips: [0, -0.07, 0], footL: [0.16, 0.085, 0.12, 0], footR: [-0.16, 0.085, -0.14, 0] }
+const LUNGE = { footL: [0.16, 0.085, 0.3, 0], footR: [-0.15, 0.15, -0.2, 22] }
+
+const ACTIONS = {
+  // right-hand horizontal slash
+  Slash: [
+    key(0),
+    key(0.09, { ...BRACED, twist: -38, lean: 4, R: [[-0.85, 0.15, -0.5], [-0.35, 0.8, 0.3]], L: [[0.4, -0.7, 0.6], [-0.2, -0.3, 0.9]] }),
+    key(0.17, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.08], twist: 14, lean: 12, R: [[-0.5, -0.05, 0.86], [0.1, 0.05, 1]] }),
+    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.09], twist: 42, lean: 14, R: [[0.35, -0.3, 0.89], [0.9, -0.2, 0.4]], L: [[0.6, -0.75, -0.3], [0.4, -0.8, 0.2]] }),
+    key(0.46),
+  ],
+  Stab: [
+    key(0),
+    key(0.08, { ...BRACED, twist: -26, R: [[-0.4, -0.6, -0.7], [-0.1, 0.05, 1]] }),
+    key(0.15, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.14], twist: 24, lean: 16, R: [[-0.2, -0.05, 0.98], [-0.02, 0.02, 1]], L: [[0.55, -0.6, -0.55], [0.3, -0.8, 0.1]] }),
+    key(0.24, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.13], twist: 22, lean: 15, R: [[-0.2, -0.08, 0.98], [-0.02, 0, 1]] }),
+    key(0.38),
+  ],
+  // two-handed overhead chop
+  Chop: [
+    key(0),
+    key(0.17, { ...BRACED, hips: [0, -0.03, -0.03], lean: -14, head: -6, L: [[0.28, 0.93, 0.15], [-0.25, 0.75, -0.6]], R: [[-0.28, 0.93, 0.15], [0.25, 0.75, -0.6]] }),
+    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.14, 0.1], lean: 30, head: -14, L: [[0.2, -0.3, 0.93], [-0.2, -0.55, 0.8]], R: [[-0.2, -0.3, 0.93], [0.2, -0.55, 0.8]] }),
+    key(0.38, { ...BRACED, ...LUNGE, hips: [0, -0.16, 0.1], lean: 32, head: -16, L: [[0.2, -0.45, 0.87], [-0.2, -0.65, 0.73]], R: [[-0.2, -0.45, 0.87], [0.2, -0.65, 0.73]] }),
+    key(0.58),
+  ],
+  Punch: [
+    key(0),
+    key(0.07, { ...BRACED, twist: -20, R: [[-0.4, -0.75, -0.5], [-0.1, 0.35, 0.93]] }),
+    key(0.13, { ...BRACED, hips: [0, -0.07, 0.08], twist: 28, lean: 10, R: [[-0.12, 0.05, 0.99], [0.05, 0.1, 0.99]] }),
+    key(0.34),
+  ],
+  // shove with the shield arm
+  Bash: [
+    key(0),
+    key(0.09, { ...BRACED, twist: 22, lean: 2, L: [[0.6, -0.65, -0.45], [-0.4, 0.1, 0.9]] }),
+    key(0.17, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.17], twist: -34, lean: 18, L: [[0.3, -0.2, 0.93], [-0.85, 0.25, 0.46]], R: [[-0.5, -0.75, -0.43], [-0.3, -0.8, 0.5]] }),
+    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.16], twist: -32, lean: 17, L: [[0.3, -0.22, 0.93], [-0.85, 0.22, 0.48]] }),
+    key(0.42),
+  ],
+  Cast: [
+    key(0),
+    key(0.2, { ...BRACED, hips: [0, -0.04, 0], lean: -9, head: -12, twist: -8, R: [[-0.42, 0.85, 0.32], [-0.1, 1, 0.12]], L: [[0.7, -0.6, 0.35], [0.45, -0.1, 0.89]] }),
+    key(0.36, { ...BRACED, hips: [0, -0.05, 0], lean: -11, head: -14, twist: -8, R: [[-0.38, 0.9, 0.22], [-0.05, 1, 0]], L: [[0.75, -0.5, 0.4], [0.5, 0.05, 0.87]] }),
+    key(0.56),
+  ],
+  Release: [
+    key(0),
+    key(0.09, { ...BRACED, twist: -22, R: [[-0.55, -0.5, -0.66], [-0.2, 0.4, 0.89]], L: [[0.35, -0.3, 0.89], [0, 0.1, 1]] }),
+    key(0.18, { ...BRACED, hips: [0, -0.08, 0.07], twist: 22, lean: 10, R: [[-0.2, 0.05, 0.98], [-0.02, 0.12, 0.99]], L: [[0.6, -0.7, -0.4], [0.35, -0.75, 0.55]] }),
+    key(0.42),
+  ],
+  Spin: [
+    key(0),
+    ...[0.08, 0.14, 0.2, 0.26, 0.32, 0.38].map((t, i) =>
+      key(t, { yaw: i * 72, hips: [0, -0.09, 0], lean: 12, twist: -10, R: [[-0.95, -0.1, 0.3], [-0.85, 0, 0.52]], L: [[0.9, -0.35, -0.2], [0.8, -0.3, 0.5]], footL: null, footR: null, thigh: [-28, -8], knee: [36, 30] }),
+    ),
+    key(0.5, { yaw: 360 }),
+  ],
+  Leap: [
+    key(0),
+    key(0.08, { hips: [0, -0.15, 0], lean: 22, L: [[0.35, -0.8, -0.5], [0.25, -0.9, 0.35]], R: [[-0.35, -0.8, -0.5], [-0.25, -0.9, 0.35]] }),
+    key(0.23, { hips: [0, 0.24, 0], lean: 8, footL: null, footR: null, thigh: [-62, -18], knee: [92, 66], L: [[0.6, 0.55, 0.58], [0.2, 0.8, 0.55]], R: [[-0.45, 0.85, 0.28], [-0.1, 0.9, -0.42]] }),
+    key(0.37, { ...BRACED, ...LUNGE, hips: [0, -0.17, 0.05], lean: 26, head: -12, R: [[-0.3, -0.35, 0.89], [0.05, -0.5, 0.86]] }),
+    key(0.55),
+  ],
+  Dodge: [
+    key(0),
+    key(0.1, { hips: [0, 0.07, -0.02], lean: 18, head: -10, footL: null, footR: null, thigh: [-48, -6], knee: [62, 48], L: [[0.45, -0.45, 0.77], [0.1, -0.1, 1]], R: [[-0.45, -0.45, 0.77], [-0.1, -0.1, 1]] }),
+    key(0.24, { ...BRACED, hips: [0, -0.13, 0], lean: 24, head: -12 }),
+    key(0.38),
+  ],
+  Hit: [
+    key(0),
+    key(0.07, { hips: [0, -0.06, -0.07], lean: -17, head: -16, twist: 14, roll: 5, L: [[0.75, -0.62, -0.2], [0.55, -0.55, 0.62]], R: [[-0.75, -0.62, -0.2], [-0.55, -0.55, 0.62]], footR: [-0.16, 0.085, -0.17, 0] }),
+    key(0.32),
+  ],
+  Interact: [
+    key(0),
+    key(0.25, { ...BRACED, lean: 20, R: [[-0.2, -0.55, 0.81], [-0.05, -0.2, 0.98]] }),
+    key(0.5, { ...BRACED, lean: 20, R: [[-0.2, -0.55, 0.81], [-0.05, -0.3, 0.95]] }),
+    key(0.75),
+  ],
+  // staggers, drops to the knees, falls onto the back and stays there
+  Death: [
+    key(0),
+    key(0.15, { hips: [0, -0.05, -0.05], lean: -16, head: -20, twist: 16, L: [[0.8, -0.5, -0.3], [0.6, -0.3, 0.74]], R: [[-0.8, -0.5, -0.3], [-0.6, -0.3, 0.74]] }),
+    key(0.45, { hips: [0, -0.3, -0.08], lean: 10, head: 18, footL: null, footR: null, thigh: [-38, -30], knee: [88, 80], L: [[0.45, -0.89, 0], [0.3, -0.9, 0.3]], R: [[-0.45, -0.89, 0], [-0.3, -0.9, 0.3]] }),
+    key(0.8, { hips: [0, -0.54, -0.28], lean: -86, head: 8, footL: null, footR: null, thigh: [-22, -6], knee: [46, 14], L: [[0.8, -0.6, -0.05], [0.7, -0.7, 0]], R: [[-0.8, -0.6, -0.05], [-0.7, -0.7, 0]] }),
+    key(0.92, { hips: [0, -0.5, -0.3], lean: -80, head: 4, footL: null, footR: null, thigh: [-14, -2], knee: [30, 10], L: [[0.85, -0.53, 0], [0.75, -0.66, 0]], R: [[-0.85, -0.53, 0], [-0.75, -0.66, 0]] }),
+    key(1.1, { hips: [0, -0.54, -0.31], lean: -88, head: 8, footL: null, footR: null, thigh: [-5, 1], knee: [16, 5], L: [[0.85, -0.53, 0], [0.75, -0.66, 0]], R: [[-0.85, -0.53, 0], [-0.75, -0.66, 0]] }),
+  ],
+}
+
+const armRest = (side) => [
+  rest.get(side + 'ForeArm').pos.clone().sub(rest.get(side + 'Arm').pos).normalize(),
+  rest.get(side + 'Hand').pos.clone().sub(rest.get(side + 'ForeArm').pos).normalize(),
+]
+
+function actionPose(keys, t) {
+  let i = 0
+  while (i < keys.length - 2 && t > keys[i + 1].t) i++
+  const a = keys[i]
+  const b = keys[i + 1]
+  const w = smooth(THREE.MathUtils.clamp((t - a.t) / (b.t - a.t), 0, 1))
+  const num = (f) => lerp(f(a), f(b), w)
+  const hipsPos = rest.get('Hips').pos.clone().add(V(num((k) => k.hips[0]), num((k) => k.hips[1]), num((k) => k.hips[2])))
+  const yaw = num((k) => k.yaw)
+  const lean = num((k) => k.lean)
+  const roll = num((k) => k.roll)
+  const twist = num((k) => k.twist)
+  // the hips carry `yaw` plus a third of the torso twist; the spine adds the rest
+  const body = (part, bend) => mul(ry(yaw + twist * part), rz(roll * part), rx(lean * bend))
+  const delta = new Map()
+  delta.set('Hips', body(0.3, lean < -40 ? 1 : 0.4))
+  delta.set('Spine', body(0.5, lean < -40 ? 1 : 0.62))
+  delta.set('Spine1', body(0.75, lean < -40 ? 1 : 0.83))
+  delta.set('Spine2', body(1, 1))
+  delta.set('Neck', body(0.6, lean < -40 ? 1 : 0.5).multiply(rx(num((k) => k.head) * 0.4)))
+  delta.set('Head', body(0.35, lean < -40 ? 1 : 0.2).multiply(rx(num((k) => k.head))))
+
+  const chest = delta.get('Spine2')
+  for (const [side, id] of [['Left', 'L'], ['Right', 'R']]) {
+    delta.set(side + 'Shoulder', chest.clone())
+    const [restUpper, restFore] = armRest(side)
+    const dirs = [restUpper, restFore].map((from, j) => {
+      const to = V(...a[id][j]).normalize().lerp(V(...b[id][j]).normalize(), w).normalize()
+      return new THREE.Quaternion().setFromUnitVectors(from, to)
+    })
+    delta.set(side + 'Arm', chest.clone().multiply(dirs[0]))
+    delta.set(side + 'ForeArm', chest.clone().multiply(dirs[1]))
+  }
+
+  for (const [j, side, id] of [[0, 'Left', 'footL'], [1, 'Right', 'footR']]) {
+    // blend between planted (IK) and free (hip-relative) legs
+    const free = () => {
+      const hips = delta.get('Hips')
+      const thigh = num((k) => k.thigh[j])
+      const knee = num((k) => k.knee[j])
+      return [mul(hips.clone(), rx(thigh)), mul(hips.clone(), rx(thigh + knee)), mul(hips.clone(), rx(thigh + knee))]
+    }
+    const planted = (k) => {
+      const d = new Map(delta)
+      const f = k[id]
+      legIK(d, hipsPos, side, V(f[0], f[1], f[2]), f[3], true)
+      return [d.get(side + 'UpLeg'), d.get(side + 'Leg'), d.get(side + 'Foot')]
+    }
+    let legs
+    if (a[id] && b[id]) {
+      const d = new Map(delta)
+      legIK(d, hipsPos, side, V(num((k) => k[id][0]), num((k) => k[id][1]), num((k) => k[id][2])), num((k) => k[id][3]), true)
+      legs = [d.get(side + 'UpLeg'), d.get(side + 'Leg'), d.get(side + 'Foot')]
+    } else {
+      const from = a[id] ? planted(a) : free()
+      const to = b[id] ? planted(b) : free()
+      legs = from.map((q, n) => q.clone().slerp(to[n], w))
+    }
+    delta.set(side + 'UpLeg', legs[0])
+    delta.set(side + 'Leg', legs[1])
+    delta.set(side + 'Foot', legs[2])
+    delta.set(side + 'ToeBase', legs[2].clone())
+  }
+  const posed = solve(delta, hipsPos)
+  // free legs follow the hips, so lift the body if a sole would sink into the floor
+  if (!a.footL || !b.footL) hipsPos.y += Math.max(0, -lowestSole(posed.world))
+  return posed
+}
+
+const buffer = root.listBuffers()[0]
+const accessor = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer)
+function writeClip(name, times, poses) {
+  root.listAnimations().find((a) => a.getName() === name)?.dispose()
+  const anim = doc.createAnimation(name)
+  const input = accessor('SCALAR', times)
+  const track = (bone, path, type, values) => {
+    const sampler = doc.createAnimationSampler().setInput(input).setOutput(accessor(type, Float32Array.from(values)))
+    anim.addSampler(sampler)
+    anim.addChannel(doc.createAnimationChannel().setTargetNode(bones.get(bone)).setTargetPath(path).setSampler(sampler))
+  }
+  track('Hips', 'translation', 'VEC3', poses.flatMap((q) => q.hipsPos.toArray()))
+  for (const bone of order) {
+    let prev = null
+    const values = poses.flatMap((q) => {
+      const r = q.local.get(bone)
+      if (prev && prev.dot(r) < 0) r.set(-r.x, -r.y, -r.z, -r.w)
+      prev = r
+      return r.toArray()
+    })
+    track(bone, 'rotation', 'VEC4', values)
+  }
+}
+
+for (const [name, g] of Object.entries(GAITS)) {
+  const n = 32
+  const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * g.T)
+  writeClip(name, times, Array.from(times, (t) => pose(g, t === times[n] ? 0 : t)))
+}
+for (const [name, keys] of Object.entries(ACTIONS)) {
+  const end = keys[keys.length - 1].t
+  const n = Math.ceil(end * 40)
+  const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * end)
+  writeClip(name, times, Array.from(times, (t) => actionPose(keys, t)))
+}
+
+// ---------------------------------------------------------------- one draw call, game scale
+await doc.transform(F.palette({ min: 2, blockSize: 4 }))
+const meshNodes = root.listNodes().filter((n) => n.getMesh())
+const joined = F.joinPrimitives(meshNodes.flatMap((n) => n.getMesh().listPrimitives()))
+meshNodes[0].setMesh(doc.createMesh('Knight').addPrimitive(joined)).setName('Knight')
+meshNodes.slice(1).forEach((n) => n.dispose())
+for (const t of root.listTextures()) t.setName('knight_' + (t.getName() || 'palette'))
+const scene = root.listScenes()[0]
+const top = doc.createNode('Knight_Root').setScale([SCALE, SCALE, SCALE])
+for (const child of scene.listChildren()) top.addChild(child)
+scene.addChild(top)
+await doc.transform(F.prune(), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }))
+await io.write(out, doc)
+console.log('clips', root.listAnimations().map((a) => a.getName()).join())
