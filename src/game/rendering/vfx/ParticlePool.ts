@@ -100,8 +100,16 @@ class InstancedParticleLayer {
       this.mesh.setMatrixAt(k, this.matrix)
       if (ic) ic.setXYZ(k, this.colors[k * 3], this.colors[k * 3 + 1], this.colors[k * 3 + 2])
     }
-    this.mesh.instanceMatrix.needsUpdate = true
-    if (ic) ic.needsUpdate = true
+    // Upload only the live slots, not the whole pool buffer, every frame
+    const im = this.mesh.instanceMatrix
+    im.clearUpdateRanges()
+    im.addUpdateRange(0, n * 16)
+    im.needsUpdate = true
+    if (ic) {
+      ic.clearUpdateRanges()
+      ic.addUpdateRange(0, n * 3)
+      ic.needsUpdate = true
+    }
   }
 
   private copySlot(from: number, to: number): void {
