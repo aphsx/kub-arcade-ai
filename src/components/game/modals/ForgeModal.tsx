@@ -572,58 +572,6 @@ export function ForgeModal({
       {/* TAB 1: SMELTING */}
       {activeTab === 'smelt' && (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/95">
-          {/* T1 -> T5 Smelting Chain Overview */}
-          <div className="rpg-slot p-2.5 bg-[#232836]/95 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-[6px] border-2 border-[#161820] bg-gradient-to-b from-[#fb923c] to-[#ea580c] inline-flex items-center justify-center shadow-[0_2px_0_#161820]">
-                  <Flame className="h-3.5 w-3.5 text-white drop-shadow-[0_1px_0_#161820]" />
-                </span>
-                <span className="text-[11.5px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                  เตาหลอมโลหะผสม (T1 → T5 Alloy Chain)
-                </span>
-              </div>
-              <span className="font-mono-code text-[10px] text-[#9aa7bf]">
-                ดึงวัตถุดิบจากเป้ + คลังบ้านอัตโนมัติ
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {ALLOY_SMELT_RECIPES.map((spec, idx) => {
-                const haveAlloy = snapshot.mats[spec.key] ?? 0
-                const rStyle = RARITY_STYLE[spec.rarity] || RARITY_STYLE.common
-                const maxCan = getMaxSmeltCount(snapshot as unknown as import('@/game/types').GameState, spec.key)
-                return (
-                  <div key={spec.key} className="flex items-center gap-1.5 shrink-0">
-                    <div
-                      className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] px-2 py-1 flex items-center gap-1.5 ${
-                        maxCan >= 1 ? 'bg-[#1f293b]' : 'bg-[#191e28] opacity-80'
-                      }`}
-                    >
-                      <div
-                        className="w-6 h-6 rounded-[5px] border-2 border-[#161820] flex items-center justify-center shrink-0"
-                        style={{ background: rStyle.studBg }}
-                      >
-                        <img
-                          src={COST_ICON_META[spec.key]?.img}
-                          alt={spec.name}
-                          draggable={false}
-                          className="w-5 h-5 object-contain pointer-events-none"
-                        />
-                      </div>
-                      <div className="leading-tight">
-                        <div className={`font-mono-code text-[9.5px] font-extrabold ${rStyle.text}`}>T{spec.tier}</div>
-                        <div className="font-mono-code text-[9px] text-white font-bold">{haveAlloy} ชิ้น</div>
-                      </div>
-                    </div>
-                    {idx < ALLOY_SMELT_RECIPES.length - 1 && (
-                      <ArrowRight className="h-3.5 w-3.5 text-[#64748b] shrink-0" />
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {ALLOY_SMELT_RECIPES.map((spec) => {
               const maxCan = getMaxSmeltCount(snapshot as unknown as import('@/game/types').GameState, spec.key)

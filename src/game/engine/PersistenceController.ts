@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import type { WalletPlayerSave } from '@/config/economy'
+import { pruneHuntStock } from '@/game/economy/huntStock'
 import type { GameAdapters } from '@/game/adapters'
 import { ensureQuestSystem } from '@/game/systems/QuestManager'
 import type { EquipmentState, GameState, ItemInstance } from '@/game/types'
@@ -93,6 +94,7 @@ export class PersistenceController {
       forgeMastery: state.forgeMastery ? { ...state.forgeMastery } : undefined,
       atlasPingPos: state.atlasPingPos ?? null,
       bossRespawnAt: pruneBossTimers(state.bossRespawnAt),
+      huntStock: pruneHuntStock(state.huntStock),
       playerX: playerGroup.position.x,
       playerZ: playerGroup.position.z,
       marketHistory: state.marketHistory.slice(0, 60).map((h) => ({ ...h })),

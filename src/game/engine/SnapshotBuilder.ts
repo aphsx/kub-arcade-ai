@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import type { WalletPlayerSave } from '@/config/economy'
+import { pruneHuntStock } from '@/game/economy/huntStock'
 import type { GameAdapters } from '@/game/adapters'
 import { getZoneAt } from '@/game/data/zones'
 import type { CombatVfxManager } from '@/game/rendering/combatVfx'
@@ -252,6 +253,11 @@ export function applyWalletSaveToState(
       if (typeof v === 'number' && Number.isFinite(v)) merged[k] = Math.max(merged[k] ?? 0, v)
     }
     s.bossRespawnAt = merged
+  }
+  // The later touch per ground wins, so loading an old save never refills one
+  for (const [k, v] of Object.entries(pruneHuntStock(saved.huntStock) ?? {})) {
+    s.huntStock = s.huntStock ?? {}
+    if ((s.huntStock[k]?.at ?? 0) < v.at) s.huntStock[k] = v
   }
   ensureQuestSystem(s, () => ctx.adapters.rng.nextFloat())
   if (Array.isArray(saved.marketHistory)) {

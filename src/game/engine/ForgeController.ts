@@ -1028,21 +1028,15 @@ export function dropItem(host: ForgeHost, itemUid: string): void {
 }
 
 export function salvageItemForGold(host: ForgeHost, itemUid: string): void {
-  let removed: ItemInstance | undefined
-  const gridIdx = host.state.gridItems.findIndex((x) => x.uid === itemUid)
-  if (gridIdx >= 0) {
-    ;[removed] = host.state.gridItems.splice(gridIdx, 1)
-  } else {
-    const storageIdx = host.state.storageItems.findIndex((x) => x.uid === itemUid)
-    if (storageIdx >= 0) {
-      ;[removed] = host.state.storageItems.splice(storageIdx, 1)
-    }
-  }
-  if (!removed) return
+  const list = [host.state.gridItems, host.state.storageItems].find((l) => l.some((x) => x.uid === itemUid))
+  const removed = list?.find((x) => x.uid === itemUid)
+  if (!list || !removed) return
+  // Checked before anything leaves the bag, or a locked item would be lost
   if (removed.locked) {
     host.pushFeed('ไอเทมนี้ถูกล็อกอยู่ — ปลดล็อกก่อนแยกส่วน', 'text-amber-300')
     return
   }
+  list.splice(list.indexOf(removed), 1)
   const yld = getSalvageYield(removed.rarity, removed.plus)
   const qty = Math.max(1, removed.qty || 1)
   host.state.gold += yld.gold * qty
