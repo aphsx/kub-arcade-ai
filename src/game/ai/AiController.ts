@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { strideRate, strikeRate, type MonsterRig } from '@/game/data/monsterRigs'
 import { enemyHpFill } from '@/game/engine/enemyBars'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
@@ -174,7 +175,12 @@ export function updateEnemiesAi(
           }
         }
         if (eAnim && !eAnim.locked()) {
-          eAnim.play('idle')
+          // A leap clip of its own covers the crouch and the flight, landing when the motion ends
+          const leap = m.windupLeft + m.duration
+          const leaping =
+            (m.kind === 'flank' || m.kind === 'pounce') &&
+            eAnim.play('pounce', { force: true, loop: false, lock: leap + 0.15, speed: strikeRate(e.mesh.userData.rig, 'pounce', leap) })
+          if (!leaping) eAnim.play('idle')
         }
         continue
       }
@@ -333,8 +339,11 @@ export function updateEnemiesAi(
       }
       if (eAnim && !eAnim.locked()) {
         if (chosen.moved > 0.004) {
-          eAnim.play(run || effectiveSpeed > 4.4 ? 'sprint' : 'walk', {
-            speed: (run ? 1.15 : 0.92) * statusSpdMul,
+          const rig = e.mesh.userData.rig as MonsterRig | undefined
+          // These rigs know their real stride, so a slow patrol walks even on a fast monster
+          const gait = (rig ? effectiveSpeed > 2.2 : run || effectiveSpeed > 4.4) ? 'sprint' : 'walk'
+          eAnim.play(gait, {
+            speed: strideRate(rig, e.mesh.userData.rigScale, gait, effectiveSpeed, (run ? 1.15 : 0.92) * statusSpdMul),
           })
         } else {
           eAnim.play('idle')
@@ -739,7 +748,7 @@ export function updateEnemiesAi(
           const dirZ = dz / (dist || 1)
           if (dist <= 2.75) {
             e.atkCd = 1.25
-            if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45 })
+            if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45, speed: strikeRate(e.mesh.userData.rig, 'melee', 0.36) })
             e.aiState = 'windup'
             e.pendingAtk = {
               kind: 'melee',
@@ -752,7 +761,7 @@ export function updateEnemiesAi(
             }
           } else {
             e.atkCd = e.atkInterval
-            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15 })
+            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15, speed: strikeRate(e.mesh.userData.rig, 'shoot_magic', e.windup) })
             ctx.spawnParticles(e.x + dirX * 1.0, 1.6, e.z + dirZ * 1.0, 0x22d3ee, 5)
             e.aiState = 'windup'
             e.pendingAtk = {
@@ -780,7 +789,7 @@ export function updateEnemiesAi(
           if (eAnim) {
             const animName =
               e.type === 'chieftain' || e.type === 'stone_golem' ? 'melee_axe' : 'melee'
-            eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2 })
+            eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2, speed: strikeRate(e.mesh.userData.rig, animName, wind) })
           }
           const showTelegraph = e.type !== 'goblin'
           const telegraph = showTelegraph

@@ -67,6 +67,7 @@ export const KEY_LABEL = {
   quests: 'J',
   market: 'B',
   home: 'H',
+  camera: 'V',
   item1: '1',
   item2: '2',
   item3: '3',

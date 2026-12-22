@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { strikeRate } from '@/game/data/monsterRigs'
 import type { AnimController, AoeWarning, EnemyEntity, EnemyType } from '@/game/types'
 
 export interface GroundRingAoeOpts {
@@ -376,7 +377,7 @@ export function tryBossOrSpecialAbility(
     e.specialCd = 6.0
     e.atkCd = Math.max(e.atkCd, 0.9)
     e.mesh.rotation.y = Math.atan2(dx, dz)
-    if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15 })
+    if (eAnim) eAnim.play('melee_axe', { force: true, loop: false, lock: wind + 0.15, speed: strikeRate(e.mesh.userData.rig, 'melee_axe', wind) })
     ctx.playAudio('swing')
     ctx.spawnGroundRingAoe({
       x: e.x + (dx / (dist || 1)) * 1.1,

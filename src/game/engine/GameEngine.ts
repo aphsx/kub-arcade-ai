@@ -2715,8 +2715,12 @@ export class GameEngine {
     this.emit()
   }
 
+  /** Told when the player switches the view (key or HUD button), so the choice can be saved. */
+  public onCameraToggled: ((mode: 'isometric' | 'third_person') => void) | null = null
+
   public toggleCameraMode(): void {
     this.setCameraMode(this.cameraMode === 'isometric' ? 'third_person' : 'isometric', true)
+    this.onCameraToggled?.(this.cameraMode)
   }
 
   /** Switch camera scheme. `announce` posts the control hint to the feed (user-initiated only). */

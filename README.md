@@ -39,6 +39,7 @@ python scripts/blender/mage_staff_atlas.py <tmp> && blender -b --factory-startup
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Mage_vN.glb scripts/assets/riftborn-mage-mesh.glb # rig and clips
 python scripts/blender/summoner_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_summoner.py -- <tmp> scripts/assets/riftborn-summoner-mesh.glb # remodel the Summoner
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Summoner_vN.glb scripts/assets/riftborn-summoner-mesh.glb # rig and clips
+node scripts/build-monsters.mjs # game versions of the monsters in scripts/assets/MonsterPack.zip (Goblin, Crystal Wolf, Undead Knight)
 python scripts/blender/summoner_weapon_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_summoner_weapons.py -- <tmp> public/models/riftborn/Summoner_Staff_vN.glb staff # her staff (last argument book = spellbook)
 ```
 

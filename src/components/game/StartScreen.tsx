@@ -576,6 +576,7 @@ export function StartScreen({
           ['F', 'ใช้งาน'],
           ['I', 'กระเป๋า'],
           ['M', 'แผนที่'],
+          ['V', 'สลับมุมมอง'],
           ['ESC', 'ตั้งค่า'],
         ].map(([key, label]) => (
           <span key={key} className="inline-flex items-center gap-1">

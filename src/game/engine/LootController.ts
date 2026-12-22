@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { MonsterRig } from '@/game/data/monsterRigs'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
@@ -691,7 +692,10 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
     host.killStreak >= 3 ? 'text-amber-300 font-bold' : 'text-amber-200',
   )
   const eAnim = e.mesh.userData.anim as AnimController | undefined
-  if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
+  if (eAnim) {
+    const rig = e.mesh.userData.rig as MonsterRig | undefined
+    eAnim.play('death', { force: true, loop: false, lock: 1.0, speed: rig ? rig.deathLen / 0.85 : 1 })
+  }
 
   if (host.state.bossActive?.id === e.id) {
     host.state.bossActive = null

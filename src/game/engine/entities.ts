@@ -14,6 +14,7 @@ import {
   applyShieldAttachTransform,
   applyWeaponAttachTransform,
 } from '@/game/rendering/equipmentVisuals'
+import { MONSTER_RIGS } from '@/game/data/monsterRigs'
 import { getZoneAt } from '@/game/data/zones'
 import { getTerrainHeight } from '@/game/world/Heightmap'
 import type {
@@ -1030,8 +1031,15 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     const isDragonRig = def.fallbackModelKey === 'wyvern' && packed.isFallback !== false
     const isRootwokenBasic = def.fallbackModelKey === 'rootwoken_skeleton' && packed.isFallback !== false
     const isRootwokenSwordsman = def.fallbackModelKey === 'rootwoken_swordsman' && packed.isFallback !== false
+    const monsterRig = packed.isFallback !== false ? MONSTER_RIGS[def.fallbackModelKey] : undefined
+    if (monsterRig) {
+      g.userData.rig = monsterRig
+      g.userData.rigScale = def.scale
+    }
     const isCustomAnimatedRig = isDragonRig || isRootwokenBasic || isRootwokenSwordsman
-    const actions = isDragonRig
+    const actions = monsterRig
+      ? assets.bindClipAnims(mixer, packed.animations, monsterRig.clips)
+      : isDragonRig
       ? assets.bindClipAnims(mixer, packed.animations, WYVERN_ANIM_ALIASES)
       : isRootwokenBasic
         ? assets.bindClipAnims(mixer, packed.animations, ROOTWOKEN_BASIC_ANIM_ALIASES)
@@ -1054,7 +1062,13 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     g.userData.anim = anim
     anim.play('idle', { force: true })
 
-    if (!isCustomAnimatedRig && packed.isFallback !== false) {
+    // The project's own monsters carry ready-posed grip nodes, so the weapon needs no transform
+    const grip = monsterRig && def.weaponKey ? model.getObjectByName(`Grip_${def.weaponKey}`) : undefined
+    const gripKey = def.weaponKey === 'blade' ? (monsterRig?.blade ?? 'blade') : def.weaponKey
+    const gripWeapon = grip && gripKey ? assets.cloneWeaponModel(gripKey) : null
+    if (grip && gripWeapon) grip.add(gripWeapon)
+
+    if (!monsterRig && !isCustomAnimatedRig && packed.isFallback !== false) {
       const rHand = model.getObjectByName('handslot.r') || model.getObjectByName('handslotr')
       const lHand = model.getObjectByName('handslot.l') || model.getObjectByName('handslotl')
       if (def.weaponKey) {

@@ -35,6 +35,7 @@ import {
   Swords,
   Terminal,
   Timer,
+  Video,
   Utensils,
   Wallet,
   Warehouse,
@@ -210,6 +211,7 @@ interface GameHudProps {
   onClaimQuest: () => void
   onTeleportEvent: () => void
   onRecallHome: () => void
+  onToggleCamera: () => void
   onVirtualMove?: (dx: number, dz: number) => void
   onVirtualSprint?: (pressed: boolean) => void
   onVirtualAttack?: (pressed: boolean) => void
@@ -245,6 +247,7 @@ export function GameHud({
   onClaimQuest: _onClaimQuest,
   onTeleportEvent: _onTeleportEvent,
   onRecallHome,
+  onToggleCamera,
   onVirtualMove,
   onVirtualSprint,
   onVirtualAttack,
@@ -876,6 +879,24 @@ export function GameHud({
             {!touchMode && (
               <span className="keycap pointer-events-none absolute -bottom-0.5 right-1 z-20">{KEY_LABEL.map}</span>
             )}
+            {/* View switch: says which view is on, works by click, touch or key */}
+            <div className="absolute -bottom-1 -left-9 z-20">
+              <button
+                type="button"
+                onClick={onToggleCamera}
+                className="stud-card relative flex h-11 w-12 cursor-pointer flex-col items-center justify-center overflow-hidden transition hover:brightness-108 active:translate-y-[1px]"
+                style={{ background: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)' }}
+                title={`สลับมุมมอง: ตามหลัง / มุมสูง [${KEY_LABEL.camera}]`}
+                aria-label="สลับมุมมองกล้อง"
+              >
+                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                <Video className={`relative z-10 h-4 w-4 text-white drop-shadow-[0_2px_0_#161820] ${touchMode ? '' : 'mr-3'}`} />
+                <span className="relative z-10 mt-0.5 font-display text-[8.5px] font-extrabold leading-none text-white stud-text-stroke-sm">
+                  {snapshot.cameraMode === 'isometric' ? 'มุมสูง' : 'ตามหลัง'}
+                </span>
+                {!touchMode && <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.camera}</span>}
+              </button>
+            </div>
           </div>
           <div className="rpg-frame mt-1.5 z-10 px-2 py-0.5 min-w-[144px] flex items-center justify-center gap-1.5 text-[10px]">
             <span

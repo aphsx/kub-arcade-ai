@@ -191,6 +191,8 @@ export function GameShell() {
     })
   }, [])
 
+  const handleToggleCamera = useCallback(() => engineRef.current?.toggleCameraMode(), [])
+
   const handleChangeZoom = useCallback((zoom: number) => {
     engineRef.current?.setCameraZoom(zoom)
     if (engineRef.current) {
@@ -211,6 +213,7 @@ export function GameShell() {
 
     const engine = new GameEngine(canvas)
     engineRef.current = engine
+    engine.onCameraToggled = (mode) => handleUpdateSettings({ cameraPref: mode })
     engine.setDomRefs({
       worldUiLayer: worldUiRef.current,
       hurtVignette: hurtVignetteRef.current,
@@ -239,7 +242,7 @@ export function GameShell() {
       if (engineRef.current === engine) engineRef.current = null
       setSnapshotStore(null)
     }
-  }, [])
+  }, [handleUpdateSettings])
 
   // Graphics tier (auto = High on desktop, Balanced on phones/tablets). Declared after the engine
   // effect so it runs right after construction, before the first frame is rendered.
@@ -433,6 +436,7 @@ export function GameShell() {
             onClaimQuest={handleClaimQuest}
             onTeleportEvent={handleTeleportEvent}
             onRecallHome={handleRecallHome}
+            onToggleCamera={handleToggleCamera}
             onVirtualMove={handleVirtualMove}
             onVirtualSprint={handleVirtualSprint}
             onVirtualAttack={handleVirtualAttack}

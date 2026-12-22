@@ -64,7 +64,10 @@ interface DevCheatModalProps {
 
 const SPAWN_MOBS: Array<{ type: EnemyType; label: string; isBoss?: boolean }> = [
   { type: 'goblin', label: 'Goblin Scout' },
+  { type: 'goblin_archer', label: 'Goblin Archer' },
   { type: 'forest_wolf', label: 'Forest Wolf' },
+  { type: 'crystal_stalker', label: 'Crystal Stalker' },
+  { type: 'blighted_knight', label: 'Blighted Knight' },
   { type: 'rootwoken_skeleton', label: 'Rootwoken Cryptling' },
   { type: 'stone_golem', label: 'Stone Golem' },
   { type: 'flame_drake', label: 'Flame Drake' },
