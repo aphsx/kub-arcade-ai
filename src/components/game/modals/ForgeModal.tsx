@@ -25,6 +25,8 @@ import {
   Wrench,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { GearSlotRow } from '@/components/game/gear/GearSlotRow'
+import { ItemDetailBody } from '@/components/game/gear/ItemDetailBody'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { ITEM_TEMPLATES, resolveItemReqLevel } from '@/game/data/catalog'
@@ -1775,51 +1777,17 @@ export function ForgeModal({
                   <span className="text-[#7dd3fc] font-bold">กำลังเลือกของในกระเป๋า</span>
                 )}
               </div>
-              <div className="grid grid-cols-6 gap-1.5">
-                {(['weapon', 'head', 'body', 'offhand', 'cloak', 'accessory'] as EquipmentSlotId[]).map((s) => {
-                  const slotItem = snapshot.equipment[s]
-                  const sStyle = RARITY_STYLE[slotItem?.rarity || 'common'] || RARITY_STYLE.common
-                  const active = !isBagTarget && selectedSlot === s
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => {
-                        setSelectedBagUid(null)
-                        setSelectedSlot(s)
-                        setLockedAffixIdx(null)
-                      }}
-                      className={`rounded-[8px] border-2 border-[#161820] shadow-[0_2px_0_#161820] p-1 flex flex-col items-center gap-0.5 cursor-pointer transition ${
-                        active
-                          ? 'bg-[#ffd624]/25 ring-2 ring-[#ffd624]'
-                          : 'bg-[#1f2430] hover:bg-[#272e3d]'
-                      }`}
-                    >
-                      <div
-                        className="stud-card relative w-10 h-10 flex items-center justify-center overflow-hidden"
-                        style={{ background: slotItem ? sStyle.studBg : '#171b24' }}
-                      >
-                        {slotItem ? (
-                          <ItemIcon
-                            item={slotItem}
-                            imgClassName="w-8 h-8 object-contain pointer-events-none"
-                          />
-                        ) : (
-                          <Shield className="h-4 w-4 text-[#475569]" />
-                        )}
-                        {slotItem && slotItem.plus > 0 && (
-                          <span className="absolute top-0 right-0 z-20 px-1 rounded-bl-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
-                            +{slotItem.plus}
-                          </span>
-                        )}
-                      </div>
-                      <span className={`font-display text-[8.5px] font-extrabold truncate max-w-full ${active ? 'text-[#ffd624]' : 'text-[#aeb8cc]'}`}>
-                        {SLOT_LABELS_TH[s]}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+              <GearSlotRow
+                equipment={snapshot.equipment}
+                selectedSlot={selectedSlot}
+                dimmed={isBagTarget}
+                labels={SLOT_LABELS_TH}
+                onSelect={(s) => {
+                  setSelectedBagUid(null)
+                  setSelectedSlot(s)
+                  setLockedAffixIdx(null)
+                }}
+              />
 
               {/* Optional In-Bag Gear Picker (for Reforge / Awaken / Corrupt / Essence) */}
               {bagGearItems.length > 0 && (
@@ -1911,6 +1879,17 @@ export function ForgeModal({
                   </div>
                 </div>
               </div>
+
+              {/* Shared item inspector — same card used in Inventory */}
+              {targetItem && (
+                <ItemDetailBody
+                  item={targetItem}
+                  equipment={snapshot.equipment}
+                  lockedAffixIdx={lockedAffixIdx}
+                  onToggleAffixLock={(idx) => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
+                  className="rounded-[7px] border-2 border-[#161820] bg-[#181c26] p-2"
+                />
+              )}
 
               {/* Success Rate Bar & Risk Badge */}
               {!targetItem ? (
