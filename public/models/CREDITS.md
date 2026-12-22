@@ -7,6 +7,6 @@
 - Stylized Nature MegaKit (standard) by [Quaternius](https://quaternius.com/packs/stylizednaturemegakit.html) — CC0 (`quaternius/nature/`: Ghibli-style hand-painted trees, bushes, flowers, rocks and grass; replaces the Kenney Nature trees/rocks/bushes in `ASSET_URLS`, normalised to the old sizes via `PROP_FIT`)
 - Medieval Village MegaKit (standard) by [Quaternius](https://quaternius.com/packs/medievalvillagemegakit.html) — CC0 (`quaternius/village/`: modular plaster/brick walls, timber corners, doors, windows, round-tile roofs, chimney; assembled into Sunhaven houses by `src/game/rendering/world/medievalHouse.ts`)
 - Rootwoken Skeleton Pair 0.1.1 by [Flaapjan](https://flaapjan.itch.io/rootwoken-skeleton-pair) — Free personal/commercial license (`rootwoken/basic_skeleton.glb`, `rootwoken/skeleton_swordsman.glb` + 18 embedded animations)
-- Riftborn Knight (`riftborn/Knight_v6.glb`) — original model made for this project; own skeleton with idle, walk, run, combat and death clips. Replaces the KayKit Knight as the player class model
+- Riftborn Knight (`riftborn/Knight_v10.glb`) — original model made for this project; own skeleton with idle, walk, run, combat and death clips. Replaces the KayKit Knight as the player class model
 
 Attribution appreciated, not required.

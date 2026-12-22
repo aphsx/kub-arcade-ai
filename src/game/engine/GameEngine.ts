@@ -122,6 +122,7 @@ import {
 import {
   applyClassSelection,
   createInitialGameState,
+  rememberClass,
   syncEquippedWeaponRef,
 } from '@/game/systems/state'
 import {
@@ -227,6 +228,9 @@ const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   dash: ['Run'],
   melee: ['Slash'],
   melee_blade: ['Slash'],
+  melee_combo1: ['Slash'],
+  melee_combo2: ['Backslash'],
+  melee_combo3: ['Cleave'],
   melee_stab: ['Stab'],
   melee_axe: ['Chop'],
   melee_unarmed: ['Punch'],
@@ -2182,6 +2186,7 @@ export class GameEngine {
 
   public selectClass(classId: ClassId): void {
     applyClassSelection(this.state, classId, true)
+    rememberClass(classId)
     this.syncAllItemIconUrls()
     this.emit()
   }
@@ -2319,6 +2324,7 @@ export class GameEngine {
 
   public startGame(classId: ClassId, playerName: string): void {
     this.audio.init()
+    rememberClass(classId)
     const trimmed = playerName.trim()
     const saved = this.state.walletAddress ? readWalletSave(this.state.walletAddress) : null
 
@@ -4342,7 +4348,10 @@ export class GameEngine {
           this.emit()
         }
         const onRoadSprint = isRoadSprint ? ROAD_RUN_MULT : 1.0
-        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
+        // The knight plants their feet through a sword swing instead of sliding at full speed
+        const swinging =
+          !dashing && this.state.classId === 'knight' && Boolean(this.playerAnim?.locked() && this.playerAnim.current().startsWith('melee'))
+        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint * (swinging ? 0.45 : 1)
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
         if (!dashing) {

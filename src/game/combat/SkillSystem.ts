@@ -79,11 +79,11 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
       {
         slot: 2,
         key: 'R',
-        name: 'Judgement Consecration',
+        name: 'Heavenfall',
         icon: '☀️',
         cost: 45,
         cooldown: 18,
-        desc: '6s holy field that heals self and deals pulsing AoE damage',
+        desc: 'Giant light sword strikes for 180% ATK + Stun (1s), then a 6s holy field heals you and damages foes',
         color: 0xfacc15,
       },
     ],

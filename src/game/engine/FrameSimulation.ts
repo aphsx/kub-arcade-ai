@@ -768,7 +768,7 @@ export function stepActiveSkillZonesAndRift(
         for (const e of host.enemies) {
           if (e.dead) continue
           if (Math.hypot(e.x - z.x, e.z - z.z) <= z.radius + e.r) {
-            host.applyHitToEnemy(e, 0.75 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
+            host.applyHitToEnemy(e, 0.45 * z.rankMul, true, z.forceCrit, 16 * z.poiseMul)
             if (!e.dead) applyStatusToEnemy(e, 'armor_break', 4)
           }
         }

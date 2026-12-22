@@ -12,13 +12,7 @@ import { getZoneAt, HUB_SPAWN } from '@/game/data/zones'
 import type { CombatVfxManager } from '@/game/rendering/combatVfx'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
-import {
-  computePlayerStats,
-  getPlayerAtk,
-  getPlayerCrit,
-  getPlayerCritDmg,
-  getPlayerDef,
-} from '@/game/systems/stats'
+import { computePlayerStats, getPlayerAps, getPlayerAtk, getPlayerCrit, getPlayerCritDmg, getPlayerDef } from '@/game/systems/stats'
 import type {
   AnimController,
   DevCheatFlags,
@@ -528,6 +522,13 @@ export function applyHitToEnemy(
   }
 }
 
+/** Seconds at normal speed, matching the clips in scripts/build-riftborn-knight.mjs. */
+const KNIGHT_COMBO = [
+  { anim: 'melee_combo1', clip: 0.5, hit: 0.17, lock: 0.32 },
+  { anim: 'melee_combo2', clip: 0.5, hit: 0.17, lock: 0.32 },
+  { anim: 'melee_combo3', clip: 0.62, hit: 0.25, lock: 0.44 },
+] as const
+
 export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): void {
   const combat = profile || host.getWeaponCombatProfile()
   const w = host.state.equipment.weapon || host.state.equipped
@@ -550,43 +551,68 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
   host.state.comboStep = host.comboStep
   host.comboResetTimer = 1.1
 
-  host.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-  host.audio.play(step === 2 ? 'crit' : 'swing')
-  const slashStyle =
-    step === 2
-      ? 'finisher'
-      : wModel === 'axe'
-        ? 'axe'
-        : combat.attack === 'melee_stab'
-          ? 'dagger'
-          : 'sword'
-  host.vfxManager.spawnSlashArc(
-    new THREE.Vector3(
-      host.playerGroup.position.x,
-      host.playerGroup.position.y + 1.15,
-      host.playerGroup.position.z,
-    ),
-    {
-      style: slashStyle,
-      radius: stepReach,
-      arcAngle: stepArc,
-      yaw: host.playerGroup.rotation.y,
-      flip: step === 1,
-      color: step === 2 ? 0xfbbf24 : slashColor,
-    },
-  )
-
-  const targets = host.enemiesInMeleeArc(stepReach, combat.minDot, combat.maxTargets)
-  if (step === 2 && targets.length > 0) {
-    host.hitStopTimer = Math.max(host.hitStopTimer, 0.045)
-    host.triggerCamShake(0.2)
-  }
-  for (const e of targets) {
-    applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
+  // The knight's sword combo: the clip is fitted into the attack interval and the blade,
+  // slash trail and damage all land together at the contact frame.
+  const swing = host.state.classId === 'knight' && combat.attack === 'melee' && wModel === 'blade' ? KNIGHT_COMBO[step] : null
+  const speed = swing ? Math.max(1, swing.clip * getPlayerAps(host.state)) : 1
+  if (swing) {
+    host.setPlayerAnim(swing.anim, { force: true, loop: false, lock: swing.lock / speed, speed })
+    host.audio.play('swing')
+  } else {
+    host.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
+    host.audio.play(step === 2 ? 'crit' : 'swing')
   }
 
-  const nodeReach = combat.range + 1.35
-  host.tryMeleeHitResourceNode(nodeReach, combat.minDot, 1, false)
+  const land = () => {
+    const slashStyle =
+      step === 2
+        ? 'finisher'
+        : wModel === 'axe'
+          ? 'axe'
+          : combat.attack === 'melee_stab'
+            ? 'dagger'
+            : 'sword'
+    host.vfxManager.spawnSlashArc(
+      new THREE.Vector3(
+        host.playerGroup.position.x,
+        host.playerGroup.position.y + 1.15,
+        host.playerGroup.position.z,
+      ),
+      {
+        style: slashStyle,
+        radius: stepReach,
+        arcAngle: stepArc,
+        yaw: host.playerGroup.rotation.y,
+        flip: step === 1,
+        // the knight's finisher is an overhead cleave, so its trail stands upright
+        roll: swing && step === 2 ? -Math.PI / 2 : undefined,
+        color: step === 2 ? 0xfbbf24 : slashColor,
+      },
+    )
+
+    const targets = host.enemiesInMeleeArc(stepReach, combat.minDot, combat.maxTargets)
+    if (step === 2 && targets.length > 0) {
+      host.hitStopTimer = Math.max(host.hitStopTimer, 0.07)
+      host.triggerCamShake(0.3)
+    } else if (swing && targets.length > 0) {
+      host.hitStopTimer = Math.max(host.hitStopTimer, 0.03)
+    }
+    for (const e of targets) {
+      applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul, true, false, stepPoise)
+    }
+
+    const nodeReach = combat.range + 1.35
+    host.tryMeleeHitResourceNode(nodeReach, combat.minDot, 1, false)
+  }
+
+  if (!swing) {
+    land()
+    return
+  }
+  host.scheduleTimeout(() => {
+    if (host.disposed || host.state.dying) return
+    land()
+  }, (swing.hit / speed) * 1000)
 }
 
 export function triggerRmbHeavy(host: CombatHost): void {
@@ -731,6 +757,9 @@ export function triggerRmbHeavy(host: CombatHost): void {
   host.emit()
 }
 
+/** How far ahead of the knight the Heavenfall sword lands; the knight stays inside the field. */
+const HEAVENFALL_REACH = 4.5
+
 export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   if (!host.state.started || host.state.dying || host.activeModal) return
   const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
@@ -863,19 +892,44 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
       host.state.shieldTime = 4.0
       host.vfxManager.spawnAegisCast(new THREE.Vector3(px, getWalkableHeight(px, pz), pz))
     } else {
-      host.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.5 })
-      host.vfxManager.spawnHolyZone(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), 6.5, 6.0)
-      host.activeSkillZones.push({
-        kind: 'holy',
-        x: px,
-        z: pz,
-        radius: 6.5,
-        remaining: 6.0,
-        tickAcc: 1.0,
-        interval: 1.0,
-        forceCrit,
-        rankMul: rankInfo.dmgMult,
-        poiseMul: rankInfo.poiseMult,
+      // Heavenfall: leap while the sword forms, land as it strikes just ahead of the knight
+      const radius = 6.5
+      const reach = Math.min(HEAVENFALL_REACH, len)
+      const sx = px + dirX * reach
+      const sz = pz + dirZ * reach
+      host.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.62 })
+      host.startSkillMotion({
+        dirX,
+        dirZ,
+        distance: 0,
+        duration: 0.6,
+        jumpHeight: 2.4,
+        trailColor: 0xfbbf24,
+        faceYaw: aimYaw,
+      })
+      host.vfxManager.spawnHeavenfall(new THREE.Vector3(sx, getWalkableHeight(sx, sz), sz), aimYaw, {
+        radius,
+        hold: 6.0,
+        rank: rankInfo.rank,
+        onImpact: () => {
+          if (host.disposed || host.state.dying) return
+          host.triggerCamShake(0.8)
+          host.hitStopTimer = Math.max(host.hitStopTimer, 0.09)
+          host.audio.play('boss')
+          hitInRadius(sx, sz, radius, 1.8, [{ kind: 'stun', dur: 1.0 }], 48)
+          host.activeSkillZones.push({
+            kind: 'holy',
+            x: sx,
+            z: sz,
+            radius,
+            remaining: 6.0,
+            tickAcc: 0,
+            interval: 1.0,
+            forceCrit,
+            rankMul: rankInfo.dmgMult,
+            poiseMul: rankInfo.poiseMult,
+          })
+        },
       })
     }
   } else if (cls === 'barbarian') {

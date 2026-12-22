@@ -25,6 +25,7 @@ import {
 } from 'three.quarks'
 import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
 import type { Rarity } from '@/game/types'
+import { HeavenfallVfx, type HeavenfallRank } from './HeavenfallVfx'
 import { buildTerrainConformingPlane } from './terrainDecal'
 import { VfxTextureBank, type VfxTextureKey } from './VfxTextureBank'
 
@@ -247,6 +248,7 @@ export class VfxManager {
   private readonly shockwaveGeo: THREE.PlaneGeometry
   private readonly glowGeo: THREE.SphereGeometry
   private readonly meteorGeo: THREE.IcosahedronGeometry
+  private readonly heavenfall: HeavenfallVfx
   private readonly tempPos = new THREE.Vector3()
   // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
   // and recycle finished ribbon materials instead of allocating both on every swing.
@@ -264,6 +266,8 @@ export class VfxManager {
     this.shockwaveGeo.rotateX(-Math.PI / 2)
     this.glowGeo = new THREE.SphereGeometry(0.18, 10, 8)
     this.meteorGeo = new THREE.IcosahedronGeometry(0.65, 1)
+
+    this.heavenfall = new HeavenfallVfx(scene)
 
     VfxTextureBank.preloadAll()
   }
@@ -293,7 +297,8 @@ export class VfxManager {
       this.slashes.length > 0 ||
       this.shockwaves.length > 0 ||
       this.groundSprites.length > 0 ||
-      this.fallingMeteors.length > 0
+      this.fallingMeteors.length > 0 ||
+      this.heavenfall.hasActive()
     )
   }
 
@@ -900,7 +905,7 @@ export class VfxManager {
   }
 
   // =========================================================================
-  // KNIGHT SKILLS (Q: Shield Bash, E: Aegis Bulwark, R: Judgement Consecration)
+  // KNIGHT SKILLS (Q: Shield Bash, E: Aegis Bulwark, R: Heavenfall)
   // =========================================================================
   public spawnShieldBash(pos: THREE.Vector3, yaw: number, radius = 4.2): void {
     this.spawnShockwave(pos, radius, 0x60a5fa, 0.36)
@@ -985,6 +990,112 @@ export class VfxManager {
       rotationX: Math.PI / 2,
       gravity: 4.5,
       spin: 2.8,
+    })
+  }
+
+  /** Giant light sword from the sky. `onImpact` fires when the blade hits the ground. */
+  public spawnHeavenfall(
+    pos: THREE.Vector3,
+    yaw: number,
+    opts: { radius: number; hold: number; rank: HeavenfallRank; onImpact: () => void },
+  ): void {
+    if (this.disposed) return
+    const { radius, hold } = opts
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'magicHoly',
+      color: 0xfacc15,
+      startRadius: radius * 0.75,
+      endRadius: radius * 0.35,
+      duration: 0.7,
+      spinSpeed: 3.5,
+      opacity: 0.8,
+    })
+    this.heavenfall.spawn({
+      pos,
+      yaw,
+      radius,
+      hold,
+      rank: opts.rank,
+      onImpact: () => {
+        this.spawnHeavenfallImpact(pos, radius)
+        this.spawnHolyZone(pos, radius, hold)
+        opts.onImpact()
+      },
+      onShatter: () => {
+        this.spawnShockwave(pos, radius * 0.8, 0xfde68a, 0.45)
+        this.spawnQuarksBurst({
+          pos: new THREE.Vector3(pos.x, pos.y + 3, pos.z),
+          texKey: 'starBurst',
+          count: 26,
+          life: [0.5, 1.0],
+          speed: [1.5, 5],
+          size: [0.25, 0.6],
+          colorA: 0xffffff,
+          colorB: 0xfbbf24,
+          shape: 'sphere',
+          radius: 1.4,
+          gravity: 1.5,
+          spin: 3,
+        })
+      },
+    })
+  }
+
+  private spawnHeavenfallImpact(pos: THREE.Vector3, radius: number): void {
+    this.spawnShockwave(pos, radius * 1.35, 0xffffff, 0.34)
+    this.spawnGroundSprite({
+      pos,
+      texKey: 'scorchCrater',
+      color: 0x1c1410,
+      startRadius: 2.6,
+      endRadius: 2.7,
+      duration: 5,
+      spinSpeed: 0,
+      opacity: 0.7,
+      additive: false,
+      yOffset: 0.05,
+    })
+    // one-frame white bloom at the point of impact
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 1.4, pos.z),
+      texKey: 'softGlow',
+      count: 1,
+      life: [0.16, 0.2],
+      speed: [0, 0.1],
+      size: [8, 9],
+      colorA: 0xfff7d6,
+      colorB: 0xfbbf24,
+      shape: 'point',
+    })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.4, pos.z),
+      texKey: 'sparkBurst',
+      count: 34,
+      life: [0.3, 0.65],
+      speed: [8, 17],
+      size: [0.3, 0.7],
+      colorA: 0xffffff,
+      colorB: 0xf59e0b,
+      shape: 'hemisphere',
+      radius: 0.6,
+      rotationX: -Math.PI / 2,
+      stretched: true,
+    })
+    // dust wall rolling outward
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
+      texKey: 'smokePuff',
+      additive: false,
+      count: 22,
+      life: [0.5, 0.95],
+      speed: [5, 9],
+      size: [1.0, 1.9],
+      colorA: 0xe7d3a8,
+      colorB: 0x8b7a62,
+      shape: 'donut',
+      radius: 1.6,
+      rotationX: Math.PI / 2,
     })
   }
 
@@ -1944,6 +2055,7 @@ export class VfxManager {
       }
     }
 
+    this.heavenfall.update(clampedDt)
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -1985,6 +2097,7 @@ export class VfxManager {
       fm.mat.dispose()
     }
     this.fallingMeteors.length = 0
+    this.heavenfall.dispose()
     this.scene.remove(this.batchedRenderer)
     this.shockwaveGeo.dispose()
     this.glowGeo.dispose()
