@@ -1,8 +1,9 @@
 import * as THREE from 'three'
+import { enemyHpFill, enemyPoiseFill } from '@/game/engine/enemyBars'
 import type { GameAdapters } from '@/game/adapters'
 import { applyStatusToEnemy, tickEnemyStatuses } from '@/game/combat/StatusSystem'
 import { DISCOVERY_SPOTS } from '@/game/data/quests'
-import { HUB_SPAWN, WAYSTONES, getZoneAt } from '@/game/data/zones'
+import { HUB_SPAWN, WAYSTONES, isSafeZoneAt } from '@/game/data/zones'
 import type { ParticlePool } from '@/game/rendering/vfx/ParticlePool'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
@@ -374,8 +375,8 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
         }
       }
     } else {
-      const pZone = getZoneAt(p.mesh.position.x, p.mesh.position.z)
-      if (pZone.id === 0) {
+      // Same as getZoneAt(...).id === 0, without biome noise per enemy projectile per frame
+      if (isSafeZoneAt(p.mesh.position.x, p.mesh.position.z)) {
         hit = true
       } else {
         const pd = Math.hypot(
@@ -425,7 +426,7 @@ export function stepEnemySeparationAndLava(
       e.z += repel.z * 3.4 * dt
       e.mesh.position.set(e.x, getWalkableHeight(e.x, e.z) + 0.05, e.z)
     }
-    const eBar = e.mesh.getObjectByName('hpFill')
+    const eBar = enemyHpFill(e.mesh)
     if (eBar) eBar.scale.x = Math.max(0.01, e.hp / e.maxHp)
     if (e.hp <= 0) host.handleEnemyKill(e)
   }
@@ -463,8 +464,8 @@ export function stepEnemySeparationAndLava(
           a.z -= nz * push
           b.x += nx * push
           b.z += nz * push
-          a.mesh.position.set(a.x, getWalkableHeight(a.x, a.z) + 0.08, a.z)
-          b.mesh.position.set(b.x, getWalkableHeight(b.x, b.z) + 0.08, b.z)
+          // No mesh write here: every visible, live, grounded enemy gets its final
+          // mesh.position.set below in this same pass, which overwrote these values
         }
       }
     }
@@ -596,9 +597,11 @@ export function stepWorldDrops(host: FrameSimHost, dt: number, tSec: number, now
     const dz = pPos.z - d.z
     const dist = Math.hypot(dx, dz)
 
-    const itemFits = d.kind !== 'item' || (!!d.item && host.canFitItemInPack(d.item))
     const magnetR = d.kind === 'item' ? 2.8 : 4.8
     const pickupR = d.kind === 'item' ? 1.35 : 1.25
+    // The pack grid scan only matters inside the magnet radius (pickupR < magnetR), so skip it
+    // for every drop the player is not near
+    const itemFits = d.kind !== 'item' || (dist < magnetR && !!d.item && host.canFitItemInPack(d.item))
     if (!host.state.dying && d.age > 0.25 && itemFits && dist < magnetR && dist > 0.01) {
       const pullSpd = d.kind === 'item' ? 11 : 16
       d.x += (dx / dist) * pullSpd * dt
@@ -881,14 +884,14 @@ export function stepEnemyStatusAndPoise(
       e.poiseBrokenTimer = Math.max(0, e.poiseBrokenTimer - dt)
       if (e.poiseBrokenTimer === 0) {
         e.poiseCurrent = e.maxPoise
-        const pBar = e.mesh.getObjectByName('poiseFill')
+        const pBar = enemyPoiseFill(e.mesh)
         if (pBar) pBar.scale.x = 1
       }
     } else if (e.poiseRegenDelay > 0) {
       e.poiseRegenDelay = Math.max(0, e.poiseRegenDelay - dt)
     } else if (e.poiseCurrent < e.maxPoise) {
       e.poiseCurrent = Math.min(e.maxPoise, e.poiseCurrent + e.maxPoise * 0.2 * dt)
-      const pBar = e.mesh.getObjectByName('poiseFill')
+      const pBar = enemyPoiseFill(e.mesh)
       if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
     }
 
@@ -915,7 +918,7 @@ export function stepEnemyStatusAndPoise(
           host.vfxManager.spawnStatusTick(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z), 'bleed')
         }
       }
-      const bar = e.mesh.getObjectByName('hpFill')
+      const bar = enemyHpFill(e.mesh)
       if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
       if (e.hp <= 0) host.handleEnemyKill(e)
     }

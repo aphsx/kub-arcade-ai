@@ -601,3 +601,11 @@ export function getZoneAt(x: number, z: number): ZoneDefinition {
   const id = getDominantBiome(x, z)
   return ZONES[id] ?? ZONES[1]
 }
+
+/**
+ * `getZoneAt(x, z).id === 0` (inside Sunhaven Citadel), without the biome-weight noise:
+ * `getDominantBiome` returns 0 exactly when the Sunhaven polygon test passes.
+ */
+export function isSafeZoneAt(x: number, z: number): boolean {
+  return sunhavenPolyDistance(x, z) <= 0.5
+}

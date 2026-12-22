@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { enemyHpFill, enemyPoiseFill } from '@/game/engine/enemyBars'
 import { ENEMY_REGISTRY, getEnemyDef } from '@/game/ai/EnemyRegistry'
 import {
   fitToBounds,
@@ -1139,6 +1140,8 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
     barFill.renderOrder = 1000
     barFill.name = 'hpFill'
     barGroup.add(barFill)
+    // Direct refs: per-frame bar updates read these instead of searching the whole rig by name
+    g.userData.hpFill = barFill
 
     // Optional gold Poise bar beneath HP bar for Bosses & Bruisers
     if (isMiniBoss || isBruiser) {
@@ -1155,6 +1158,7 @@ export function createEnemyMesh(type: EnemyType, assets: AssetLibrary): THREE.Gr
       pFillGeo.translate(innerW * 0.5, 0, 0)
       const pFill = new THREE.Mesh(pFillGeo, getSharedHpMat(0xfbbf24, 0.96))
       pFill.name = 'poiseFill'
+      g.userData.poiseFill = pFill
       pFill.position.set(-innerW * 0.5, -(barH * 0.5 + pH * 0.5 + 0.04), 0.01)
       pFill.renderOrder = 1000
       barGroup.add(pFill)
@@ -1210,9 +1214,9 @@ function resetPooledEnemyMesh(mesh: THREE.Group): void {
     bars.visible = true
     bars.quaternion.identity()
   }
-  const hpFill = mesh.getObjectByName('hpFill')
+  const hpFill = enemyHpFill(mesh)
   if (hpFill) hpFill.scale.x = 1
-  const poiseFill = mesh.getObjectByName('poiseFill')
+  const poiseFill = enemyPoiseFill(mesh)
   if (poiseFill) poiseFill.scale.x = 1
   // A hit flash may have been running when the body was removed
   mesh.traverse((o) => {

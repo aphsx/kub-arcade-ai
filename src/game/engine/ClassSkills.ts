@@ -70,6 +70,8 @@ const ground = (x: number, z: number, lift = 0) => new THREE.Vector3(x, getWalka
 export class ClassSkills {
   readonly allies: AllyController
   private tasks: Task[] = []
+  /** Second buffer for `tasks`: swapped each step so no array is allocated per frame. */
+  private spareTasks: Task[] = []
   /** Berserker: the lava line left by Worldsplitter */
   private fissure: { ax: number; az: number; bx: number; bz: number; left: number } | null = null
   /** Berserker: fire waves in flight during Blood Howl */
@@ -137,7 +139,7 @@ export class ClassSkills {
 
     // Tasks may queue more tasks: those start next frame
     const due = this.tasks
-    this.tasks = []
+    this.tasks = this.spareTasks
     for (const t of due) {
       t.wait -= dt
       while (t.wait <= 0 && t.runs > 0) {
@@ -147,6 +149,8 @@ export class ClassSkills {
       }
       if (t.runs > 0) this.tasks.push(t)
     }
+    due.length = 0
+    this.spareTasks = due
     this.allies.step(dt)
     this.syncHud()
   }

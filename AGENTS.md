@@ -87,6 +87,7 @@ Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full
 - **Frame pacing:** `GameEngine.animate` holds ~60 fps on 120 Hz+ screens and redraws ~5x/s while a modal is open (sim paused, world under the dialog backdrop). Keep all simulation dt-based so pacing never changes gameplay.
 - **No per-event GPU allocations in hot paths** (kills, hits, projectiles, particles, loot): reuse shared geometry/materials or a pool. A geometry/material that belongs to one spawned instance must be flagged with `markOwnedGpuResource()` so its teardown (`disposeEnemyMesh`, etc.) can free it without touching shared template resources.
 - **Never dispose a shared resource:** only dispose what you created for that one instance.
+- **No tree searches or host objects per frame/hit:** read enemy bar fills with `enemyHpFill` / `enemyPoiseFill` (`src/game/engine/enemyBars.ts`), never `getObjectByName` in a hot path. Controller hosts in `GameEngine` are built once with live getters (`getCombatHost`, `getLootHost`, `getSpawnHost`, ...); keep new members as getters or delegating closures, never copied values.
 - Turn on Settings → Show Perf Stats to see fps, CPU ms per frame, tier, pixel ratio, draw calls, visible/alive mobs and GPU geometry/texture counts (they must stay flat over a long session).
 
 ## World Layout Rules (Mandatory)
