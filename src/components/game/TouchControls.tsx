@@ -178,9 +178,34 @@ export function TouchControls({
     null,
   )
 
-  const [knob, setKnob] = useState({ x: 0, y: 0, active: false })
+  // Stick knob and aim pip positions are written straight to the element on pointermove
+  // (60-240 Hz on iPad); React state only changes when they appear/disappear.
+  const [knobActive, setKnobActive] = useState(false)
+  const knobActiveRef = useRef(false)
+  const knobPos = useRef({ x: 0, y: 0 })
+  const knobRef = useRef<HTMLDivElement>(null)
+  const padRect = useRef<DOMRect | null>(null)
   const [attackHeld, setAttackHeld] = useState(false)
-  const [attackAimPip, setAttackAimPip] = useState({ x: 0, y: 0, active: false })
+  const [aimPipActive, setAimPipActive] = useState(false)
+  const aimPipActiveRef = useRef(false)
+  const aimPipPos = useRef({ x: 0, y: 0 })
+  const aimPipRef = useRef<HTMLDivElement>(null)
+  const setAttackAimPip = (pip: { x: number; y: number; active: boolean }) => {
+    aimPipPos.current = { x: pip.x, y: pip.y }
+    if (aimPipRef.current) aimPipRef.current.style.transform = `translate3d(${pip.x}px, ${pip.y}px, 0)`
+    if (aimPipActiveRef.current !== pip.active) {
+      aimPipActiveRef.current = pip.active
+      setAimPipActive(pip.active)
+    }
+  }
+  const setKnob = (k: { x: number; y: number; active: boolean }) => {
+    knobPos.current = { x: k.x, y: k.y }
+    if (knobRef.current) knobRef.current.style.transform = `translate3d(${k.x}px, ${k.y}px, 0)`
+    if (knobActiveRef.current !== k.active) {
+      knobActiveRef.current = k.active
+      setKnobActive(k.active)
+    }
+  }
   const [sprinting, setSprinting] = useState(false)
   const onVirtualSprintRef = useRef(onVirtualSprint)
 
@@ -200,10 +225,12 @@ export function TouchControls({
 
   const maxRadius = 46
 
-  const updateStick = (clientX: number, clientY: number) => {
+  const updateStick = (clientX: number, clientY: number, freshRect = false) => {
     const el = padRef.current
     if (!el) return
-    const rect = el.getBoundingClientRect()
+    // Measure the pad once per touch (pointerdown), not on every move (forced layout)
+    if (freshRect || !padRect.current) padRect.current = el.getBoundingClientRect()
+    const rect = padRect.current
     const cx = rect.left + rect.width / 2
     const cy = rect.top + rect.height / 2
     const rawX = clientX - cx
@@ -222,6 +249,7 @@ export function TouchControls({
 
   const resetStick = () => {
     stickPointerId.current = null
+    padRect.current = null
     setKnob({ x: 0, y: 0, active: false })
     onVirtualMove(0, 0)
   }
@@ -282,7 +310,7 @@ export function TouchControls({
             e.stopPropagation()
             stickPointerId.current = e.pointerId
             e.currentTarget.setPointerCapture(e.pointerId)
-            updateStick(e.clientX, e.clientY)
+            updateStick(e.clientX, e.clientY, true)
           }}
           onPointerMove={(e) => {
             if (stickPointerId.current !== e.pointerId) return
@@ -299,7 +327,7 @@ export function TouchControls({
             resetStick()
           }}
           className={`relative w-36 h-36 sm:w-40 sm:h-40 rounded-full border-[3px] flex items-center justify-center transition-colors shadow-[0_4px_0_#161820] ${
-            knob.active
+            knobActive
               ? 'bg-[#161820]/65 border-[#ffd624]/80'
               : 'bg-[#161820]/45 border-[#161820]'
           }`}
@@ -309,10 +337,11 @@ export function TouchControls({
 
           {/* Movable Stud Thumb Knob */}
           <div
+            ref={knobRef}
             className="pointer-events-none relative w-16 h-16 rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex items-center justify-center"
             style={{
-              transform: `translate3d(${knob.x}px, ${knob.y}px, 0)`,
-              background: knob.active
+              transform: `translate3d(${knobPos.current.x}px, ${knobPos.current.y}px, 0)`,
+              background: knobActive
                 ? 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)'
                 : 'linear-gradient(180deg, #64748b 0%, #334155 100%)',
             }}
@@ -605,7 +634,7 @@ export function TouchControls({
             attackHeld ? 'scale-95 ring-4 ring-[#ffd624]/85 brightness-110' : ''
           }`}
           style={{
-            background: attackAimPip.active
+            background: aimPipActive
               ? 'linear-gradient(180deg, #fb923c 0%, #ea580c 100%)'
               : attackHeld
                 ? 'linear-gradient(180deg, #ff7b54 0%, #e11d48 100%)'
@@ -613,10 +642,11 @@ export function TouchControls({
           }}
         >
           <div className="stud-bg-pattern pointer-events-none absolute inset-0 rounded-full opacity-25 overflow-hidden" />
-          {attackAimPip.active && (
+          {aimPipActive && (
             <div
+              ref={aimPipRef}
               className="pointer-events-none absolute w-6 h-6 rounded-full bg-[#ffd624] border-2 border-[#161820] shadow-[0_2px_0_#161820] z-20"
-              style={{ transform: `translate3d(${attackAimPip.x}px, ${attackAimPip.y}px, 0)` }}
+              style={{ transform: `translate3d(${aimPipPos.current.x}px, ${aimPipPos.current.y}px, 0)` }}
             />
           )}
           {isRanged ? (
@@ -625,7 +655,7 @@ export function TouchControls({
             <Swords className="relative z-10 h-8 w-8 text-white drop-shadow-[0_2px_0_#161820]" />
           )}
           <span className="relative z-10 font-display text-[10px] font-extrabold stud-text-stroke-sm leading-none mt-1">
-            {attackAimPip.active ? 'เล็ง 360°' : isRanged ? 'ยิง' : 'โจมตี'}
+            {aimPipActive ? 'เล็ง 360°' : isRanged ? 'ยิง' : 'โจมตี'}
           </span>
         </button>
       </div>
