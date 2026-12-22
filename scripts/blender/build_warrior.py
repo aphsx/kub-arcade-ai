@@ -53,7 +53,7 @@ for o in list(bpy.data.objects):
         w=[{names[g.group]: g.weight for g in v.groups if g.weight > .001} for v in o.data.vertices])
 
 
-def sampler(*parts):
+def sampler(*parts, skip=()):
     pts = [(p, w) for n in parts for p, w in zip(base[n]['v'], base[n]['w'])]
     kd = kdtree.KDTree(len(pts))
     for i, (p, _) in enumerate(pts):
@@ -64,14 +64,17 @@ def sampler(*parts):
         acc = {}
         for _, i, d in kd.find_n(p, 6):
             for b, w in pts[i][1].items():
-                acc[b] = acc.get(b, 0) + w / (d + .004)
+                if not any(k in b for k in skip):
+                    acc[b] = acc.get(b, 0) + w / (d + .004)
+        acc = acc or {'mixamorig:Spine2': 1}
         top = sorted(acc.items(), key=lambda k: -k[1])[:4]
         s = sum(w for _, w in top)
         return {b: w / s for b, w in top}
     return f
 
 
-NEAR_TORSO, NEAR_LEG, NEAR_ARM = sampler('Cloth'), sampler('Trousers', 'Leather'), sampler('Cloth', 'Gloves')
+# straps and plates on the torso must not follow a raised arm
+NEAR_TORSO, NEAR_LEG, NEAR_ARM = sampler('Cloth', skip=('Arm', 'Hand')), sampler('Trousers', 'Leather'), sampler('Cloth', 'Gloves')
 HEAD = 'mixamorig:Head'
 parts = []
 
