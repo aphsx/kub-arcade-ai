@@ -11,7 +11,7 @@ import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import { WEAPON_STANCES } from '@/game/combat/weaponStances'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 
-export const PORTRAIT_CACHE_VER = 'portrait-v27'
+export const PORTRAIT_CACHE_VER = 'portrait-v30'
 
 const IDLE_DISPOSE_MS = 6_000
 const portraitMemoryCache = new Map<string, string>()

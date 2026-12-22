@@ -110,7 +110,7 @@ def build_mask(skull):
         for az in azs:
             a = math.radians(az)
             y = lerp(top(az), bottom(az), t)
-            o, probe = pt(0, C, y), pt(0, C, min(y, 205))
+            o, probe = pt(0, C, y), pt(0, C, min(y, interp([(0, 205), (50, 203), (80, 190), (112, 186)], abs(az))[0]))  # the jaw rises towards the ear
             d = V(math.sin(a), -math.cos(a), 0)
             hit = tree.ray_cast(probe + d * .4, -d)[0]
             polar.append((o, d, ((hit - probe).length if hit else .06) * (1 - .13 * clamp((y - 203) / 15))))
@@ -496,7 +496,7 @@ def build_boots():
 
 
 # ------------------------------------------------------------------ run
-skull = build_head()
+skull = build_head(traced=True)
 build_mask(skull)
 build_hair()
 build_body()

@@ -354,7 +354,7 @@ class StormHawk {
     mesh.visible = s >= r.start
     if (!mesh.visible) return
     const off = s < r.low ? r.low - s : Math.max(0, s - r.end)
-    const lift = (off / 11) ** 1.6 * 8
+    const lift = (off / 11) ** 1.15 * 12
     const at = Math.min(Math.max(s, 0), r.end)
     const floor = getWalkableHeight(r.x + Math.sin(r.yaw) * at, r.z + Math.cos(r.yaw) * at)
     mesh.position.set(r.x + Math.sin(r.yaw) * s, floor + 2.4 + lift, r.z + Math.cos(r.yaw) * s)
@@ -363,7 +363,7 @@ class StormHawk {
     const u = mat.uniforms
     u.uTime.value = this.age
     u.uFlap.value = s < r.low ? 0.6 : 0.12 + 0.5 * Math.sin((s - r.low) * 0.55)
-    u.uOpacity.value = strength * Math.min(clamp01((s - r.start) / 5), 1 - clamp01((s - r.end - 4) / 10))
+    u.uOpacity.value = strength * Math.min(clamp01((s - r.start - 3) / 6), 1 - clamp01((s - r.end - 4) / 10))
   }
 
   stop(): void {
@@ -505,6 +505,7 @@ const GALE_FRAGMENT = /* glsl */ `
 /** Bands of wind climbing a funnel */
 const FUNNEL_FRAGMENT = /* glsl */ `
   uniform float uTime;
+  uniform float uGround;
   uniform float uOpacity;
   varying vec2 vUv;
   ${NOISE}
@@ -514,8 +515,10 @@ const FUNNEL_FRAGMENT = /* glsl */ `
     float n = noise(vec2(sin(turn) * 1.6 + 4.0, h * 5.0 - uTime * 2.2) + cos(turn));
     float band = smoothstep(0.45, 0.95, sin(turn * 2.0 + h * 13.0 - uTime * 15.0) * 0.6 + n * 0.8);
     float a = band * smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.55, 1.0, h)) * uOpacity;
+    // seen from the overhead camera it would hide the fight inside it
+    a *= 1.0 - 0.7 * smoothstep(7.0, 14.0, cameraPosition.y - uGround);
     if (a < 0.015) discard;
-    gl_FragColor = vec4(mix(vec3(0.0, 0.42, 0.17), vec3(0.45, 1.2, 0.7), band * n), a * 0.8);
+    gl_FragColor = vec4(mix(vec3(0.0, 0.42, 0.17), vec3(0.2, 1.05, 0.52), band * n), a * 0.62);
   }
 `
 const FUNNELS = 3
@@ -557,7 +560,7 @@ class Gale {
   private readonly sheet: GroundSheet
   private readonly funnelGeo = buildFunnel()
   private readonly funnelMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uGround: { value: 0 } },
     vertexShader: UV_VERTEX,
     fragmentShader: FUNNEL_FRAGMENT,
     transparent: true,
@@ -622,7 +625,7 @@ class Gale {
     if (this.prey) {
       this.sheet.follow(this.prey, this.half)
       const { x, z } = this.prey
-      const y = getWalkableHeight(x, z)
+      const y = (this.funnelMat.uniforms.uGround.value = getWalkableHeight(x, z))
       // one inside the other: a tight fast core, and two wide skirts that sway against each other
       this.funnels.forEach((f, i) => {
         const sway = i * 0.22
@@ -633,6 +636,7 @@ class Gale {
       this.arena.update(dt, x, z, 1 - over)
     } else if (this.lane) {
       const l = this.lane
+      this.funnelMat.uniforms.uGround.value = getWalkableHeight(l.x, l.z)
       this.funnels.forEach((f, i) => {
         // each wanders up its own third of the lane and back
         const s = l.length * ((i + 0.5) / FUNNELS + 0.13 * Math.sin(this.elapsed * 2.2 + i * 2))

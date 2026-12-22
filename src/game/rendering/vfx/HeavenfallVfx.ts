@@ -19,9 +19,9 @@ const SHATTER_SEC = 0.9
 
 const MAX_STRIKES = 2
 /** Low enough that the third-person camera sees the seals and the whole hilt */
-const SKY_Y = 5.6
-const SWORD_SCALE = 0.76
-const SWORD_LEN = 8.4
+const SKY_Y = 7
+const SWORD_SCALE = 0.98
+export const SWORD_LEN = 8.4
 /** How deep the tip sits in the ground */
 const SINK = 0.85
 const ROCKS = 18
@@ -231,7 +231,7 @@ const PALE = 0xffe9b0
 const BLUE = 0x5fb8ff
 
 /** Point at y = 0, pommel at y = SWORD_LEN, flat side facing +Z. */
-function buildSwordGeometry(): THREE.BufferGeometry {
+export function buildSwordGeometry(): THREE.BufferGeometry {
   const parts = [
     // broad gold edge, then a thicker pale core standing proud of it
     loft([[0, 0, 0], [1.1, 0.52, 0.07], [4.6, 0.64, 0.09], [5.7, 0.74, 0.1], [6.05, 0.4, 0.1]], 0xf0901a),

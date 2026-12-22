@@ -11,7 +11,7 @@
 - Riftborn weapon stances (`riftborn/Weapon_Clips_v4.glb`) — original animation clips made for this project, on the Knight's skeleton.
 - Riftborn hero gaits (`riftborn/Hero_Gaits_v1.glb`) — original walk, run, strafe and dash clips made for this project, on the Knight's skeleton.
 - Riftborn Warrior (`riftborn/Warrior_v3.glb`) — original model made for this project from the project's own character sheet; shares the Knight's skeleton and clips. Replaces the KayKit Barbarian as the player class model
-- Riftborn Berserker and his axe (`riftborn/Berserker_v2.glb`, `riftborn/Berserker_Axe_v2.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips. The Warrior above is kept but not loaded by any class.
+- Riftborn Berserker and his axe (`riftborn/Berserker_v4.glb`, `riftborn/Berserker_Axe_v2.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips. The Warrior above is kept but not loaded by any class.
 - Riftborn Assassin and his dagger (`riftborn/Assassin_v3.glb`, `riftborn/Assassin_Dagger_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
 - Riftborn Ranger and her bow (`riftborn/Ranger_v1.glb`, `riftborn/Ranger_Bow_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
 - Riftborn Mage and her staff (`riftborn/Mage_v4.glb`, `riftborn/Mage_Staff_v1.glb`) — original models made for this project from `docs/concepts/characters/mage-sheet.webp`; the body shares the Knight's skeleton and clips.

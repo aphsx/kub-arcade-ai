@@ -1246,6 +1246,18 @@ export function GameHud({
             </div>
           )}
 
+          {/* Knight: Valor stored for Heavenfall */}
+          {snapshot.classId === 'knight' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.knight.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Sword
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'text-[#fff3c4]' : 'text-[#fbbf24]') : 'text-[#4a5268]'}`}
+                />
+              ))}
+            </div>
+          )}
+
           {/* Ranger: feathers gathered for Stormwing */}
           {snapshot.classId === 'ranger' && snapshot.level >= 5 && (
             <div title={CLASS_KITS.ranger.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
@@ -1483,7 +1495,7 @@ export function GameHud({
                   const recast = sk.slot === 1 ? snapshot.skillRecast : null
                   // Combo Points feed the Assassin's R; the Summoner's Q counts living foxes
                   const charges =
-                    (snapshot.classId === 'rogue' || snapshot.classId === 'ranger') && sk.slot === 2
+                    (snapshot.classId === 'rogue' || snapshot.classId === 'ranger' || snapshot.classId === 'knight') && sk.slot === 2
                       ? snapshot.comboPoints
                       : snapshot.classId === 'summoner' && sk.slot === 0
                         ? snapshot.summonCount

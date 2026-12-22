@@ -50,6 +50,7 @@ export interface ClassKitSpec {
 
 /** 1.75 -> "175%" */
 const pct = (mul: number) => `${Math.round(mul * 100)}%`
+const { valor, wave, lion, wall, sword } = T.knight
 const { rage, chain, howl, split } = T.berserker
 const { surge, comet, mirror, star } = T.mage
 const { deadeye, talon, gale, vault, storm } = T.ranger
@@ -62,7 +63,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Mana',
     resourceColor: '#3b82f6',
     passiveName: 'Bulwark Riposte',
-    passiveDesc: 'Shields reduce incoming damage by 15% and reflect Poise damage.',
+    passiveDesc: `Shields reduce incoming damage by 15% and reflect Poise damage. Every third swing sends blades of light ${wave.length}m ahead (${pct(wave.mul)}). Third swings and Lion Charges that land, and hits soaked by Sunwall, give Valor (max ${valor.max}), spent by Heavenfall.`,
     skills: [
       {
         slot: 0,
@@ -70,7 +71,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Lion Charge',
         cost: 20,
         cooldown: 6,
-        desc: 'Charge up to 6m behind a lion of light for 175% ATK + Stun (1.2s) + Armor Break (-25% DEF)',
+        desc: `Charge up to ${lion.max}m behind a lion of light for ${pct(lion.mul)} ATK + Stun (${lion.stun}s) + Armor Break (-25% DEF). From inside Heavenfall a pride of three charges, wider and +${pct(lion.prideMul)}`,
         color: 0x60a5fa,
       },
       {
@@ -79,7 +80,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Sunwall',
         cost: 28,
         cooldown: 11,
-        desc: 'Dome absorbs 30% MaxHP for 4s, then bursts for 80-180% ATK. Press again to burst early; inside Heavenfall it shatters the sword',
+        desc: `Dome absorbs ${pct(wall.hpPct)} MaxHP for ${wall.sec}s, then bursts for ${pct(wall.mul)}-${pct(wall.mul + wall.soakMul)} ATK. Press again to burst early; inside Heavenfall it shatters the sword for +${pct(wall.swordMul)}`,
         color: 0x38bdf8,
       },
       {
@@ -88,7 +89,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Heavenfall',
         cost: 45,
         cooldown: 18,
-        desc: 'Giant light sword strikes for 180% ATK + Stun (1s), then a 6s holy field heals you and damages foes',
+        desc: `Giant light sword strikes for ${pct(sword.mul)} ATK + Stun (${sword.stun}s), then a ${sword.sec}s holy field heals you and damages foes, ending in a ${pct(sword.burstMul)} burst. Each Valor drops a ring of swords for ${pct(sword.valorMul)}`,
         color: 0xfacc15,
       },
     ],
@@ -160,7 +161,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Falling Sky',
         cost: 50,
         cooldown: 20,
-        desc: `The sky pulls foes in, then a giant star falls: ${pct(star.coreMul)} at the core, ${pct(star.mul)} around it + Burn. If it lands on your ice mirror it also starts a 3s ice storm`,
+        desc: `The sky pulls foes in, then a giant star falls: ${pct(star.coreMul)} at the core, ${pct(star.mul)} around it + Burn, and the crystal it leaves breaks for ${pct(star.bloomMul)}. If it lands on your ice mirror it also starts a 3s ice storm`,
         color: 0xc084fc,
       },
     ],

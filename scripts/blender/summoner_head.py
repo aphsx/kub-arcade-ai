@@ -87,51 +87,9 @@ def ribbon3(A, Mid, C, thick=.12, mint=True, n=3):
 
 
 # ------------------------------------------------------------------ face
-def new_nose(skull):
-    """Swaps the shared nose, a sharp wedge on a coarse grid, for a small soft one with enough points to shade cleanly."""
-    n = 72
-    rows = [skull['v'][k:k + n] for k in range(0, len(skull['v']) - 2, n)]
-    for _ in range(14):  # flatten the old one into the cheeks
-        for r in rows:
-            for j in (-1, 0, 1):
-                if 140 < y_of(r[j]) < 172:
-                    r[j].y = lerp(r[-2].y, r[2].y, (j + 2) / 4) - (1.0 - abs(j) * .4) * M
-    fine = []
-    for a, b in zip(rows, rows[1:]):
-        fine.append(a)
-        if 142 < y_of(a[0]) < 172:
-            fine.append([(p + q) / 2 for p, q in zip(a, b)])
-    fine.append(rows[-1])
-    out = []
-    for r in fine:
-        row = []
-        for j in range(n):
-            row.append(r[j])
-            if j < 3 or j > n - 4:  # extra columns down the middle of the face
-                p0, p1, p2, p3 = r[j - 1], r[j], r[(j + 1) % n], r[(j + 2) % n]
-                row += [p1.lerp(p2, .5) + (p1 + p2 - p0 - p3) / 16]
-        out.append(row)
-    for r in out:
-        for p in r:
-            if p.y < 0 and abs(p.x) < 16 * M:
-                y, x = y_of(p), p.x / M
-                h = interp([(138, 0), (146, .8), (154, 2.9), (160.5, 6.0), (163.5, 4.5), (167, 1.2), (171, 0)], y)[0]
-                p.y -= h * M * math.exp(-(abs(x) / interp([(140, 3.2), (155, 3.8), (163, 5.2)], y)[0]) ** 1.8)
-    parts.remove(skull)
-    return grid(out, 'skin', HEAD, closed=True, caps=True, smooth=180, uv=skull['uv'])
-
-
 def build_face():
-    n0 = len(parts)
-    skull = build_head()
+    skull = build_head(traced=True, nose=.78)
     del parts[-4:]  # the shared round ears
-
-    def soften(p):  # slimmer, rounder jaw
-        y = y_of(p)
-        k = interp([(150, 1), (162, .975), (172, .93), (182, .885), (190, .86), (198, .86)], y)[0]
-        return V(p.x * k, p.y, p.z)
-    skull['v'] = [soften(p) for p in skull['v']]
-    skull = new_nose(skull)
     for s, _ in SIDES:
         prof = [(44, 9, 151, 8, 15.5), (54, 9.5, 150, 8.6, 16), (61, 9.5, 147.5, 7.6, 13.5), (68, 9.6, 143, 5.2, 8.6), (73, 9.8, 139.4, 2.6, 4), (75.5, 10, 137.4, .5, .8)]
         path = spline([V(x, d, y, ).to_3d() for x, d, y, *_ in prof], n=2)

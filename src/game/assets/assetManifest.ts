@@ -572,12 +572,12 @@ export const TOWN_V2_ASSETS = {
 export type TownV2AssetKey = keyof typeof TOWN_V2_ASSETS
 
 export const CHAR_URLS = {
-  knight: '/models/riftborn/Knight_v12.glb',
-  barbarian: '/models/riftborn/Berserker_v2.glb',
-  mage: '/models/riftborn/Mage_v4.glb',
-  ranger: '/models/riftborn/Ranger_v1.glb',
-  rogue: '/models/riftborn/Assassin_v3.glb',
-  summoner: '/models/riftborn/Summoner_v2.glb',
+  knight: '/models/riftborn/Knight_v13.glb',
+  barbarian: '/models/riftborn/Berserker_v4.glb',
+  mage: '/models/riftborn/Mage_v5.glb',
+  ranger: '/models/riftborn/Ranger_v2.glb',
+  rogue: '/models/riftborn/Assassin_v4.glb',
+  summoner: '/models/riftborn/Summoner_v3.glb',
   wpn_summoner_staff: '/models/riftborn/Summoner_Staff_v1.glb',
   wpn_summoner_book: '/models/riftborn/Summoner_Book_v1.glb',
   // The Summoner's creatures (scripts/blender/build_summons.py), posed by engine/SummonRig.ts

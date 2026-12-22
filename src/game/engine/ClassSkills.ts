@@ -133,6 +133,7 @@ export class ClassSkills {
     if (this.mirror?.gone) this.mirror = null
     if (state.classId === 'rogue') this.stepShadow(dt)
     if (state.classId === 'mage') this.stepStars(dt)
+    if (state.classId === 'knight') this.host.vfxManager.syncValor(this.host.playerGroup, state.comboPoints, dt)
 
     // Tasks may queue more tasks: those start next frame
     const due = this.tasks
@@ -155,6 +156,7 @@ export class ClassSkills {
     this.tasks.length = 0
     this.fissure = null
     this.host.vfxManager.clearBerserker()
+    this.host.vfxManager.clearKnight()
     for (const w of this.waves) w.left = 0
     this.mark = null
     this.drawn = false
@@ -267,6 +269,42 @@ export class ClassSkills {
       summoner: [this.nimbiCall, this.mossGuard, this.astraeonDescends],
     }
     kits[classId]?.[c.slot].call(this, c)
+  }
+
+  // --- Knight: Valor and the light behind his sword (Q / E / R are in CombatController) ----------
+
+  gainValor(): void {
+    const { state } = this.host
+    if (state.classId !== 'knight' || state.level < 5) return
+    const n = Math.min(SKILL_TUNING.knight.valor.max, state.comboPoints + 1)
+    if (n === state.comboPoints) return
+    state.comboPoints = n
+    this.host.emit()
+  }
+
+  takeValor(): number {
+    const { state } = this.host
+    const n = state.comboPoints
+    state.comboPoints = 0
+    return n
+  }
+
+  /** The blow has landed. The third one runs on through the ground and catches whoever the sword could not reach. */
+  sunSwing(step: 0 | 1 | 2, reach: number, struck: EnemyEntity[]): void {
+    if (step !== 2) return
+    const T = SKILL_TUNING.knight.wave
+    const { host } = this
+    const { x, z } = host.playerGroup.position
+    const yaw = host.playerGroup.rotation.y
+    host.vfxManager.spawnBladeWave(ground(x, z), yaw, reach * 0.7, T.length)
+    const inLane = lane(x, z, x + Math.sin(yaw) * T.length, z + Math.cos(yaw) * T.length, T.halfWidth)
+    let hits = struck.length
+    for (const e of host.enemies) {
+      if (e.dead || struck.includes(e) || !inLane(e)) continue
+      applyHitToEnemy(host, e, T.mul, false, false, 14)
+      hits++
+    }
+    if (hits) this.gainValor()
   }
 
   // --- Berserker: drag them in, bleed for power, break the ground ------------------------------
@@ -473,13 +511,14 @@ export class ClassSkills {
         speed,
         size: last ? 0.5 : 0.4,
         shape: 'orb',
-        mesh: (yaw) => host.vfxManager.makeStarBolt(last ? 1.7 : 1.05, last ? 2 : 1.4, yaw),
+        mesh: (yaw) => host.vfxManager.makeStarBolt(last ? 2.6 : 1.4, last ? 4 : 2.2, yaw),
         onHit: (e, x, z) => {
           // several bolts from one shot still gather one star
           if (!gathered) this.gatherStar()
           gathered = true
           if (!last) return
-          host.vfxManager.spawnStarBurst(ground(x, z, 1.2), 1.1)
+          host.vfxManager.spawnStarBurst(ground(x, z, 1.2), 1.1, false)
+          host.vfxManager.spawnStarNova(ground(x, z), T.burstRadius)
           for (const o of host.enemies) {
             if (!o.dead && o !== e && circle(x, z, T.burstRadius)(o)) applyHitToEnemy(host, o, T.burstMul, false, false, 8, true)
           }
@@ -523,7 +562,12 @@ export class ClassSkills {
     const { host } = this
     host.vfxManager.syncOrbitStars(host.playerGroup.position, host.state.comboPoints, dt)
     if (!this.lances.length) return
-    this.lances = this.lances.filter((l) => host.projectiles.includes(l.p))
+    this.lances = this.lances.filter((l) => {
+      if (host.projectiles.includes(l.p)) return true
+      const { x, z } = l.p.mesh.position
+      host.vfxManager.spawnStarNova(ground(x, z), 2.2)
+      return false
+    })
     for (const l of [...this.lances]) {
       const { x, z } = l.p.mesh.position
       const moved = Math.hypot(l.p.vx, l.p.vz) * dt
@@ -553,7 +597,7 @@ export class ClassSkills {
     host.triggerCamShake(0.2)
     for (const side of [-1, 1]) {
       const yaw = l.yaw + side * T.splitAngle
-      this.launchComet(x, z, yaw, l.power, T.splitMul, l.p, 1.7)
+      this.launchComet(x, z, yaw, l.power, T.splitMul, l.p, 2.6)
     }
   }
 
@@ -592,11 +636,12 @@ export class ClassSkills {
     const { host } = this
     host.setPlayerAnim('skill_lance', { force: true, loop: false, lock: 0.36 })
     host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.3, trailColor: 0x7dd3fc, faceYaw: c.yaw })
-    host.vfxManager.spawnLanceRune(ground(c.px + c.dirX * 1.7, c.pz + c.dirZ * 1.7, 1.35), c.yaw)
+    host.vfxManager.spawnStarGates(ground(c.px, c.pz), c.yaw)
+    host.vfxManager.openAstralHalo(host.playerGroup, 1.5, 0.35)
     this.after(0.1, () => {
       const p = host.playerGroup.position
-      this.launchComet(p.x + c.dirX, p.z + c.dirZ, c.yaw, c.power, SKILL_TUNING.mage.comet.mul, { forceCrit: c.forceCrit, poiseDmg: 32 * c.poise }, 2.4)
-      host.triggerCamShake(0.15)
+      this.launchComet(p.x + c.dirX, p.z + c.dirZ, c.yaw, c.power, SKILL_TUNING.mage.comet.mul, { forceCrit: c.forceCrit, poiseDmg: 32 * c.poise }, 3.6)
+      host.triggerCamShake(0.3)
     })
   }
 
@@ -637,10 +682,13 @@ export class ClassSkills {
     const x = c.px + c.dirX * reach
     const z = c.pz + c.dirZ * reach
     const inside = circle(x, z, T.radius)
+    const m = this.mirror
+    const storm = m && !m.gone && Math.hypot(m.x - x, m.z - z) <= T.radius ? T.stormTicks * T.stormEvery : 0
     // the staff comes down as the star lands
     host.setPlayerAnim('skill_star', { force: true, loop: false, lock: T.fall + 0.12 })
     host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.4, trailColor: 0x5b8cff, faceYaw: c.yaw })
-    host.vfxManager.spawnFallingStar(ground(x, z), T.radius, T.fall, c.dirX, c.dirZ)
+    host.vfxManager.spawnFallingStar(ground(x, z), T.radius, T.fall, c.dirX, c.dirZ, T.fall + Math.max(T.bloomSec, storm) + 0.3)
+    host.vfxManager.openAstralHalo(host.playerGroup, 2.4, T.fall + 0.1)
     // Everything light enough slides toward the middle until the star is down
     const every = 0.1
     this.repeat(Math.floor((T.fall - 0.2) / every), every, 0.15, () => {
@@ -654,8 +702,13 @@ export class ClassSkills {
       }
     })
     this.after(T.fall, () => {
-      host.vfxManager.landFallingStar(ground(x, z), T.radius)
-      this.impact(0.8, 0.09)
+      host.vfxManager.landFallingStar(ground(x, z), T.radius, T.bloomSec)
+      this.impact(0.9, 0.1)
+      this.after(T.bloomSec, () => {
+        host.vfxManager.breakStarBloom(ground(x, z), T.radius)
+        this.impact(0.45, 0.05)
+        this.strikeAll(c, inside, T.bloomMul, { crit: false, poise: 24 })
+      })
       for (const e of host.enemies) {
         if (e.dead || !inside(e)) continue
         const core = circle(x, z, T.coreRadius)(e)
@@ -780,7 +833,7 @@ export class ClassSkills {
     const count = T.arrows + Math.max(0, (w.multishot || 1) - 1)
     host.vfxManager.spawnVolleyMuzzle(ground(c.px + c.dirX * 0.8, c.pz + c.dirZ * 0.8, 1.25), c.yaw)
     host.vfxManager.spawnFeatherBurst(ground(c.px + c.dirX, c.pz + c.dirZ, 1.3), 1.5)
-    host.vfxManager.openWindWings(host.playerGroup, 1, 0.5)
+    host.vfxManager.openWindWings(host.playerGroup, 0.95, 0.38)
     host.triggerCamShake(0.2)
     for (const i of [0, 1, 2]) {
       const d = 1.6 + i * 2.4
@@ -845,7 +898,7 @@ export class ClassSkills {
     host.vfxManager.spawnUpdraft(ground(c.px, c.pz), 1.8, 7, 0.6)
     host.vfxManager.spawnWindRing(ground(c.px, c.pz, 0.5), T.slowRadius, c.yaw, true, 0.5)
     // she lands with her wings spread
-    this.after(0.26, () => host.vfxManager.openWindWings(host.playerGroup, 1.05, 0.55))
+    this.after(0.26, () => host.vfxManager.openWindWings(host.playerGroup, 1, 0.45))
     for (const e of host.enemies) if (!e.dead && circle(c.px, c.pz, T.slowRadius)(e)) applyStatusToEnemy(e, 'slow', T.slowSec)
     host.startSkillMotion({
       dirX: -c.dirX,
@@ -893,7 +946,7 @@ export class ClassSkills {
     state.comboPoints = 0
     this.bowAnim('skill_storm', 'shoot_bow', 0.6)
     host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.5, trailColor: 0x4ade80, faceYaw: c.yaw })
-    host.vfxManager.openWindWings(host.playerGroup, 1.35, 0.95)
+    host.vfxManager.openWindWings(host.playerGroup, 1.3, 0.7)
     host.vfxManager.spawnWindRing(ground(c.px, c.pz, 0.4), 3.4, c.yaw, true, 0.5)
     this.after(0.25, () => {
       host.vfxManager.spawnFeatherBurst(ground(c.px + c.dirX * 0.4, c.pz + c.dirZ * 0.4, 2.4), 1.8)
@@ -939,7 +992,7 @@ export class ClassSkills {
     const steps = 6
     const seen = new Set<EnemyEntity>()
     // the hawk covers one step of the lane between two hits
-    host.vfxManager.flyStormHawk(ground(c.px, c.pz), c.yaw, 0, T.length, T.length / steps / 0.06, 0.25)
+    host.vfxManager.flyStormHawk(ground(c.px, c.pz), c.yaw, 4, T.length, T.length / steps / 0.06, 0.32)
     this.after(0.25, () => host.vfxManager.startGaleLane(ground(c.px, c.pz), c.yaw, T.length, T.halfWidth, 0.35 + ticks * T.every))
     this.repeat(steps, 0.06, 0.25, (i) => {
       const a = (i / steps) * T.length
@@ -1285,6 +1338,23 @@ export class ClassSkills {
   }
 
   // --- Summoner: build the pack, hold the line, call the dragon ---------------------------------
+
+  /** Basic volley of the staff: fox spirits, the third one larger and opening a lotus where it lands. */
+  spiritShot(step: 0 | 1 | 2, speed: number): ProjectileStyle {
+    const { host } = this
+    const last = step === 2
+    const p = host.playerGroup.position
+    const yaw = Math.atan2(host.aimPoint.x - p.x, host.aimPoint.z - p.z)
+    host.vfxManager.openSpiritGate(ground(p.x + Math.sin(yaw) * 1.3, p.z + Math.cos(yaw) * 1.3, 1.35), yaw, last ? 1.15 : 0.75)
+    return {
+      color: 0x2dd4bf,
+      speed,
+      size: last ? 0.5 : 0.4,
+      shape: 'orb',
+      mesh: (a) => host.vfxManager.makeSpiritFox(last ? 2.1 : 1.3, last ? 3.4 : 2.3, a),
+      onHit: (_e, x, z) => host.vfxManager.landSpirit(x, getWalkableHeight(x, z) + 1.2, z, last),
+    }
+  }
 
   private nimbiCall(c: SkillCast): void {
     const T = SKILL_TUNING.summoner.nimbi

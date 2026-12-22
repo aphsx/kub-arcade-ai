@@ -398,6 +398,8 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
             ? 'dagger'
             : 'sword'
     if (kage) host.skills.drawSwing(host.playerGroup.position, host.playerGroup.rotation.y, step, cut, stepReach, false)
+    else if (host.state.classId === 'knight' && swing?.trail !== 'thrust') host.vfxManager.swingSunblade(host.playerGroup, step, stepReach)
+    else if (host.state.classId === 'barbarian' && swing?.trail !== 'thrust') host.vfxManager.swingFireAxe(host.playerGroup.position, host.playerGroup.rotation.y, step, stepReach, howl || isBerserk(host.state))
     else host.vfxManager.spawnSlashArc(
       new THREE.Vector3(
         host.playerGroup.position.x,
@@ -427,6 +429,7 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
     for (const e of targets) {
       applyHitToEnemy(host, e, combat.dmgMul * stepDmgMul * share, true, false, stepPoise * share)
     }
+    if (host.state.classId === 'knight') host.skills.sunSwing(step, stepReach, targets)
     if (kage) host.skills.noteSwing(step, cut, targets.length, combat.dmgMul * stepDmgMul * share)
 
     if (howl) host.skills.throwEmberWave(step)
@@ -444,13 +447,8 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
   } else host.skills.after(hitAt, () => land(1, 0))
 }
 
-/** How far ahead of the knight the Heavenfall sword lands; the knight stays inside the field. */
-const HEAVENFALL_REACH = 4.5
 /** Gap left between the landing knight and the giant sword. */
 const HEAVENFALL_STANDOFF = 2.7
-
-const LION_CHARGE_MIN = 2.5
-const LION_CHARGE_MAX = 6
 
 export function distanceToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax
@@ -459,12 +457,12 @@ export function distanceToSegment(x: number, z: number, ax: number, az: number, 
   return Math.hypot(x - ax - dx * t, z - az - dz * t)
 }
 
-const SUNWALL_SEC = 4
-/** The dome cannot be set off in the first moments, so a double press does not waste it. */
-const SUNWALL_ARM_SEC = 0.4
-const SUNWALL_BURST_RADIUS = 4.8
+const KNIGHT = SKILL_TUNING.knight
 
-const sunwallCapacity = (state: CombatHost['state']) => Math.round(state.maxHp * 0.3)
+const sunwallCapacity = (state: CombatHost['state']) => Math.round(state.maxHp * KNIGHT.wall.hpPct)
+
+const holyFieldAt = (host: CombatHost, x: number, z: number) =>
+  host.activeSkillZones.findIndex((f) => f.kind === 'holy' && Math.hypot(f.x - x, f.z - z) <= f.radius)
 
 /**
  * Ends the Sunwall in a burst that grows with the damage it soaked. Set off by hand inside a
@@ -480,12 +478,10 @@ export function burstSunwall(host: CombatHost, byHand: boolean): void {
   const { x, z } = host.playerGroup.position
   const rank = getSkillRankInfo(state.level)
   const bonus = 1 + (computePlayerStats(state).skillDmgPct ?? 0)
-  const field = byHand
-    ? host.activeSkillZones.findIndex((f) => f.kind === 'holy' && Math.hypot(f.x - x, f.z - z) <= f.radius)
-    : -1
+  const field = byHand ? holyFieldAt(host, x, z) : -1
   const sword = field >= 0 ? host.activeSkillZones.splice(field, 1)[0] : null
 
-  host.vfxManager.spawnSunwallBurst(new THREE.Vector3(x, getWalkableHeight(x, z), z), SUNWALL_BURST_RADIUS, soaked)
+  host.vfxManager.spawnSunwallBurst(new THREE.Vector3(x, getWalkableHeight(x, z), z), KNIGHT.wall.radius, soaked)
   if (sword) {
     host.vfxManager.breakHeavenfall(new THREE.Vector3(sword.x, getWalkableHeight(sword.x, sword.z), sword.z), sword.radius)
   }
@@ -495,12 +491,12 @@ export function burstSunwall(host: CombatHost, byHand: boolean): void {
 
   for (const e of host.enemies) {
     if (e.dead) continue
-    const byDome = Math.hypot(e.x - x, e.z - z) <= SUNWALL_BURST_RADIUS + e.r
+    const byDome = Math.hypot(e.x - x, e.z - z) <= KNIGHT.wall.radius + e.r
     const bySword = sword !== null && Math.hypot(e.x - sword.x, e.z - sword.z) <= sword.radius + e.r
     if (!byDome && !bySword) continue
-    const mul = (byDome ? 0.8 + 1.0 * soaked : 0) + (bySword ? 1.2 : 0)
+    const mul = (byDome ? KNIGHT.wall.mul + KNIGHT.wall.soakMul * soaked : 0) + (bySword ? KNIGHT.wall.swordMul : 0)
     applyHitToEnemy(host, e, mul * rank.dmgMult * bonus, true, false, 40 * rank.poiseMult)
-    if (!e.dead) applyStatusToEnemy(e, bySword ? 'stun' : 'slow', bySword ? 0.8 : 2)
+    if (!e.dead) applyStatusToEnemy(e, bySword ? 'stun' : 'slow', bySword ? KNIGHT.wall.swordStun : KNIGHT.wall.slowSec)
   }
   host.emit()
 }
@@ -527,11 +523,12 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
     return
   }
   if (host.state.classId === 'knight' && slot === 1 && host.state.shieldTime > 0) {
-    if (host.state.shieldTime <= SUNWALL_SEC - SUNWALL_ARM_SEC) {
+    // It cannot be set off in the first moments, so a double press does not waste it
+    if (host.state.shieldTime <= KNIGHT.wall.sec - KNIGHT.wall.arm) {
       host.setPlayerAnim('skill_sunburst', { force: true, loop: false, lock: 0.36 })
-      host.scheduleTimeout(() => {
+      host.skills.after(0.15, () => {
         if (host.state.shieldTime > 0) burstSunwall(host, true)
-      }, 150)
+      })
     }
     return
   }
@@ -621,7 +618,10 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   if (cls === 'knight') {
     if (slot === 0) {
       // Lion Charge: ram through everything on the way, then roar at the end
-      const distance = Math.min(LION_CHARGE_MAX, Math.max(LION_CHARGE_MIN, len - 0.8))
+      const T = KNIGHT.lion
+      const pride = holyFieldAt(host, px, pz) >= 0
+      const halfWidth = T.halfWidth + (pride ? T.prideWidth : 0)
+      const distance = Math.min(T.max, Math.max(T.min, len - 0.8))
       const duration = 0.3
       host.setPlayerAnim('skill_charge', { force: true, loop: false, lock: 0.5 })
       host.startSkillMotion({
@@ -634,33 +634,37 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
         faceYaw: aimYaw,
         onArrive: (nx, nz) => {
           if (host.disposed || host.state.dying) return
-          host.triggerCamShake(0.35)
-          host.hitStopTimer = Math.max(host.hitStopTimer, 0.05)
+          host.triggerCamShake(pride ? 0.65 : 0.5)
+          host.hitStopTimer = Math.max(host.hitStopTimer, 0.07)
           host.audio.play('boss')
           host.vfxManager.spawnLionRoar(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.6)
+          const inside = (e: EnemyEntity) =>
+            Math.hypot(e.x - nx, e.z - nz) <= T.radius + (pride ? T.prideWidth : 0) + e.r ||
+            distanceToSegment(e.x, e.z, px, pz, nx, nz) <= halfWidth + e.r
+          if (host.enemies.some((e) => !e.dead && inside(e))) host.skills.gainValor()
           hitWhere(
-            (e) =>
-              Math.hypot(e.x - nx, e.z - nz) <= 4.2 + e.r ||
-              distanceToSegment(e.x, e.z, px, pz, nx, nz) <= 1.5 + e.r,
-            1.75,
+            inside,
+            T.mul + (pride ? T.prideMul : 0),
             [
-              { kind: 'stun', dur: 1.2 },
-              { kind: 'armor_break', dur: 5 },
+              { kind: 'stun', dur: T.stun },
+              { kind: 'armor_break', dur: T.breakSec },
             ],
             52,
           )
         },
       })
-      host.vfxManager.spawnLionCharge(host.playerGroup, aimYaw, distance, rankInfo.rank)
+      host.vfxManager.spawnLionCharge(host.playerGroup, aimYaw, distance, rankInfo.rank, pride)
     } else if (slot === 1) {
       host.setPlayerAnim('skill_bulwark', { force: true, loop: false, lock: 0.45 })
       host.state.shieldHp = sunwallCapacity(host.state)
-      host.state.shieldTime = SUNWALL_SEC
+      host.state.shieldTime = KNIGHT.wall.sec
       host.vfxManager.spawnSunwall(new THREE.Vector3(px, getWalkableHeight(px, pz), pz), host.state.shieldHp)
     } else {
       // Heavenfall: leap with the sword in both hands; the slam lands as the giant sword strikes ahead
-      const radius = 6.5
-      const reach = Math.min(HEAVENFALL_REACH, len)
+      const T = KNIGHT.sword
+      const { radius } = T
+      const reach = Math.min(T.reach, len)
+      const valor = host.skills.takeValor()
       const sx = px + dirX * reach
       const sz = pz + dirZ * reach
       host.setPlayerAnim('skill_skyfall', { force: true, loop: false, lock: 0.95 })
@@ -675,33 +679,43 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
       })
       host.vfxManager.spawnHeavenfall(new THREE.Vector3(sx, getWalkableHeight(sx, sz), sz), aimYaw, {
         radius,
-        hold: 6.0,
+        hold: T.sec,
         rank: rankInfo.rank,
         onImpact: () => {
           if (host.disposed || host.state.dying) return
           host.triggerCamShake(0.8)
           host.hitStopTimer = Math.max(host.hitStopTimer, 0.09)
-          const p = host.playerGroup.position
-          host.vfxManager.spawnSlashArc(new THREE.Vector3(p.x, p.y + 1.15, p.z), {
-            style: 'finisher',
-            radius: 3.6,
-            yaw: aimYaw,
-            roll: -Math.PI / 2,
-            color: 0xfbbf24,
-          })
+          host.vfxManager.swingSunblade(host.playerGroup, 2, 3.4)
           host.audio.play('boss')
-          hitInRadius(sx, sz, radius, 1.8, [{ kind: 'stun', dur: 1.0 }], 48)
-          host.activeSkillZones.push({
+          hitInRadius(sx, sz, radius, T.mul, [{ kind: 'stun', dur: T.stun }], 48)
+          const field: CombatHost['activeSkillZones'][number] = {
             kind: 'holy',
             x: sx,
             z: sz,
             radius,
-            remaining: 6.0,
+            remaining: T.sec,
             tickAcc: 0,
             interval: 1.0,
             forceCrit,
             rankMul: power,
             poiseMul: rankInfo.poiseMult,
+          }
+          host.activeSkillZones.push(field)
+          const center = new THREE.Vector3(sx, getWalkableHeight(sx, sz), sz)
+          for (let i = 0; i < valor; i++) {
+            host.skills.after(T.valorFirst + i * T.valorEvery, () => {
+              host.vfxManager.dropValorSword(center, radius, i)
+              host.triggerCamShake(0.35)
+              hitInRadius(sx, sz, radius, T.valorMul, undefined, 14)
+            })
+          }
+          // Shattered early by the Sunwall, there is nothing left to burst
+          host.skills.after(T.sec - 0.05, () => {
+            if (!host.activeSkillZones.includes(field)) return
+            host.vfxManager.burstHeavenfall(center, radius)
+            host.triggerCamShake(0.5)
+            host.audio.play('boss')
+            hitInRadius(sx, sz, radius, T.burstMul, undefined, 30)
           })
         },
       })
@@ -733,6 +747,7 @@ export function damagePlayer(
     const absorbed = Math.min(host.state.shieldHp, finalDmg)
     host.state.shieldHp -= absorbed
     finalDmg -= absorbed
+    host.skills.gainValor()
     // spent: the engine tick bursts it, outside whatever enemy loop dealt this hit
     if (host.state.shieldHp <= 0) host.state.shieldTime = 1e-6
   }

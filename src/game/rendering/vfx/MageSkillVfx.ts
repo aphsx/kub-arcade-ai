@@ -3,6 +3,7 @@ import { SHARED_GPU_RESOURCE } from '@/game/rendering/sharedGpuResources'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { park } from './BerserkerSkillVfx'
 import { UV_VERTEX, clamp01, easeOut } from './HeavenfallVfx'
+import { astralSeals, nightSky } from './MageSkyVfx'
 
 /**
  * Mage effects: four-point stars, midnight indigo and ice. Every shot is a star with a tail, star
@@ -126,9 +127,9 @@ interface Seeker {
 }
 
 const ORBIT = 3
-const SEEKERS = 6
+const SEEKERS = 10
 
-// --- Star charts on the ground, and the upright one a lance is fired through ------------------------
+// --- Star charts on the ground ------------------------
 
 /** `uSky` fills the circle with night; `uPull` draws everything toward the middle. */
 const CHART_FRAGMENT = /* glsl */ `
@@ -276,7 +277,7 @@ const ICE_FRAGMENT = /* glsl */ `
     gl_FragColor = vec4(col, 1.0);
   }
 `
-const SPIKES = 72
+const SPIKES = 110
 
 class IceField {
   private time = 0
@@ -409,7 +410,7 @@ class NightMirror {
     this.sec = sec
     this.flash = 1
     // just past the clone, so it stands before its own glass
-    this.mesh.position.set(pos.x + Math.sin(yaw) * 0.6, pos.y + 1.5, pos.z + Math.cos(yaw) * 0.6)
+    this.mesh.position.set(pos.x + Math.sin(yaw) * 0.6, pos.y + 1.95, pos.z + Math.cos(yaw) * 0.6)
     this.mesh.rotation.y = yaw
     this.mesh.visible = true
     this.update(0)
@@ -432,7 +433,7 @@ class NightMirror {
     u.uTime.value = this.elapsed
     u.uLeft.value = 1 - this.elapsed / this.sec
     u.uFlash.value = Math.min(1, this.flash)
-    this.mesh.scale.set(easeOut(this.elapsed / 0.16), 0.6 + 0.4 * easeOut(this.elapsed / 0.12), 1)
+    this.mesh.scale.set(1.3 * easeOut(this.elapsed / 0.16), 0.78 + 0.52 * easeOut(this.elapsed / 0.12), 1)
   }
 
   stop(): void {
@@ -480,6 +481,8 @@ const HAIL = 40
 export class MageVfx {
   readonly ice: IceField
   readonly mirror: NightMirror
+  readonly seals: ReturnType<typeof astralSeals>
+  readonly night: ReturnType<typeof nightSky>
   private time = 0
   private readonly starGeo = buildStarGeometry()
   private readonly starMat = starMaterial(5)
@@ -488,8 +491,6 @@ export class MageVfx {
   private readonly orbitSize = new Array<number>(ORBIT).fill(0)
   private readonly seekers: Seeker[]
   private readonly charts: StarChart[]
-  private readonly rune = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), chartMaterial())
-  private runeAge = 9
   /** The falling star, and the flashes stars leave where they land */
   private readonly comet: THREE.Mesh
   private readonly flashes: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial; age: number; size: number }>
@@ -523,11 +524,10 @@ export class MageVfx {
       return { mesh: star(mat), mat, age: 9, size: 1 }
     })
     this.charts = Array.from({ length: CHARTS }, () => new StarChart(scene))
-    this.rune.rotation.order = 'YXZ'
-    this.rune.material.uniforms.uSky.value = 0.35
-    park(scene, this.rune)
     this.ice = new IceField(scene)
     this.mirror = new NightMirror(scene)
+    this.seals = astralSeals(scene)
+    this.night = nightSky(scene)
     this.hail = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 1, 4).translate(0, 0.5, 0), this.hailMat, HAIL)
     park(scene, this.hail)
   }
@@ -559,27 +559,24 @@ export class MageVfx {
 
   /** An orbiting star breaks away and reaches `to` in `sec` seconds. */
   seek(i: number, from: THREE.Vector3, to: StarTarget, sec: number): void {
+    this.shoot(this.orbit[i % ORBIT].visible ? this.orbit[i % ORBIT].position : from, to, sec, i, 1.3)
+  }
+
+  shoot(from: THREE.Vector3, to: StarTarget, sec: number, i: number, size: number): void {
     const s = this.seekers.find((o) => !o.to) ?? this.seekers[i % SEEKERS]
-    s.from.copy(this.orbit[i % ORBIT].visible ? this.orbit[i % ORBIT].position : from)
+    s.from.copy(from)
     s.to = to
     s.age = 0
     s.sec = sec
     s.bend = i % 2 ? -1 : 1
     s.mesh.position.copy(s.from)
-    s.mesh.scale.set(0.9, 0.9, 1.8)
+    s.mesh.scale.set(size, size, size * 2.4)
     s.mesh.visible = true
   }
 
   chart(pos: THREE.Vector3, radius: number, hold: number, pull = false): void {
     const c = this.charts.find((o) => !o.active) ?? this.charts.reduce((a, b) => (a.elapsed > b.elapsed ? a : b))
     c.start(pos, radius, hold, pull)
-  }
-
-  openRune(pos: THREE.Vector3, yaw: number): void {
-    this.rune.position.copy(pos)
-    this.rune.rotation.set(-0.12, yaw, 0)
-    this.rune.visible = true
-    this.runeAge = 0
   }
 
   dropStar(from: THREE.Vector3, to: THREE.Vector3, sec: number): void {
@@ -611,7 +608,7 @@ export class MageVfx {
 
   hasActive(): boolean {
     return (
-      this.ice.active || this.mirror.active || this.fall.on || this.flashes.some((o) => o.mesh.visible) || this.rune.visible || this.hail.visible ||
+      this.ice.active || this.mirror.active || this.seals.active || this.night.active || this.fall.on || this.flashes.some((o) => o.mesh.visible) || this.hail.visible ||
       this.charts.some((c) => c.active) || this.seekers.some((s) => s.to)
     )
   }
@@ -621,6 +618,8 @@ export class MageVfx {
     this.starMat.uniforms.uTime.value = this.time
     this.ice.update(dt)
     this.mirror.update(dt)
+    this.seals.update(dt)
+    this.night.update(dt)
     for (const c of this.charts) c.update(dt)
 
     for (const s of this.seekers) {
@@ -651,24 +650,13 @@ export class MageVfx {
       s.mesh.position.copy(_v)
     }
 
-    if (this.rune.visible) {
-      this.runeAge += dt
-      const t = this.runeAge / 0.42
-      const u = this.rune.material.uniforms
-      u.uTime.value = this.runeAge * 6
-      u.uGrow.value = easeOut(t * 2.6)
-      u.uOpacity.value = 1 - clamp01((t - 0.5) * 2)
-      this.rune.scale.setScalar(1.15 + 0.35 * clamp01((t - 0.5) * 2))
-      if (t >= 1) this.rune.visible = false
-    }
-
     const f = this.fall
     if (f.on) {
       f.age += dt
       const t = clamp01(f.age / f.sec)
       this.comet.position.lerpVectors(f.from, f.to, t ** 1.5)
-      const size = 1.5 + 4 * t
-      this.comet.scale.set(size, size, 4 + 9 * t)
+      const size = 2.5 + 6.5 * t
+      this.comet.scale.set(size, size, 7 + 13 * t)
       if (t >= 1) {
         f.on = false
         this.comet.visible = false
@@ -697,6 +685,8 @@ export class MageVfx {
   stop(): void {
     this.ice.stop()
     this.mirror.stop()
+    this.seals.stop()
+    this.night.stop()
     for (const c of this.charts) c.stop()
     for (const s of this.seekers) {
       s.to = null
@@ -706,20 +696,20 @@ export class MageVfx {
     for (const m of this.orbit) m.visible = false
     this.fall.on = false
     for (const o of this.flashes) o.mesh.visible = false
-    this.comet.visible = this.rune.visible = this.hail.visible = false
+    this.comet.visible = this.hail.visible = false
   }
 
   dispose(): void {
     this.stop()
     this.ice.dispose()
     this.mirror.dispose()
+    this.seals.dispose()
+    this.night.dispose()
     for (const c of this.charts) c.dispose()
-    this.scene.remove(this.warm, this.comet, ...this.flashes.map((o) => o.mesh), this.rune, this.hail, ...this.orbit, ...this.seekers.map((s) => s.mesh))
+    this.scene.remove(this.warm, this.comet, ...this.flashes.map((o) => o.mesh), this.hail, ...this.orbit, ...this.seekers.map((s) => s.mesh))
     this.starGeo.dispose()
     this.starMat.dispose()
     for (const o of this.flashes) o.mat.dispose()
-    this.rune.geometry.dispose()
-    this.rune.material.dispose()
     this.hail.geometry.dispose()
     this.hail.dispose()
     this.hailMat.dispose()

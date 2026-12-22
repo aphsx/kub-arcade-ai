@@ -30,7 +30,7 @@ const windMaterial = (vertexShader: string, fragmentShader: string, uniforms: Re
 // --- One-shot shapes: `uT` runs 0..1 over their life ----------------------------------------------------
 
 /** Always faces the camera; rotation.z rolls it. */
-const BILLBOARD_VERTEX = /* glsl */ `
+export const BILLBOARD_VERTEX = /* glsl */ `
   uniform float uRoll;
   varying vec2 vUv;
   void main() {
@@ -69,6 +69,8 @@ const CLAW_FRAGMENT = /* glsl */ `
 /** A hoop of wind in broken strokes, thrown outward. */
 const RING_FRAGMENT = /* glsl */ `
   uniform float uT;
+  uniform vec3 uDeep;
+  uniform vec3 uLight;
   varying vec2 vUv;
   ${NOISE}
   void main() {
@@ -82,32 +84,45 @@ const RING_FRAGMENT = /* glsl */ `
     float inner = smoothstep(open - 0.4, open, r) * step(r, open) * smoothstep(0.45, 0.8, n) * 0.55;
     float alpha = max(hoop, inner) * (1.0 - uT * uT);
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(mix(vec3(0.0, 0.55, 0.22), vec3(0.7, 1.5, 0.95), hoop * n * 1.3), alpha);
+    gl_FragColor = vec4(mix(uDeep, uLight, hoop * n * 1.1), alpha);
   }
 `
 /** An updraft: streaks racing up an open column. */
 const PILLAR_FRAGMENT = /* glsl */ `
   uniform float uT;
+  uniform vec3 uDeep;
+  uniform vec3 uLight;
   varying vec2 vUv;
   ${NOISE}
   void main() {
     float a = vUv.x * 6.28318;
-    float n = noise(vec2(sin(a) * 4.0 + 9.0, vUv.y * 1.6 - uT * 5.0) + cos(a) * 3.0);
-    float streak = smoothstep(0.42, 0.8, n);
+    float n = noise(vec2(sin(a) * 9.0 + cos(a) * 6.0 + 20.0, vUv.y * 2.2 - uT * 6.0 + cos(a) * 2.0));
+    float streak = smoothstep(0.5, 0.85, n);
     float top = smoothstep(0.0, 0.35, uT * 2.2 - vUv.y + 0.35);
-    float alpha = streak * top * (1.0 - vUv.y) * (1.0 - smoothstep(0.35, 1.0, uT));
+    float alpha = 0.8 * streak * top * (1.0 - vUv.y) * (1.0 - smoothstep(0.35, 1.0, uT));
     if (alpha < 0.01) discard;
-    gl_FragColor = vec4(mix(vec3(0.0, 0.55, 0.22), vec3(0.8, 1.6, 1.05), smoothstep(0.6, 0.9, n)), alpha);
+    gl_FragColor = vec4(mix(uDeep, uLight, smoothstep(0.7, 0.95, n)), alpha);
   }
 `
+
+/** Rings and pillars in another hero's colours: the dark and the bright end. */
+export interface Tint {
+  deep: THREE.Color
+  light: THREE.Color
+}
+export const JADE: Tint = { deep: new THREE.Color(0, 0.41, 0.165), light: new THREE.Color(0.35, 1.25, 0.7) }
+export const SUN: Tint = { deep: new THREE.Color(1, 0.3, 0), light: new THREE.Color(1.7, 1.25, 0.45) }
+export const STARLIGHT: Tint = { deep: new THREE.Color(0.1, 0.12, 0.95), light: new THREE.Color(0.35, 1.2, 1.7) }
 
 /** A few copies of one shape, each restarted when it is needed. */
 export class ShapePool {
   private readonly items: Array<{ mesh: THREE.Mesh; mat: THREE.ShaderMaterial; age: number; sec: number }>
 
-  constructor(private readonly scene: THREE.Scene, count: number, private readonly geo: THREE.BufferGeometry, vertex: string, fragment: string) {
+  constructor(private readonly scene: THREE.Scene, count: number, private readonly geo: THREE.BufferGeometry, vertex: string, fragment: string, side: THREE.Side = THREE.DoubleSide) {
     this.items = Array.from({ length: count }, () => {
-      const mat = windMaterial(vertex, fragment, { uT: 0, uRoll: 0 })
+      const mat = windMaterial(vertex, fragment, { uT: 0, uRoll: 0 }, side)
+      mat.uniforms.uDeep = { value: JADE.deep }
+      mat.uniforms.uLight = { value: JADE.light }
       const mesh = new THREE.Mesh(geo, mat)
       mesh.renderOrder = 4
       mesh.rotation.order = 'YXZ'
@@ -120,11 +135,13 @@ export class ShapePool {
     return this.items.some((o) => o.mesh.visible)
   }
 
-  start(pos: THREE.Vector3, size: number, sec: number, o: { yaw?: number; pitch?: number; roll?: number; height?: number } = {}): void {
+  start(pos: THREE.Vector3, size: number, sec: number, o: { yaw?: number; pitch?: number; roll?: number; height?: number; flip?: boolean; tint?: Tint } = {}): void {
     const s = this.items.find((i) => !i.mesh.visible) ?? this.items.reduce((a, b) => (a.age / a.sec > b.age / b.sec ? a : b))
     s.mesh.position.copy(pos)
     s.mesh.rotation.set(o.pitch ?? 0, o.yaw ?? 0, 0)
-    s.mesh.scale.set(size, o.height ?? size, size)
+    s.mesh.scale.set(o.flip ? -size : size, o.height ?? size, size)
+    s.mat.uniforms.uDeep.value = (o.tint ?? JADE).deep
+    s.mat.uniforms.uLight.value = (o.tint ?? JADE).light
     s.mat.uniforms.uRoll.value = o.roll ?? 0
     s.mat.uniforms.uT.value = 0
     s.age = 0
@@ -157,26 +174,28 @@ export class ShapePool {
 export const clawPool = (scene: THREE.Scene) => new ShapePool(scene, 8, new THREE.PlaneGeometry(2, 2), BILLBOARD_VERTEX, CLAW_FRAGMENT)
 export const ringPool = (scene: THREE.Scene) => new ShapePool(scene, 12, new THREE.PlaneGeometry(2, 2), UV_VERTEX, RING_FRAGMENT)
 export const pillarPool = (scene: THREE.Scene) =>
-  new ShapePool(scene, 3, new THREE.CylinderGeometry(1.15, 0.8, 1, 24, 1, true).translate(0, 0.5, 0), UV_VERTEX, PILLAR_FRAGMENT)
+  new ShapePool(scene, 4, new THREE.CylinderGeometry(1.15, 0.8, 1, 24, 1, true).translate(0, 0.5, 0), UV_VERTEX, PILLAR_FRAGMENT, THREE.BackSide)
 
 // --- Wings of wind ------------------------------------------------------------------------------------
 
-/** Each feather swings out from the shoulder to its own angle as `uOpen` goes to 1. */
+/** Feathers hang from an arm that unfolds as `uOpen` goes to 1: short at the body, long at the wrist. */
 const WINGS_VERTEX = /* glsl */ `
   attribute vec4 aFeather; // side, angle, along, across
+  attribute vec2 aRoot;
   uniform float uOpen;
   uniform float uBeat;
   varying vec2 vAt;
   varying float vRow;
   void main() {
-    float a = mix(-1.25, aFeather.y, uOpen) + uBeat * (0.4 + 0.3 * aFeather.y);
+    float a = mix(-1.45, aFeather.y, uOpen);
     vec2 dir = vec2(cos(a), sin(a));
-    vec2 p = dir * aFeather.z * (0.35 + 0.65 * uOpen) + vec2(-dir.y, dir.x) * aFeather.w;
-    // the tips sweep back, away from the camera's side of the body
-    float back = 0.09 * aFeather.z * aFeather.z;
+    vec2 p = aRoot * vec2(uOpen, 0.55 + 0.45 * uOpen) + dir * aFeather.z + vec2(-dir.y, dir.x) * aFeather.w;
+    float lift = uBeat * length(p) * 0.6;
+    p.y += lift;
+    float back = 0.07 * p.x * p.x;
     vAt = uv;
     vRow = position.z;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4((p.x + 0.12) * aFeather.x, p.y, -back - position.z * 0.05, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4((p.x + 0.1) * aFeather.x, p.y, -back - position.z * 0.06, 1.0);
   }
 `
 const WINGS_FRAGMENT = /* glsl */ `
@@ -187,11 +206,15 @@ const WINGS_FRAGMENT = /* glsl */ `
   ${NOISE}
   void main() {
     float flow = noise(vec2(vAt.x * 5.0 - uTime * 6.0, vAt.y * 3.0 + vRow * 5.0));
-    float rim = smoothstep(0.55, 0.95, abs(vAt.y * 2.0 - 1.0));
-    float spine = 1.0 - smoothstep(0.0, 0.14, abs(vAt.y - 0.5));
-    vec3 col = mix(vec3(0.0, 0.2, 0.09), vec3(0.01, 0.66, 0.27), flow * 0.7 + vAt.x * 0.35);
-    col = mix(col, vec3(0.6, 1.45, 0.9), max(rim * 0.75, spine * 0.6));
-    float a = uOpacity * (0.62 + 0.38 * max(rim, flow)) * (1.0 - smoothstep(0.8, 1.0, vAt.x) * 0.6);
+    float spine = 1.0 - smoothstep(0.02, 0.07, abs(vAt.y - 0.5));
+    float tip = smoothstep(0.55, 1.0, vAt.x);
+    // each feather is dark along one edge, so neighbours read apart
+    float shade = smoothstep(0.0, 0.7, vAt.y);
+    vec3 col = mix(vec3(0.0, 0.09, 0.05), vec3(0.0, 0.42, 0.18), shade * (0.6 + 0.4 * flow));
+    col = mix(col, vec3(0.05, 0.85, 0.4), tip * shade);
+    col = mix(col, vec3(0.5, 1.3, 0.8), max(spine * 0.55, tip * flow * 0.6));
+    col *= 0.75 + 0.25 * vRow;
+    float a = uOpacity * 0.88;
     if (a < 0.01) discard;
     gl_FragColor = vec4(col, a);
   }
@@ -199,22 +222,30 @@ const WINGS_FRAGMENT = /* glsl */ `
 
 function buildWings(): THREE.BufferGeometry {
   const feather: number[] = []
+  const root: number[] = []
   const pos: number[] = []
   const uv: number[] = []
+  // half-width along a feather: broad, with a rounded tip
+  const shape = [[0, 0.35], [0.3, 0.85], [0.7, 1], [0.9, 0.7], [1, 0]]
   for (const side of [-1, 1]) {
-    // long flight feathers behind, a row of short coverts in front
-    for (const [row, count, from, to, len] of [[0, 9, -0.75, 1.0, 3.1], [1, 7, -0.5, 1.02, 1.75]]) {
+    // flight feathers, then two shorter rows of coverts over them
+    for (const [row, count, size, width] of [[0, 11, 1, 0.17], [1, 9, 0.58, 0.15], [2, 7, 0.3, 0.13]]) {
       for (let i = 0; i < count; i++) {
         const k = i / (count - 1)
-        const a = from + (to - from) * k
-        const l = len * (0.62 + 0.38 * Math.sin(k * 2.2 + 0.35))
-        const w = (row ? 0.17 : 0.21) * (0.8 + 0.4 * k)
-        // a slim kite: root, two shoulders, tip
-        const pts = [[0, 0, 0, 0.5], [0.62, -w, 0.62, 0], [0.62, w, 0.62, 1], [1, 0, 1, 0.5]]
-        for (const j of [0, 1, 2, 1, 3, 2]) {
-          feather.push(side, a, pts[j][0] * l, pts[j][1])
-          pos.push(0, 0, row)
-          uv.push(pts[j][2], pts[j][3])
+        // the arm: up and out to the wrist, then level to the tip
+        const rx = 1.25 * k
+        const ry = 0.85 * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.5)
+        const a = -1.5 + 1.95 * k ** 1.5
+        const l = (0.95 + 1.35 * Math.sin(k * 2.0)) * size
+        for (let n = 0; n < shape.length - 1; n++) {
+          const [a0, w0] = shape[n]
+          const [a1, w1] = shape[n + 1]
+          for (const [t, w] of [[a0, -w0], [a1, -w1], [a0, w0], [a1, -w1], [a1, w1], [a0, w0]]) {
+            feather.push(side, a, t * l, w * width)
+            root.push(rx, ry)
+            pos.push(0, 0, row)
+            uv.push(t, 0.5 + w * 0.5)
+          }
         }
       }
     }
@@ -223,6 +254,7 @@ function buildWings(): THREE.BufferGeometry {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
   g.setAttribute('aFeather', new THREE.Float32BufferAttribute(feather, 4))
+  g.setAttribute('aRoot', new THREE.Float32BufferAttribute(root, 2))
   return g
 }
 

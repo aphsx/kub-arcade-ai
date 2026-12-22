@@ -1008,7 +1008,7 @@ def run(*builders):
         marks.append((sum(len(f) - 2 for p in parts[n:] for f in p['f']), b.__name__))
 
 
-run(build_head, build_ears)
+run(lambda: build_head(traced=True, nose=.88), build_ears)
 if STAGE >= 2:
     run(build_hair)
 run(build_arms, build_legs, build_torso, build_skirt)

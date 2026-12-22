@@ -68,6 +68,7 @@ import { SnapshotStore } from '@/game/engine/SnapshotStore'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { LightBudgetManager } from '@/game/rendering/LightBudgetManager'
+import { WorldScene } from '@/game/rendering/world/WorldScene'
 import { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { drawMinimap, drawWorldMapCanvas, warmTopographicAtlasFromCache } from '@/game/rendering/mapRenderer'
@@ -581,7 +582,7 @@ export class GameEngine {
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
     this.inkOutline.setSamples(this.samplesForRatio(this.renderer.getPixelRatio()))
 
-    this.scene = new THREE.Scene()
+    this.scene = new WorldScene()
     this.vfxManager = new VfxManager(this.scene)
     this.particlePool = new ParticlePool(this.scene)
     this.combatVfx = new CombatVfxManager(this.scene, this.vfxManager)
@@ -1484,11 +1485,7 @@ export class GameEngine {
     for (const lm of landmarks) lm.group.visible = true
 
     try {
-      if (typeof this.renderer.compileAsync === 'function') {
-        await this.renderer.compileAsync(this.scene, this.camera)
-      } else {
-        this.renderer.compile(this.scene, this.camera)
-      }
+      await this.inkOutline.compile(this.scene, this.camera)
     } catch {
       try {
         this.renderer.compile(this.scene, this.camera)
@@ -3927,6 +3924,8 @@ export class GameEngine {
         const arrow = this.skills.windShot(step, pStyle.speed)
         pStyle = arrow.style
         dmgMul *= arrow.mul
+      } else if (this.state.classId === 'summoner' && combat.attack === 'shoot_magic') {
+        pStyle = this.skills.spiritShot(step, pStyle.speed)
       }
     }
     this.setPlayerAnim(anim, { force: true, loop: false, lock: combat.attackLock })
@@ -4861,6 +4860,7 @@ export class GameEngine {
       }
     }
 
+    this.propInstancer.cull(this.camera, this.sunLight)
     this.inkOutline.render(this.scene, this.camera, now / 1000)
     if (!modalIdle) this.adaptResolution(now)
     const cpuMs = performance.now() - cpuStart

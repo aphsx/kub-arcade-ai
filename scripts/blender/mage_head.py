@@ -12,57 +12,11 @@ HAIR = atlas.HAIR
 
 # ------------------------------------------------------------------ face
 def build_face():
-    """The shared head with a finer skull: extra columns round the nose keep its bridge free of shading seams."""
-    first = len(parts)
-    riftborn_head.build_head()
-    rings = [(.070, 1.2070, .046, 1.220, .012), (.0950, 1.2045, .024, 1.225, .024), (.1062, 1.2090, .006, 1.231, .0355), (.1125, 1.2175, -.010, 1.238, .0470),
-             (.1168, 1.2280, -.025, 1.247, .0585), (.1204, 1.2385, -.040, 1.257, .0692), (.1240, 1.2495, -.055, 1.267, .0785),
-             (.1270, 1.261, -.070, 1.277, .0858), (.1287, 1.273, -.082, 1.287, .0918), (.1290, 1.285, -.092, 1.297, .0970),
-             (.1286, 1.297, -.099, 1.307, .1002), (.1284, 1.309, -.104, 1.318, .1026), (.1288, 1.321, -.107, 1.329, .1042),
-             (.1300, 1.333, -.109, 1.340, .1052), (.1312, 1.345, -.110, 1.351, .1058), (.1318, 1.358, -.111, 1.362, .1060),
-             (.1310, 1.374, -.111, 1.376, .1055), (.1270, 1.395, -.109, 1.395, .1035), (.1190, 1.417, -.103, 1.417, .098), (.1040, 1.440, -.092, 1.440, .088), (.0800, 1.461, -.072, 1.461, .071), (.0480, 1.476, -.045, 1.476, .046)]
-    keys = [(i, *r) for i, r in enumerate(rings)]
-    steps = []
-    for i in range(len(rings) - 1):
-        k = 3 if 5 <= i <= 9 else 1
-        steps += [i + j / k for j in range(k)]
-    # sideways position of each column: dense at the nose, coarse at the back
-    half = [0, .0028, .0056, .0088, .0125, .017, .0225, .029]
-    m = 17
-    rows = []
-    for i in steps + [len(rings) - 1]:
-        f, zf, b, zb, w = interp(keys, i)
-        chin = clamp((1.25 - zf) / .04)
-        pw = lerp(2.4, 1.85, chin)
-        mid = (f + b) / 2
-        side = []
-        for x in half:
-            x = min(x, w * .3 * x / half[-1]) if w * .3 < half[-1] else x
-            t = math.asin(clamp(x / w) ** (pw / 2))
-            side.append(t)
-        side += [lerp(side[-1], math.pi, ((j + 1) / m) ** .92) for j in range(m)]
-        row = []
-        for t in side + [-t for t in side[-2:0:-1]]:
-            c, s = math.cos(t), math.sin(t)
-            y, x = mid + (f - mid) * q_(c, pw), w * q_(s, pw)
-            z = lerp(zb, zf, (y - b) / (f - b))
-            if c > 0:
-                g = lambda x0, z0, sx, sz: math.exp(-((abs(x) - x0) / sx) ** 2 - ((z - z0) / sz) ** 2)
-                drop = math.exp(-((z - 1.2795) / .021) ** 2) if z > 1.2795 else clamp(1 - (1.2795 - z) / .036) ** 1.25
-                y += .0118 * math.exp(-(x / .0128) ** 2) * drop
-                y += .0025 * math.exp(-(x / .012) ** 2) * math.exp(-((z - 1.305) / .02) ** 2)
-                y += .0012 * g(0, 1.246, .022, .010) + .003 * g(0, 1.219, .02, .009)
-                y -= .0070 * g(.060, 1.322, .026, .020)
-                y += .0030 * g(.060, 1.283, .028, .018)
-            row.append(V(x, -y, z))
-        rows.append(row)
-
     def uv(p, n):
         u, v = (fx_inv(p.x) - paint.X0) / paint.FACE_PX, (733 - p.z / M - paint.Y0) / paint.FACE_PX
         if n.y < -.02 and .005 < u < .995 and .005 < v < .995:
             return u * FACE / SIZE, 1 - v * FACE / SIZE
-    parts.pop(first)
-    grid(rows, 'skin', HEAD, closed=True, caps=True, smooth=180, uv=uv)
+    riftborn_head.build_head(traced=True, face_uv=uv, nose=.78)
 
 
 fx_inv = lambda x: 293.5 + x / M

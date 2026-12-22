@@ -33,7 +33,10 @@ import { RangerVfx, type Prey } from './RangerSkillVfx'
 import { SummonVfx } from './SummonSkillVfx'
 import { AssassinVfx, type MoonCutOptions } from './AssassinSkillVfx'
 import { LionChargeVfx, SunwallVfx } from './KnightSkillVfx'
-import { buildTerrainConformingPlane } from './terrainDecal'
+import { KnightSunVfx } from './KnightSunVfx'
+import { JADE, STARLIGHT, SUN, type Tint } from './RangerWindVfx'
+import { BasicAttackVfx, SPIRIT } from './BasicAttackVfx'
+import { drapeTerrainPlane } from './terrainDecal'
 import { VfxTextureBank, type VfxTextureKey } from './VfxTextureBank'
 
 export type SlashStyle = 'sword' | 'axe' | 'dagger' | 'finisher' | 'boss'
@@ -72,8 +75,10 @@ interface ActiveSlashMesh {
   maxLife: number
 }
 
+type DecalMesh = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+
 interface ActiveShockwaveMesh {
-  mesh: THREE.Mesh
+  mesh: DecalMesh
   mat: THREE.ShaderMaterial
   life: number
   maxLife: number
@@ -82,7 +87,7 @@ interface ActiveShockwaveMesh {
 }
 
 interface ActiveGroundSprite {
-  mesh: THREE.Mesh
+  mesh: DecalMesh
   mat: THREE.ShaderMaterial
   life: number
   maxLife: number
@@ -249,6 +254,7 @@ export class VfxManager {
   private readonly slashes: ActiveSlashMesh[] = []
   private readonly shockwaves: ActiveShockwaveMesh[] = []
   private readonly groundSprites: ActiveGroundSprite[] = []
+  private readonly decalPool = new Map<string, DecalMesh[]>()
   private readonly fallingMeteors: ActiveFallingMeteor[] = []
   private readonly auras = new Map<THREE.Object3D, EnhanceAuraHandle>()
   private readonly materialCache = new Map<string, THREE.MeshBasicMaterial>()
@@ -256,6 +262,9 @@ export class VfxManager {
   private readonly glowGeo: THREE.SphereGeometry
   private readonly meteorGeo: THREE.IcosahedronGeometry
   private readonly heavenfall: HeavenfallVfx
+  private readonly sun: KnightSunVfx
+  /** The lions that run beside the first when he charges from inside Heavenfall */
+  private readonly pride: LionChargeVfx[]
   private readonly lion: LionChargeVfx
   private readonly sunwall: SunwallVfx
   private readonly berserker: BerserkerVfx
@@ -263,6 +272,7 @@ export class VfxManager {
   private readonly mage: MageVfx
   private readonly ranger: RangerVfx
   private readonly summon: SummonVfx
+  private readonly basics: BasicAttackVfx
   private readonly tempPos = new THREE.Vector3()
   // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
   // and recycle finished ribbon materials instead of allocating both on every swing.
@@ -282,15 +292,28 @@ export class VfxManager {
     this.meteorGeo = new THREE.IcosahedronGeometry(0.65, 1)
 
     this.heavenfall = new HeavenfallVfx(scene)
+    this.sun = new KnightSunVfx(scene)
+    this.pride = [new LionChargeVfx(scene), new LionChargeVfx(scene)]
     this.lion = new LionChargeVfx(scene)
     this.sunwall = new SunwallVfx(scene)
     this.berserker = new BerserkerVfx(scene)
     this.assassin = new AssassinVfx(scene)
     this.mage = new MageVfx(scene)
     this.ranger = new RangerVfx(scene)
+    this.basics = new BasicAttackVfx(scene)
     this.summon = new SummonVfx(scene, () => this.mage.bolt(0.5, 0.01, 0))
 
+    // Boot compiles whatever is in the scene: one decal of each kind saves the first hit from a hitch
+    for (const kind of ['wave', 'sprite'] as const) {
+      for (const segs of [8, 12]) this.returnDecal(this.takeDecal(kind, 0, 0, 1, segs, 0))
+    }
+
     VfxTextureBank.preloadAll()
+    // Particle batches too: one speck far below the world for each texture and way of drawing it
+    const speck = (texKey: VfxTextureKey, mode?: { stretched?: boolean; horizontal?: boolean; vertical?: boolean }) =>
+      this.spawnQuarksBurst({ pos: new THREE.Vector3(0, -500, 0), texKey, count: 1, life: [0.05, 0.05], speed: [0, 0], size: [0.01, 0.01], colorA: 0, ...mode })
+    for (const texKey of ['star', 'fire', 'smoke', 'magic', 'spark'] as const) speck(texKey)
+    for (const mode of [{ stretched: true }, { horizontal: true }, { vertical: true }]) speck('spark', mode)
   }
 
   private getParticleMaterial(texKey: VfxTextureKey, additive = true): THREE.MeshBasicMaterial {
@@ -320,13 +343,16 @@ export class VfxManager {
       this.groundSprites.length > 0 ||
       this.fallingMeteors.length > 0 ||
       this.heavenfall.hasActive() ||
+      this.sun.hasActive() ||
+      this.pride.some((l) => l.hasActive()) ||
       this.lion.hasActive() ||
       this.sunwall.hasActive() ||
       this.berserker.hasActive() ||
       this.assassin.hasActive() ||
       this.mage.hasActive() ||
       this.ranger.hasActive() ||
-      this.summon.hasActive()
+      this.summon.hasActive() ||
+      this.basics.hasActive()
     )
   }
 
@@ -360,6 +386,45 @@ export class VfxManager {
     system.dispose()
   }
 
+  /** Decals lying on the ground. Used ones wait hidden in the scene: one free list per kind and grid size. */
+  private takeDecal(kind: 'wave' | 'sprite', x: number, z: number, radius: number, segs: number, lift: number): DecalMesh {
+    const key = `${kind}${segs}`
+    let free = this.decalPool.get(key)
+    if (!free) this.decalPool.set(key, (free = []))
+    let mesh = free.pop()
+    if (!mesh) {
+      const mat = new THREE.ShaderMaterial({
+        uniforms:
+          kind === 'wave'
+            ? { uProgress: { value: 0 }, uColor: { value: new THREE.Color() } }
+            : { uMap: { value: null }, uColor: { value: new THREE.Color() }, uOpacity: { value: 0 }, uAngle: { value: 0 }, uScale: { value: 1 } },
+        vertexShader: SHOCKWAVE_VERTEX,
+        fragmentShader: kind === 'wave' ? SHOCKWAVE_FRAGMENT : GROUND_SPRITE_FRAGMENT,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        side: THREE.DoubleSide,
+      })
+      mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, segs, segs), mat)
+      mesh.userData.free = free
+      mesh.geometry.boundingSphere = new THREE.Sphere()
+      this.scene.add(mesh)
+    }
+    const baseY = drapeTerrainPlane(mesh.geometry, x, z, radius, segs, lift)
+    mesh.geometry.computeBoundingSphere()
+    mesh.position.set(x, baseY, z)
+    mesh.visible = true
+    return mesh
+  }
+
+  private returnDecal(mesh: DecalMesh): void {
+    mesh.visible = false
+    ;(mesh.userData.free as DecalMesh[]).push(mesh)
+  }
+
   private spawnGroundSprite(opts: {
     pos: THREE.Vector3
     texKey: VfxTextureKey
@@ -377,37 +442,17 @@ export class VfxManager {
     const endR = opts.endRadius ?? opts.startRadius
     const maxR = Math.max(0.5, opts.startRadius, endR)
     const segs = maxR >= 4.5 ? 12 : 8
-    const { geo, baseY } = buildTerrainConformingPlane(
-      opts.pos.x,
-      opts.pos.z,
-      maxR,
-      segs,
-      Math.max(0.14, (opts.yOffset ?? 0.08) + 0.08),
-    )
     const startAngle = Math.random() * Math.PI * 2
     const startRatio = Math.max(0.08, opts.startRadius / maxR)
     const endRatio = Math.max(0.08, endR / maxR)
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: VfxTextureBank.get(opts.texKey) },
-        uColor: { value: new THREE.Color(opts.color) },
-        uOpacity: { value: opts.opacity ?? 0.85 },
-        uAngle: { value: startAngle },
-        uScale: { value: startRatio },
-      },
-      vertexShader: SHOCKWAVE_VERTEX,
-      fragmentShader: GROUND_SPRITE_FRAGMENT,
-      transparent: true,
-      blending: opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: THREE.DoubleSide,
-    })
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.position.set(opts.pos.x, baseY, opts.pos.z)
-    this.scene.add(mesh)
+    const mesh = this.takeDecal('sprite', opts.pos.x, opts.pos.z, maxR, segs, Math.max(0.14, (opts.yOffset ?? 0.08) + 0.08))
+    const mat = mesh.material
+    mat.uniforms.uMap.value = VfxTextureBank.get(opts.texKey)
+    mat.uniforms.uColor.value.set(opts.color)
+    mat.uniforms.uOpacity.value = opts.opacity ?? 0.85
+    mat.uniforms.uAngle.value = startAngle
+    mat.uniforms.uScale.value = startRatio
+    mat.blending = opts.additive === false ? THREE.NormalBlending : THREE.AdditiveBlending
     this.groundSprites.push({
       mesh,
       mat,
@@ -619,25 +664,10 @@ export class VfxManager {
   ): void {
     if (this.disposed) return
     const segs = radius >= 4.5 ? 12 : 8
-    const { geo, baseY } = buildTerrainConformingPlane(pos.x, pos.z, Math.max(0.6, radius), segs, 0.18)
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uProgress: { value: 0 },
-        uColor: { value: new THREE.Color(color) },
-      },
-      vertexShader: SHOCKWAVE_VERTEX,
-      fragmentShader: SHOCKWAVE_FRAGMENT,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-      side: THREE.DoubleSide,
-    })
-    const mesh = new THREE.Mesh(geo, mat)
-    mesh.position.set(pos.x, baseY, pos.z)
-    this.scene.add(mesh)
+    const mesh = this.takeDecal('wave', pos.x, pos.z, Math.max(0.6, radius), segs, 0.18)
+    const mat = mesh.material
+    mat.uniforms.uProgress.value = 0
+    mat.uniforms.uColor.value.set(color)
     this.shockwaves.push({
       mesh,
       mat,
@@ -935,17 +965,86 @@ export class VfxManager {
   // =========================================================================
   // KNIGHT SKILLS (Q: Lion Charge, E: Sunwall, R: Heavenfall)
   // =========================================================================
-  /** A lion head of light rides ahead of `follow` until `spawnLionRoar`. */
-  public spawnLionCharge(follow: THREE.Object3D, yaw: number, distance: number, rank: HeavenfallRank): void {
+  /** Called every frame for the Knight: the Valor swords at his back. */
+  public syncValor(knight: THREE.Object3D, valor: number, dt: number): void {
+    if (!this.disposed) this.sun.sync(knight, valor, dt)
+  }
+
+  /** A giant blade of light follows his own through a basic swing. */
+  public swingSunblade(knight: THREE.Object3D, step: 0 | 1 | 2, reach: number): void {
+    if (!this.disposed) this.sun.slash(knight, step, reach)
+  }
+
+  /** Third swing: blades of light break out of the ground one after another. */
+  public spawnBladeWave(pos: THREE.Vector3, yaw: number, from: number, to: number): void {
     if (this.disposed) return
-    this.lion.spawn(follow, yaw, distance, 0.9 + rank * 0.12)
+    const n = 6
+    for (let i = 0; i < n; i++) {
+      const d = from + ((to - from) * i) / (n - 1)
+      const side = (i % 2 ? 0.35 : -0.35) * (i ? 1 : 0)
+      const x = pos.x + Math.sin(yaw) * d + Math.cos(yaw) * side
+      const z = pos.z + Math.cos(yaw) * d - Math.sin(yaw) * side
+      this.sun.blades.add(x, z, 2.6 + i * 0.4, yaw, 0.35, 0.42, i * 0.03, false)
+    }
+    this.spawnWindRing(new THREE.Vector3(pos.x + Math.sin(yaw) * from, pos.y + 0.25, pos.z + Math.cos(yaw) * from), 2.4, yaw, true, 0.4, SUN)
+  }
+
+  /** A sword of the Valor falls on the field. `i` picks where. */
+  public dropValorSword(pos: THREE.Vector3, radius: number, i: number): void {
+    if (this.disposed) return
+    for (let k = 0; k < 4; k++) {
+      const a = i * 0.7 + (k / 4) * Math.PI * 2
+      const r = radius * (0.42 + 0.14 * i)
+      const x = pos.x + Math.sin(a) * r
+      const z = pos.z + Math.cos(a) * r
+      this.sun.blades.add(x, z, 4.4, a, 0.16, 1.1, k * 0.03, true)
+      if (k % 2 === 0) this.spawnWindRing(new THREE.Vector3(x, getWalkableHeight(x, z) + 0.3, z), 2.2, 0, true, 0.45, SUN)
+    }
+    this.spawnShockwave(pos, radius * 0.8, 0xffb020, 0.35)
+  }
+
+  /** The field gives out its last light. */
+  public burstHeavenfall(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.sun.cathedral.end()
+    this.sun.blades.end()
+    this.spawnUpdraft(pos, radius * 0.75, 17, 0.95, SUN)
+    this.sun.novas.start(new THREE.Vector3(pos.x, pos.y + 3, pos.z), radius * 1.1, 0.5)
+    for (const [y, k, sec] of [[0.4, 1.7, 0.6], [2.6, 1.2, 0.7]]) {
+      this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + y, pos.z), radius * k, 0, true, sec, SUN)
+    }
+  }
+
+  public clearKnight(): void {
+    this.sun.stop()
+    for (const l of [this.lion, ...this.pride]) l.stop()
+  }
+
+  /** A lion of light runs ahead of `follow` until `spawnLionRoar`; `pride` sends two more. */
+  public spawnLionCharge(follow: THREE.Object3D, yaw: number, distance: number, rank: HeavenfallRank, pride: boolean): void {
+    if (this.disposed) return
+    const size = 1.15 + rank * 0.15
+    this.lion.spawn(follow, yaw, distance, size)
+    if (pride) this.pride.forEach((l, i) => l.spawn(follow, yaw, distance, size * 0.85, i ? -2.7 : 2.7))
+    this.sun.seals.open(new THREE.Vector3(follow.position.x + Math.sin(yaw) * 0.9, follow.position.y + 1.5, follow.position.z + Math.cos(yaw) * 0.9), 1.7, 0.06, yaw)
     this.spawnDashBurst(follow.position, new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)))
   }
 
   public spawnLionRoar(pos: THREE.Vector3, yaw: number, radius: number): void {
     if (this.disposed) return
     this.lion.startRoar()
-    this.spawnShockwave(pos, radius, 0xffc24a, 0.36)
+    for (const l of this.pride) l.startRoar()
+    this.spawnShockwave(pos, radius, 0xffa020, 0.36)
+    // the roar itself: hoops rolling out of its jaws
+    for (const i of [0, 1, 2]) {
+      const d = 2.4 + i * 1.7
+      this.spawnWindRing(new THREE.Vector3(pos.x + Math.sin(yaw) * d, pos.y + 1.9, pos.z + Math.cos(yaw) * d), 2 + i * 1.1, yaw, false, 0.34 + i * 0.1, SUN)
+    }
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.3, pos.z), radius * 1.2, yaw, true, 0.5, SUN)
+    for (let i = 0; i < 9; i++) {
+      const a = yaw + (i - 4) * 0.36
+      this.sun.blades.add(pos.x + Math.sin(a) * radius * 0.82, pos.z + Math.cos(a) * radius * 0.82, 2.6 - Math.abs(i - 4) * 0.2, a, 0.5, 0.4, Math.abs(i - 4) * 0.02, false)
+    }
     const mouth = new THREE.Vector3(pos.x + Math.sin(yaw), pos.y + 1.15, pos.z + Math.cos(yaw))
     this.spawnQuarksBurst({
       pos: mouth,
@@ -996,7 +1095,9 @@ export class VfxManager {
   public spawnSunwall(pos: THREE.Vector3, hp: number): void {
     if (this.disposed) return
     this.sunwall.spawn(pos, hp)
-    this.spawnShockwave(pos, 3.6, 0xffc24a, 0.42)
+    this.sun.fan(0.7)
+    this.spawnUpdraft(pos, 2.1, 8, 0.6, SUN)
+    this.sun.seals.open(new THREE.Vector3(pos.x, pos.y + 0.14, pos.z), 3.6, 0.7, 0, -Math.PI / 2)
     this.spawnGroundSprite({
       pos,
       texKey: 'magicHoly',
@@ -1019,7 +1120,15 @@ export class VfxManager {
   public spawnSunwallBurst(pos: THREE.Vector3, radius: number, power: number): void {
     if (this.disposed) return
     this.sunwall.burst(radius)
-    this.spawnShockwave(pos, radius * 1.1, 0xffe08a, 0.4)
+    this.spawnShockwave(pos, radius * 1.1, 0xffa020, 0.4)
+    this.sun.novas.start(new THREE.Vector3(pos.x, pos.y + 1.4, pos.z), radius * (0.9 + 0.4 * power), 0.42)
+    this.spawnUpdraft(pos, radius * 0.5, 11 + 5 * power, 0.75, SUN)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.5, pos.z), radius * 1.45, 0, true, 0.55, SUN)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 2, pos.z), radius, 0, true, 0.65, SUN)
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      this.sun.blades.add(pos.x + Math.sin(a) * radius * 0.72, pos.z + Math.cos(a) * radius * 0.72, 2.6 + power, a, 0.55, 0.45, (i % 2) * 0.05, false)
+    }
     this.spawnQuarksBurst({
       pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
       texKey: 'sparkBurst',
@@ -1050,6 +1159,7 @@ export class VfxManager {
   public breakHeavenfall(pos: THREE.Vector3, radius: number): void {
     if (this.disposed) return
     this.heavenfall.breakAt(pos.x, pos.z)
+    this.burstHeavenfall(pos, radius)
     const near = (o: THREE.Object3D) => Math.hypot(o.position.x - pos.x, o.position.z - pos.z) < 0.5
     for (const gs of this.groundSprites) if (near(gs.mesh)) gs.life = Math.min(gs.life, 0.25)
     for (const b of this.bursts) if (b.life > 1.2 && near(b.system.emitter)) b.life = 0.25
@@ -1064,6 +1174,10 @@ export class VfxManager {
   ): void {
     if (this.disposed) return
     const { radius, hold } = opts
+    this.sun.fan(0.85)
+    this.sun.cathedral.start(pos.x, pos.z, radius * 2, hold + 0.6)
+    // a sun rises behind the falling sword
+    this.sun.seals.open(new THREE.Vector3(pos.x + Math.sin(yaw) * 2.5, pos.y + 5.4, pos.z + Math.cos(yaw) * 2.5), 5, 1.7, yaw)
     this.spawnGroundSprite({
       pos,
       texKey: 'magicHoly',
@@ -1083,6 +1197,15 @@ export class VfxManager {
       onImpact: () => {
         this.spawnHeavenfallImpact(pos, radius)
         this.spawnHolyZone(pos, radius, hold)
+        this.spawnUpdraft(pos, radius * 0.55, 18, 0.9, SUN)
+        this.sun.novas.start(new THREE.Vector3(pos.x, pos.y + 2, pos.z), radius * 1.15, 0.45)
+        this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.5, pos.z), radius * 1.9, 0, true, 0.6, SUN)
+        this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 2.4, pos.z), radius * 1.3, 0, true, 0.7, SUN)
+        // a ring of swords salutes around the field while it lasts
+        for (let i = 0; i < 14; i++) {
+          const a = yaw + (i / 14) * Math.PI * 2
+          this.sun.blades.add(pos.x + Math.sin(a) * radius, pos.z + Math.cos(a) * radius, 3.4, a, 0.12, hold, 0.05 + (i % 7) * 0.03, false)
+        }
         opts.onImpact()
       },
       onShatter: () => {
@@ -1549,9 +1672,15 @@ export class VfxManager {
     }
   }
 
+  /** Basic swings: the axe tears a wall of fire open, and the third blow splits the ground. */
+  public swingFireAxe(pos: THREE.Vector3, yaw: number, step: 0 | 1 | 2, reach: number, raging: boolean): void {
+    if (!this.disposed) this.basics.axeSweep(pos, yaw, step, reach, raging)
+  }
+
   /** Death or a class change: nothing keeps burning. */
   public clearBerserker(): void {
     this.berserker.stop()
+    this.basics.stop()
   }
 
   // =========================================================================
@@ -1710,9 +1839,52 @@ export class VfxManager {
     })
   }
 
-  /** The upright star chart a lance is fired through. */
-  public spawnLanceRune(pos: THREE.Vector3, yaw: number): void {
-    if (!this.disposed) this.mage.openRune(pos, yaw)
+  /** The comet's cannon: gates of starlight one behind the other, wider the further out. */
+  public spawnStarGates(pos: THREE.Vector3, yaw: number): void {
+    if (this.disposed) return
+    for (const i of [0, 1, 2]) {
+      const d = 1.8 + i * 2.1
+      const at = new THREE.Vector3(pos.x + Math.sin(yaw) * d, pos.y + 1.45, pos.z + Math.cos(yaw) * d)
+      this.mage.seals.open(at, 1.5 + i * 0.6, 0.32 + i * 0.06, yaw)
+    }
+  }
+
+  /** Her astrolabe opens over her head while she casts. */
+  public openAstralHalo(mage: THREE.Object3D, size: number, sec: number): void {
+    if (!this.disposed) this.mage.seals.wear(mage, size, sec, 3.1)
+  }
+
+  /** Where a comet's flight ends, or a big star bursts: hoops and ice. */
+  public spawnStarNova(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.mage.burstStar(new THREE.Vector3(pos.x, pos.y + 1.2, pos.z), radius * 1.6)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.4, pos.z), radius * 1.25, 0, true, 0.45, STARLIGHT)
+    this.spawnIceBloom(pos, radius, 0.5, 10)
+  }
+
+  /** The crystal flower left by the fallen star breaks apart. */
+  public breakStarBloom(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.mage.burstStar(new THREE.Vector3(pos.x, pos.y + 2.2, pos.z), radius * 1.5)
+    this.spawnUpdraft(pos, radius * 0.6, 14, 0.8, STARLIGHT)
+    for (const [y, k, sec] of [[0.5, 1.6, 0.55], [2.6, 1.1, 0.65]]) {
+      this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + y, pos.z), radius * k, 0, true, sec, STARLIGHT)
+    }
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 1.8, pos.z),
+      texKey: 'sparkBolt',
+      additive: false,
+      count: 34,
+      life: [0.45, 0.9],
+      speed: [7, 16],
+      size: [0.3, 0.7],
+      colorA: 0xd6f4ff,
+      colorB: 0x3b6bff,
+      shape: 'sphere',
+      radius: 1.2,
+      gravity: -10,
+      stretched: true,
+    })
   }
 
   /** A pair of ice spikes left in a comet's wake. */
@@ -1722,7 +1894,7 @@ export class VfxManager {
       const off = 0.35 + Math.random() * 0.35
       this.mage.ice.grow(
         x + Math.cos(yaw) * off * side, z - Math.sin(yaw) * off * side,
-        0.7 + Math.random() * 0.6, yaw + side * 1.1, 0.35 + Math.random() * 0.25, 0.7 + Math.random() * 0.3,
+        1.2 + Math.random() * 1.1, yaw + side * 1.1, 0.35 + Math.random() * 0.25, 0.7 + Math.random() * 0.3,
       )
     }
   }
@@ -1743,7 +1915,9 @@ export class VfxManager {
   public openNightMirror(pos: THREE.Vector3, yaw: number, sec: number): void {
     if (this.disposed) return
     this.mage.mirror.start(pos, yaw, sec)
-    this.mage.chart(pos, 2.4, sec)
+    this.mage.chart(pos, 3.2, sec)
+    this.spawnUpdraft(pos, 1.5, 7, 0.6, STARLIGHT)
+    this.mage.seals.open(new THREE.Vector3(pos.x, pos.y + 1.9, pos.z), 2.3, 0.5, yaw)
     this.spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 1.3, pos.z), 0.9, false)
   }
 
@@ -1755,8 +1929,16 @@ export class VfxManager {
   public breakNightMirror(pos: THREE.Vector3, radius: number, hold: number): void {
     if (this.disposed) return
     this.mage.mirror.stop()
-    this.spawnShockwave(pos, radius, 0x38bdf8, 0.4)
+    this.spawnShockwave(pos, radius, 0x2f7dff, 0.4)
     this.spawnIceBloom(pos, radius, hold)
+    // a crown of tall crystals in the middle
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2
+      this.mage.ice.grow(pos.x + Math.sin(a) * 0.7, pos.z + Math.cos(a) * 0.7, 3 + (i % 3) * 0.5, a, 0.42, hold, 0.03 * i)
+    }
+    this.spawnUpdraft(pos, radius * 0.5, 10, 0.7, STARLIGHT)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.5, pos.z), radius * 1.5, 0, true, 0.5, STARLIGHT)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 2, pos.z), radius, 0, true, 0.6, STARLIGHT)
     this.spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 1.4, pos.z), 1.8)
     this.spawnQuarksBurst({
       pos: new THREE.Vector3(pos.x, pos.y + 1.4, pos.z),
@@ -1776,8 +1958,16 @@ export class VfxManager {
   }
 
   /** The night opens on the ground and a star comes down into it, from beyond the target. */
-  public spawnFallingStar(pos: THREE.Vector3, radius: number, sec: number, dirX: number, dirZ: number): void {
+  public spawnFallingStar(pos: THREE.Vector3, radius: number, sec: number, dirX: number, dirZ: number, night: number): void {
     if (this.disposed) return
+    this.mage.night.start(pos.x, pos.z, radius * 1.9, night)
+    // small stars come down first, all around the mark
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.4
+      const r = radius * (0.35 + 0.1 * i)
+      const to = { x: pos.x + Math.sin(a) * r, z: pos.z + Math.cos(a) * r }
+      this.mage.shoot(new THREE.Vector3(to.x + dirX * 14, pos.y + 15, to.z + dirZ * 14), to, 0.32 + i * 0.12, i, 1.7)
+    }
     this.mage.chart(pos, radius, sec + 0.35, true)
     this.mage.dropStar(
       new THREE.Vector3(pos.x + dirX * 30 - dirZ * 11, pos.y + 15, pos.z + dirZ * 30 + dirX * 11),
@@ -1786,11 +1976,21 @@ export class VfxManager {
     )
   }
 
-  public landFallingStar(pos: THREE.Vector3, radius: number): void {
+  public landFallingStar(pos: THREE.Vector3, radius: number, hold: number): void {
     if (this.disposed) return
     this.mage.burstStar(new THREE.Vector3(pos.x, pos.y + 1.6, pos.z), radius * 1.7)
-    this.spawnShockwave(pos, radius * 1.1, 0x4f7bff, 0.5)
-    this.spawnShockwave(pos, radius * 0.6, 0xc9f1ff, 0.32)
+    this.spawnShockwave(pos, radius * 1.1, 0x3b5bff, 0.5)
+    this.spawnUpdraft(pos, radius * 0.5, 20, 1, STARLIGHT)
+    for (const [y, k, sec] of [[0.5, 1.8, 0.6], [2.6, 1.25, 0.7], [5, 0.9, 0.8]]) {
+      this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + y, pos.z), radius * k, 0, true, sec, STARLIGHT)
+    }
+    // the star freezes into a flower of crystal
+    for (const [n, r, size, lean] of [[5, 0.5, 5.2, 0.24], [9, 1.7, 3.8, 0.55], [13, 3.4, 2.4, 0.8]]) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + r
+        this.mage.ice.grow(pos.x + Math.sin(a) * r, pos.z + Math.cos(a) * r, size * (0.88 + 0.24 * Math.random()), a, lean, hold, r * 0.03)
+      }
+    }
     for (const [count, speed, size] of [[26, 17, 0.6], [16, 8, 0.9]]) {
       this.spawnQuarksBurst({
         pos: new THREE.Vector3(pos.x, pos.y + 0.6, pos.z),
@@ -1832,12 +2032,37 @@ export class VfxManager {
     this.summon.burst('petal', x, y, z, Math.ceil(count / 5), speed * 0.7, 6, 0.22)
   }
 
+  /** A fox spirit for one basic shot. */
+  public makeSpiritFox(size: number, tail: number, yaw: number): THREE.Mesh {
+    return this.basics.spirit(size, tail, yaw)
+  }
+
+  /** The gate a spirit leaps out of, standing in front of the staff. */
+  public openSpiritGate(pos: THREE.Vector3, yaw: number, size: number): void {
+    if (!this.disposed) this.basics.lotus(pos, size, 0.3, yaw, false)
+  }
+
+  /** A spirit lands; the third one opens a lotus on the ground. */
+  public landSpirit(x: number, y: number, z: number, big: boolean): void {
+    if (this.disposed) return
+    this.summon.burst('star', x, y, z, big ? 12 : 5, big ? 7 : 4, 2.5, big ? 0.5 : 0.36)
+    if (!big) {
+      this.spawnWindRing(new THREE.Vector3(x, y, z), 0.95, 0, true, 0.3, SPIRIT)
+      return
+    }
+    const ground = getWalkableHeight(x, z)
+    this.basics.lotus(new THREE.Vector3(x, ground + 0.3, z), 2.7, 0.7, 0, true)
+    this.spawnWindRing(new THREE.Vector3(x, ground + 0.6, z), 3, 0, true, 0.45, SPIRIT)
+    this.spawnLeafBurst(x, y, z, 10, 5)
+  }
+
   public spawnStarfire(x: number, y: number, z: number, yaw: number, range: number, spread: number): void {
     if (!this.disposed) this.summon.breath(x, y, z, yaw, range, spread)
   }
 
   public clearSummon(): void {
     this.summon.stop()
+    this.basics.stop()
   }
 
   public clearMage(): void {
@@ -1873,12 +2098,12 @@ export class VfxManager {
   }
 
   /** A hoop of wind standing across `yaw`, or lying flat. */
-  public spawnWindRing(pos: THREE.Vector3, size: number, yaw: number, flat = false, sec = 0.4): void {
-    if (!this.disposed) this.ranger.rings.start(pos, size, sec, { yaw, pitch: flat ? -Math.PI / 2 : 0 })
+  public spawnWindRing(pos: THREE.Vector3, size: number, yaw: number, flat = false, sec = 0.4, tint: Tint = JADE): void {
+    if (!this.disposed) this.ranger.rings.start(pos, size, sec, { yaw, pitch: flat ? -Math.PI / 2 : 0, tint })
   }
 
-  public spawnUpdraft(pos: THREE.Vector3, radius: number, height: number, sec = 0.7): void {
-    if (!this.disposed) this.ranger.pillars.start(pos, radius, sec, { height })
+  public spawnUpdraft(pos: THREE.Vector3, radius: number, height: number, sec = 0.7, tint: Tint = JADE): void {
+    if (!this.disposed) this.ranger.pillars.start(pos, radius, sec, { height, tint })
   }
 
   /** The storm hawk strikes: claw, gouged ground, an updraft and hoops running out. */
@@ -2652,9 +2877,7 @@ export class VfxManager {
       const sw = this.shockwaves[i]
       sw.life -= clampedDt
       if (sw.life <= 0) {
-        this.scene.remove(sw.mesh)
-        sw.mesh.geometry.dispose()
-        sw.mat.dispose()
+        this.returnDecal(sw.mesh)
         this.shockwaves.splice(i, 1)
         continue
       }
@@ -2666,9 +2889,7 @@ export class VfxManager {
       const gs = this.groundSprites[i]
       gs.life -= clampedDt
       if (gs.life <= 0) {
-        this.scene.remove(gs.mesh)
-        gs.mesh.geometry.dispose()
-        gs.mat.dispose()
+        this.returnDecal(gs.mesh)
         this.groundSprites.splice(i, 1)
         continue
       }
@@ -2700,6 +2921,8 @@ export class VfxManager {
     }
 
     this.heavenfall.update(clampedDt)
+    this.sun.update(clampedDt)
+    for (const l of this.pride) l.update(clampedDt)
     this.lion.update(clampedDt)
     this.sunwall.update(clampedDt)
     this.berserker.update(clampedDt)
@@ -2707,6 +2930,7 @@ export class VfxManager {
     this.mage.update(clampedDt)
     this.ranger.update(clampedDt)
     this.summon.update(clampedDt)
+    this.basics.update(clampedDt)
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -2731,29 +2955,31 @@ export class VfxManager {
     this.slashGeoCache.clear()
     for (const m of this.slashMatPool) m.dispose()
     this.slashMatPool.length = 0
-    for (const sw of this.shockwaves) {
-      this.scene.remove(sw.mesh)
-      sw.mesh.geometry.dispose()
-      sw.mat.dispose()
-    }
+    for (const d of [...this.shockwaves, ...this.groundSprites]) this.returnDecal(d.mesh)
     this.shockwaves.length = 0
-    for (const gs of this.groundSprites) {
-      this.scene.remove(gs.mesh)
-      gs.mesh.geometry.dispose()
-      gs.mat.dispose()
-    }
     this.groundSprites.length = 0
+    for (const free of this.decalPool.values()) {
+      for (const mesh of free) {
+        this.scene.remove(mesh)
+        mesh.geometry.dispose()
+        mesh.material.dispose()
+      }
+    }
+    this.decalPool.clear()
     for (const fm of this.fallingMeteors) {
       this.scene.remove(fm.mesh)
       fm.mat.dispose()
     }
     this.fallingMeteors.length = 0
     this.heavenfall.dispose()
+    this.sun.dispose()
+    for (const l of this.pride) l.dispose()
     this.lion.dispose()
     this.sunwall.dispose()
     this.berserker.dispose()
     this.assassin.dispose()
     this.summon.dispose()
+    this.basics.dispose()
     this.mage.dispose()
     this.ranger.dispose()
     this.scene.remove(this.batchedRenderer)

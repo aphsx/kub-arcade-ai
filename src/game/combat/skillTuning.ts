@@ -7,6 +7,17 @@
  * R ~380-460%. Each class's E + R combo adds roughly another 100-250% on top.
  */
 export const SKILL_TUNING = {
+  knight: {
+    // Passive: one Valor per third swing or charge that lands and per hit the Sunwall soaks; all spent by R
+    valor: { max: 3 },
+    // the third swing sends blades through the ground beyond the sword
+    wave: { mul: 0.7, length: 8, halfWidth: 1.1 },
+    // charged from inside Heavenfall, two more lions run beside the first
+    lion: { min: 2.5, max: 6, mul: 1.75, radius: 4.2, halfWidth: 1.5, stun: 1.2, breakSec: 5, prideMul: 0.4, prideWidth: 2.4 },
+    wall: { hpPct: 0.3, sec: 4, arm: 0.4, radius: 4.8, mul: 0.8, soakMul: 1, slowSec: 2, swordMul: 1.2, swordStun: 0.8 },
+    // each Valor drops a ring of swords; the field ends in a burst
+    sword: { reach: 4.5, radius: 6.5, mul: 1.8, stun: 1, sec: 6, valorMul: 0.25, valorFirst: 0.4, valorEvery: 0.3, burstMul: 0.6 },
+  },
   berserker: {
     // Rage: earned by fighting, spent on Q / R, or saved to 100 for Berserk (skills cost nothing meanwhile)
     rage: {
@@ -33,6 +44,8 @@ export const SKILL_TUNING = {
     star: {
       range: 15, fall: 1.1, pull: 4.5, coreMul: 3.8, coreRadius: 3, mul: 2.4, radius: 7, burnSec: 4, burnDps: 0.35,
       stormTicks: 6, stormEvery: 0.5, stormMul: 0.25,
+      // the star freezes into a crystal flower, which then breaks
+      bloomSec: 1.1, bloomMul: 0.6,
     },
   },
   ranger: {

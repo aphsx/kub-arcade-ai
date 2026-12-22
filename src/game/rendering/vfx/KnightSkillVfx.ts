@@ -172,6 +172,7 @@ export class LionChargeVfx {
   private follow: THREE.Object3D | null = null
   private readonly start = new THREE.Vector3()
   private readonly dir = new THREE.Vector3()
+  private readonly side = new THREE.Vector3()
   private distance = 1
   private size = 1
   private elapsed = 0
@@ -216,11 +217,14 @@ export class LionChargeVfx {
     return this.active
   }
 
-  public spawn(follow: THREE.Object3D, yaw: number, distance: number, size: number): void {
+  /** `side` metres to the left of the knight: a pride runs beside the first lion. */
+  public spawn(follow: THREE.Object3D, yaw: number, distance: number, size: number, side = 0): void {
     this.active = true
     this.follow = follow
     this.start.copy(follow.position)
     this.dir.set(Math.sin(yaw), 0, Math.cos(yaw))
+    this.side.set(Math.cos(yaw) * side, 0, -Math.sin(yaw) * side)
+    this.start.add(this.side)
     this.distance = distance
     this.size = size
     this.elapsed = 0
@@ -261,9 +265,9 @@ export class LionChargeVfx {
     if (this.roar < 0 && this.follow) {
       const p = this.follow.position
       // bounds up over the shield, so the knight does not hide it from the camera
-      const leap = 1.25 + 1.15 * easeOut(this.elapsed / 0.2)
-      this.head.position.set(p.x + this.dir.x * LEAD, p.y + leap, p.z + this.dir.z * LEAD)
-      const gone = Math.hypot(p.x - this.start.x, p.z - this.start.z)
+      const leap = 1.35 + 1.4 * easeOut(this.elapsed / 0.2)
+      this.head.position.set(p.x + this.side.x + this.dir.x * LEAD, p.y + leap, p.z + this.side.z + this.dir.z * LEAD)
+      const gone = Math.hypot(p.x + this.side.x - this.start.x, p.z + this.side.z - this.start.z)
       this.trail.material.uniforms.uGrow.value = clamp01(gone / this.distance)
     }
 
@@ -282,7 +286,7 @@ export class LionChargeVfx {
     const u = this.mat.uniforms
     u.uTime.value = this.elapsed
     u.uOpacity.value = form * fade * 0.92
-    u.uHeat.value = Math.max(0, 0.7 - this.elapsed * 6) + (this.roar >= 0 ? 0.55 * Math.exp(-r * 9) : 0)
+    u.uHeat.value = Math.max(0, 0.5 - this.elapsed * 7) + (this.roar >= 0 ? 0.08 * Math.exp(-r * 12) : 0)
 
     const t = this.trail.material.uniforms
     t.uTime.value = this.elapsed
@@ -490,10 +494,10 @@ export class SunwallVfx {
     m.uHeat.value = Math.max(0, 0.8 - this.elapsed * 2.5) + this.hit * 0.4 + out * 0.5
     for (let i = 0; i < PLATES; i++) {
       const a = (i / PLATES) * Math.PI * 2 + this.elapsed * 1.5
-      const r = DOME_RADIUS * (1.35 - 0.3 * rise) + (this.burstRadius - DOME_RADIUS) * out
+      const r = DOME_RADIUS * (1.6 - 0.35 * rise) + (this.burstRadius - DOME_RADIUS) * out
       _dummy.position.set(Math.sin(a) * r, 0.95 + Math.sin(this.elapsed * 2.2 + i * 2.1) * 0.1 + out * 0.5, Math.cos(a) * r)
       _dummy.rotation.set(-out * 1.2, a, 0, 'YXZ')
-      _dummy.scale.setScalar((0.4 + 0.6 * rise) * 0.95)
+      _dummy.scale.setScalar((0.4 + 0.6 * rise) * 1.45)
       _dummy.updateMatrix()
       this.plates.setMatrixAt(i, _dummy.matrix)
     }

@@ -583,7 +583,7 @@ const JETS = 9
 const SPIKE_SEC = 1
 
 /** A slam: glowing cracks, a crown of black rock thrown up around the blow and fire jetting between. */
-class GroundCrack {
+export class GroundCrack {
   active = false
   elapsed = 0
   private radius = 1

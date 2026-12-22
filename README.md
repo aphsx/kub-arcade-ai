@@ -23,9 +23,11 @@ node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Hero_Gaits_vN.glb --gaits # how each hero walks, runs, strafes and dashes (styles in scripts/riftborn-gaits.mjs)
 python scripts/blender/warrior_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_warrior.py -- <tmp> scripts/assets/riftborn-warrior-mesh.glb # remodel the Warrior (Blender 5 + Pillow)
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Warrior_vN.glb scripts/assets/riftborn-warrior-mesh.glb # Warrior body on the Knight's rig and clips
+python scripts/blender/bram_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_bram.py -- <tmp> scripts/assets/riftborn-bram-mesh.glb # Berserker in game: new head on the Warrior's outfit
 python scripts/blender/berserker_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_berserker.py -- <tmp> scripts/assets/riftborn-berserker-mesh.glb # remodel the Berserker
 blender -b --factory-startup -P scripts/blender/build_berserker_axe.py -- <tmp> public/models/riftborn/Berserker_Axe_vN.glb # his axe (run berserker_atlas.py first)
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Berserker_vN.glb scripts/assets/riftborn-berserker-mesh.glb # rig and clips
+node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Berserker_vN.glb scripts/assets/riftborn-bram-mesh.glb # rig and clips for that one
 python scripts/blender/assassin_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_assassin.py -- <tmp> scripts/assets/riftborn-assassin-mesh.glb # remodel the Assassin
 blender -b --factory-startup -P scripts/blender/build_assassin_dagger.py -- <tmp> public/models/riftborn/Assassin_Dagger_vN.glb # his dagger (run assassin_atlas.py first)
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Assassin_vN.glb scripts/assets/riftborn-assassin-mesh.glb # rig and clips

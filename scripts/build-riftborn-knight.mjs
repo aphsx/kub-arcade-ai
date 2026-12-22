@@ -49,6 +49,7 @@ const doc = await io.read(src)
 const root = doc.getRoot()
 let NAME = 'Knight'
 if (bodySrc) NAME = await swapBody(bodySrc)
+else if (!CLIPS_ONLY && !GAITS_ONLY) reshapeKnightFace()
 
 /** Replaces the source meshes with the ones in `file`, matched to this skin by joint name. */
 async function swapBody(file) {
@@ -83,6 +84,44 @@ async function swapBody(file) {
   old[0].setMesh(mesh)
   old.slice(1).forEach((n) => n.dispose())
   return from.getName()
+}
+
+/**
+ * Gives the Knight's own head the face outline the other heroes share (scripts/blender/riftborn_face.py): the chin sits
+ * back under a pointed nose and the jaw rises towards the ear. Eyes, hair and everything above them stay put.
+ */
+function reshapeKnightFace() {
+  const ramp = (a, b, v) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  const warp = ([x, y, z]) => {
+    if (y > 1.32 || y < 1.13) return [x, y, z]
+    const face = ramp(0.02, 0.1, z)
+    const back = 0.021 * ramp(1.272, 1.203, y) * face
+    const nose = 0.006 * Math.exp(-((x / 0.008) ** 2)) * Math.exp(-(((y - 1.288) / 0.009) ** 2)) * ramp(0.12, 0.135, z)
+    const jaw = 0.03 * ramp(1.13, 1.205, y) * ramp(1.3, 1.215, y) * ramp(0.1, 0.0, z)
+    return [x, y + jaw, z - back + nose]
+  }
+  const E = 1e-4
+  for (const mesh of root.listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      if (!['Skin', 'EyeLine'].includes(prim.getMaterial()?.getName())) continue
+      const pos = prim.getAttribute('POSITION')
+      const nor = prim.getAttribute('NORMAL')
+      for (let i = 0; i < pos.getCount(); i++) {
+        const p = pos.getElement(i, [])
+        const q = warp(p)
+        if (q.every((v, k) => v === p[k])) continue
+        // normals follow the inverse transpose of the warp's Jacobian
+        const col = [0, 1, 2].map((k) => warp(p.map((v, j) => v + (j === k ? E : 0))).map((v, j) => (v - q[j]) / E))
+        const m = new THREE.Matrix3().set(col[0][0], col[1][0], col[2][0], col[0][1], col[1][1], col[2][1], col[0][2], col[1][2], col[2][2])
+        const n = new THREE.Vector3(...nor.getElement(i, [])).applyMatrix3(m.invert().transpose()).normalize()
+        pos.setElement(i, q)
+        nor.setElement(i, n.toArray())
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------- skeleton

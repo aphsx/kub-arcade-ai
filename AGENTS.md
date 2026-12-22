@@ -68,12 +68,15 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 
 ## Combat Tuning Rules
 
-- Skill numbers live only in `src/game/combat/skillTuning.ts` and weapon numbers in `src/game/combat/weaponProfiles.ts`; never retype them in code or UI text (descriptions are built from them). The Knight's skills still sit in `CombatController.ts`.
+- Skill numbers live only in `src/game/combat/skillTuning.ts` and weapon numbers in `src/game/combat/weaponProfiles.ts`; never retype them in code or UI text (descriptions are built from them). The Knight's skill code (not its numbers) sits in `CombatController.ts`.
 - Weapon stances and basic combos: poses in `scripts/riftborn-weapon-clips.mjs`, matching contact times in `src/game/combat/weaponStances.ts`. Change both together, and bump the `Weapon_Clips_vN.glb` name.
 - Walk, run, strafe, back-step and dash belong to each hero: styles in `scripts/riftborn-gaits.mjs`, arms per weapon in `gaitArms` (`scripts/riftborn-weapon-clips.mjs`), played by `src/game/engine/HeroAnimator.ts`. Rebuild with `--gaits` and bump the `Hero_Gaits_vN.glb` name. A new hero needs an entry in `HERO_GAITS` and `src/game/data/heroGaits.ts`. Clips are made for the speeds in `HeroAnimator.ts` (`WALK_CYCLE_SPD` / `RUN_CYCLE_SPD`); keep them equal to `GAITS` in the build script or feet will slide.
 - Class skills go in `src/game/engine/ClassSkills.ts`. Delay hits with `skills.after()` (game time, cancelled on death), not `setTimeout`. Summons and decoys go through `AllyController.ts`, which pools their bodies; how summons follow, pick targets and fight is `src/game/ai/SummonBrain.ts` (numbers in `SUMMON_BEHAVIOUR`, `skillTuning.ts`). Give every new decision separate start and stop thresholds so they never jitter.
 
 ## Performance Rules (Mandatory)
+
+- **Culling:** instanced props go through `InstanceCuller` (register with `add` once filled, never move their parent). The scene is a `WorldScene`: matrices of hidden direct children are not refreshed every frame, so call `updateWorldMatrix(true, true)` before reading world positions from a hidden object.
+- **Shader warm-up:** boot compiles what is in the scene through `InkOutlineRenderer.compile`. Build effects once and `park()` them, so the first cast never compiles a shader.
 
 Riftborn must stay cool on iPad / phones and smooth on low-end laptops. The full plan lives in `docs/perf/PERFORMANCE_PLAN.md`.
 

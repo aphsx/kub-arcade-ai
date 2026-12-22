@@ -6,6 +6,7 @@ Shapes are in px of the original character sheet: front centre x=327.3, side vie
 import random
 
 from riftborn_kit import *  # noqa: F403
+import riftborn_face
 
 FACE_X0, FACE_Y0, FACE_PX, HAIR = 277.3, 113.0, 100.0, (640, 0, 1024, 640)
 M = 0.002318
@@ -26,7 +27,19 @@ def table(rows_, z):
     return rows_[-1][1:]
 
 
-def build_head():
+def traced_skull(uv, nose):
+    """The Berserker's face outline (riftborn_face.py) narrowed to this skull; above the brow it is this skull, so hair still fits."""
+    k = .106 / (61 * riftborn_face.K)
+    rings = [(fd, fy, w * k, *r) for fd, fy, w, *r in riftborn_face.RINGS]
+    skull = riftborn_face.build_skull(lambda p, n: uv(p, n) if n.y < -.3 else None, rings, [(y, out * nose, half) for y, out, half in riftborn_face.NOSE], flat=2.5)
+    for p in skull['v']:
+        if p.z > 1.39:  # lower crown
+            p.z = 1.39 + (p.z - 1.39) * (1.476 - 1.39) / (1.4972 - 1.39)
+    return skull
+
+
+def build_head(traced=False, face_uv=None, nose=1):
+    """traced: the newer face outline (small chin, slanted jaw, pointed nose); False keeps the first Berserker's. nose: how far it stands out."""
     # front point (y, z), back point (y, z), half width: rings tilt so the jaw rises to the ear
     rings = [(.076, 1.2080, .046, 1.220, .015), (.100, 1.2070, .024, 1.225, .029), (.1135, 1.2115, .006, 1.231, .042), (.121, 1.2190, -.010, 1.238, .0545),
              (.1262, 1.2285, -.025, 1.247, .0668), (.1290, 1.2385, -.040, 1.257, .0768), (.1300, 1.2495, -.055, 1.267, .0850),
@@ -67,9 +80,13 @@ def build_head():
         if face_front and inside:
             return (u - FACE_X0) / FACE_PX * FACE / SIZE, 1 - (v - FACE_Y0) / FACE_PX * FACE / SIZE
         return None
-    skull = grid(rows, 'skin', HEAD, closed=True, caps=True, smooth=180, uv=lambda p, n: uv(p, n.y < -.02))
-    neck = [(1.10, .046, .044), (1.16, .040, .041), (1.20, .038, .040), (1.26, .042, .045)]
-    grid([[V(w * math.sin(a), .008 - d * math.cos(a), z) for a in [2 * math.pi * j / 24 for j in range(24)]] for z, w, d in neck], 'skin', {B('Neck'): 1}, closed=True, smooth=80)
+    face_uv = face_uv or (lambda p, n: uv(p, n.y < -.02))
+    if traced:
+        skull = traced_skull(face_uv, nose)
+    else:
+        skull = grid(rows, 'skin', HEAD, closed=True, caps=True, smooth=180, uv=face_uv)
+        neck = [(1.10, .046, .044), (1.16, .040, .041), (1.20, .038, .040), (1.26, .042, .045)]
+        grid([[V(w * math.sin(a), .008 - d * math.cos(a), z) for a in [2 * math.pi * j / 24 for j in range(24)]] for z, w, d in neck], 'skin', {B('Neck'): 1}, closed=True, smooth=80)
     for s in (-1, 1):
         # ears: outer edge at px 266, lobe at px 285, seen from the side centred on px 667
         c = V(s * .125, sy(667) - .004, Z(167))

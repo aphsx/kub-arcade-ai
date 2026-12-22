@@ -187,6 +187,23 @@ export class InkOutlineRenderer {
     this.lastFrameDrawCalls = sceneCalls + this.renderer.info.render.calls
   }
 
+  /**
+   * Compiles every shader of the scene for the target `render` draws into. Compiled for the canvas
+   * they would be different programs (tone mapping, colour space), built again on first sight.
+   */
+  public async compile(scene: THREE.Scene, camera: THREE.Camera): Promise<void> {
+    const { renderer } = this
+    const prevTarget = renderer.getRenderTarget()
+    renderer.setRenderTarget(this.enabled ? this.target : null)
+    let ready: Promise<unknown>
+    try {
+      ready = renderer.compileAsync(scene, camera)
+    } finally {
+      renderer.setRenderTarget(prevTarget)
+    }
+    await ready
+  }
+
   /** MSAA sample count of the scene target (0 = off). Reallocates only when it changes. */
   public setSamples(samples: number): void {
     if (!this.target || this.target.samples === samples) return
