@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Builds the in-game Knight from the source rig (65 Mixamo-named bones):
- * one palette material, one mesh, game scale, Walk/Run clips generated so the planted foot
+ * one palette material, one mesh, game scale, `handslot.r` / `handslot.l` grips, Walk/Run clips generated so the planted foot
  * moves at exactly the speed the engine plays them at (no foot sliding), and keyframed
  * attack / skill / hit / death clips. Idle and Wave come from the source file.
  *
@@ -17,6 +17,7 @@ import * as THREE from 'three'
 
 const [src, out] = process.argv.slice(2)
 const SCALE = 1.435 // ~2.4u tall in game
+const WEAPON_SIZE = 0.8 // of the KayKit size: the semi-chibi hands and body are slimmer
 const WORLD_PER_METRE = SCALE * 1.05 // GameEngine scales the player model by 1.05
 
 await MeshoptDecoder.ready
@@ -61,6 +62,47 @@ function aim(fromDir, toDir) {
     return new THREE.Matrix4().makeBasis(x, y, V().crossVectors(x, y))
   }
   return new THREE.Quaternion().setFromRotationMatrix(basis(toDir).multiply(basis(fromDir).invert()))
+}
+
+/** World rotation of a bone in the first frame of Idle (the pose the grips are aligned in). */
+function idleRotation(name) {
+  const r = rest.get(name)
+  const channel = root
+    .listAnimations()
+    .find((a) => a.getName() === 'Idle')
+    .listChannels()
+    .find((c) => c.getTargetNode() === bones.get(name) && c.getTargetPath() === 'rotation')
+  const local = channel ? new THREE.Quaternion(...channel.getSampler().getOutput().getElement(0, [])) : r.local
+  const parent = r.parent && rest.has(r.parent) ? idleRotation(r.parent) : r.rot.clone().multiply(r.local.clone().invert())
+  return parent.multiply(local)
+}
+
+// Slot axes wanted while the source Idle hangs the arms:
+// right: +Y forward (blade), +X down. left: +X up (shield top), +Z outward (shield face).
+const SLOT_AXES = {
+  RightHand: [V(0, -1, 0), V(0, 0, 1), V(-1, 0, 0)],
+  LeftHand: [V(0, 1, 0), V(0, 0, 1), V(1, 0, 0)],
+}
+const basisQuat = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z))
+const slotLocal = new Map(Object.entries(SLOT_AXES).map(([hand, axes]) => [hand, idleRotation(hand).invert().multiply(basisQuat(...axes))]))
+
+/** `applyWeaponAttachTransform` pitches a blade by this much inside the slot. */
+const BLADE_TILT = 0.25
+
+/** Wrist rotation (model space) that points the blade along `dir` with its cutting edge toward `edge`. */
+function swordWrist(body, dir, edge) {
+  const y = dir.clone().normalize()
+  const x = edge.clone().addScaledVector(y, -edge.dot(y)).normalize()
+  const slot = body.clone().multiply(basisQuat(x, y, V().crossVectors(x, y))).multiply(rz(THREE.MathUtils.radToDeg(-BLADE_TILT)))
+  return slot.multiply(slotLocal.get('RightHand').clone().invert()).multiply(rest.get('RightHand').rot.clone().invert())
+}
+
+/** Wrist rotation that keeps the shield's top up and its face toward `face`. */
+function shieldWrist(body, face) {
+  const z = face.clone().normalize()
+  const x = V(0, 1, 0).addScaledVector(z, -z.y).normalize()
+  const slot = body.clone().multiply(basisQuat(x, V().crossVectors(z, x), z))
+  return slot.multiply(slotLocal.get('LeftHand').clone().invert()).multiply(rest.get('LeftHand').rot.clone().invert())
 }
 
 // ---------------------------------------------------------------- gaits
@@ -125,6 +167,8 @@ function pose(g, t) {
     const upper = mul(chest, rx(swing + 4), rz(-sign * 17))
     delta.set(side + 'Arm', upper)
     delta.set(side + 'ForeArm', mul(upper, rx(-flex)))
+    if (sign > 0) delta.set('LeftHand', shieldWrist(chest, V(0.85, 0, 0.53)))
+    else delta.set('RightHand', swordWrist(chest, V(-0.3, -0.45 + 0.12 * Math.cos(cycle), 0.84), V(0, -1, -0.5)))
 
     const restAnkle = rest.get(side + 'Foot').pos
     const foot = footAt(g, (p + phase) % 1, restAnkle, rest.get(side + 'ToeBase').pos)
@@ -199,95 +243,172 @@ const GUARD = {
   R: [[-0.26, -0.96, 0.02], [-0.18, -0.9, 0.38]],
   footL: [0.14, 0.085, 0.02, 0], footR: [-0.14, 0.085, -0.04, 0],
   thigh: [0, 0], knee: [0, 0],
+  // sword: blade direction + cutting edge, shield: face direction (all in chest space)
+  blade: [-0.12, 0.35, 0.93], edge: [0, -1, 0.35], shield: [0.55, 0, 0.83],
 }
 const key = (t, over = {}) => ({ ...GUARD, ...over, t })
 const BRACED = { hips: [0, -0.07, 0], footL: [0.16, 0.085, 0.12, 0], footR: [-0.16, 0.085, -0.14, 0] }
 const LUNGE = { footL: [0.16, 0.085, 0.3, 0], footR: [-0.15, 0.15, -0.2, 22] }
+const READY = {
+  hips: [0, -0.04, 0], lean: 5, twist: -8,
+  L: [[0.36, -0.91, 0.18], [-0.12, -0.22, 0.97]],
+  R: [[-0.34, -0.92, 0.04], [-0.14, -0.42, 0.9]],
+  footL: [0.16, 0.085, 0.1, 0], footR: [-0.17, 0.085, -0.09, 0],
+}
+
+const CHARGING = {
+  ...BRACED, hips: [0, -0.09, 0.05], lean: 26, head: -14, twist: -14,
+  L: [[0.3, -0.4, 0.87], [-0.6, 0.12, 0.79]], shield: [0.24, 0.1, 0.96],
+  R: [[-0.6, -0.65, -0.47], [-0.35, -0.55, -0.76]], blade: [-0.25, -0.1, -0.96], edge: [0, -1, 0.1],
+}
 
 const ACTIONS = {
-  // right-hand horizontal slash
+  // guard stance with a slow breath
+  Idle: [
+    key(0, READY),
+    key(1.3, { ...READY, hips: [0, -0.052, 0], lean: 6, head: 2, blade: [-0.12, 0.42, 0.9] }),
+    key(2.6, READY),
+  ],
+  // combo 1: forehand, high right to low left
   Slash: [
-    key(0),
-    key(0.09, { ...BRACED, twist: -38, lean: 4, R: [[-0.85, 0.15, -0.5], [-0.35, 0.8, 0.3]], L: [[0.4, -0.7, 0.6], [-0.2, -0.3, 0.9]] }),
-    key(0.17, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.08], twist: 14, lean: 12, R: [[-0.5, -0.05, 0.86], [0.1, 0.05, 1]] }),
-    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.09], twist: 42, lean: 14, R: [[0.35, -0.3, 0.89], [0.9, -0.2, 0.4]], L: [[0.6, -0.75, -0.3], [0.4, -0.8, 0.2]] }),
-    key(0.46),
+    key(0, READY),
+    key(0.1, { ...BRACED, twist: -34, lean: 2, R: [[-0.8, 0.05, -0.6], [-0.55, 0.75, -0.35]], L: [[0.45, -0.72, 0.53], [-0.3, -0.1, 0.95]], blade: [-0.45, 0.55, -0.7], edge: [0.6, -0.2, 0.75] }),
+    key(0.18, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.08], twist: 10, lean: 11, R: [[-0.45, -0.2, 0.87], [-0.05, -0.05, 1]], blade: [-0.05, -0.05, 1], edge: [1, -0.35, 0] }),
+    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.1, 0.09], twist: 40, lean: 15, R: [[0.2, -0.55, 0.81], [0.75, -0.45, 0.48]], L: [[0.55, -0.75, -0.35], [0.35, -0.5, 0.8]], blade: [0.8, -0.45, -0.2], edge: [0.2, -0.2, -1] }),
+    key(0.5, READY),
+  ],
+  // combo 2: backhand, the sword comes back from the left hip
+  Backslash: [
+    key(0, READY),
+    key(0.1, { ...BRACED, twist: 36, lean: 8, R: [[0.3, -0.5, 0.81], [0.85, -0.05, 0.3]], L: [[0.7, -0.65, -0.3], [0.5, -0.4, 0.77]], blade: [0.7, 0.15, -0.7], edge: [-0.7, 0, -0.7] }),
+    key(0.18, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.08], twist: -6, lean: 11, R: [[-0.2, -0.15, 0.97], [-0.2, 0.05, 0.98]], blade: [-0.1, 0.05, 1], edge: [-1, 0.2, 0] }),
+    key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.09, 0.08], twist: -36, lean: 9, R: [[-0.85, 0.05, 0.5], [-0.85, 0.35, 0.3]], L: [[0.35, -0.6, 0.72], [-0.2, -0.1, 0.97]], blade: [-0.85, 0.3, -0.4], edge: [-0.2, 0, -1] }),
+    key(0.5, READY),
+  ],
+  // combo 3: step in and cleave from overhead
+  Cleave: [
+    key(0, READY),
+    key(0.16, { ...BRACED, hips: [0, -0.02, -0.04], lean: -13, twist: -18, head: -6, R: [[-0.4, 0.9, -0.18], [-0.15, 0.55, -0.82]], L: [[0.45, -0.5, 0.74], [-0.3, 0.1, 0.95]], blade: [0, -0.15, -1], edge: [0, 1, -0.15] }),
+    key(0.21, { ...BRACED, ...LUNGE, hips: [0, -0.07, 0.06], lean: 6, twist: 0, head: -10, R: [[-0.32, 0.6, 0.73], [-0.12, 0.6, 0.79]], L: [[0.55, -0.62, 0.3], [0.1, -0.3, 0.95]], blade: [0, 0.88, 0.47], edge: [0, -0.47, 0.88] }),
+    key(0.25, { ...BRACED, ...LUNGE, hips: [0, -0.14, 0.13], lean: 27, twist: 16, head: -14, R: [[-0.25, -0.2, 0.95], [-0.08, -0.45, 0.89]], L: [[0.65, -0.7, -0.3], [0.45, -0.6, 0.66]], blade: [0.05, -0.25, 0.97], edge: [0, -1, -0.25] }),
+    key(0.37, { ...BRACED, ...LUNGE, hips: [0, -0.16, 0.13], lean: 30, twist: 18, head: -15, R: [[-0.25, -0.55, 0.8], [-0.1, -0.75, 0.66]], L: [[0.65, -0.7, -0.3], [0.45, -0.6, 0.66]], blade: [0.1, -0.7, 0.7], edge: [0, -0.7, -0.7] }),
+    key(0.62, READY),
   ],
   Stab: [
-    key(0),
+    key(0, READY),
     key(0.08, { ...BRACED, twist: -26, R: [[-0.4, -0.6, -0.7], [-0.1, 0.05, 1]] }),
     key(0.15, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.14], twist: 24, lean: 16, R: [[-0.2, -0.05, 0.98], [-0.02, 0.02, 1]], L: [[0.55, -0.6, -0.55], [0.3, -0.8, 0.1]] }),
     key(0.24, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.13], twist: 22, lean: 15, R: [[-0.2, -0.08, 0.98], [-0.02, 0, 1]] }),
-    key(0.38),
+    key(0.38, READY),
   ],
   // two-handed overhead chop
   Chop: [
-    key(0),
+    key(0, READY),
     key(0.17, { ...BRACED, hips: [0, -0.03, -0.03], lean: -14, head: -6, L: [[0.28, 0.93, 0.15], [-0.25, 0.75, -0.6]], R: [[-0.28, 0.93, 0.15], [0.25, 0.75, -0.6]] }),
     key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.14, 0.1], lean: 30, head: -14, L: [[0.2, -0.3, 0.93], [-0.2, -0.55, 0.8]], R: [[-0.2, -0.3, 0.93], [0.2, -0.55, 0.8]] }),
     key(0.38, { ...BRACED, ...LUNGE, hips: [0, -0.16, 0.1], lean: 32, head: -16, L: [[0.2, -0.45, 0.87], [-0.2, -0.65, 0.73]], R: [[-0.2, -0.45, 0.87], [0.2, -0.65, 0.73]] }),
-    key(0.58),
+    key(0.58, READY),
   ],
   Punch: [
-    key(0),
+    key(0, READY),
     key(0.07, { ...BRACED, twist: -20, R: [[-0.4, -0.75, -0.5], [-0.1, 0.35, 0.93]] }),
     key(0.13, { ...BRACED, hips: [0, -0.07, 0.08], twist: 28, lean: 10, R: [[-0.12, 0.05, 0.99], [0.05, 0.1, 0.99]] }),
-    key(0.34),
+    key(0.34, READY),
   ],
   // shove with the shield arm
   Bash: [
-    key(0),
+    key(0, READY),
     key(0.09, { ...BRACED, twist: 22, lean: 2, L: [[0.6, -0.65, -0.45], [-0.4, 0.1, 0.9]] }),
     key(0.17, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.17], twist: -34, lean: 18, L: [[0.3, -0.2, 0.93], [-0.85, 0.25, 0.46]], R: [[-0.5, -0.75, -0.43], [-0.3, -0.8, 0.5]] }),
     key(0.27, { ...BRACED, ...LUNGE, hips: [0, -0.11, 0.16], twist: -32, lean: 17, L: [[0.3, -0.22, 0.93], [-0.85, 0.22, 0.48]] }),
-    key(0.42),
+    key(0.42, READY),
   ],
   Cast: [
-    key(0),
+    key(0, READY),
     key(0.2, { ...BRACED, hips: [0, -0.04, 0], lean: -9, head: -12, twist: -8, R: [[-0.42, 0.85, 0.32], [-0.1, 1, 0.12]], L: [[0.7, -0.6, 0.35], [0.45, -0.1, 0.89]] }),
     key(0.36, { ...BRACED, hips: [0, -0.05, 0], lean: -11, head: -14, twist: -8, R: [[-0.38, 0.9, 0.22], [-0.05, 1, 0]], L: [[0.75, -0.5, 0.4], [0.5, 0.05, 0.87]] }),
-    key(0.56),
+    key(0.56, READY),
   ],
   Release: [
-    key(0),
+    key(0, READY),
     key(0.09, { ...BRACED, twist: -22, R: [[-0.55, -0.5, -0.66], [-0.2, 0.4, 0.89]], L: [[0.35, -0.3, 0.89], [0, 0.1, 1]] }),
     key(0.18, { ...BRACED, hips: [0, -0.08, 0.07], twist: 22, lean: 10, R: [[-0.2, 0.05, 0.98], [-0.02, 0.12, 0.99]], L: [[0.6, -0.7, -0.4], [0.35, -0.75, 0.55]] }),
-    key(0.42),
+    key(0.42, READY),
   ],
   Spin: [
-    key(0),
+    key(0, READY),
     ...[0.08, 0.14, 0.2, 0.26, 0.32, 0.38].map((t, i) =>
       key(t, { yaw: i * 72, hips: [0, -0.09, 0], lean: 12, twist: -10, R: [[-0.95, -0.1, 0.3], [-0.85, 0, 0.52]], L: [[0.9, -0.35, -0.2], [0.8, -0.3, 0.5]], footL: null, footR: null, thigh: [-28, -8], knee: [36, 30] }),
     ),
     key(0.5, { yaw: 360 }),
   ],
   Leap: [
-    key(0),
+    key(0, READY),
     key(0.08, { hips: [0, -0.15, 0], lean: 22, L: [[0.35, -0.8, -0.5], [0.25, -0.9, 0.35]], R: [[-0.35, -0.8, -0.5], [-0.25, -0.9, 0.35]] }),
     key(0.23, { hips: [0, 0.24, 0], lean: 8, footL: null, footR: null, thigh: [-62, -18], knee: [92, 66], L: [[0.6, 0.55, 0.58], [0.2, 0.8, 0.55]], R: [[-0.45, 0.85, 0.28], [-0.1, 0.9, -0.42]] }),
     key(0.37, { ...BRACED, ...LUNGE, hips: [0, -0.17, 0.05], lean: 26, head: -12, R: [[-0.3, -0.35, 0.89], [0.05, -0.5, 0.86]] }),
-    key(0.55),
+    key(0.55, READY),
+  ],
+  // R: two-handed leaping slam. `two` puts the left hand on the grip and the shield on the back.
+  // The blade lands at 0.62s, with the Heavenfall sword (HeavenfallVfx.ts).
+  Skyfall: [
+    key(0, READY),
+    key(0.1, { ...BRACED, two: 1, hips: [0, -0.17, -0.02], lean: 20, twist: -26, head: -10, R: [[-0.3, -0.9, 0.3], [0.45, -0.25, 0.86]], blade: [-0.55, 0.1, -0.83], edge: [-0.4, -0.9, 0.1] }),
+    key(0.27, { two: 1, hips: [0, 0.06, 0], lean: -4, twist: -8, footL: null, footR: null, thigh: [-68, -12], knee: [84, 62], R: [[-0.2, 0.72, 0.66], [0.3, 0.92, -0.2]], blade: [0, 0.75, -0.66], edge: [0, 0.66, 0.75] }),
+    key(0.47, { two: 1, hips: [0, 0.08, -0.03], lean: -22, head: 8, footL: null, footR: null, thigh: [-46, 8], knee: [78, 84], R: [[-0.2, 0.95, 0.24], [0.36, 0.6, -0.72]], blade: [0, -0.42, -0.9], edge: [0, 0.9, -0.42] }),
+    // over the top: without this key the blade would swing down through the body
+    key(0.55, { two: 1, hips: [0, 0.02, 0.04], lean: 6, footL: null, footR: null, thigh: [-42, 14], knee: [46, 40], R: [[-0.16, 0.62, 0.77], [0.32, 0.7, 0.64]], blade: [0, 0.88, 0.47], edge: [0, -0.47, 0.88] }),
+    key(0.62, { ...BRACED, ...LUNGE, two: 1, hips: [0, -0.2, 0.12], lean: 36, head: -22, R: [[-0.12, -0.28, 0.95], [0.3, -0.42, 0.86]], blade: [0, -0.18, 0.98], edge: [0, -0.98, -0.18] }),
+    key(0.72, { ...BRACED, ...LUNGE, two: 1, hips: [0, -0.23, 0.13], lean: 40, head: -24, R: [[-0.12, -0.42, 0.9], [0.3, -0.52, 0.8]], blade: [0, -0.3, 0.95], edge: [0, -0.95, -0.3] }),
+    key(0.95, { ...BRACED, ...LUNGE, two: 1, hips: [0, -0.21, 0.12], lean: 37, head: -22, R: [[-0.12, -0.42, 0.9], [0.3, -0.5, 0.81]], blade: [0, -0.28, 0.96], edge: [0, -0.96, -0.28] }),
+    key(1.2, READY),
+  ],
+  // Q: sprint behind the shield, then ram it forward at 0.32s
+  Charge: [
+    key(0, READY),
+    ...[[0.06, [-58, 16], [66, 40]], [0.15, [18, -58], [44, 70]], [0.24, [-58, 18], [70, 44]]].map(([t, thigh, knee]) =>
+      key(t, { ...CHARGING, footL: null, footR: null, thigh, knee }),
+    ),
+    key(0.32, { ...CHARGING, ...LUNGE, hips: [0, -0.13, 0.18], twist: -30, lean: 24, L: [[0.2, -0.15, 0.97], [-0.3, 0.12, 0.95]], shield: [0.5, 0.1, 0.86] }),
+    key(0.48, { ...CHARGING, ...LUNGE, hips: [0, -0.14, 0.17], twist: -28, lean: 22, L: [[0.2, -0.18, 0.96], [-0.35, 0.1, 0.93]], shield: [0.47, 0.1, 0.88] }),
+    key(0.72, READY),
+  ],
+  // E: heave the shield up, then plant it and drop behind it
+  Bulwark: [
+    key(0, READY),
+    key(0.13, { ...BRACED, hips: [0, 0, -0.03], lean: -10, twist: 14, L: [[0.4, 0.5, 0.77], [-0.3, 0.85, 0.42]], shield: [0.2, 0.2, 0.96] }),
+    key(0.24, { ...BRACED, hips: [0, -0.24, 0.02], footL: [0.17, 0.085, 0.24, 0], footR: [-0.16, 0.15, -0.2, 24], lean: 14, twist: -10, head: -8, L: [[0.3, -0.6, 0.74], [-0.45, -0.1, 0.89]], R: [[-0.7, -0.6, -0.4], [-0.45, -0.3, 0.84]], blade: [-0.35, 0.5, 0.79], shield: [0.1, 0, 0.99] }),
+    key(0.5, { ...BRACED, hips: [0, -0.22, 0.02], footL: [0.17, 0.085, 0.24, 0], footR: [-0.16, 0.15, -0.2, 24], lean: 13, twist: -10, head: -8, L: [[0.3, -0.6, 0.74], [-0.45, -0.1, 0.89]], R: [[-0.7, -0.6, -0.4], [-0.45, -0.3, 0.84]], blade: [-0.35, 0.5, 0.79], shield: [0.1, 0, 0.99] }),
+    key(0.75, READY),
+  ],
+  // E again: curl in, then throw the arms open as the dome bursts at 0.16s
+  Sunburst: [
+    key(0, READY),
+    key(0.09, { ...BRACED, hips: [0, -0.16, 0], lean: 26, head: 6, L: [[0.2, -0.6, 0.77], [-0.85, 0.1, 0.5]], R: [[-0.2, -0.6, 0.77], [0.7, 0.2, 0.68]], blade: [0.4, 0.9, 0.1], edge: [0, 0, 1], shield: [0, 0, 1] }),
+    key(0.18, { ...BRACED, hips: [0, -0.05, 0.02], lean: -14, head: -10, L: [[0.93, -0.1, 0.1], [0.85, 0.35, 0.4]], R: [[-0.93, -0.1, 0.1], [-0.85, 0.35, 0.4]], blade: [-0.6, 0.78, 0.2], edge: [-0.7, -0.6, 0.3], shield: [0.8, 0, 0.6] }),
+    key(0.34, { ...BRACED, hips: [0, -0.06, 0.02], lean: -11, head: -8, L: [[0.93, -0.18, 0.1], [0.85, 0.28, 0.44]], R: [[-0.93, -0.18, 0.1], [-0.85, 0.28, 0.44]], blade: [-0.6, 0.78, 0.2], edge: [-0.7, -0.6, 0.3], shield: [0.8, 0, 0.6] }),
+    key(0.56, READY),
   ],
   Dodge: [
-    key(0),
+    key(0, READY),
     key(0.1, { hips: [0, 0.07, -0.02], lean: 18, head: -10, footL: null, footR: null, thigh: [-48, -6], knee: [62, 48], L: [[0.45, -0.45, 0.77], [0.1, -0.1, 1]], R: [[-0.45, -0.45, 0.77], [-0.1, -0.1, 1]] }),
     key(0.24, { ...BRACED, hips: [0, -0.13, 0], lean: 24, head: -12 }),
-    key(0.38),
+    key(0.38, READY),
   ],
   Hit: [
-    key(0),
+    key(0, READY),
     key(0.07, { hips: [0, -0.06, -0.07], lean: -17, head: -16, twist: 14, roll: 5, L: [[0.75, -0.62, -0.2], [0.55, -0.55, 0.62]], R: [[-0.75, -0.62, -0.2], [-0.55, -0.55, 0.62]], footR: [-0.16, 0.085, -0.17, 0] }),
-    key(0.32),
+    key(0.32, READY),
   ],
   Interact: [
-    key(0),
+    key(0, READY),
     key(0.25, { ...BRACED, lean: 20, R: [[-0.2, -0.55, 0.81], [-0.05, -0.2, 0.98]] }),
     key(0.5, { ...BRACED, lean: 20, R: [[-0.2, -0.55, 0.81], [-0.05, -0.3, 0.95]] }),
-    key(0.75),
+    key(0.75, READY),
   ],
   // staggers, drops to the knees, falls onto the back and stays there
   Death: [
-    key(0),
+    key(0, READY),
     key(0.15, { hips: [0, -0.05, -0.05], lean: -16, head: -20, twist: 16, L: [[0.8, -0.5, -0.3], [0.6, -0.3, 0.74]], R: [[-0.8, -0.5, -0.3], [-0.6, -0.3, 0.74]] }),
     key(0.45, { hips: [0, -0.3, -0.08], lean: 10, head: 18, footL: null, footR: null, thigh: [-38, -30], knee: [88, 80], L: [[0.45, -0.89, 0], [0.3, -0.9, 0.3]], R: [[-0.45, -0.89, 0], [-0.3, -0.9, 0.3]] }),
     key(0.8, { hips: [0, -0.54, -0.28], lean: -86, head: 8, footL: null, footR: null, thigh: [-22, -6], knee: [46, 14], L: [[0.8, -0.6, -0.05], [0.7, -0.7, 0]], R: [[-0.8, -0.6, -0.05], [-0.7, -0.7, 0]] }),
@@ -300,6 +421,45 @@ const armRest = (side) => [
   rest.get(side + 'ForeArm').pos.clone().sub(rest.get(side + 'Arm').pos).normalize(),
   rest.get(side + 'Hand').pos.clone().sub(rest.get(side + 'ForeArm').pos).normalize(),
 ]
+
+// Grip centres in the rest pose (source-rig metres, before SCALE)
+const GRIPS = { RightHand: V(-0.36, 0.733, 0.008), LeftHand: V(0.405, 0.735, 0.008) }
+/** Distance between the two fists on the sword grip. */
+const GRIP_GAP = 0.075
+let worstReach = 0
+
+/** Left arm IK onto the sword grip just below the right fist, blended in by `weight`. */
+function gripTwoHanded(delta, hipsPos, blade, edge, weight) {
+  const chest = delta.get('Spine2')
+  const { world } = solve(delta, hipsPos)
+  const heldAt = (hand, turn) => GRIPS[hand].clone().sub(rest.get(hand).pos).applyQuaternion(turn)
+  const grip = heldAt('RightHand', delta.get('RightHand')).add(world.get('RightHand').pos)
+  grip.addScaledVector(blade.clone().applyQuaternion(chest), -GRIP_GAP)
+
+  const x = edge.clone().addScaledVector(blade, -edge.dot(blade)).normalize().negate()
+  const slot = chest.clone().multiply(basisQuat(x, blade, V().crossVectors(x, blade)))
+  const wrist = slot.multiply(slotLocal.get('LeftHand').clone().invert()).multiply(rest.get('LeftHand').rot.clone().invert())
+  const target = grip.sub(heldAt('LeftHand', wrist))
+
+  const shoulder = world.get('LeftArm').pos
+  const [restUpper, restFore] = armRest('Left')
+  const L1 = rest.get('LeftForeArm').pos.distanceTo(rest.get('LeftArm').pos)
+  const L2 = rest.get('LeftHand').pos.distanceTo(rest.get('LeftForeArm').pos)
+  const dir = target.sub(shoulder)
+  if (weight === 1) worstReach = Math.max(worstReach, dir.length() - (L1 + L2))
+  const dist = Math.min(dir.length(), (L1 + L2) * 0.999)
+  dir.normalize()
+  const bend = Math.acos(THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1))
+  const out = V(0.8, -0.6, 0).applyQuaternion(chest) // elbow points out and down
+  const pole = out.addScaledVector(dir, -out.dot(dir)).normalize()
+  const upper = dir.clone().multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend))
+  const fore = dir.clone().multiplyScalar(dist).addScaledVector(upper, -L1).normalize()
+  const toChest = chest.clone().invert()
+  const turn = (from, to) => chest.clone().multiply(new THREE.Quaternion().setFromUnitVectors(from, to.applyQuaternion(toChest)))
+  delta.get('LeftArm').slerp(turn(restUpper, upper), weight)
+  delta.get('LeftForeArm').slerp(turn(restFore, fore), weight)
+  delta.get('LeftHand').slerp(wrist, weight)
+}
 
 function actionPose(keys, t) {
   let i = 0
@@ -335,6 +495,12 @@ function actionPose(keys, t) {
     delta.set(side + 'ForeArm', chest.clone().multiply(dirs[1]))
   }
 
+  const dirOf = (f) => V(...a[f]).normalize().lerp(V(...b[f]).normalize(), w).normalize()
+  delta.set('RightHand', swordWrist(chest, dirOf('blade'), dirOf('edge')))
+  delta.set('LeftHand', shieldWrist(chest, dirOf('shield')))
+  const two = num((k) => k.two ?? 0)
+  if (two > 0) gripTwoHanded(delta, hipsPos, dirOf('blade'), dirOf('edge'), two)
+
   for (const [j, side, id] of [[0, 'Left', 'footL'], [1, 'Right', 'footR']]) {
     // blend between planted (IK) and free (hip-relative) legs
     const free = () => {
@@ -367,6 +533,7 @@ function actionPose(keys, t) {
   const posed = solve(delta, hipsPos)
   // free legs follow the hips, so lift the body if a sole would sink into the floor
   if (!a.footL || !b.footL) hipsPos.y += Math.max(0, -lowestSole(posed.world))
+  posed.two = two
   return posed
 }
 
@@ -399,11 +566,88 @@ for (const [name, g] of Object.entries(GAITS)) {
   const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * g.T)
   writeClip(name, times, Array.from(times, (t) => pose(g, t === times[n] ? 0 : t)))
 }
+const stowed = [] // clips that move the shield onto the back
 for (const [name, keys] of Object.entries(ACTIONS)) {
   const end = keys[keys.length - 1].t
   const n = Math.ceil(end * 40)
   const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * end)
-  writeClip(name, times, Array.from(times, (t) => actionPose(keys, t)))
+  const poses = Array.from(times, (t) => actionPose(keys, t))
+  writeClip(name, times, poses)
+  if (keys.some((k) => k.two)) stowed.push({ name, times, poses })
+}
+console.log('left hand short of the grip by', Math.max(0, worstReach).toFixed(3), 'm at worst')
+
+// ---------------------------------------------------------------- hands
+// Fingers close around a grip in every clip, and `handslot.r` / `handslot.l` carry the
+// weapon and shield the same way the KayKit rigs do (see equipmentVisuals.ts).
+const CURL = { Index: [62, 78, 55], Middle: [68, 80, 55], Ring: [72, 80, 55], Pinky: [76, 80, 55], Thumb: [18, 34, 30] }
+const fingers = new Map() // bone name -> curled local rotation
+for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
+  for (const [finger, bends] of Object.entries(CURL)) {
+    bends.forEach((deg, i) => {
+      const name = `${side}Hand${finger}${i + 1}`
+      const r = rest.get(name)
+      if (!r) return
+      const parent = rest.get(r.parent).rot
+      fingers.set(name, mul(parent.clone().invert(), rz(sign * deg), parent, r.local))
+    })
+  }
+}
+for (const anim of root.listAnimations()) {
+  for (const channel of anim.listChannels()) {
+    const name = channel.getTargetNode().getName().replace('mixamorig:', '')
+    if (channel.getTargetPath() !== 'rotation' || !fingers.has(name)) continue
+    const output = channel.getSampler().getOutput()
+    const q = fingers.get(name).toArray()
+    const values = Float32Array.from({ length: output.getCount() * 4 }, (_, i) => q[i % 4])
+    channel.getSampler().setOutput(accessor('VEC4', values))
+  }
+}
+
+const SLOTS = [
+  ['handslot.r', 'RightHand', GRIPS.RightHand],
+  ['handslot.l', 'LeftHand', GRIPS.LeftHand],
+]
+for (const [slot, hand, grip] of SLOTS) {
+  const r = rest.get(hand)
+  const local = grip.clone().sub(r.pos).applyQuaternion(r.rot.clone().invert())
+  const node = doc
+    .createNode(slot)
+    .setTranslation(local.toArray())
+    .setRotation(slotLocal.get(hand).toArray())
+    // weapon meshes keep their KayKit size under Knight_Root's scale
+    .setScale([WEAPON_SIZE / SCALE, WEAPON_SIZE / SCALE, WEAPON_SIZE / SCALE])
+  bones.get(hand).addChild(node)
+  if (slot === 'handslot.l') stowShield(node, local, slotLocal.get(hand))
+}
+
+/** Two-handed clips carry the shield slot from the left fist to the back, facing away. */
+function stowShield(node, heldPos, heldRot) {
+  const onBack = basisQuat(V(0, 1, 0), V(1, 0, 0), V(0, 0, -1))
+  for (const { name, times, poses } of stowed) {
+    const anim = root.listAnimations().find((a) => a.getName() === name)
+    const pos = []
+    const rot = []
+    let prev = null
+    for (const { world, two } of poses) {
+      const hand = world.get('LeftHand')
+      const spine = world.get('Spine2')
+      const chest = spine.rot.clone().multiply(rest.get('Spine2').rot.clone().invert())
+      const inHand = hand.rot.clone().invert()
+      const p = V(0, 0.02, -0.17).applyQuaternion(chest).add(spine.pos).sub(hand.pos).applyQuaternion(inHand)
+      const q = heldRot.clone().slerp(inHand.multiply(chest.multiply(onBack)), two)
+      if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w)
+      prev = q
+      pos.push(...heldPos.clone().lerp(p, two).toArray())
+      rot.push(...q.toArray())
+    }
+    const input = accessor('SCALAR', times)
+    for (const [path, type, values] of [['translation', 'VEC3', pos], ['rotation', 'VEC4', rot]]) {
+      const sampler = doc.createAnimationSampler().setInput(input).setOutput(accessor(type, Float32Array.from(values)))
+      anim.addSampler(sampler)
+      anim.addChannel(doc.createAnimationChannel().setTargetNode(node).setTargetPath(path).setSampler(sampler))
+    }
+  }
 }
 
 // ---------------------------------------------------------------- one draw call, game scale
@@ -417,6 +661,6 @@ const scene = root.listScenes()[0]
 const top = doc.createNode('Knight_Root').setScale([SCALE, SCALE, SCALE])
 for (const child of scene.listChildren()) top.addChild(child)
 scene.addChild(top)
-await doc.transform(F.prune(), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }))
+await doc.transform(F.prune({ keepLeaves: true }), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }))
 await io.write(out, doc)
 console.log('clips', root.listAnimations().map((a) => a.getName()).join())

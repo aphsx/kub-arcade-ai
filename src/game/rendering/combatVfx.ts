@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
-import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 interface TransientVfx {
@@ -20,14 +19,12 @@ interface TransientVfx {
  * - Explosive fire/arcane/smoke spheres (Fireball, Dragon Meteor, Smoke Veil)
  * - Golden Level-Up & Holy Judgement pillars
  * - Shadow X-Slash & Storm of Arrows rain streaks
- * - Persistent 3D Aegis Shield Dome around player while shieldHp > 0
+ * - Keeps the knight's Sunwall dome (KnightSkillVfx.ts) on the player while shieldHp > 0
  */
 export class CombatVfxManager {
   private readonly scene: THREE.Scene
   private readonly vfxManager?: VfxManager
   private readonly active: TransientVfx[] = []
-  private readonly shieldDome: THREE.Group
-  private readonly shieldOuterRing: THREE.Mesh
 
   private readonly ringGeo = new THREE.RingGeometry(0.65, 1.0, 28)
   private readonly sphereGeo = new THREE.IcosahedronGeometry(1, 1)
@@ -38,39 +35,6 @@ export class CombatVfxManager {
     this.scene = scene
     this.vfxManager = vfxManager
     this.ringGeo.rotateX(-Math.PI / 2)
-
-    // Persistent textured 3D Aegis Shield Dome (Kenney CC0 ringHalo + magicHoly)
-    this.shieldDome = new THREE.Group()
-    const domeCore = new THREE.Mesh(
-      new THREE.SphereGeometry(1.38, 18, 14),
-      new THREE.MeshBasicMaterial({
-        map: VfxTextureBank.get('ringHalo'),
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.34,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    const groundHaloGeo = new THREE.PlaneGeometry(3.2, 3.2)
-    groundHaloGeo.rotateX(-Math.PI / 2)
-    this.shieldOuterRing = new THREE.Mesh(
-      groundHaloGeo,
-      new THREE.MeshBasicMaterial({
-        map: VfxTextureBank.get('magicHoly'),
-        color: 0x7dd3fc,
-        transparent: true,
-        opacity: 0.65,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    )
-    this.shieldOuterRing.position.y = -0.95
-    this.shieldDome.add(domeCore, this.shieldOuterRing)
-    this.shieldDome.visible = false
-    this.scene.add(this.shieldDome)
   }
 
   /** Expanding ground shockwave ring snapped cleanly to terrain elevation. */
@@ -284,16 +248,9 @@ export class CombatVfxManager {
     this.spawnShockwave(cx, cz, colorHex, radius, 0.7)
   }
 
-  /** Updates persistent Aegis Shield Dome & all active transient combat VFX. */
+  /** Updates the knight's shield dome & all active transient combat VFX. */
   public update(dt: number, playerPos: THREE.Vector3, shieldHp: number): void {
-    if (shieldHp > 0) {
-      this.shieldDome.visible = true
-      this.shieldDome.position.set(playerPos.x, playerPos.y + 1.15, playerPos.z)
-      this.shieldDome.rotation.y += dt * 1.4
-      this.shieldOuterRing.rotation.y -= dt * 2.6
-    } else {
-      this.shieldDome.visible = false
-    }
+    this.vfxManager?.syncSunwall(playerPos, shieldHp)
 
     for (let i = this.active.length - 1; i >= 0; i--) {
       const v = this.active[i]
@@ -338,7 +295,6 @@ export class CombatVfxManager {
       this.scene.remove(v.mesh)
     }
     this.active.length = 0
-    this.scene.remove(this.shieldDome)
     this.ringGeo.dispose()
     this.sphereGeo.dispose()
     this.pillarGeo.dispose()

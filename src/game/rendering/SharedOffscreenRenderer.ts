@@ -9,7 +9,7 @@ import {
 import type { EquipmentState } from '@/game/types'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 
-export const PORTRAIT_CACHE_VER = 'portrait-v10'
+export const PORTRAIT_CACHE_VER = 'portrait-v16'
 
 const IDLE_DISPOSE_MS = 6_000
 const portraitMemoryCache = new Map<string, string>()

@@ -183,6 +183,27 @@ export function applyClassSelection(
   state.resource = kit.resourceType === 'rage' ? 0 : computed.maxResource
 }
 
+const LAST_CLASS_KEY = 'vr_last_class'
+
+/** Remembers the class picked on the start screen so the next visit opens on it. */
+export function rememberClass(classId: ClassId): void {
+  try {
+    window.localStorage.setItem(LAST_CLASS_KEY, classId)
+  } catch {
+    // Storage blocked or full: the start screen falls back to the default class
+  }
+}
+
+function readLastClass(): ClassId {
+  try {
+    const saved = window.localStorage.getItem(LAST_CLASS_KEY)
+    if (saved && Object.hasOwn(CLASSES, saved)) return saved as ClassId
+  } catch {
+    // No window (SSR) or storage blocked
+  }
+  return 'ranger'
+}
+
 export function createInitialGameState(): GameState {
   const shared = readSharedMarket()
   const state: GameState = {
@@ -276,6 +297,8 @@ export function createInitialGameState(): GameState {
     dying: false,
   }
 
-  applyClassSelection(state, 'ranger', true)
+  const classId = readLastClass()
+  applyClassSelection(state, classId, true)
+  state.playerName = CLASSES[classId].defaultName
   return state
 }

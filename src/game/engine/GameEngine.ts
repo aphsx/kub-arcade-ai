@@ -122,6 +122,7 @@ import {
 import {
   applyClassSelection,
   createInitialGameState,
+  rememberClass,
   syncEquippedWeaponRef,
 } from '@/game/systems/state'
 import {
@@ -227,6 +228,9 @@ const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   dash: ['Run'],
   melee: ['Slash'],
   melee_blade: ['Slash'],
+  melee_combo1: ['Slash'],
+  melee_combo2: ['Backslash'],
+  melee_combo3: ['Cleave'],
   melee_stab: ['Stab'],
   melee_axe: ['Chop'],
   melee_unarmed: ['Punch'],
@@ -238,6 +242,10 @@ const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   shoot_magic: ['Release'],
   spin: ['Spin'],
   jump_leap: ['Leap'],
+  skill_charge: ['Charge'],
+  skill_bulwark: ['Bulwark'],
+  skill_sunburst: ['Sunburst'],
+  skill_skyfall: ['Skyfall'],
   dodge_back: ['Dodge'],
   hit: ['Hit'],
   death: ['Death'],
@@ -1724,6 +1732,7 @@ export class GameEngine {
   }
 
   public castSkill(slot: 0 | 1 | 2): void {
+    if (this.inKnightSkill()) return
     CombatCtrl.castSkill(this.getCombatHost(), slot)
   }
 
@@ -2077,11 +2086,18 @@ export class GameEngine {
     return { color: 0x4ade80, speed: 34, size: 0.36, shape: 'arrow' }
   }
 
+  /** True while one of the knight's `skill_*` clips is locked in. */
+  private inKnightSkill(): boolean {
+    return Boolean(this.playerAnim?.locked() && this.playerAnim.current().startsWith('skill_'))
+  }
+
   private setPlayerAnim(
     name: string,
     opts?: { force?: boolean; loop?: boolean; lock?: number; speed?: number },
   ): void {
     if (!this.playerAnim) return
+    // A knight skill plays out unless the player dodges, casts again or dies
+    if (this.inKnightSkill() && !name.startsWith('skill_') && name !== 'dash' && name !== 'death') return
     const isIdle = name === 'idle' || name === 'idle_bow' || name === 'idle_2h'
     if (
       isIdle &&
@@ -2182,6 +2198,7 @@ export class GameEngine {
 
   public selectClass(classId: ClassId): void {
     applyClassSelection(this.state, classId, true)
+    rememberClass(classId)
     this.syncAllItemIconUrls()
     this.emit()
   }
@@ -2319,6 +2336,7 @@ export class GameEngine {
 
   public startGame(classId: ClassId, playerName: string): void {
     this.audio.init()
+    rememberClass(classId)
     const trimmed = playerName.trim()
     const saved = this.state.walletAddress ? readWalletSave(this.state.walletAddress) : null
 
@@ -2690,6 +2708,7 @@ export class GameEngine {
   }
 
   public triggerRmbHeavy(): void {
+    if (this.inKnightSkill()) return
     CombatCtrl.triggerRmbHeavy(this.getCombatHost())
   }
 
@@ -4165,7 +4184,7 @@ export class GameEngine {
       }
       if (this.state.shieldTime > 0) {
         this.state.shieldTime = Math.max(0, this.state.shieldTime - dt)
-        if (this.state.shieldTime === 0) this.state.shieldHp = 0
+        if (this.state.shieldTime === 0) CombatCtrl.burstSunwall(this.getCombatHost(), false)
       }
       if (this.state.stealthTime > 0) this.state.stealthTime = Math.max(0, this.state.stealthTime - dt)
       if (this.state.warCryTime > 0) this.state.warCryTime = Math.max(0, this.state.warCryTime - dt)
@@ -4342,7 +4361,10 @@ export class GameEngine {
           this.emit()
         }
         const onRoadSprint = isRoadSprint ? ROAD_RUN_MULT : 1.0
-        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint
+        // The knight plants their feet through a sword swing instead of sliding at full speed
+        const swinging =
+          !dashing && this.state.classId === 'knight' && Boolean(this.playerAnim?.locked() && this.playerAnim.current().startsWith('melee'))
+        const spd = getPlayerSpeed(this.state) * gaitMult * dodgeBoost * onRoadSprint * (swinging ? 0.45 : !dashing && this.inKnightSkill() ? 0.12 : 1)
         let dirX = this.dashDirX
         let dirZ = this.dashDirZ
         if (!dashing) {
@@ -4517,7 +4539,7 @@ export class GameEngine {
         this.bufferedTouchAttack = null
       }
       const buffered = !this.state.dying ? this.bufferedTouchAttack : null
-      const wantsFire = (attacking || Boolean(buffered)) && curZone.id !== 0
+      const wantsFire = (attacking || Boolean(buffered)) && curZone.id !== 0 && !this.inKnightSkill()
       if (wantsFire && this.state.fireCd <= 0) {
         if (buffered) {
           if (buffered.hasDir) {

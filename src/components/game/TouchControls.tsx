@@ -364,7 +364,9 @@ export function TouchControls({
           const locked = noMastery || levelLocked
           const cd = snapshot.skillCds[sk.slot] || 0
           const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
-          const onCd = cd > 0.05
+          // The knight's Sunwall can be pressed again while it is up, to burst it early
+          const canBurst = snapshot.classId === 'knight' && sk.slot === 1 && snapshot.shieldHp > 0
+          const onCd = cd > 0.05 && !canBurst
           const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
           const theme = themes[idx]
           return (
@@ -427,7 +429,7 @@ export function TouchControls({
               )}
               {theme.renderIcon()}
               <span className="relative z-10 font-display text-[8px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 max-w-[46px] truncate">
-                {sk.name.split(' ')[0]}
+                {canBurst ? 'BURST' : sk.name.split(' ')[0]}
               </span>
               {levelLocked ? (
                 <div className="absolute inset-0 z-20 bg-black/55 flex flex-col items-center justify-center">

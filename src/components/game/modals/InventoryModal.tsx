@@ -4,13 +4,12 @@ import { Backpack, Lock, RotateCcw, Sparkles, Unlock } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
+import { ItemDetailBody } from '@/components/game/gear/ItemDetailBody'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { MASTERY_PERK_OPTIONS } from '@/game/combat/SkillSystem'
 import { CLASSES, resolveItemReqLevel } from '@/game/data/catalog'
-import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
 import { canSealToArchive } from '@/game/economy/ItemUtilitySystem'
-import { getActiveSetBonuses } from '@/game/systems/stats'
 import {
   CLASS_LABELS,
   LEFT_EQUIP_SLOTS,
@@ -20,7 +19,7 @@ import {
 } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
 import { CharacterPreview3D } from '@/game/rendering/characterPreview3D'
-import { extractItemStats, isItemConsumable } from '@/game/systems/stats'
+import { isItemConsumable } from '@/game/systems/stats'
 import {
   canPlace,
   CELL_PX,
@@ -91,40 +90,6 @@ interface ActiveDragState {
 }
 
 const DRAG_THRESHOLD = 4
-
-function StatDeltaPill({
-  label,
-  val,
-  delta,
-  suffix = '',
-}: {
-  label: string
-  val: number | string
-  delta: number
-  suffix?: string
-}) {
-  return (
-    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#222631] border-2 border-[#161820] font-mono-code text-[10px] text-white shadow-[0_2px_0_#161820]">
-      <span className="text-[#9aa5bd] font-bold">{label}</span>
-      <span className="font-extrabold text-white">
-        {val}
-        {suffix}
-      </span>
-      {delta > 0 && (
-        <span className="text-[#4ade80] font-bold">
-          (+{delta}
-          {suffix})
-        </span>
-      )}
-      {delta < 0 && (
-        <span className="text-[#ff5c7c] font-bold">
-          ({delta}
-          {suffix})
-        </span>
-      )}
-    </span>
-  )
-}
 
 export function InventoryModal({
   open,
@@ -583,10 +548,8 @@ export function InventoryModal({
   // Inspector details
   const selItem = resolvedSelection?.item || null
   const selStyle = selItem ? RARITY_STYLE[selItem.rarity] : null
-  const selStats = extractItemStats(selItem)
   const cmpItem =
     resolvedSelection?.source === 'grid' && selItem?.slot ? snapshot.equipment[selItem.slot] : null
-  const cmpStats = cmpItem ? extractItemStats(cmpItem) : null
   const selDims = selItem ? getDims(selItem, selItem.rotated) : { w: 1, h: 1 }
   const canRotateSel = Boolean(
     resolvedSelection?.source === 'grid' && selItem && selItem.w !== selItem.h,
@@ -1101,178 +1064,19 @@ export function InventoryModal({
               </div>
 
               {/* Single Unified Scrollable Details Area (Durability, Stats, Affixes, Implicit, Set, Sockets, Desc) */}
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1.5">
-              {selItem.slot && selItem.durability !== undefined && (
-                <div className="flex items-center gap-2 text-[9.5px] font-mono-code">
-                  <span className={selItem.durability < 25 ? 'text-[#ff5c7c] font-bold' : 'text-[#9aa5bd]'}>
-                    Durability {selItem.durability}/{selItem.maxDurability ?? 100}
-                    {selItem.durability === 0 ? ' (BROKEN -50%)' : selItem.durability < 25 ? ' (LOW)' : ''}
-                  </span>
-                  <div className="flex-1 h-1.5 rounded bg-[#161820] overflow-hidden">
-                    <div
-                      className={`h-full ${selItem.durability < 25 ? 'bg-[#ef4444]' : 'bg-[#4ade80]'}`}
-                      style={{ width: `${Math.min(100, (selItem.durability / (selItem.maxDurability ?? 100)) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap gap-1.5">
-                {(selStats.atk > 0 || (cmpStats && cmpStats.atk > 0)) && (
-                  <StatDeltaPill
-                    label="ATK"
-                    val={selStats.atk}
-                    delta={cmpStats ? selStats.atk - cmpStats.atk : 0}
-                  />
-                )}
-                {(selStats.def > 0 || (cmpStats && cmpStats.def > 0)) && (
-                  <StatDeltaPill
-                    label="DEF"
-                    val={selStats.def}
-                    delta={cmpStats ? selStats.def - cmpStats.def : 0}
-                  />
-                )}
-                {(selStats.maxHp > 0 || (cmpStats && cmpStats.maxHp > 0)) && (
-                  <StatDeltaPill
-                    label="HP"
-                    val={selStats.maxHp}
-                    delta={cmpStats ? selStats.maxHp - cmpStats.maxHp : 0}
-                  />
-                )}
-                {(selStats.crit > 0 || (cmpStats && cmpStats.crit > 0)) && (
-                  <StatDeltaPill
-                    label="CRIT"
-                    val={selStats.crit}
-                    delta={cmpStats ? selStats.crit - cmpStats.crit : 0}
-                    suffix="%"
-                  />
-                )}
-                {(selStats.spd > 0 || (cmpStats && cmpStats.spd > 0)) && (
-                  <StatDeltaPill
-                    label="SPD"
-                    val={selStats.spd}
-                    delta={cmpStats ? Number((selStats.spd - cmpStats.spd).toFixed(1)) : 0}
-                  />
-                )}
-                {selStats.multishot > 1 && (
-                  <StatDeltaPill label="SHOTS" val={selStats.multishot} delta={0} />
-                )}
-                {selStats.heal > 0 && (
-                  <StatDeltaPill label="HEAL" val={`+${selStats.heal} HP`} delta={0} />
-                )}
-              </div>
-
-              {/* Rolled Affixes (clickable to Lock 1 for Locked Reforge), Abyssal Implicit, Sockets/Cards, Armor Set & Mythic Passive */}
-              {(selItem.affixes?.length || selItem.abyssalImplicit || selItem.sockets || selItem.setId || selItem.mythicPassive) && (
-                <div className="space-y-1 text-[10px] rounded-[6px] bg-[#1b1f29]/85 px-2 py-1.5 border border-[#161820]/80">
-                  {selItem.abyssalImplicit && (
-                    <div className="text-[#d8b4fe] font-extrabold text-[10.5px]">
-                      Abyssal Implicit: {selItem.abyssalImplicit.label}
-                    </div>
-                  )}
-                  {selItem.affixes && selItem.affixes.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {selItem.affixes.map((af, idx) => {
-                        const isAffixLocked = lockedAffixIdx === idx
-                        return (
-                          <button
-                            key={`${af.stat}-${idx}`}
-                            type="button"
-                            onClick={() => setLockedAffixIdx(isAffixLocked ? null : idx)}
-                            title="คลิกเพื่อล็อก Affix นี้ไว้สำหรับ Locked Reforge"
-                            className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded border transition ${
-                              isAffixLocked
-                                ? 'bg-[#422006] border-[#ffd624] text-[#ffd624]'
-                                : 'bg-[#232836] border-[#161820]'
-                            } ${
-                              !isAffixLocked
-                                ? af.tier >= 3
-                                  ? 'text-[#ffd624]'
-                                  : af.tier === 2
-                                    ? 'text-[#38bdf8]'
-                                    : 'text-[#cbd5e1]'
-                                : ''
-                            }`}
-                          >
-                            {isAffixLocked ? '[LOCK] ' : ''}[T{af.tier}] {af.label}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                    <span
-                      className={`font-mono-code text-[9px] font-bold px-1.5 py-0.5 rounded border border-[#161820] ${
-                        selItem.uid.startsWith('nft-')
-                          ? 'bg-[#1b2b42] text-[#60a5fa]'
-                          : 'bg-[#232836] text-[#cbd5e1]'
-                      }`}
-                    >
-                      {selItem.uid.startsWith('nft-')
-                        ? 'KUB Relic NFT · On-Chain V1'
-                        : 'Frontier Gear · Off-Chain'}
-                    </span>
-                  </div>
-                  {selItem.mythicPassive && (
-                    <div className="text-[#fbbf24] font-bold text-[10px]">
-                      Mythic Passive: {selItem.mythicPassive}
-                    </div>
-                  )}
-                  {selItem.setId && ARMOR_SETS[selItem.setId] && (() => {
-                    const setDef = ARMOR_SETS[selItem.setId!]
-                    const active = getActiveSetBonuses(snapshot.equipment).find((s) => s.setId === selItem.setId)
-                    const count = active?.count ?? 0
-                    return (
-                      <div className="text-[9.5px] space-y-0.5 border-t border-[#161820]/60 pt-1">
-                        <div className="text-[#38bdf8] font-bold">
-                          Set: {setDef.name} ({count}/4)
-                        </div>
-                        <div className={count >= 2 ? 'text-[#4ade80]' : 'text-[#8f99b0]'}>
-                          (2pc) {setDef.twoPieceDesc}
-                        </div>
-                        <div className={count >= 4 ? 'text-[#ffd624] font-semibold' : 'text-[#8f99b0]'}>
-                          (4pc) {setDef.fourPieceDesc}
-                        </div>
-                      </div>
-                    )
-                  })()}
-                  {(selItem.sockets ?? 0) > 0 && (
-                    <div className="flex flex-wrap items-center gap-1 border-t border-[#161820]/60 pt-1">
-                      <span className="text-[#9aa5bd] font-mono-code text-[9.5px]">
-                        Sockets ({selItem.socketedCards?.length ?? 0}/{selItem.sockets}):
-                      </span>
-                      {Array.from({ length: selItem.sockets ?? 0 }).map((_, sIdx) => {
-                        const cid = selItem.socketedCards?.[sIdx]
-                        const card = cid ? MONSTER_CARDS[cid] : null
-                        return (
-                          <span
-                            key={sIdx}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#232836] border border-[#161820] text-[9.5px] font-bold text-[#fde68a]"
-                          >
-                            {card ? `${card.name} (${card.desc})` : 'Empty Socket'}
-                            {card && resolvedSelection.source === 'equip' && onExtractCard && (
-                              <button
-                                type="button"
-                                onClick={() => onExtractCard(resolvedSelection.slotId, sIdx)}
-                                className="ml-1 text-[#ff8aa1] hover:text-white underline text-[9px]"
-                                title="ใช้ Card Extractor ×1 เพื่อถอดการ์ดออก"
-                              >
-                                Extract
-                              </button>
-                            )}
-                          </span>
-                        )
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {selItem.desc && (
-                <div className="text-[11px] text-[#cfd7e8] leading-snug rounded-[5px] bg-[#1e222d]/60 px-2 py-1.5 border border-[#161820]/60">
-                  {selItem.desc}
-                </div>
-              )}
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                <ItemDetailBody
+                  item={selItem}
+                  compareItem={cmpItem}
+                  equipment={snapshot.equipment}
+                  lockedAffixIdx={lockedAffixIdx}
+                  onToggleAffixLock={(idx) => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
+                  onExtractCard={
+                    resolvedSelection.source === 'equip' && onExtractCard
+                      ? (sIdx) => onExtractCard(resolvedSelection.slotId, sIdx)
+                      : undefined
+                  }
+                />
               </div>
 
               <div className="shrink-0 flex flex-wrap items-center gap-1.5 pt-1.5 border-t-2 border-[#161820]/60">
