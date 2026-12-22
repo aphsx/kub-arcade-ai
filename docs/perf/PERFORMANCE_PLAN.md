@@ -241,7 +241,7 @@ PR ชุดแรก (ทุก PR เปิดไว้ให้รีวิ�
 | P1-5 | Exact height memo | #9 |
 | P1-T | Perf HUD นับ draw call ถูก + CPU ms, tier, pixel ratio, มอน, geometry/texture | #7 |
 
-### P1 — รอบที่ 2 (ทำแล้ว รอรีวิว)
+### P1 — รอบที่ 2 (ทำแล้ว merge เข้า main แล้ว)
 
 | # | งาน | PR |
 |---|---|---|
@@ -251,7 +251,7 @@ PR ชุดแรก (ทุก PR เปิดไว้ให้รีวิ�
 | P1-U1 | HUD ไม่ re-render ทั้งต้นตอนเดิน (ระยะเควสแยกเป็น component ที่ subscribe ตำแหน่งเอง) | [#14](https://github.com/aphsx/kub-arcade-ai/pull/14) |
 | gameplay | บอสโซน 8 นาที / Abyssal Stalker 15 นาที (บันทึกใน save + นับถอยหลังบน Atlas) — PR gameplay แยก | [#15](https://github.com/aphsx/kub-arcade-ai/pull/15) (ต่อจาก #11) |
 
-ทั้ง 10 PR (#6–#15) merge รวมกันได้ไม่ชน (ลองแล้ว) ลำดับที่แนะนำ: #6 → #11 → #15, #7 → #12, ที่เหลือลำดับใดก็ได้
+PR #6–#15 merge เข้า `main` ครบแล้ว
 
 ### P2 — micro / ต่อยอด
 
