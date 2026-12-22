@@ -484,7 +484,6 @@ export class ClassSkills {
     // The last blow is a two-handed leap under a far bigger axe
     this.after(0.92, () => {
       host.audio.play('berserk_leap')
-      host.audio.play('voice_barbarian_big')
       host.setPlayerAnim('skill_skyfall', { force: true, loop: false, lock: 0.75, speed: 1.4 })
       host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0.7, duration: 0.44, jumpHeight: 2, trailColor: 0xf97316, faceYaw: c.yaw })
       host.vfxManager.swingEmberAxe(host.playerGroup, c.yaw, 1.4, 0.44, -0.6)

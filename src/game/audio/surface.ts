@@ -1,5 +1,5 @@
 /** What the hero is standing on, for footsteps. */
-import type { Surface } from '@/game/audio/recipes/foley'
+import type { Surface } from '@/game/audio/bank'
 import { BRIDGE_W, getRoadDistance, getZoneAt, WALKABLE_BRIDGES } from '@/game/data/zones'
 import { getTempleBridgeDeckHeight, getTempleDaisHeight } from '@/game/world/Heightmap'
 

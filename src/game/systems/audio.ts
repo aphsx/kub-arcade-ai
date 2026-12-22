@@ -1,7 +1,8 @@
-import { renderSound, SAMPLE_RATE, SOUNDS, variantCount, type SoundId } from '@/game/audio/bank'
-import type { SoundDef } from '@/game/audio/types'
+import { SOUNDS, usedClips, type Layer, type SoundDef, type SoundId } from '@/game/audio/bank'
+import { CLIP_META } from '@/game/audio/clips.generated'
+import { clipGain, crowdGate } from '@/game/audio/mix'
 
-/** Interface sounds played from the CC0 recordings; everything else is synthesised (audio/bank). */
+/** Interface sounds played from the CC0 recordings; everything else is in audio/bank. */
 export type ClipId =
   | 'loot'
   | 'coin'
@@ -45,7 +46,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/handleCoins.ogg',
       '/audio/cc0/rpg-audio/handleCoins2.ogg',
     ],
-    gain: 0.48,
+    gain: 0.3,
   },
   loot: {
     clips: [
@@ -55,7 +56,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/beltHandle2.ogg',
       '/audio/cc0/rpg-audio/dropLeather.ogg',
     ],
-    gain: 0.46,
+    gain: 0.3,
   },
   salvage: {
     clips: [
@@ -63,7 +64,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/handleCoins.ogg',
       '/audio/cc0/rpg-audio/metalClick.ogg',
     ],
-    gain: 0.48,
+    gain: 0.34,
   },
   forge: {
     clips: [
@@ -72,7 +73,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/metalPot3.ogg',
       '/audio/cc0/rpg-audio/metalLatch.ogg',
     ],
-    gain: 0.55,
+    gain: 0.4,
     synthFallback: true,
   },
   potion: {
@@ -81,7 +82,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/bookPlace2.ogg',
       '/audio/cc0/rpg-audio/bookPlace3.ogg',
     ],
-    gain: 0.45,
+    gain: 0.34,
     synthFallback: true,
   },
   modal_open: {
@@ -90,7 +91,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/doorOpen_1.ogg',
       '/audio/cc0/rpg-audio/doorOpen_2.ogg',
     ],
-    gain: 0.35,
+    gain: 0.22,
   },
   modal_close: {
     clips: [
@@ -100,14 +101,14 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
       '/audio/cc0/rpg-audio/doorClose_3.ogg',
       '/audio/cc0/rpg-audio/doorClose_4.ogg',
     ],
-    gain: 0.32,
+    gain: 0.2,
   },
   levelup: {
     clips: [
       '/audio/cc0/rpg-audio/handleCoins2.ogg',
       '/audio/cc0/rpg-audio/metalClick.ogg',
     ],
-    gain: 0.45,
+    gain: 0.34,
     synthFallback: true,
   },
   recall_start: {
@@ -125,7 +126,7 @@ const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallbac
 /** Metres: full volume inside, silent beyond */
 const HEAR_FULL = 7
 const HEAR_NONE = 42
-const MAX_VOICES = 32
+const MAX_VOICES = 36
 
 interface AmbienceTrack {
   osc1: OscillatorNode
@@ -136,12 +137,14 @@ interface AmbienceTrack {
 }
 
 const BIOME_AMBIENCE_TONES: Record<string, { f1: number; f2: number; cutoff: number; vol: number }> = {
-  town: { f1: 130.81, f2: 196.0, cutoff: 420, vol: 0.032 }, // Warm C3+G3 pad
-  wild: { f1: 110.0, f2: 164.81, cutoff: 360, vol: 0.026 }, // A2+E3 meadow/forest
-  harsh: { f1: 92.5, f2: 138.59, cutoff: 300, vol: 0.03 }, // F#2+C#3 desert/mines/frost
-  void: { f1: 73.42, f2: 110.0, cutoff: 260, vol: 0.038 }, // D2+A2 obsidian/rift
-  boss: { f1: 65.41, f2: 98.0, cutoff: 480, vol: 0.045 }, // Tense C2+G2 boss pulse
+  town: { f1: 130.81, f2: 196.0, cutoff: 420, vol: 0.016 }, // Warm C3+G3 pad
+  wild: { f1: 110.0, f2: 164.81, cutoff: 360, vol: 0.012 }, // A2+E3 meadow/forest
+  harsh: { f1: 92.5, f2: 138.59, cutoff: 300, vol: 0.015 }, // F#2+C#3 desert/mines/frost
+  void: { f1: 73.42, f2: 110.0, cutoff: 260, vol: 0.02 }, // D2+A2 obsidian/rift
+  boss: { f1: 65.41, f2: 98.0, cutoff: 480, vol: 0.028 }, // Tense C2+G2 boss pulse
 }
+
+const sfxUrl = (clip: string): string => `/audio/sfx/${clip}.wav`
 
 const isClip = (id: AudioId): id is ClipId => id in SFX_CLIP_MAP
 
@@ -157,9 +160,10 @@ export class AudioSynth {
   private sfxBus: GainNode | null = null
   private voices = 0
   private readonly lastPlay = new Map<SoundId, number>()
-  private readonly lastVariant = new Map<SoundId, number>()
-  private warmQueue: Array<[SoundId, number]> = []
-  private warmTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly lastClip = new Map<Layer, string>()
+  private readonly lastCrowd = new Map<string, number>()
+  private warmQueue: string[] = []
+  private warming = 0
   private readonly listener = { x: 0, z: 0, rx: 1, rz: 0 }
 
   constructor() {
@@ -209,7 +213,13 @@ export class AudioSynth {
         comp.attack.value = 0.003
         comp.release.value = 0.18
         this.sfxBus = this.ctx.createGain()
-        this.sfxBus.connect(comp)
+        // takes the edge off the top end, which is what tires the ear over a long session
+        const soften = this.ctx.createBiquadFilter()
+        soften.type = 'highshelf'
+        soften.frequency.value = 5000
+        soften.gain.value = -5
+        this.sfxBus.connect(soften)
+        soften.connect(comp)
         comp.connect(this.ctx.destination)
         this.applyBusGain()
       }
@@ -235,59 +245,36 @@ export class AudioSynth {
     this.listener.rz = rightZ / len
   }
 
-  /** Draws sounds ahead of time, a few milliseconds per slice, so a first cast never hitches. */
+  /** Loads recordings ahead of time, a few at once, so a first cast is never silent. */
   public prewarm(ids: readonly SoundId[]): void {
-    for (const id of ids) {
-      for (let v = 0; v < variantCount(id); v++) {
-        if (!this.bufferCache.has(`${id}#${v}`)) this.warmQueue.push([id, v])
-      }
+    for (const clip of usedClips(ids)) {
+      const url = sfxUrl(clip)
+      if (!this.bufferCache.has(url) && !this.warmQueue.includes(url)) this.warmQueue.push(url)
     }
     this.pump()
   }
 
   private pump(): void {
-    if (!this.ctx || this.warmTimer !== null || this.warmQueue.length === 0) return
-    this.warmTimer = setTimeout(() => {
-      this.warmTimer = null
-      const until = performance.now() + 6
-      while (this.warmQueue.length && performance.now() < until) {
-        const [id, v] = this.warmQueue.shift()!
-        this.draw(id, v)
-      }
-      this.pump()
-    }, 30)
-  }
-
-  private draw(id: SoundId, variant: number): AudioBuffer | null {
-    if (!this.ctx) return null
-    const key = `${id}#${variant}`
-    const have = this.bufferCache.get(key)
-    if (have) return have
-    const data = renderSound(id, variant)
-    const buffer = this.ctx.createBuffer(1, data.length, SAMPLE_RATE)
-    buffer.getChannelData(0).set(data)
-    this.bufferCache.set(key, buffer)
-    return buffer
-  }
-
-  /** A take that is not the one just heard; one already drawn is preferred over drawing now. */
-  private take(id: SoundId): AudioBuffer | null {
-    const count = variantCount(id)
-    const last = this.lastVariant.get(id) ?? -1
-    let v = Math.floor(Math.random() * count)
-    if (count > 1 && v === last) v = (v + 1) % count
-    if (!this.bufferCache.has(`${id}#${v}`)) {
-      for (let i = 0; i < count; i++) {
-        if (i !== last && this.bufferCache.has(`${id}#${i}`)) {
-          this.warmQueue.push([id, v])
-          this.pump()
-          v = i
-          break
-        }
-      }
+    while (this.ctx && this.warming < 4 && this.warmQueue.length) {
+      this.warming++
+      void this.ensureBuffer(this.warmQueue.shift()!).finally(() => {
+        this.warming--
+        this.pump()
+      })
     }
-    this.lastVariant.set(id, v)
-    return this.draw(id, v)
+  }
+
+  /** A clip of this layer that is loaded and, when there is a choice, not the one just heard. */
+  private pick(layer: Layer): string | null {
+    const all = layer.clips.split(' ')
+    const ready = all.filter((c) => this.bufferCache.has(sfxUrl(c)))
+    if (ready.length < all.length) for (const c of all) void this.ensureBuffer(sfxUrl(c))
+    if (!ready.length) return null
+    const last = this.lastClip.get(layer)
+    const fresh = ready.length > 1 ? ready.filter((c) => c !== last) : ready
+    const clip = fresh[Math.floor(Math.random() * fresh.length)]
+    this.lastClip.set(layer, clip)
+    return clip
   }
 
   private async ensureBuffer(url: string): Promise<AudioBuffer | null> {
@@ -435,23 +422,36 @@ export class AudioSynth {
     const def = SOUNDS[id] as SoundDef
     const at = ctx.currentTime + (opts.delay ?? 0)
     if (at - (this.lastPlay.get(id) ?? -1) < (def.gap ?? 0.03)) return
-    const level = def.gain * gain
-    if (this.voices >= MAX_VOICES || (this.voices >= MAX_VOICES * 0.7 && level < 0.12)) return
-    const buffer = this.take(id)
-    if (!buffer) return
+    const crowd = crowdGate(id)
+    if (crowd && at - (this.lastCrowd.get(crowd.key) ?? -1e3) < crowd.gap) return
+    if (this.voices >= MAX_VOICES || (this.voices >= MAX_VOICES * 0.7 && gain < 0.3)) return
     this.lastPlay.set(id, at)
-    const jitter = def.jitter ?? 0.05
-    this.start(buffer, level * (0.93 + Math.random() * 0.14), (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * jitter), pan, at)
+    if (crowd) this.lastCrowd.set(crowd.key, at)
+    const rate = (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (def.jitter ?? 0.05))
+    const level = gain * (0.93 + Math.random() * 0.14)
+    for (const layer of def.layers) {
+      const clip = this.pick(layer)
+      if (!clip) continue
+      const from = layer.hit ? Math.max(0, CLIP_META[clip][1] - 0.04) : 0
+      this.start(this.bufferCache.get(sfxUrl(clip))!, level * clipGain(id, clip, layer.db), rate * (layer.rate ?? 1), pan, at + (layer.at ?? 0), from, layer.dur)
+    }
   }
 
-  private start(buffer: AudioBuffer, gain: number, rate: number, pan: number, at: number): void {
+  private start(buffer: AudioBuffer, gain: number, rate: number, pan: number, at: number, from = 0, dur?: number): void {
     const ctx = this.ctx
     if (!ctx || !this.sfxBus) return
     const src = ctx.createBufferSource()
     src.buffer = buffer
     src.playbackRate.value = rate
     const g = ctx.createGain()
-    g.gain.value = gain
+    if (from > 0) {
+      g.gain.setValueAtTime(0, at)
+      g.gain.linearRampToValueAtTime(gain, at + 0.012)
+    } else g.gain.setValueAtTime(gain, at)
+    if (dur) {
+      g.gain.setValueAtTime(gain, at + dur * 0.6)
+      g.gain.linearRampToValueAtTime(0, at + dur)
+    }
     src.connect(g)
     let out: AudioNode = g
     if (Math.abs(pan) > 0.05 && ctx.createStereoPanner) {
@@ -466,7 +466,8 @@ export class AudioSynth {
       this.voices--
       out.disconnect()
     }
-    src.start(at)
+    src.start(at, from)
+    if (dur) src.stop(at + dur + 0.02)
   }
 
   private playClip(id: ClipId, gain: number, pan: number): void {
@@ -498,7 +499,7 @@ export class AudioSynth {
         osc.frequency.setValueAtTime(554, now + 0.07)
         osc.frequency.setValueAtTime(659, now + 0.14)
         osc.frequency.setValueAtTime(880, now + 0.21)
-        gain.gain.setValueAtTime(v(0.1), now)
+        gain.gain.setValueAtTime(v(0.05), now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
         osc.start(now)
         osc.stop(now + 0.36)
@@ -506,7 +507,7 @@ export class AudioSynth {
         osc.type = 'sine'
         osc.frequency.setValueAtTime(392, now)
         osc.frequency.exponentialRampToValueAtTime(784, now + 0.42)
-        gain.gain.setValueAtTime(v(0.08), now)
+        gain.gain.setValueAtTime(v(0.045), now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45)
         osc.start(now)
         osc.stop(now + 0.45)
@@ -516,7 +517,7 @@ export class AudioSynth {
         osc.frequency.setValueAtTime(659.25, now + 0.07)
         osc.frequency.setValueAtTime(783.99, now + 0.14)
         osc.frequency.setValueAtTime(1046.5, now + 0.21)
-        gain.gain.setValueAtTime(v(0.1), now)
+        gain.gain.setValueAtTime(v(0.05), now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44)
         osc.start(now)
         osc.stop(now + 0.44)
@@ -524,7 +525,7 @@ export class AudioSynth {
         osc.type = 'sine'
         osc.frequency.setValueAtTime(480, now)
         osc.frequency.exponentialRampToValueAtTime(760, now + 0.16)
-        gain.gain.setValueAtTime(v(0.07), now)
+        gain.gain.setValueAtTime(v(0.04), now)
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
         osc.start(now)
         osc.stop(now + 0.18)
@@ -543,8 +544,6 @@ export class AudioSynth {
   }
 
   public dispose(): void {
-    if (this.warmTimer !== null) clearTimeout(this.warmTimer)
-    this.warmTimer = null
     this.warmQueue = []
     if (this.activeAmbience) {
       try {

@@ -5,7 +5,7 @@ import { SOUND_IDS, type SoundId } from '@/game/audio/bank'
 import { AudioSynth } from '@/game/systems/audio'
 
 const GROUPS: Array<[string, RegExp]> = [
-  ['เสียงเท้าและการเคลื่อนไหว', /^(step_|gear_|dash|perfect_dodge|hurt_impact|block|body_fall)/],
+  ['เสียงเท้าและการเคลื่อนไหว', /^(step_|dash|perfect_dodge|hurt_impact|block|body_fall)/],
   ['ฟัน / ยิง', /^(swing_|shot_)/],
   ['ตีโดน / โจมตีหนัก', /^(hit_|poise_break|heavy_)/],
   ['เสียงตัวละคร', /^voice_/],

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { strideRate, strikeRate, type MonsterRig } from '@/game/data/monsterRigs'
 import { enemyHpFill } from '@/game/engine/enemyBars'
-import type { MonsterEvent } from '@/game/audio/recipes/voices'
+import type { MonsterEvent } from '@/game/audio/bank'
 import { MONSTER_VOICE, monsterSound } from '@/game/audio/cues'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
@@ -103,7 +103,7 @@ function stomp(e: EnemyEntity, ctx: AiTickContext): void {
   cf.stride += moved
   if (cf.stride < 1.6 + e.r * 0.8) return
   cf.stride = 0
-  ctx.playAudio('step_rock', e, body.rate * 0.6, 2.4)
+  ctx.playAudio('step_rock', e, body.rate * 0.7, 3)
 }
 
 /**
