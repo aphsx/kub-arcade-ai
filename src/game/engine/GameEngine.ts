@@ -1070,6 +1070,7 @@ export class GameEngine {
         scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
         pushFeed: (m, c) => self.pushFeed(m, c),
         persistWalletProfile: () => self.persistWalletProfile(),
+        emitHud: () => self.emitHud(),
         emit: () => self.emit(),
       }))
     }

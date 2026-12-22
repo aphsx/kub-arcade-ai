@@ -115,6 +115,7 @@ export interface CombatHost {
   scheduleTimeout: (fn: () => void, ms: number) => void
   pushFeed: (msg: string, colorClass?: string) => void
   persistWalletProfile: () => void
+  emitHud: () => void
   emit: () => void
 }
 
@@ -333,8 +334,13 @@ export function applyHitToEnemy(
     host.alertNearbyAllies(e, 9.5)
   }
   if (e.role === 'boss') {
-    host.state.bossActive = e
-    host.emit()
+    if (host.state.bossActive !== e) {
+      host.state.bossActive = e
+      host.emit()
+    } else {
+      // Same boss: only its HP/poise bar moved, which the HUD fast patch carries (bossInfo)
+      host.emitHud()
+    }
   }
 }
 
