@@ -26,6 +26,7 @@ import {
 import { getEnhanceAuraColor } from '@/game/economy/EnhancementSystem'
 import type { Rarity } from '@/game/types'
 import { HeavenfallVfx, type HeavenfallRank } from './HeavenfallVfx'
+import { LionChargeVfx, SunwallVfx } from './KnightSkillVfx'
 import { buildTerrainConformingPlane } from './terrainDecal'
 import { VfxTextureBank, type VfxTextureKey } from './VfxTextureBank'
 
@@ -249,6 +250,8 @@ export class VfxManager {
   private readonly glowGeo: THREE.SphereGeometry
   private readonly meteorGeo: THREE.IcosahedronGeometry
   private readonly heavenfall: HeavenfallVfx
+  private readonly lion: LionChargeVfx
+  private readonly sunwall: SunwallVfx
   private readonly tempPos = new THREE.Vector3()
   // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
   // and recycle finished ribbon materials instead of allocating both on every swing.
@@ -268,6 +271,8 @@ export class VfxManager {
     this.meteorGeo = new THREE.IcosahedronGeometry(0.65, 1)
 
     this.heavenfall = new HeavenfallVfx(scene)
+    this.lion = new LionChargeVfx(scene)
+    this.sunwall = new SunwallVfx(scene)
 
     VfxTextureBank.preloadAll()
   }
@@ -298,7 +303,9 @@ export class VfxManager {
       this.shockwaves.length > 0 ||
       this.groundSprites.length > 0 ||
       this.fallingMeteors.length > 0 ||
-      this.heavenfall.hasActive()
+      this.heavenfall.hasActive() ||
+      this.lion.hasActive() ||
+      this.sunwall.hasActive()
     )
   }
 
@@ -905,92 +912,127 @@ export class VfxManager {
   }
 
   // =========================================================================
-  // KNIGHT SKILLS (Q: Shield Bash, E: Aegis Bulwark, R: Heavenfall)
+  // KNIGHT SKILLS (Q: Lion Charge, E: Sunwall, R: Heavenfall)
   // =========================================================================
-  public spawnShieldBash(pos: THREE.Vector3, yaw: number, radius = 4.2): void {
-    this.spawnShockwave(pos, radius, 0x60a5fa, 0.36)
-    this.spawnGroundSprite({
-      pos,
-      texKey: 'ringGlow',
-      color: 0x93c5fd,
-      startRadius: 0.8,
-      endRadius: radius * 0.95,
-      duration: 0.34,
-      spinSpeed: 2.2,
-      opacity: 0.8,
-    })
-    const burstPos = new THREE.Vector3(pos.x, pos.y + 1.15, pos.z)
-    // Forward directional shield slam cone
+  /** A lion head of light rides ahead of `follow` until `spawnLionRoar`. */
+  public spawnLionCharge(follow: THREE.Object3D, yaw: number, distance: number, rank: HeavenfallRank): void {
+    if (this.disposed) return
+    this.lion.spawn(follow, yaw, distance, 0.9 + rank * 0.12)
+    this.spawnDashBurst(follow.position, new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)))
+  }
+
+  public spawnLionRoar(pos: THREE.Vector3, yaw: number, radius: number): void {
+    if (this.disposed) return
+    this.lion.startRoar()
+    this.spawnShockwave(pos, radius, 0xffc24a, 0.36)
+    const mouth = new THREE.Vector3(pos.x + Math.sin(yaw), pos.y + 1.15, pos.z + Math.cos(yaw))
     this.spawnQuarksBurst({
-      pos: burstPos,
+      pos: mouth,
       texKey: 'muzzleCone',
       count: 14,
-      life: [0.18, 0.32],
-      speed: [6.0, 12.0],
-      size: [0.45, 0.95],
-      colorA: 0x60a5fa,
-      colorB: 0xe0f2fe,
+      life: [0.2, 0.36],
+      speed: [8, 15],
+      size: [0.5, 1.1],
+      colorA: 0xffc24a,
+      colorB: 0xfff3cf,
       shape: 'cone',
-      radius: 0.35,
-      coneAngle: 0.68,
+      radius: 0.4,
+      coneAngle: 0.6,
       rotationY: yaw,
       stretched: true,
     })
     this.spawnQuarksBurst({
-      pos: burstPos,
+      pos: mouth,
       texKey: 'sparkBurst',
-      count: 16,
-      life: [0.22, 0.42],
-      speed: [4.5, 9.5],
-      size: [0.26, 0.52],
-      colorA: 0xfef08a,
-      colorB: 0x60a5fa,
+      count: 20,
+      life: [0.25, 0.5],
+      speed: [5, 12],
+      size: [0.26, 0.55],
+      colorA: 0xffffff,
+      colorB: 0xf97316,
       shape: 'cone',
       radius: 0.3,
-      coneAngle: 0.75,
+      coneAngle: 0.85,
       rotationY: yaw,
       stretched: true,
     })
     this.spawnQuarksBurst({
-      pos: burstPos,
-      texKey: 'lightHalo',
-      count: 1,
-      life: [0.16, 0.22],
-      speed: [0, 0.1],
-      size: [2.2, 2.6],
-      colorA: 0x93c5fd,
-      colorB: 0xffffff,
-      shape: 'point',
+      pos: new THREE.Vector3(pos.x, pos.y + 0.3, pos.z),
+      texKey: 'smokePuff',
+      additive: false,
+      count: 12,
+      life: [0.4, 0.75],
+      speed: [3, 6],
+      size: [0.7, 1.3],
+      colorA: 0xe7d3a8,
+      colorB: 0x8b7a62,
+      shape: 'donut',
+      radius: 1,
+      rotationX: Math.PI / 2,
     })
   }
 
-  public spawnAegisCast(pos: THREE.Vector3): void {
-    this.spawnShockwave(pos, 3.6, 0x38bdf8, 0.42)
+  public spawnSunwall(pos: THREE.Vector3, hp: number): void {
+    if (this.disposed) return
+    this.sunwall.spawn(pos, hp)
+    this.spawnShockwave(pos, 3.6, 0xffc24a, 0.42)
     this.spawnGroundSprite({
       pos,
       texKey: 'magicHoly',
-      color: 0x38bdf8,
+      color: 0xfbbf24,
       startRadius: 0.6,
       endRadius: 2.6,
       duration: 0.65,
       spinSpeed: 2.4,
       opacity: 0.9,
     })
+  }
+
+  /** Keeps the dome on the player; it drops quietly if the shield is gone without a burst. */
+  public syncSunwall(pos: THREE.Vector3, hp: number): void {
+    if (hp > 0) this.sunwall.sync(pos, hp)
+    else this.sunwall.cancel()
+  }
+
+  /** `power` 0..1 is how much damage the dome soaked. */
+  public spawnSunwallBurst(pos: THREE.Vector3, radius: number, power: number): void {
+    if (this.disposed) return
+    this.sunwall.burst(radius)
+    this.spawnShockwave(pos, radius * 1.1, 0xffe08a, 0.4)
     this.spawnQuarksBurst({
-      pos: new THREE.Vector3(pos.x, pos.y + 0.35, pos.z),
-      texKey: 'starBurst',
-      count: 22,
-      life: [0.42, 0.8],
-      speed: [1.2, 3.2],
-      size: [0.26, 0.54],
-      colorA: 0x38bdf8,
-      colorB: 0xfef08a,
-      shape: 'donut',
-      radius: 1.35,
-      rotationX: Math.PI / 2,
-      gravity: 4.5,
-      spin: 2.8,
+      pos: new THREE.Vector3(pos.x, pos.y + 0.9, pos.z),
+      texKey: 'sparkBurst',
+      count: 18 + Math.round(power * 22),
+      life: [0.3, 0.6],
+      speed: [7, 14],
+      size: [0.3, 0.65],
+      colorA: 0xffffff,
+      colorB: 0xf59e0b,
+      shape: 'sphere',
+      radius: 0.8,
+      stretched: true,
     })
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 1.1, pos.z),
+      texKey: 'softGlow',
+      count: 1,
+      life: [0.14, 0.18],
+      speed: [0, 0.1],
+      size: [4 + power * 2, 5 + power * 2],
+      colorA: 0xfff7d6,
+      colorB: 0xfbbf24,
+      shape: 'point',
+    })
+  }
+
+  /** Shatters a standing Heavenfall sword and clears its holy field from the ground. */
+  public breakHeavenfall(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.heavenfall.breakAt(pos.x, pos.z)
+    const near = (o: THREE.Object3D) => Math.hypot(o.position.x - pos.x, o.position.z - pos.z) < 0.5
+    for (const gs of this.groundSprites) if (near(gs.mesh)) gs.life = Math.min(gs.life, 0.25)
+    for (const b of this.bursts) if (b.life > 1.2 && near(b.system.emitter)) b.life = 0.25
+    this.spawnHeavenfallImpact(pos, radius)
   }
 
   /** Giant light sword from the sky. `onImpact` fires when the blade hits the ground. */
@@ -2056,6 +2098,8 @@ export class VfxManager {
     }
 
     this.heavenfall.update(clampedDt)
+    this.lion.update(clampedDt)
+    this.sunwall.update(clampedDt)
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -2098,6 +2142,8 @@ export class VfxManager {
     }
     this.fallingMeteors.length = 0
     this.heavenfall.dispose()
+    this.lion.dispose()
+    this.sunwall.dispose()
     this.scene.remove(this.batchedRenderer)
     this.shockwaveGeo.dispose()
     this.glowGeo.dispose()

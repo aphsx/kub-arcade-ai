@@ -30,7 +30,7 @@ const FALLEN = 4
 const ORBIT = 8
 const CRACK_SEGS = 18
 
-const ENERGY_VERTEX = /* glsl */ `
+export const ENERGY_VERTEX = /* glsl */ `
   varying vec3 vColor;
   varying vec3 vNormalV;
   varying vec3 vViewDir;
@@ -51,7 +51,7 @@ const ENERGY_VERTEX = /* glsl */ `
   }
 `
 
-const ENERGY_FRAGMENT = /* glsl */ `
+export const ENERGY_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uHeat;
@@ -85,7 +85,7 @@ const HALO_FRAGMENT = /* glsl */ `
   }
 `
 
-const UV_VERTEX = /* glsl */ `
+export const UV_VERTEX = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -186,7 +186,7 @@ const CRACK_FRAGMENT = /* glsl */ `
 type Section = [y: number, halfWidth: number, halfThickness: number]
 
 /** Lofts a diamond cross-section along +Y with flat facets and one vertex colour. */
-function loft(sections: Section[], color: number): THREE.BufferGeometry {
+export function loft(sections: Section[], color: number): THREE.BufferGeometry {
   const pos: number[] = []
   const corner = ([y, w, t]: Section, i: number): [number, number, number] =>
     i === 0 ? [w, y, 0] : i === 1 ? [0, y, t] : i === 2 ? [-w, y, 0] : [0, y, -t]
@@ -206,7 +206,7 @@ function loft(sections: Section[], color: number): THREE.BufferGeometry {
   return paint(geo, color)
 }
 
-function paint(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+export function paint(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   const c = new THREE.Color(color)
   const n = geo.attributes.position.count
   const arr = new Float32Array(n * 3)
@@ -215,7 +215,7 @@ function paint(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
   return geo
 }
 
-function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const flat = parts.map((p) => {
     const g = p.index ? p.toNonIndexed() : p
     g.deleteAttribute('uv')
@@ -286,8 +286,8 @@ function buildWingGeometry(): THREE.BufferGeometry {
   return merge(parts)
 }
 
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
-const easeOut = (v: number) => 1 - Math.pow(1 - clamp01(v), 3)
+export const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
+export const easeOut = (v: number) => 1 - Math.pow(1 - clamp01(v), 3)
 
 interface Chunk {
   pos: THREE.Vector3
@@ -676,6 +676,13 @@ class HeavenfallStrike {
     mesh.instanceMatrix.needsUpdate = true
   }
 
+  /** Breaks a standing sword on the next update. */
+  public breakNow(): boolean {
+    if (!this.active || !this.struck || this.shattered) return false
+    this.hold = Math.max(0, this.elapsed - IMPACT_AT)
+    return true
+  }
+
   public stop(): void {
     this.active = false
     this.root.visible = false
@@ -754,6 +761,13 @@ export class HeavenfallVfx {
           : this.strikes.reduce((a, b) => (a.elapsed > b.elapsed ? a : b))
     }
     s.start(opts.pos, opts.yaw, opts.radius, opts.hold, opts.rank, opts.onImpact, opts.onShatter)
+  }
+
+  /** Shatters the sword standing at (x, z) early. */
+  public breakAt(x: number, z: number): void {
+    for (const s of this.strikes) {
+      if (Math.hypot(s.root.position.x - x, s.root.position.z - z) < 0.5) s.breakNow()
+    }
   }
 
   public update(dt: number): void {
