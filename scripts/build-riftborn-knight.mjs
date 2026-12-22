@@ -7,6 +7,11 @@
  *
  *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb
  *
+ * With a third argument the same rig and clips carry another body modelled on this skeleton
+ * (see scripts/blender/build_warrior.py):
+ *
+ *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Warrior_vN.glb scripts/assets/riftborn-warrior-mesh.glb
+ *
  * /models is cached as immutable, so bump the file name on every rebuild.
  */
 import { NodeIO } from '@gltf-transform/core'
@@ -15,7 +20,7 @@ import * as F from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import * as THREE from 'three'
 
-const [src, out] = process.argv.slice(2)
+const [src, out, bodySrc] = process.argv.slice(2)
 const SCALE = 1.435 // ~2.4u tall in game
 const WEAPON_SIZE = 0.8 // of the KayKit size: the semi-chibi hands and body are slimmer
 const WORLD_PER_METRE = SCALE * 1.05 // GameEngine scales the player model by 1.05
@@ -27,6 +32,43 @@ const io = new NodeIO()
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder })
 const doc = await io.read(src)
 const root = doc.getRoot()
+let NAME = 'Knight'
+if (bodySrc) NAME = await swapBody(bodySrc)
+
+/** Replaces the source meshes with the ones in `file`, matched to this skin by joint name. */
+async function swapBody(file) {
+  const body = (await io.read(file)).getRoot()
+  const buffer = root.listBuffers()[0]
+  const joints = root.listSkins()[0].listJoints().map((n) => n.getName())
+  const from = body.listNodes().find((n) => n.getMesh() && n.getSkin())
+  const remap = from.getSkin().listJoints().map((n) => joints.indexOf(n.getName()))
+  if (remap.includes(-1)) throw new Error('body uses joints that the rig does not have')
+  const old = root.listNodes().filter((n) => n.getMesh())
+  const copy = (a, array = a.getArray().slice()) =>
+    doc.createAccessor().setType(a.getType()).setArray(array).setNormalized(a.getNormalized()).setBuffer(buffer)
+  const texture = (t) => t && doc.createTexture(t.getName()).setImage(t.getImage()).setMimeType(t.getMimeType())
+  const mesh = doc.createMesh(from.getName())
+  for (const prim of from.getMesh().listPrimitives()) {
+    const m = prim.getMaterial()
+    const next = doc.createPrimitive().setIndices(copy(prim.getIndices()))
+    for (const semantic of prim.listSemantics()) {
+      const a = prim.getAttribute(semantic)
+      next.setAttribute(semantic, semantic === 'JOINTS_0' ? copy(a, Uint8Array.from(a.getArray(), (j) => remap[j])) : copy(a))
+    }
+    next.setMaterial(
+      doc
+        .createMaterial(m.getName())
+        .setBaseColorTexture(texture(m.getBaseColorTexture()))
+        .setMetallicRoughnessTexture(texture(m.getMetallicRoughnessTexture()))
+        .setMetallicFactor(1)
+        .setRoughnessFactor(1),
+    )
+    mesh.addPrimitive(next)
+  }
+  old[0].setMesh(mesh)
+  old.slice(1).forEach((n) => n.dispose())
+  return from.getName()
+}
 
 // ---------------------------------------------------------------- skeleton
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -651,14 +693,14 @@ function stowShield(node, heldPos, heldRot) {
 }
 
 // ---------------------------------------------------------------- one draw call, game scale
-await doc.transform(F.palette({ min: 2, blockSize: 4 }))
+if (!bodySrc) await doc.transform(F.palette({ min: 2, blockSize: 4 }))
 const meshNodes = root.listNodes().filter((n) => n.getMesh())
 const joined = F.joinPrimitives(meshNodes.flatMap((n) => n.getMesh().listPrimitives()))
-meshNodes[0].setMesh(doc.createMesh('Knight').addPrimitive(joined)).setName('Knight')
+meshNodes[0].setMesh(doc.createMesh(NAME).addPrimitive(joined)).setName(NAME)
 meshNodes.slice(1).forEach((n) => n.dispose())
-for (const t of root.listTextures()) t.setName('knight_' + (t.getName() || 'palette'))
+for (const t of root.listTextures()) t.setName(NAME.toLowerCase() + '_' + (t.getName() || 'palette'))
 const scene = root.listScenes()[0]
-const top = doc.createNode('Knight_Root').setScale([SCALE, SCALE, SCALE])
+const top = doc.createNode(NAME + '_Root').setScale([SCALE, SCALE, SCALE])
 for (const child of scene.listChildren()) top.addChild(child)
 scene.addChild(top)
 await doc.transform(F.prune({ keepLeaves: true }), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }))

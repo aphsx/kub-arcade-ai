@@ -490,7 +490,7 @@ export class CharacterPreview3D {
     const cloned = cloneCharFn(classId)
     if (!cloned) return
     const modelRoot = cloned.root
-    // A model with its own skeleton (Riftborn knight) brings its own clips
+    // A model with its own skeleton (Riftborn knight, warrior) brings its own clips
     if (cloned.animations?.length) {
       this.animClips = cloned.animations.filter(Boolean)
     }

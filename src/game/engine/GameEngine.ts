@@ -218,7 +218,7 @@ export interface PreviewHelpers {
   assetsReady: boolean
 }
 
-/** Clips of a player model with its own skeleton (Riftborn knight). */
+/** Clips of a player model with its own skeleton (Riftborn knight and warrior). */
 const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   idle: ['Idle'],
   idle_bow: ['Idle'],
