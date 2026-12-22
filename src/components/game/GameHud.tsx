@@ -294,6 +294,7 @@ export function GameHud({
     }
     let cancelled = false
     const cls = CLASSES[snapshot.classId] || CLASSES.ranger
+    const isKnight = cls.modelKey === 'knight'
     void renderCharacterPortraitSnapshot({
       cacheKey: `hud:${snapshot.classId}:${equipKey}`,
       persistToIdb: false,
@@ -304,9 +305,10 @@ export function GameHud({
       cloneChar: previewHelpers.cloneChar,
       cloneWeaponModel: previewHelpers.cloneWeaponModel,
       sharedRigAnimations: previewHelpers.sharedRigAnimations,
-      cameraZ: 1.55,
-      cameraY: 1.62,
-      lookY: 1.5,
+      // The knight model is taller with a smaller head, so its face sits higher
+      cameraZ: isKnight ? 1.7 : 1.55,
+      cameraY: isKnight ? 2.04 : 1.62,
+      lookY: isKnight ? 1.94 : 1.5,
       showPedestal: false,
     }).then((url) => {
       if (!cancelled) setAvatarSnapshotUrl(url)

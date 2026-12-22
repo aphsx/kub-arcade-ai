@@ -18,6 +18,7 @@ npm run typecheck # TypeScript check
 npm run lint      # oxlint
 npm run world:check # terrain integrity: bridges span the channel, anchors walkable + reachable (see scripts/world-check.mjs)
 node scripts/bake-world-map.mjs # re-bake coast/zone grids from docs/world/island-map-v2-reference.webp
+node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb # rebuild the Knight model + its walk/run clips
 ```
 
 ## Folder Structure

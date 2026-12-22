@@ -217,6 +217,33 @@ export interface PreviewHelpers {
   assetsReady: boolean
 }
 
+/** Clips of a player model with its own skeleton (Riftborn knight). */
+const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
+  idle: ['Idle'],
+  idle_bow: ['Idle'],
+  idle_2h: ['Idle'],
+  walk: ['Walk'],
+  sprint: ['Run'],
+  dash: ['Run'],
+  melee: ['Slash'],
+  melee_blade: ['Slash'],
+  melee_stab: ['Stab'],
+  melee_axe: ['Chop'],
+  melee_unarmed: ['Punch'],
+  block_bash: ['Bash'],
+  cast_raise: ['Cast'],
+  cast_shoot: ['Release'],
+  shoot: ['Release'],
+  shoot_bow: ['Release'],
+  shoot_magic: ['Release'],
+  spin: ['Spin'],
+  jump_leap: ['Leap'],
+  dodge_back: ['Dodge'],
+  hit: ['Hit'],
+  death: ['Death'],
+  interact: ['Interact'],
+}
+
 const CAM_ZOOM_MIN = 5.5
 const CAM_ZOOM_MAX = 40
 /**
@@ -2099,7 +2126,10 @@ export class GameEngine {
         this.vfxManager,
       )
       this.playerMixer = new THREE.AnimationMixer(model)
-      const actions = this.assets.bindSharedAnims(this.playerMixer, model)
+      const actions =
+        packed.animations === this.assets.sharedRigAnimations
+          ? this.assets.bindSharedAnims(this.playerMixer, model)
+          : this.assets.bindClipAnims(this.playerMixer, packed.animations, OWN_RIG_ANIM_ALIASES)
       this.playerAnim = makeAnimController(this.playerMixer, actions)
       this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
     } else {
