@@ -46,7 +46,7 @@ export const ZONE_RECIPES: Record<number, ZoneTreeRecipe> = {
   1: { mix: [['oak', 4], ['broadleaf', 3.5], ['thickoak', 2.5], ['elm', 2], ['birch', 1.5]], tint: [0xe6f7d6, 0xd2edbf, 0xf7e3b5, 0xc7e6b2], density: 0.85, treeline: 16, maxSlope: 0.42, size: 1 },
   2: { mix: [['twisted', 5], ['birch', 2]], tint: [0xd9f2b6, 0xc4e89e, 0xe8f0b8], density: 0.3, treeline: 8, maxSlope: 0.38, size: 0.92 },
   3: { mix: [['elm', 4], ['thickoak', 3], ['broadleaf', 3], ['twisted', 1.5]], tint: [0x9ed9c4, 0x85c7b4, 0xb2e0ca], density: 0.95, treeline: 18, maxSlope: 0.45, size: 1.08 },
-  4: { mix: [['twisted', 1]], tint: [0xd9b382, 0xc79d6b, 0xbfa078], density: 0.18, treeline: 14, maxSlope: 0.35, size: 0.78 },
+  4: { mix: [['twisted', 1]], tint: [0xd9b382, 0xc79d6b, 0xbfa078], density: 0.32, treeline: 14, maxSlope: 0.35, size: 0.78 },
   5: { mix: [['pine', 4], ['pineRound', 3], ['twisted', 1]], tint: [0xb4d6d9, 0x9fc4cc, 0xc9dfe0], density: 0.62, treeline: 26, maxSlope: 0.6, size: 1 },
   6: { mix: [['pine', 5], ['pineRound', 2]], tint: [0xd8effa, 0xc5e4f5, 0xe8f6ff], density: 0.5, treeline: 30, maxSlope: 0.6, size: 1 },
   7: { mix: [['twisted', 1]], tint: [0xb89382, 0xa68374, 0xc7a08e], density: 0.12, treeline: 10, maxSlope: 0.4, size: 0.8 },

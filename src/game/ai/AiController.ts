@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { strideRate, strikeRate, type MonsterRig } from '@/game/data/monsterRigs'
 import { enemyHpFill } from '@/game/engine/enemyBars'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
@@ -174,7 +175,12 @@ export function updateEnemiesAi(
           }
         }
         if (eAnim && !eAnim.locked()) {
-          eAnim.play('idle')
+          // A leap clip of its own covers the crouch and the flight, landing when the motion ends
+          const leap = m.windupLeft + m.duration
+          const leaping =
+            (m.kind === 'flank' || m.kind === 'pounce') &&
+            eAnim.play('pounce', { force: true, loop: false, lock: leap + 0.15, speed: strikeRate(e.mesh.userData.rig, 'pounce', leap) })
+          if (!leaping) eAnim.play('idle')
         }
         continue
       }
@@ -333,8 +339,11 @@ export function updateEnemiesAi(
       }
       if (eAnim && !eAnim.locked()) {
         if (chosen.moved > 0.004) {
-          eAnim.play(run || effectiveSpeed > 4.4 ? 'sprint' : 'walk', {
-            speed: (run ? 1.15 : 0.92) * statusSpdMul,
+          const rig = e.mesh.userData.rig as MonsterRig | undefined
+          // These rigs know their real stride, so a slow patrol walks even on a fast monster
+          const gait = (rig ? effectiveSpeed > 2.2 : run || effectiveSpeed > 4.4) ? 'sprint' : 'walk'
+          eAnim.play(gait, {
+            speed: strideRate(rig, e.mesh.userData.rigScale, gait, effectiveSpeed, (run ? 1.15 : 0.92) * statusSpdMul),
           })
         } else {
           eAnim.play('idle')
@@ -739,7 +748,7 @@ export function updateEnemiesAi(
           const dirZ = dz / (dist || 1)
           if (dist <= 2.75) {
             e.atkCd = 1.25
-            if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45 })
+            if (eAnim) eAnim.play('melee', { force: true, loop: false, lock: 0.45, speed: strikeRate(e.mesh.userData.rig, 'melee', 0.36) })
             e.aiState = 'windup'
             e.pendingAtk = {
               kind: 'melee',
@@ -752,7 +761,7 @@ export function updateEnemiesAi(
             }
           } else {
             e.atkCd = e.atkInterval
-            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15 })
+            if (eAnim) eAnim.play('shoot_magic', { force: true, loop: false, lock: e.windup + 0.15, speed: strikeRate(e.mesh.userData.rig, 'shoot_magic', e.windup) })
             ctx.spawnParticles(e.x + dirX * 1.0, 1.6, e.z + dirZ * 1.0, 0x22d3ee, 5)
             e.aiState = 'windup'
             e.pendingAtk = {
@@ -780,7 +789,7 @@ export function updateEnemiesAi(
           if (eAnim) {
             const animName =
               e.type === 'chieftain' || e.type === 'stone_golem' ? 'melee_axe' : 'melee'
-            eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2 })
+            eAnim.play(animName, { force: true, loop: false, lock: wind + 0.2, speed: strikeRate(e.mesh.userData.rig, animName, wind) })
           }
           const showTelegraph = e.type !== 'goblin'
           const telegraph = showTelegraph
@@ -826,8 +835,10 @@ export function updateEnemiesAi(
         if (ld && (ld.dead || ld.aiState !== 'patrol' || Math.hypot(ld.x - e.x, ld.z - e.z) > 16)) pcf.leader = null
         if (!pcf.leader && e.role !== 'boss') {
           for (const o of enemies) {
-            if (o === e || o.dead || o.role === 'boss' || o.type !== e.type || o.aiState !== 'patrol' || o.id >= e.id) continue
-            if (Math.hypot(o.x - e.x, o.z - e.z) > 7 || feel.get(o)?.leader === e) continue
+            // A wild pack is one group whatever its members are; elsewhere same-type mates pair up
+            const mate = e.spawn?.route ? o.spawn?.packId === e.spawn.packId : o.type === e.type && !o.spawn?.route
+            if (o === e || o.dead || o.role === 'boss' || !mate || o.aiState !== 'patrol' || o.id >= e.id) continue
+            if (Math.hypot(o.x - e.x, o.z - e.z) > (e.spawn?.route ? 15 : 7) || feel.get(o)?.leader === e) continue
             pcf.leader = o
             const a = Math.random() * Math.PI * 2
             const r = 1.8 + Math.random() * 1.6
@@ -849,6 +860,26 @@ export function updateEnemiesAi(
         continue
       }
       e.think -= dt
+      if ((e.restT ?? 0) > 0) {
+        e.restT = (e.restT ?? 0) - dt
+        if (eAnim && !eAnim.locked()) eAnim.play('idle')
+        continue
+      }
+      // Wild packs stroll their route: walk to the next waypoint, look around, move on
+      const route = e.spawn?.route
+      if (route && route.length > 0) {
+        if (e.routeI === undefined) e.routeI = Math.floor(Math.random() * route.length)
+        const [rx, rz] = route[e.routeI]
+        if (Math.hypot(rx - e.x, rz - e.z) > 0.8 && e.think > 0) {
+          moveToward(rx, rz, 0.42, false)
+        } else {
+          // Arrived, or gave up on a blocked leg: `think` is the time allowed for the next one
+          e.routeI = (e.routeI + 1) % route.length
+          e.restT = 1.5 + Math.random() * 2.5
+          e.think = 14
+        }
+        continue
+      }
       if (e.think <= 0) {
         const ang = Math.random() * Math.PI * 2
         const rad = e.patrolR * (0.35 + Math.random() * 0.65)
@@ -863,7 +894,6 @@ export function updateEnemiesAi(
         moveToward(e.patrolTx, e.patrolTz, 0.42, false)
       } else if (eAnim && !eAnim.locked()) {
         eAnim.play('idle')
-        e.mesh.rotation.y += dt * 0.55
       }
     }
   }

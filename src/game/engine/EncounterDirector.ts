@@ -14,13 +14,14 @@ import { ENEMY_KEEP_OUT } from '@/game/world/worldLayout'
  */
 const CHECK_EVERY_S = 0.6
 /** Distance walked through unexplored ground between pack rolls. */
-const EVERY_UNITS = 34
+const EVERY_UNITS = 80
 const AHEAD_MIN = 34
 const AHEAD_MAX = 54
 const MAX_PACKS_NEAR = 4 // living director enemies within NEAR_R of the player (soft cap)
 const NEAR_R = 70
 const MAX_TOTAL = 18
 const DESPAWN_R = 150
+const CLEAR_OF_PACKS = 34
 
 export interface EncounterHost {
   enemies: EnemyEntity[]
@@ -100,6 +101,8 @@ export class EncounterDirector {
       const cx = px + Math.cos(ang) * dist
       const cz = pz + Math.sin(ang) * dist
       if (host.isExplored(cx, cz)) continue
+      // Never on top of a camp or hunting ground: this only fills truly empty stretches
+      if (host.enemies.some((e) => !e.dead && Math.hypot(e.homeX - cx, e.homeZ - cz) < CLEAR_OF_PACKS)) continue
       if (getCoastDistance(cx, cz) < 10) continue
       if (sunhavenPolyDistance(cx, cz) < 28) continue
       if (ENEMY_KEEP_OUT.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue

@@ -9,6 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "world:check": "node scripts/world-check.mjs",
+    "world:plan-packs": "node scripts/plan-wild-packs.mjs",
     "lint": "oxlint",
     "fetch:vfx": "node scripts/fetch-vfx-cc0.mjs",
     "fetch:resources": "node scripts/fetch-kaykit-resources.mjs",

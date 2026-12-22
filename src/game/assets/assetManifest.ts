@@ -584,6 +584,12 @@ export const CHAR_URLS = {
   summon_nimbi: '/models/riftborn/Summon_Nimbi_v1.glb',
   summon_mossback: '/models/riftborn/Summon_Mossback_v1.glb',
   summon_astraeon: '/models/riftborn/Summon_Astraeon_v1.glb',
+  // The project's own monsters (scripts/build-monsters.mjs), clips and timing in data/monsterRigs.ts
+  monster_goblin: '/models/riftborn/Monster_Goblin_v1.glb',
+  monster_undead_knight: '/models/riftborn/Monster_UndeadKnight_v1.glb',
+  monster_crystal_wolf: '/models/riftborn/Monster_CrystalWolf_v1.glb',
+  monster_forest_wolf: '/models/riftborn/Monster_ForestWolf_v1.glb',
+  monster_frost_wolf: '/models/riftborn/Monster_FrostWolf_v2.glb',
   // Weapon stances and combos shared by every hero on the Riftborn rig (scripts/riftborn-weapon-clips.mjs)
   weapon_clips: '/models/riftborn/Weapon_Clips_v4.glb',
   // How each hero walks, runs, strafes and dashes (scripts/riftborn-gaits.mjs)

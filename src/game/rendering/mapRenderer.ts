@@ -1,3 +1,5 @@
+import { getEnemyDef } from '@/game/ai/EnemyRegistry'
+import { HUNT_GROUNDS } from '@/game/data/wildPacks.generated'
 import { ATLAS_CACHE_VER, getCached, setCached } from '@/game/assets/clientCache'
 import { HARVEST_SITES } from '@/game/data/harvestSites'
 import { QUEST_CHAIN } from '@/game/data/quests'
@@ -919,6 +921,36 @@ export function drawWorldMapCanvas(
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
       ctx.fill()
     }
+  }
+
+  // Hunting grounds: a dashed loop named after the monster you farm there
+  if (data.layers.enemies) {
+    ctx.save()
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'alphabetic'
+    for (const g of HUNT_GROUNDS) {
+      if (fog && !fog.isExplored(g.x, g.z)) continue
+      const gx = toX(g.x)
+      const gy = toY(g.z)
+      const gr = ((g.r - 8) / (WORLD_HALF * 2)) * mapW
+      if (gx < -gr - 60 || gx > W + gr + 60 || gy < -gr - 20 || gy > H + gr + 20) continue
+      ctx.strokeStyle = 'rgba(252, 165, 165, 0.85)'
+      ctx.lineWidth = 1.5
+      ctx.setLineDash([5, 4])
+      ctx.beginPath()
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.setLineDash([])
+      if (zoom < 1.8) continue
+      const label = `ลานล่า ${getEnemyDef(g.theme).name}`
+      ctx.font = 'bold 10px sans-serif'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#161820'
+      ctx.strokeText(label, gx, gy + 3)
+      ctx.fillStyle = '#fecaca'
+      ctx.fillText(label, gx, gy + 3)
+    }
+    ctx.restore()
   }
 
   // 3.5) POE-style Dark Fog of War Shroud

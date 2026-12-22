@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { MonsterRig } from '@/game/data/monsterRigs'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
@@ -22,7 +23,7 @@ import type {
   ItemInstance,
   QuestCounts,
 } from '@/game/types'
-import { CAMP_RESPAWN_MS, respawnCampEnemy, respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
+import { respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
 import { releaseEnemyMesh } from '@/game/engine/entities'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftManager'
@@ -310,6 +311,7 @@ export interface LootHost {
   advanceQuest: (key: keyof QuestCounts, amount?: number) => void
   addItemToPlayerPack: (item: ItemInstance, silent?: boolean) => { ok: boolean }
   scheduleTimeout: (fn: () => void, ms: number) => void
+  onPackMemberKilled: (e: EnemyEntity) => void
   pushFeed: (msg: string, colorClass?: string) => void
   persistWalletProfile: () => void
   emit: () => void
@@ -691,7 +693,10 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
     host.killStreak >= 3 ? 'text-amber-300 font-bold' : 'text-amber-200',
   )
   const eAnim = e.mesh.userData.anim as AnimController | undefined
-  if (eAnim) eAnim.play('death', { force: true, loop: false, lock: 1.0 })
+  if (eAnim) {
+    const rig = e.mesh.userData.rig as MonsterRig | undefined
+    eAnim.play('death', { force: true, loop: false, lock: 1.0, speed: rig ? rig.deathLen / 0.85 : 1 })
+  }
 
   if (host.state.bossActive?.id === e.id) {
     host.state.bossActive = null
@@ -806,7 +811,7 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
       // Zone bosses 8 min, Abyssal Stalker 15 min (exploration-design 5.2); saved, so a reload can't skip it
       scheduleBossRespawn(host.state, e.type, e.homeX, e.homeZ, Date.now() + respawnDelayMs(e), host.scheduleTimeout, host)
     } else {
-      host.scheduleTimeout(() => respawnCampEnemy(host, e.type, e.homeX, e.homeZ), CAMP_RESPAWN_MS)
+      host.onPackMemberKilled(e)
     }
   }
   host.emit()

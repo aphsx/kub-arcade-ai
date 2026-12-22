@@ -32,11 +32,11 @@ import { type BossControllerContext } from '@/game/ai/BossController'
 import { ChunkManager, worldToChunk } from '@/game/world/ChunkManager'
 import {
   BIOME_ROSTER,
-  CAMP_BAND_MUL,
   VISTA_REVEAL_R,
   VISTA_XP_MULT,
   VISTAS,
   FRONTIER_ENEMY_SPAWNS,
+  type FrontierEnemySpawn,
   getRoadDistance,
   HOME_INTERACT_RADIUS,
   HOME_POS,
@@ -98,6 +98,7 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { applyBand, PackRespawner, type PackHost } from '@/game/engine/PackRespawner'
 import { EncounterDirector, type EncounterHost } from '@/game/engine/EncounterDirector'
 import {
   bossRespawnKey,
@@ -336,6 +337,7 @@ export class GameEngine {
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
   private readonly encounters = new EncounterDirector()
+  private readonly packs = new PackRespawner()
   private fogMistMesh: THREE.Mesh | null = null
   private lastFogX = Number.NaN
   private lastFogZ = Number.NaN
@@ -1134,6 +1136,7 @@ export class GameEngine {
         advanceQuest: (k, a) => self.advanceQuest(k, a),
         addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
         scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+        onPackMemberKilled: (e) => self.packs.onKilled(e, self.packHost),
         pushFeed: (m, c) => self.pushFeed(m, c),
         persistWalletProfile: () => self.persistWalletProfile(),
         emit: () => self.emit(),
@@ -2120,6 +2123,23 @@ export class GameEngine {
     return e
   }
 
+  private readonly packHost: PackHost = {
+    enemies: this.enemies,
+    spawnFrontier: (s, alpha) => this.spawnFrontier(s, alpha),
+    onLapDone: () => {
+      this.audio.play('levelup')
+      this.pushFeed('เคลียร์ลานล่าครบวง! ฝูงถัดไปจะมีตัว Elite นำมา', 'text-amber-300 font-bold')
+    },
+  }
+
+  /** One monster of an authored or planned pack, on load and on every respawn. */
+  private spawnFrontier(s: FrontierEnemySpawn, alpha = false): EnemyEntity {
+    const e = this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ, false, alpha)
+    e.spawn = s
+    applyBand(e, s.band)
+    return e
+  }
+
   private populateFrontierEnemiesDeferred(batchSize = 24): void {
     let idx = 0
     const spawnBatch = () => {
@@ -2129,15 +2149,7 @@ export class GameEngine {
         const s = FRONTIER_ENEMY_SPAWNS[idx]
         // A boss killed before this page load stays away until its saved timer ends
         if (isBossOnRespawnTimer(this.state, s.type, s.homeX, s.homeZ)) continue
-        const e = this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ)
-        if (s.band) {
-          // Deeper = tougher: same monster, scaled by depth band
-          const m = CAMP_BAND_MUL[s.band]
-          e.hp = e.maxHp = Math.round(e.maxHp * m)
-          e.dmg = Math.round(e.dmg * m)
-          e.xp = Math.round(e.xp * m)
-          e.gold = Math.round(e.gold * m)
-        }
+        this.spawnFrontier(s)
       }
       if (idx < FRONTIER_ENEMY_SPAWNS.length) {
         this.scheduleTimeout(spawnBatch, 0)
@@ -2715,8 +2727,12 @@ export class GameEngine {
     this.emit()
   }
 
+  /** Told when the player switches the view (key or HUD button), so the choice can be saved. */
+  public onCameraToggled: ((mode: 'isometric' | 'third_person') => void) | null = null
+
   public toggleCameraMode(): void {
     this.setCameraMode(this.cameraMode === 'isometric' ? 'third_person' : 'isometric', true)
+    this.onCameraToggled?.(this.cameraMode)
   }
 
   /** Switch camera scheme. `announce` posts the control hint to the feed (user-initiated only). */
@@ -4799,6 +4815,7 @@ export class GameEngine {
       FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
 
       // Extra roaming packs while walking through ground not yet uncovered on the map
+      this.packs.tick(dt, this.playerGroup.position.x, this.playerGroup.position.z, this.packHost)
       this.encounters.tick(
         dt,
         this.playerGroup.position.x,
@@ -4819,7 +4836,8 @@ export class GameEngine {
         const distSq = ex * ex + ez * ez
         const maxVis = e.role === 'boss' || e.isRift ? 92 : 66
         const inRange = distSq <= maxVis * maxVis
-        const inFog = distSq > 16 * 16 && !this.fogOfWar.isExplored(e.x, e.z, 48)
+        // Seen (and walking) well before they can see you, or they look like they spawned on you
+        const inFog = distSq > 30 * 30 && !this.fogOfWar.isExplored(e.x, e.z, 48)
         const isVis = inRange && !inFog
         if (e.mesh.visible !== isVis) e.mesh.visible = isVis
         if (isVis) visibleEnemies.push(e)

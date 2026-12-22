@@ -17,6 +17,7 @@ npm run start     # Start production server
 npm run typecheck # TypeScript check
 npm run lint      # oxlint
 npm run world:check # terrain integrity: bridges span the channel, anchors walkable + reachable (see scripts/world-check.mjs)
+npm run world:plan-packs # re-lay the wild monster packs on the terrain -> src/game/data/wildPacks.generated.ts
 node scripts/bake-world-map.mjs # re-bake coast/zone grids from docs/world/island-map-v2-reference.webp
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb # rebuild the Knight model + its walk/run clips
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Weapon_Clips_vN.glb --clips # weapon stances + combos shared by every Riftborn hero (poses in scripts/riftborn-weapon-clips.mjs)
@@ -39,6 +40,7 @@ python scripts/blender/mage_staff_atlas.py <tmp> && blender -b --factory-startup
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Mage_vN.glb scripts/assets/riftborn-mage-mesh.glb # rig and clips
 python scripts/blender/summoner_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_summoner.py -- <tmp> scripts/assets/riftborn-summoner-mesh.glb # remodel the Summoner
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Summoner_vN.glb scripts/assets/riftborn-summoner-mesh.glb # rig and clips
+node scripts/build-monsters.mjs # game versions of the monsters in scripts/assets/MonsterPack.zip (Goblin, Crystal Wolf, Undead Knight)
 python scripts/blender/summoner_weapon_atlas.py <tmp> && blender -b --factory-startup -P scripts/blender/build_summoner_weapons.py -- <tmp> public/models/riftborn/Summoner_Staff_vN.glb staff # her staff (last argument book = spellbook)
 ```
 
