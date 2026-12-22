@@ -10,7 +10,8 @@
  *   3. Every authored anchor is reachable on foot from the Sunhaven hub.
  *   4. INFO: how strongly the river + bridges gate the north (zones 5-8).
  *      Cliff faces block both ways, and the Rift arena must be fully dry.
- *   5. WARN: randomly generated enemy camps standing in water.
+ *   5. Every monster (camps, lairs, wild packs from plan-wild-packs.mjs) is dry and reachable;
+ *      no camp within 25u of a waystone.
  *   6. Every Harvest Site (data/harvestSites.ts) lays out all its slots on dry, walkable, off-road
  *      ground, and each slot is reachable on foot from the hub.
  *
@@ -216,20 +217,23 @@ if (!full.started) {
   else oks.push('rift arena is dry, flat ground')
 }
 
-// 5) generated camps in water (warning only — the generator is random, not authored)
-const authoredKeys = new Set(zones.AUTHORED_BOSS_AND_CAMP_SPAWNS.map((e) => `${e.homeX},${e.homeZ}`))
-const wetCamps = []
-const seenCamp = new Set()
-for (const e of zones.FRONTIER_ENEMY_SPAWNS) {
-  const key = `${e.homeX},${e.homeZ}`
-  if (authoredKeys.has(key) || seenCamp.has(key)) continue
-  seenCamp.add(key)
-  if (blockedReason(e.homeX, e.homeZ)) wetCamps.push(`${e.type}@${e.homeX},${e.homeZ}`)
-}
-if (wetCamps.length) {
-  warns.push(
-    `${wetCamps.length}/${seenCamp.size} generated enemy camps stand in water or outside the coast (e.g. ${wetCamps.slice(0, 3).join(', ')})`,
-  )
+// 5) every monster stands on dry ground the player can walk to: camps, lairs, wild packs
+{
+  let n = 0
+  for (const e of zones.FRONTIER_ENEMY_SPAWNS) {
+    n += 1
+    const why = blockedReason(e.x, e.z)
+    const name = `${e.type}@${e.x},${e.z}`
+    if (why) problem(`monster|${name}|${why}`, `monster ${name}: ${why}`)
+    else if (full.started && !isReached(full, e)) problem(`monster|${name}|unreachable`, `monster ${name} is not reachable on foot from the hub`)
+  }
+  for (const c of [...zones.WORLD_CAMPS, ...zones.BOSS_LAIRS]) {
+    if (blockedReason(c.x, c.z)) problem(`camp|${c.id}|blocked`, `camp ${c.id} at (${c.x}, ${c.z}): ${blockedReason(c.x, c.z)}`)
+    for (const w of zones.WAYSTONES) {
+      if (Math.hypot(w.x - c.x, w.z - c.z) < 25) problem(`camp|${c.id}|waystone`, `camp ${c.id} is within 25u of waystone ${w.id}`)
+    }
+  }
+  oks.push(`${n} monsters (${zones.WORLD_CAMPS.length} camps, ${zones.BOSS_LAIRS.length} lairs) stand on reachable ground`)
 }
 
 // 6) harvest sites: every slot laid out, dry and reachable

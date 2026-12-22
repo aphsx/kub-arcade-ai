@@ -1,3 +1,4 @@
+import { CAMP_CLEAR_OF_PLAYER_R, CAMP_RESPAWN_S } from '@/game/engine/PackRespawner'
 import * as THREE from 'three'
 import { enemyHpFill, enemyPoiseFill } from '@/game/engine/enemyBars'
 import type { GameAdapters } from '@/game/adapters'
@@ -218,7 +219,7 @@ export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
       const d = Math.hypot(host.playerGroup.position.x - c.x, host.playerGroup.position.z - c.z)
       if (d < 2.2) {
         c.opened = true
-        c.respawn = c.isEvent ? 999 : 35
+        c.respawn = c.isEvent ? 999 : CAMP_RESPAWN_S
         c.lid.rotation.x = -1.1
         host.gainXp(25)
         host.audio.play('coin')
@@ -270,7 +271,9 @@ export function stepChestsAndNodes(host: FrameSimHost, dt: number): void {
       }
     } else {
       c.respawn -= dt
-      if (c.respawn <= 0) {
+      // Refills with its camp, and like the camp only after the player has moved on
+      const d = Math.hypot(host.playerGroup.position.x - c.x, host.playerGroup.position.z - c.z)
+      if (c.respawn <= 0 && d >= CAMP_CLEAR_OF_PLAYER_R) {
         c.opened = false
         c.lid.rotation.x = 0
       }

@@ -23,7 +23,7 @@ import type {
   ItemInstance,
   QuestCounts,
 } from '@/game/types'
-import { CAMP_RESPAWN_MS, respawnCampEnemy, respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
+import { respawnDelayMs, scheduleBossRespawn } from '@/game/engine/bossRespawn'
 import { releaseEnemyMesh } from '@/game/engine/entities'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { getRiftEnemyMultipliers, RIFT_ARENA_CENTER } from '@/game/world/RiftManager'
@@ -311,6 +311,7 @@ export interface LootHost {
   advanceQuest: (key: keyof QuestCounts, amount?: number) => void
   addItemToPlayerPack: (item: ItemInstance, silent?: boolean) => { ok: boolean }
   scheduleTimeout: (fn: () => void, ms: number) => void
+  onPackMemberKilled: (e: EnemyEntity) => void
   pushFeed: (msg: string, colorClass?: string) => void
   persistWalletProfile: () => void
   emit: () => void
@@ -810,7 +811,7 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
       // Zone bosses 8 min, Abyssal Stalker 15 min (exploration-design 5.2); saved, so a reload can't skip it
       scheduleBossRespawn(host.state, e.type, e.homeX, e.homeZ, Date.now() + respawnDelayMs(e), host.scheduleTimeout, host)
     } else {
-      host.scheduleTimeout(() => respawnCampEnemy(host, e.type, e.homeX, e.homeZ), CAMP_RESPAWN_MS)
+      host.onPackMemberKilled(e)
     }
   }
   host.emit()

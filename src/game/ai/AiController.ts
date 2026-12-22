@@ -835,8 +835,10 @@ export function updateEnemiesAi(
         if (ld && (ld.dead || ld.aiState !== 'patrol' || Math.hypot(ld.x - e.x, ld.z - e.z) > 16)) pcf.leader = null
         if (!pcf.leader && e.role !== 'boss') {
           for (const o of enemies) {
-            if (o === e || o.dead || o.role === 'boss' || o.type !== e.type || o.aiState !== 'patrol' || o.id >= e.id) continue
-            if (Math.hypot(o.x - e.x, o.z - e.z) > 7 || feel.get(o)?.leader === e) continue
+            // A wild pack is one group whatever its members are; elsewhere same-type mates pair up
+            const mate = e.spawn?.route ? o.spawn?.packId === e.spawn.packId : o.type === e.type && !o.spawn?.route
+            if (o === e || o.dead || o.role === 'boss' || !mate || o.aiState !== 'patrol' || o.id >= e.id) continue
+            if (Math.hypot(o.x - e.x, o.z - e.z) > (e.spawn?.route ? 15 : 7) || feel.get(o)?.leader === e) continue
             pcf.leader = o
             const a = Math.random() * Math.PI * 2
             const r = 1.8 + Math.random() * 1.6
@@ -858,6 +860,26 @@ export function updateEnemiesAi(
         continue
       }
       e.think -= dt
+      if ((e.restT ?? 0) > 0) {
+        e.restT = (e.restT ?? 0) - dt
+        if (eAnim && !eAnim.locked()) eAnim.play('idle')
+        continue
+      }
+      // Wild packs stroll their route: walk to the next waypoint, look around, move on
+      const route = e.spawn?.route
+      if (route && route.length > 0) {
+        if (e.routeI === undefined) e.routeI = Math.floor(Math.random() * route.length)
+        const [rx, rz] = route[e.routeI]
+        if (Math.hypot(rx - e.x, rz - e.z) > 0.8 && e.think > 0) {
+          moveToward(rx, rz, 0.42, false)
+        } else {
+          // Arrived, or gave up on a blocked leg: `think` is the time allowed for the next one
+          e.routeI = (e.routeI + 1) % route.length
+          e.restT = 1.5 + Math.random() * 2.5
+          e.think = 14
+        }
+        continue
+      }
       if (e.think <= 0) {
         const ang = Math.random() * Math.PI * 2
         const rad = e.patrolR * (0.35 + Math.random() * 0.65)
@@ -872,7 +894,6 @@ export function updateEnemiesAi(
         moveToward(e.patrolTx, e.patrolTz, 0.42, false)
       } else if (eAnim && !eAnim.locked()) {
         eAnim.play('idle')
-        e.mesh.rotation.y += dt * 0.55
       }
     }
   }

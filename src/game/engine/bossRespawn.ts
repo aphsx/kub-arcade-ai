@@ -1,19 +1,17 @@
 import type { EnemyEntity, EnemyType, GameState } from '@/game/types'
-import { worldToChunk } from '@/game/world/ChunkManager'
+import { applyBand, findBossSpawn } from '@/game/engine/PackRespawner'
 
 /**
  * Respawn timers (docs/world/exploration-design.md 5.2, decided 2026-12-22):
  * zone bosses come back 8 minutes after death, the Abyssal Stalker after 15 minutes.
- * Ordinary camp monsters keep their 12 s respawn. Boss timers are wall-clock deadlines stored
+ * Ordinary monsters come back pack by pack (PackRespawner.ts). Boss timers are wall-clock deadlines stored
  * in `state.bossRespawnAt` (saved with the wallet profile), so reloading the page doesn't skip
  * them.
  */
-export const CAMP_RESPAWN_MS = 12_000
 export const BOSS_RESPAWN_MS = 8 * 60_000
 export const APEX_RESPAWN_MS = 15 * 60_000
 
-export function respawnDelayMs(e: Pick<EnemyEntity, 'role' | 'type'>): number {
-  if (e.role !== 'boss') return CAMP_RESPAWN_MS
+export function respawnDelayMs(e: Pick<EnemyEntity, 'type'>): number {
   return e.type === 'abyssal_stalker' ? APEX_RESPAWN_MS : BOSS_RESPAWN_MS
 }
 
@@ -43,17 +41,10 @@ export interface CampRespawnHost {
   spawnEnemy: (type: EnemyType, x: number, z: number, homeX: number, homeZ: number) => EnemyEntity
 }
 
-/** The camp respawn rule as before: back near home unless that chunk already holds 10+ living monsters. */
-export function respawnCampEnemy(host: CampRespawnHost, type: EnemyType, homeX: number, homeZ: number): void {
-  const targetChunk = worldToChunk(homeX, homeZ)
-  const sameChunkAlive = host.enemies.filter((x) => {
-    if (x.dead) return false
-    const c = worldToChunk(x.homeX, x.homeZ)
-    return c.cx === targetChunk.cx && c.cz === targetChunk.cz
-  }).length
-  if (sameChunkAlive < 10) {
-    host.spawnEnemy(type, homeX + (Math.random() - 0.5) * 4, homeZ + (Math.random() - 0.5) * 4, homeX, homeZ)
-  }
+/** Back at the lair with the same depth scaling it had on load. */
+function respawnBoss(host: CampRespawnHost, type: EnemyType, homeX: number, homeZ: number): void {
+  const e = host.spawnEnemy(type, homeX + (Math.random() - 0.5) * 4, homeZ + (Math.random() - 0.5) * 4, homeX, homeZ)
+  applyBand(e, findBossSpawn(type, homeX, homeZ)?.band)
 }
 
 // One pending timer per lair and state, so a re-applied save can't schedule a second spawn
@@ -87,6 +78,6 @@ export function scheduleBossRespawn(
     if (pending.get(key) === due) pending.delete(key)
     if (state.bossRespawnAt?.[key] !== due) return
     delete state.bossRespawnAt[key]
-    respawnCampEnemy(host, type, homeX, homeZ)
+    respawnBoss(host, type, homeX, homeZ)
   }, Math.max(0, due - Date.now()))
 }

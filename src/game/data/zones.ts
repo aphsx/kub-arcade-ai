@@ -13,13 +13,11 @@ import {
 } from '@/game/world/town/sunhavenLandmarks'
 import {
   BRIDGE_SITES,
-  ENEMY_KEEP_OUT,
   fromPx,
   LANDMARKS,
-  RIVER_ENEMY_EXCLUDE,
   WORLD_HALF as LAYOUT_WORLD_HALF,
 } from '@/game/world/worldLayout'
-import { getCoastDistance } from '@/game/world/worldMap'
+import { WILD_PACKS } from '@/game/data/wildPacks.generated'
 
 /** Authored enemy posts — sit in biome clearings, not random scrub. */
 export interface FrontierEnemySpawn {
@@ -32,18 +30,53 @@ export interface FrontierEnemySpawn {
   campId?: string
   /** Depth band; scales stats (CAMP_BAND_MUL) so the same monster is tougher deeper in. */
   band?: CampBand
+  /** Everyone sharing a packId walks, fights and respawns together (engine/PackRespawner.ts). */
+  packId: string
+  /** Waypoints a wild pack strolls between; camps and lairs have none and stay around home. */
+  route?: Array<[number, number]>
 }
 
 export type CampBand = 'outer' | 'mid' | 'deep'
 export const CAMP_BAND_MUL: Record<CampBand, number> = { outer: 0.85, mid: 1, deep: 1.2 }
 
+/**
+ * What a camp looks like on the ground (rendering/world/campStructures.ts builds one per kind).
+ * The same entry places the monsters, the chest, the clearing and the tree keep-out, so the
+ * camp and its props can never drift apart.
+ */
+export type CampKind =
+  | 'none' // monsters only (a wolf pack on a riverbank)
+  | 'goblin' // hide tents, stake palisade, skull totem
+  | 'den' // ring of tall rocks + bones
+  | 'nest' // low rocks, bones, egg sacs (spiders, scorpions)
+  | 'smuggler' // canvas tents, barrels, black flag, rowboat
+  | 'wreck' // beached shipwreck
+  | 'shrine' // overgrown jungle ruin
+  | 'tomb' // sandstone tomb entrance
+  | 'caravan' // broken wagons + canopies
+  | 'bridgehead' // barricade + watchtower guarding a bridge end
+  | 'mine' // abandoned mine mouth with rails and carts
+  | 'cave' // rock overhang + bones + snow
+  | 'expedition' // frozen explorers' camp
+  | 'templar' // ash cult post with braziers
+  | 'rift' // obsidian shard ring around a void tear
+  | 'fort' // walled timber fort (boss)
+  | 'pirate_lair' // captain's beach stronghold (boss)
+  | 'standing_stones' // menhir ring (boss arena)
+
 export interface CampSpec {
   id: string
   name: string
+  zoneId: number
   band: CampBand
   x: number
   z: number
   members: EnemyType[]
+  kind: CampKind
+  /** Yaw of the camp's back (tents / walls sit on this side, the front stays open). */
+  rot: number
+  /** Gold in the camp chest (respawns with the camp). */
+  chest?: number
 }
 
 /** No camps within this distance of the Sunhaven walls (safe ring). */
@@ -384,12 +417,9 @@ export const CLEARINGS: Array<[number, number, number]> = [
   [GATE_S_WORLD[0], GATE_S_WORLD[1] + 4.5, 8.0],
   // Zone 1: Emerald Deepwood camps, Warlord Fort (off road) & watermill
   [126, 126, 14],
-  [185, 78, 14],
-  [236, 178, 18],
   [78, 4, 10],
   // Zone 2: Sunlit Coast cove & Dreadtide Boss Lair (off road)
   [-14, 288, 16],
-  [-78, 326, 16],
   // Zone 3: Whispering Jungle Ruins — bridge landings, camp & gate approaches
   [-195, 100, 8],
   [-189, 87, 7],
@@ -402,8 +432,6 @@ export const CLEARINGS: Array<[number, number, number]> = [
   [348, 246, 18],
   // Zone 5: Ironcrag Highlands, Mines & Colossus Lair (off road)
   [197, -175, 14],
-  [232, -192, 16],
-  [266, -118, 16],
   // Zone 6: Frostpeak Tundra & Sovereign Lair (off road)
   [330, -329, 16],
   [354, -330, 18],
@@ -437,24 +465,105 @@ export function warpedClearingDist(
   return d / (r * warp)
 }
 
-/** Zone 1 authored camps, one per depth band step (docs/world/harvest-and-zone1-design.md 5.5). */
-export const Z1_CAMPS: CampSpec[] = [
-  { id: 'z1_river_wolves', name: 'River Wolves', band: 'outer', x: 62, z: 22, members: ['forest_wolf', 'forest_wolf'] },
-  { id: 'z1_south_camp', name: 'South Wood Camp', band: 'outer', x: 114, z: 158, members: ['goblin', 'goblin', 'goblin_archer'] },
-  { id: 'z1_glade_camp', name: 'Glade Camp', band: 'mid', x: 185, z: 78, members: ['goblin', 'goblin', 'goblin', 'goblin_archer', 'chieftain'] },
-  { id: 'z1_wolf_den', name: 'Wolf Den', band: 'deep', x: 225, z: 15, members: ['forest_wolf', 'forest_wolf', 'forest_wolf'] },
-  { id: 'z1_pine_raiders', name: 'Pine Raiders', band: 'deep', x: 355, z: 60, members: ['goblin', 'goblin', 'goblin_archer', 'goblin_archer', 'chieftain'] },
+/**
+ * Authored camps for every zone (docs/world/biome-placement.md). Each one is a place with props
+ * (see CampKind), a depth band and, for the bigger ones, a chest. Zone 1 follows
+ * docs/world/harvest-and-zone1-design.md 5.5.
+ */
+export const WORLD_CAMPS: CampSpec[] = [
+  // `rot` turns each camp's open front towards the way players actually walk in from the zone
+  // waystone (path search on the real terrain), so the tents and walls never face the arrival
+  // Zone 1: Emerald Deepwood
+  { id: 'z1_river_wolves', name: 'River Wolves', zoneId: 1, band: 'outer', x: 62, z: 22, members: ['forest_wolf', 'forest_wolf'], kind: 'none', rot: -2.75 },
+  { id: 'z1_south_camp', name: 'South Wood Camp', zoneId: 1, band: 'outer', x: 114, z: 158, members: ['goblin', 'goblin', 'goblin_archer'], kind: 'goblin', rot: -0.36, chest: 55 },
+  { id: 'z1_glade_camp', name: 'Glade Camp', zoneId: 1, band: 'mid', x: 185, z: 78, members: ['goblin', 'goblin', 'goblin', 'goblin_archer', 'chieftain'], kind: 'goblin', rot: 2.09, chest: 60 },
+  { id: 'z1_wolf_den', name: 'Wolf Den', zoneId: 1, band: 'deep', x: 225, z: 15, members: ['forest_wolf', 'forest_wolf', 'forest_wolf'], kind: 'den', rot: 2.62 },
+  { id: 'z1_pine_raiders', name: 'Pine Raiders', zoneId: 1, band: 'deep', x: 355, z: 60, members: ['goblin', 'goblin', 'goblin_archer', 'goblin_archer', 'chieftain'], kind: 'goblin', rot: 1.96, chest: 70 },
+  // Zone 2: Sunlit Coast
+  { id: 'z2_smuggler_camp', name: 'Smuggler Camp', zoneId: 2, band: 'mid', x: 23, z: 317, members: ['smuggler_marauder', 'smuggler_marauder', 'smuggler_marauder', 'tideclaw_crab'], kind: 'smuggler', rot: 0.98, chest: 70 },
+  { id: 'z2_shipwreck', name: 'The Shipwreck', zoneId: 2, band: 'deep', x: -110, z: 330, members: ['tideclaw_crab', 'tideclaw_crab', 'smuggler_marauder'], kind: 'wreck', rot: -1.18, chest: 80 },
+  // Zone 3: Whispering Jungle Ruins
+  { id: 'z3_ruin_watch', name: 'Ruin Watch', zoneId: 3, band: 'outer', x: -106, z: 146, members: ['rootwoken_skeleton', 'rootwoken_skeleton'], kind: 'shrine', rot: 1.18 },
+  { id: 'z3_spider_hollow', name: 'Spider Hollow', zoneId: 3, band: 'mid', x: -250, z: 125, members: ['jungle_spider', 'jungle_spider', 'jungle_spider'], kind: 'nest', rot: -1.18 },
+  { id: 'z3_crypt_shrine', name: 'Crypt Shrine', zoneId: 3, band: 'deep', x: -175, z: 30, members: ['rootwoken_skeleton', 'rootwoken_skeleton', 'rootwoken_skeleton', 'rootwoken_skeleton'], kind: 'shrine', rot: 2.88, chest: 80 },
+  // Zone 4: Sunscarred Badlands
+  { id: 'z4_scorpion_nest', name: 'Scorpion Nest', zoneId: 4, band: 'mid', x: 252, z: 260, members: ['dune_scorpion', 'dune_scorpion', 'sunscarred_mummy'], kind: 'nest', rot: 1.18 },
+  { id: 'z4_caravan_wreck', name: 'Lost Caravan', zoneId: 4, band: 'deep', x: 337, z: 187, members: ['dune_scorpion', 'dune_scorpion', 'dune_scorpion'], kind: 'caravan', rot: 1.18, chest: 90 },
+  { id: 'z4_mesa_tomb', name: 'Mesa Tomb', zoneId: 4, band: 'deep', x: 410, z: 249, members: ['sunscarred_mummy', 'sunscarred_mummy', 'dune_scorpion'], kind: 'tomb', rot: 0.53 },
+  // Zone 5: Ironcrag Highlands
+  { id: 'z5_bridgehead', name: 'Tribal Guard Post', zoneId: 5, band: 'mid', x: 231, z: -91, members: ['stone_golem', 'crystal_stalker', 'crystal_stalker'], kind: 'bridgehead', rot: 0.39 },
+  { id: 'z5_old_mine', name: 'Abandoned Mine', zoneId: 5, band: 'deep', x: 239, z: -183, members: ['stone_golem', 'stone_golem', 'crystal_stalker'], kind: 'mine', rot: 1.83, chest: 95 },
+  // Zone 6: Frostpeak Tundra
+  { id: 'z6_lost_expedition', name: 'Lost Expedition', zoneId: 6, band: 'mid', x: 273, z: -301, members: ['frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf'], kind: 'expedition', rot: -1.18 },
+  { id: 'z6_yeti_cave', name: 'Yeti Cave', zoneId: 6, band: 'deep', x: 343, z: -247, members: ['glacial_yeti', 'glacial_yeti', 'frostfang_wolf', 'frostfang_wolf'], kind: 'cave', rot: 0.39, chest: 110 },
+  // Zone 7: Ashen Caldera
+  { id: 'z7_ash_cult', name: 'Ash Cult Post', zoneId: 7, band: 'mid', x: -58, z: -112, members: ['ash_templar', 'ash_templar', 'flame_drake'], kind: 'templar', rot: -0.39, chest: 100 },
+  // Zone 8: The Obsidian Frontier
+  { id: 'z8_bridgehead', name: 'Cursed Bridge Watch', zoneId: 8, band: 'mid', x: -260, z: -84, members: ['blighted_knight', 'void_wraith', 'void_wraith'], kind: 'bridgehead', rot: -0.36 },
+  { id: 'z8_void_rift', name: 'Void Tear', zoneId: 8, band: 'deep', x: -316, z: -264, members: ['void_wraith', 'void_wraith', 'blighted_knight'], kind: 'rift', rot: -2.75 },
 ]
 
+/** Zone 1 camps (kept for the harvest-site guards and older callers). */
+export const Z1_CAMPS: CampSpec[] = WORLD_CAMPS.filter((c) => c.zoneId === 1)
+
+/** Boss lairs: where each zone boss stands and what is built around it. */
+export interface BossLair {
+  id: string
+  zoneId: number
+  x: number
+  z: number
+  kind: CampKind
+  rot: number
+}
+export const BOSS_LAIRS: BossLair[] = [
+  // Moved from the 5u cliff ledge at (236,178) onto the flat mesa top above the forest
+  { id: 'z1_warlord_fort', zoneId: 1, x: 202, z: 185, kind: 'fort', rot: 1.15 },
+  { id: 'z2_dreadtide_cove', zoneId: 2, x: -78, z: 326, kind: 'pirate_lair', rot: -1.18 },
+  { id: 'z5_colossus_ring', zoneId: 5, x: 266, z: -118, kind: 'standing_stones', rot: 1.05 },
+]
+
+const WARLORD_FORT = BOSS_LAIRS[0]
+
+
+/** Clearing radius (ground worn to dirt, no trees) per camp kind. */
+export const CAMP_CLEAR_R: Record<CampKind, number> = {
+  none: 0,
+  goblin: 13,
+  den: 10,
+  nest: 9,
+  smuggler: 12,
+  wreck: 13,
+  shrine: 11,
+  tomb: 10,
+  caravan: 12,
+  bridgehead: 10,
+  mine: 12,
+  cave: 10,
+  expedition: 11,
+  templar: 11,
+  rift: 11,
+  fort: 16,
+  pirate_lair: 14,
+  standing_stones: 13,
+}
+
+// Every camp and lair wears its ground down to dirt and keeps the trees back
+for (const c of [...WORLD_CAMPS, ...BOSS_LAIRS]) {
+  const r = CAMP_CLEAR_R[c.kind]
+  if (r > 0) CLEARINGS.push([c.x, c.z, r])
+}
+
 export function getCamp(id: string): { x: number; z: number } | null {
-  const c = Z1_CAMPS.find((k) => k.id === id)
+  const c = WORLD_CAMPS.find((k) => k.id === id)
   if (c) return { x: c.x, z: c.z }
   const f = AUTHORED_BOSS_AND_CAMP_SPAWNS.find((s) => s.campId === id)
   return f ? { x: f.homeX, z: f.homeZ } : null
 }
 
-function campSpawns(camps: CampSpec[]): FrontierEnemySpawn[] {
-  const out: FrontierEnemySpawn[] = []
+type AuthoredSpawn = Omit<FrontierEnemySpawn, 'packId'> & { packId?: string }
+
+function campSpawns(camps: CampSpec[]): AuthoredSpawn[] {
+  const out: AuthoredSpawn[] = []
   for (const c of camps) {
     c.members.forEach((type, i) => {
       const a = (Math.PI * 2 * i) / c.members.length + 0.4
@@ -465,6 +574,7 @@ function campSpawns(camps: CampSpec[]): FrontierEnemySpawn[] {
         homeX: c.x,
         homeZ: c.z,
         campId: c.id,
+        packId: c.id,
         band: c.band,
       })
     })
@@ -472,12 +582,12 @@ function campSpawns(camps: CampSpec[]): FrontierEnemySpawn[] {
   return out
 }
 
-export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
-  // Zone 1: Emerald Deepwood — Goblin Warlord Fort (off main East Trail) + deep camps
-  { type: 'warlord', x: 236, z: 178, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
-  { type: 'chieftain', x: 228, z: 174, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
-  { type: 'goblin_archer', x: 242, z: 172, homeX: 236, homeZ: 178, campId: 'z1_warlord_fort', band: 'deep' },
-  ...campSpawns(Z1_CAMPS),
+const AUTHORED_SPAWNS: AuthoredSpawn[] = [
+  // Zone 1: Emerald Deepwood — Goblin Warlord Fort on the mesa top above the forest
+  { type: 'warlord', x: WARLORD_FORT.x, z: WARLORD_FORT.z, homeX: WARLORD_FORT.x, homeZ: WARLORD_FORT.z, campId: 'z1_warlord_fort', band: 'deep' },
+  { type: 'chieftain', x: WARLORD_FORT.x - 6, z: WARLORD_FORT.z + 3, homeX: WARLORD_FORT.x, homeZ: WARLORD_FORT.z, campId: 'z1_warlord_fort', band: 'deep' },
+  { type: 'goblin_archer', x: WARLORD_FORT.x + 5, z: WARLORD_FORT.z - 4, homeX: WARLORD_FORT.x, homeZ: WARLORD_FORT.z, campId: 'z1_warlord_fort', band: 'deep' },
+  ...campSpawns(WORLD_CAMPS),
   // Zone 2: Sunlit Coast — Captain Dreadtide Cove (off main South Trail)
   { type: 'captain_dreadtide', x: -78, z: 326, homeX: -78, homeZ: 326 },
   { type: 'smuggler_marauder', x: -70, z: 322, homeX: -78, homeZ: 326 },
@@ -487,7 +597,7 @@ export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   { type: 'rootwoken_skeleton', x: -169, z: 79, homeX: -175, homeZ: 76 },
   { type: 'rootwoken_skeleton', x: -181, z: 79, homeX: -175, homeZ: 76 },
   { type: 'moss_golem', x: -161, z: 88, homeX: -161, homeZ: 88 },
-  { type: 'jungle_spider', x: -183, z: 84, homeX: -183, homeZ: 84 },
+  { type: 'jungle_spider', x: -210, z: 72, homeX: -210, homeZ: 72 },
   // Zone 4: Sunscarred Badlands — Pharaoh's Colossus Lair (deep mesa off road)
   { type: 'pharaoh_colossus', x: 348, z: 246, homeX: 348, homeZ: 246 },
   { type: 'sunscarred_mummy', x: 340, z: 242, homeX: 348, homeZ: 246 },
@@ -499,20 +609,35 @@ export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = [
   // Zone 6: Frostpeak Tundra — Frostpeak Sovereign Lair (deep glacier off road)
   { type: 'frostpeak_sovereign', x: 354, z: -330, homeX: 354, homeZ: -330 },
   { type: 'glacial_yeti', x: 346, z: -324, homeX: 354, homeZ: -330 },
-  { type: 'frostfang_wolf', x: 360, z: -324, homeX: 354, homeZ: -330 },
-  // Zone 7: Ashen Caldera — Approach Guards (Elder Wyvern is summoned at Altar)
-  { type: 'ash_templar', x: -36, z: -190, homeX: -36, homeZ: -190 },
-  { type: 'flame_drake', x: -6, z: -196, homeX: -6, homeZ: -196 },
+  { type: 'frostfang_wolf', x: 360, z: -327, homeX: 354, homeZ: -330 },
+  // Zone 7: Ashen Caldera — guards inside the Dragon Gate pass, 30u+ up from the waystone so a
+  // warp-in is never an ambush (Elder Wyvern is summoned at the altar)
+  { type: 'ash_templar', x: -22, z: -216, homeX: -22, homeZ: -216 },
+  { type: 'flame_drake', x: -28, z: -238, homeX: -28, homeZ: -238 },
   // Zone 8: The Obsidian Frontier — Hollow Keep Apex Abyssal Stalker
   { type: 'abyssal_stalker', x: -268, z: -192, homeX: -268, homeZ: -192 },
   { type: 'blighted_knight', x: -260, z: -188, homeX: -268, homeZ: -192 },
   { type: 'void_wraith', x: -274, z: -196, homeX: -268, homeZ: -192 },
 ]
 
+/** Guards share a pack with everyone else posted around the same home. */
+export const AUTHORED_BOSS_AND_CAMP_SPAWNS: FrontierEnemySpawn[] = AUTHORED_SPAWNS.map((s) => ({
+  ...s,
+  packId: s.packId ?? s.campId ?? `post_${s.homeX}_${s.homeZ}`,
+}))
+
 /** Lookout points: first visit reveals fog around it and grants one-time XP (no loot). */
 export interface VistaSpec { id: string; zoneId: number; x: number; z: number; th: string }
 export const VISTAS: VistaSpec[] = [
-  { id: 'vista_z1', zoneId: 1, x: 203, z: 176, th: 'จุดชมวิวป่ามรกต' },
+  // Highest walkable spot near each zone's lookout (picked on the real terrain, see docs/world/biome-placement.md)
+  { id: 'vista_z1', zoneId: 1, x: 182, z: 186, th: 'จุดชมวิวป่ามรกต' },
+  { id: 'vista_z2', zoneId: 2, x: -133, z: 285, th: 'จุดชมวิวอ่าวโจรสลัด' },
+  { id: 'vista_z3', zoneId: 3, x: -150, z: 68, th: 'จุดชมวิวป่าโบราณ' },
+  { id: 'vista_z4', zoneId: 4, x: 330, z: 274, th: 'จุดชมวิวยอดเมซา' },
+  { id: 'vista_z5', zoneId: 5, x: 200, z: -209, th: 'จุดชมวิวสันเขาเหมือง' },
+  { id: 'vista_z6', zoneId: 6, x: 363, z: -293, th: 'จุดชมวิวยอดธารน้ำแข็ง' },
+  { id: 'vista_z7', zoneId: 7, x: -2, z: -256, th: 'จุดชมวิวขอบปล่องภูเขาไฟ' },
+  { id: 'vista_z8', zoneId: 8, x: -259, z: -267, th: 'จุดชมวิวสันเขา Abyssal' },
 ]
 export const VISTA_REVEAL_R = 80
 export const VISTA_XP_MULT = 8
@@ -535,67 +660,23 @@ export const BIOME_ROSTER: Record<number, EnemyType[]> = {
   8: ['void_wraith', 'blighted_knight', 'void_wraith', 'blighted_knight'],
 }
 
-function buildOrganicWorldSpawns(): FrontierEnemySpawn[] {
+/**
+ * Every monster on the map: bosses, authored camps (WORLD_CAMPS) and the wild packs that roam
+ * between them. Packs are laid out offline on the real terrain by scripts/plan-wild-packs.mjs
+ * (reachable, dry, off roads, away from waystones and camps, banded by depth), never at random
+ * on page load.
+ */
+function buildWorldSpawns(): FrontierEnemySpawn[] {
   const spawns: FrontierEnemySpawn[] = [...AUTHORED_BOSS_AND_CAMP_SPAWNS]
-  let seed = 133791
-  const rand = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-
-  // Generate ~140 organic camps across 960x960 (380 total world spawns)
-  const targetCount = 380
-  let attempts = 0
-  let z1Organic = 0
-  while (spawns.length < targetCount && attempts < 3600) {
-    attempts += 1
-    const cx = (rand() * 2 - 1) * (WORLD_HALF - 30)
-    const cz = (rand() * 2 - 1) * (WORLD_HALF - 30)
-
-    if (getCoastDistance(cx, cz) < 16) continue // keep camps on dry painted land
-    const wallDist = sunhavenPolyDistance(cx, cz)
-    if (wallDist < SAFE_RING) continue // safe ring around the citadel
-    if (WAYSTONES.some((w) => Math.hypot(cx - w.x, cz - w.z) < 20)) continue
-    if (Math.abs(cz - RIVER_ENEMY_EXCLUDE.z) < RIVER_ENEMY_EXCLUDE.half) continue // Avoid Great River channel
-    // Keep Wyvern arena + Zone 3 temple moat clear
-    if (ENEMY_KEEP_OUT.some((k) => Math.hypot(cx - k.x, cz - k.z) < k.r)) continue
-    if (getRoadDistance(cx, cz) < 5.5) continue // Keep main roads clear
-
-    const biomeId = getDominantBiome(cx, cz)
-    let roster = BIOME_ROSTER[biomeId]
-    if (!roster || roster.length === 0) continue
-    let band: CampBand | undefined
-    if (biomeId === 1) {
-      // Zone 1: organic camps only in mid/deep, at most 6, bruisers only deep
-      if (wallDist < BAND_MID_DIST || z1Organic >= 6) continue
-      band = wallDist >= BAND_DEEP_DIST ? 'deep' : 'mid'
-      if (band === 'mid') roster = roster.filter((t) => t !== 'chieftain')
-      z1Organic++
-    }
-
-    // Keep camps organically spaced
-    if (spawns.some((s) => Math.hypot(s.homeX - cx, s.homeZ - cz) < 22)) continue
-
-    const packSize = 2 + (rand() < 0.55 ? 1 : 0)
-    for (let i = 0; i < packSize && spawns.length < targetCount; i++) {
-      const a = (Math.PI * 2 * i) / packSize + rand() * 0.7
-      const d = 1.8 + rand() * 3.0
-      const type = roster[Math.floor(rand() * roster.length)]
-      spawns.push({
-        type,
-        x: Math.round((cx + Math.cos(a) * d) * 10) / 10,
-        z: Math.round((cz + Math.sin(a) * d) * 10) / 10,
-        homeX: Math.round(cx * 10) / 10,
-        homeZ: Math.round(cz * 10) / 10,
-        band,
-      })
+  for (const p of WILD_PACKS) {
+    for (const [type, x, z] of p.members) {
+      spawns.push({ type, x, z, homeX: p.x, homeZ: p.z, band: p.band, packId: p.id, route: p.route })
     }
   }
-
   return spawns
 }
 
-export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = buildOrganicWorldSpawns()
+export const FRONTIER_ENEMY_SPAWNS: FrontierEnemySpawn[] = buildWorldSpawns()
 
 export function getZoneAt(x: number, z: number): ZoneDefinition {
   const id = getDominantBiome(x, z)

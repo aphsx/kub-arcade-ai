@@ -889,9 +889,15 @@ export interface EnemyEntity {
   /**
    * Where this enemy came from. 'director' = rolled by EncounterDirector while walking
    * unexplored ground; those never respawn (docs/world/exploration-design.md 5.2).
-   * Undefined = authored/static camp (respawns as before).
+   * Undefined = authored/static camp (respawns with its pack).
    */
   source?: 'camp' | 'director'
+  /** The authored/planned post this monster fills; dead ones return with their pack (PackRespawner). */
+  spawn?: import('@/game/data/zones').FrontierEnemySpawn
+  /** Current waypoint of `spawn.route` */
+  routeI?: number
+  /** Seconds left standing at a waypoint */
+  restT?: number
   mesh: THREE.Group
   dead?: boolean
   despawnIn?: number
