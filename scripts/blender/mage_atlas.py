@@ -19,7 +19,7 @@ HAIR = (640, 0, 1024, 640)
 TEX_Y, TEX = 768, 256  # four painted materials under the two rows of swatches
 # name: (sRGB, metallic, roughness)
 COLORS = {
-    'skin': ((255, 222, 200), 0, .8), 'skin_dark': ((236, 172, 154), 0, .85),
+    'skin': ((255, 215, 188), 0, .8), 'skin_dark': ((236, 172, 154), 0, .85),
     'robe': ((88, 68, 116), 0, .85), 'robe_dark': ((66, 52, 92), 0, .88), 'robe_in': ((60, 48, 88), 0, .92), 'robe_light': ((112, 88, 142), 0, .82),
     'panel': ((240, 236, 242), 0, .85), 'panel_dark': ((212, 202, 220), 0, .9),
     'gold': ((220, 176, 108), .3, .42), 'gold_light': ((250, 216, 138), .35, .36), 'gold_dark': ((172, 122, 66), .4, .46),

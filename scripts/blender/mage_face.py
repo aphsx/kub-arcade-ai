@@ -14,8 +14,9 @@ FACE, FACE_PX = 640, 100.0
 X0, Y0 = 243.5, 113.0
 HAIR_W, HAIR_H, SPLIT = 384, 640, .6  # left: back hair, right: fringe and side locks; both by height
 BACK, FRONT = (100, 385), (100, 256)  # sheet px painted over the strip height
-SKIN = (255, 222, 200)
-LAV, LAV_LT, LAV_DK, SHINE = (202, 178, 216), (214, 194, 226), (160, 132, 184), (238, 222, 243)
+SKIN = (255, 215, 188)
+# more saturated than the sheet: the game's daylight washes lavender out to grey
+LAV, LAV_LT, LAV_DK, SHINE = (190, 156, 214), (202, 172, 224), (146, 110, 178), (228, 204, 241)
 mix = lambda a, b, t: tuple(int(p + (q - p) * max(0, min(1, t))) for p, q in zip(a, b))
 
 
@@ -99,9 +100,9 @@ def paint_hair():
     img = Image.new('RGB', (w, h))
     d = ImageDraw.Draw(img)
     ramp = lambda stops, y: next((mix(a[1], b[1], (y - a[0]) / (b[0] - a[0])) for a, b in zip(stops, stops[1:]) if y <= b[0]), stops[-1][1])
-    shade = (176, 152, 196)
-    back = [(100, shade), (178, shade), (192, LAV), (250, LAV_LT), (300, LAV), (345, (180, 152, 200)), (385, LAV_DK)]
-    front = [(100, shade), (126, shade), (138, LAV_LT), (160, LAV), (205, LAV_LT), (256, (180, 152, 200))]
+    shade = (160, 128, 188)
+    back = [(100, shade), (178, shade), (192, LAV), (250, LAV_LT), (300, LAV), (345, (166, 130, 194)), (385, LAV_DK)]
+    front = [(100, shade), (126, shade), (138, LAV_LT), (160, LAV), (205, LAV_LT), (256, (166, 130, 194))]
     for y in range(h):
         d.line([(0, y), (split, y)], fill=ramp(back, BACK[0] + (BACK[1] - BACK[0]) * y / h))
         d.line([(split, y), (w, y)], fill=ramp(front, FRONT[0] + (FRONT[1] - FRONT[0]) * y / h))

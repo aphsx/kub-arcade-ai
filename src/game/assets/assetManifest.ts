@@ -574,7 +574,7 @@ export type TownV2AssetKey = keyof typeof TOWN_V2_ASSETS
 export const CHAR_URLS = {
   knight: '/models/riftborn/Knight_v12.glb',
   barbarian: '/models/riftborn/Berserker_v2.glb',
-  mage: '/models/riftborn/Mage_v2.glb',
+  mage: '/models/riftborn/Mage_v4.glb',
   ranger: '/models/riftborn/Ranger_v1.glb',
   rogue: '/models/riftborn/Assassin_v3.glb',
   summoner: '/models/riftborn/Summoner_v2.glb',

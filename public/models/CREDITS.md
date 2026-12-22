@@ -14,7 +14,7 @@
 - Riftborn Berserker and his axe (`riftborn/Berserker_v2.glb`, `riftborn/Berserker_Axe_v2.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips. The Warrior above is kept but not loaded by any class.
 - Riftborn Assassin and his dagger (`riftborn/Assassin_v3.glb`, `riftborn/Assassin_Dagger_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
 - Riftborn Ranger and her bow (`riftborn/Ranger_v1.glb`, `riftborn/Ranger_Bow_v1.glb`) — original models made for this project from `docs/concepts/characters`; the body shares the Knight's skeleton, limbs and clips.
-- Riftborn Mage and her staff (`riftborn/Mage_v2.glb`, `riftborn/Mage_Staff_v1.glb`) — original models made for this project from `docs/concepts/characters/mage-sheet.webp`; the body shares the Knight's skeleton and clips.
+- Riftborn Mage and her staff (`riftborn/Mage_v4.glb`, `riftborn/Mage_Staff_v1.glb`) — original models made for this project from `docs/concepts/characters/mage-sheet.webp`; the body shares the Knight's skeleton and clips.
 - Riftborn Summoner, her horn staff and spellbook (`riftborn/Summoner_v2.glb`, `riftborn/Summoner_Staff_v1.glb`, `riftborn/Summoner_Book_v1.glb`) — original models made for this project from `docs/concepts/characters/summoner-sheet.webp`; the body shares the Knight's skeleton, hands and clips.
 
 Attribution appreciated, not required.
