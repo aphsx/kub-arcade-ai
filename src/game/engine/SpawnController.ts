@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { monsterSound } from '@/game/audio/cues'
 import {
   buildTerrainConformingArc,
   buildTerrainConformingDisc,
@@ -180,7 +181,8 @@ export function spawnEnemyProjectile(
     radius,
     color,
   })
-  host.audio.play('shoot')
+  const shot = monsterSound(e.type, 'shot')
+  host.audio.play(shot.id, { x: e.x, z: e.z, rate: shot.rate })
 }
 
 export function spawnWorldDrop(
@@ -396,5 +398,7 @@ export function spawnWeaponProjectiles(
       ...(pStyle.pierce ? { pierceLeft: pStyle.pierce, hitEnemyIds: new Set<string>() } : {}),
     })
   }
-  host.audio.play('shoot')
+  const shot = pStyle.sound ?? (pStyle.shape === 'orb' ? (w.weaponModel === 'wand' ? 'shot_wand' : 'shot_staff') : 'shot_bow')
+  // the heavier third shot sounds deeper
+  host.audio.play(shot, { rate: pStyle.pierce || pStyle.size >= 0.5 ? 0.85 : 1 })
 }

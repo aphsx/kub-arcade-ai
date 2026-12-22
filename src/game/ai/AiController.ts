@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { strideRate, strikeRate, type MonsterRig } from '@/game/data/monsterRigs'
 import { enemyHpFill } from '@/game/engine/enemyBars'
+import type { MonsterEvent } from '@/game/audio/recipes/voices'
+import { MONSTER_VOICE, monsterSound } from '@/game/audio/cues'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
@@ -67,16 +69,41 @@ interface CombatFeel {
   offX: number
   offZ: number
   packT: number
+  /** Ground covered since the last stomp, and where it was measured from */
+  stride: number
+  lastX: number
+  lastZ: number
 }
 const tauntPos = new THREE.Vector3()
 const feel = new WeakMap<EnemyEntity, CombatFeel>()
 function combatFeel(e: EnemyEntity): CombatFeel {
   let c = feel.get(e)
   if (!c) {
-    c = { prev: e.aiState, notice: 0, backoff: 0, side: Math.random() < 0.5 ? 1 : -1, flee: 0, fled: false, leader: null, offX: 0, offZ: 0, packT: Math.random() * 2 }
+    c = { prev: e.aiState, notice: 0, backoff: 0, side: Math.random() < 0.5 ? 1 : -1, flee: 0, fled: false, leader: null, offX: 0, offZ: 0, packT: Math.random() * 2, stride: 0, lastX: e.x, lastZ: e.z }
     feel.set(e, c)
   }
   return c
+}
+
+function voice(ctx: AiTickContext, e: EnemyEntity, event: MonsterEvent): void {
+  const cry = monsterSound(e.type, event)
+  ctx.playAudio(cry.id, e, cry.rate)
+}
+
+/** The heavy ones are heard walking: one thud for every stride of ground covered. */
+function stomp(e: EnemyEntity, ctx: AiTickContext): void {
+  const body = MONSTER_VOICE[e.type]
+  if (!body.stomp) return
+  const cf = combatFeel(e)
+  const moved = Math.hypot(e.x - cf.lastX, e.z - cf.lastZ)
+  cf.lastX = e.x
+  cf.lastZ = e.z
+  // a jump this long is a teleport or a leap, not walking
+  if (moved > 1) return
+  cf.stride += moved
+  if (cf.stride < 1.6 + e.r * 0.8) return
+  cf.stride = 0
+  ctx.playAudio('step_rock', e, body.rate * 0.6, 2.4)
 }
 
 /**
@@ -98,6 +125,7 @@ export function updateEnemiesAi(
       continue
     }
 
+    stomp(e, ctx)
     const decoy = ctx.tauntTarget(e)
     const pPos: { x: number; z: number } = decoy ?? playerPos
 
@@ -361,6 +389,8 @@ export function updateEnemiesAi(
     // 1) WINDUP: committed to attack — stands ground so player can dodge
     if (e.aiState === 'windup' && e.pendingAtk) {
       const pa = e.pendingAtk
+      // every attack is announced on its first tick
+      if (pa.timer === pa.maxTimer) voice(ctx, e, 'attack')
       pa.timer -= dt
       if (pa.kind === 'ranged' && pa.timer > pa.maxTimer * 0.45 && dist > 0.1) {
         pa.dirX = dx / dist
@@ -377,6 +407,7 @@ export function updateEnemiesAi(
 
       if (pa.timer <= 0) {
         if (pa.kind === 'melee') {
+          voice(ctx, e, 'strike')
           const curDx = pPos.x - e.x
           const curDz = pPos.z - e.z
           const curDist = Math.hypot(curDx, curDz)
@@ -461,6 +492,7 @@ export function updateEnemiesAi(
       const aggro = e.aiState === 'chase' || e.aiState === 'attack'
       const wasCalm = cf.prev === 'patrol' || cf.prev === 'return'
       cf.prev = e.aiState
+      if (aggro && wasCalm && !inSafe && !ctx.playerDying) voice(ctx, e, 'aggro')
       if (aggro && !inSafe && !ctx.playerDying && e.role !== 'boss' && dist > 0.1) {
         const faceAway = () => {
           e.mesh.rotation.y = Math.atan2(dx, dz)

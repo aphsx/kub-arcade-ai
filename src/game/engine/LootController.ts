@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { MonsterRig } from '@/game/data/monsterRigs'
+import { monsterSound } from '@/game/audio/cues'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
@@ -519,7 +520,7 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
         guardian.name = `RIFT GUARDIAN (T${rift.tier})`
         host.state.bossActive = guardian
         host.triggerCamShake(0.45)
-        host.audio.play('boss')
+        host.audio.play('alert_horn')
         host.pushFeed(
           `RIFT GUARDIAN ปรากฏตัวแล้ว! ปราบเพื่อรับน้ำพุไอเทม Abyssal Rift Tier ${rift.tier}`,
           'text-purple-300 font-bold',
@@ -649,6 +650,9 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   if (e.dead) return
   const wasBurning = hasEnemyStatus(e, 'burn')
   e.dead = true
+  const cry = monsterSound(e.type, 'die')
+  host.audio.play(cry.id, { x: e.x, z: e.z, rate: cry.rate })
+  if (e.role === 'boss') host.audio.play('body_fall', { x: e.x, z: e.z, rate: 0.6, delay: 0.7 })
   host.clearEnemyPendingAttack(e)
   host.restoreEnemyFlash(e)
   host.enemyFlashTimers.delete(e.id)

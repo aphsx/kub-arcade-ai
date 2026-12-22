@@ -168,7 +168,7 @@ export function startAbyssalRift(
   host.snapCamFollow()
   spawnRiftWave(host, rift, 6)
   host.vfxManager.spawnPortalSwirl(new THREE.Vector3(cx, arenaY + 0.5, cz), 0xa855f7)
-  host.audio.play('boss')
+  host.audio.play('alert_horn')
   host.pushFeed(
     `${pushedDeeper ? 'PUSH DEEPER 2×! ' : ''}เปิด Abyssal Rift Tier ${rift.tier}! Mutators: ${rift.mutators.join(', ')}`,
     'text-purple-300 font-bold',

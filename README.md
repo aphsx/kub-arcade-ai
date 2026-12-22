@@ -16,6 +16,7 @@ npm run build     # Next.js production build
 npm run start     # Start production server
 npm run typecheck # TypeScript check
 npm run lint      # oxlint
+npm run audio:check # draws every synthesised sound and checks it (--reel out.wav writes them all to one file)
 npm run world:check # terrain integrity: bridges span the channel, anchors walkable + reachable (see scripts/world-check.mjs)
 npm run world:plan-packs # re-lay the wild monster packs on the terrain -> src/game/data/wildPacks.generated.ts
 node scripts/bake-world-map.mjs # re-bake coast/zone grids from docs/world/island-map-v2-reference.webp
@@ -63,7 +64,8 @@ src/
     ├── ai/                   # (see also) pathfinding.ts: grid A* fallback for stuck monsters
     ├── world/                # worldLayout (coordinate SSOT), worldMap + generated worldMapData (painted coast/zones); tree species/zone recipes live in rendering/world/treeSpecies.ts, BiomeField, Heightmap, SpatialHashGrid (O(1)), RiftManager
     ├── data/                 # 960x960 Zones, harvest sites (farm slots), quests, 5-class recipes, rarity styles, item/class catalog
-    ├── systems/              # Audio synth, stat aggregation, Tetris grid, state, market sim
+    ├── audio/                # Synthesised sound bank: recipes, monster/weapon cues, footstep surface
+    ├── systems/              # Sound player, stat aggregation, Tetris grid, state, market sim
     ├── assets/               # GLTF manifest, AssetLibrary loader, procedural textures, icon baker
     ├── rendering/            # 3D equipment, PropInstancer (InstancedMesh), TerrainShader, 6-zone maps
     │   └── style/            # Character look: sky/tone-mapping pass, semi-chibi rig

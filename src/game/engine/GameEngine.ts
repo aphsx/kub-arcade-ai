@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { surfaceAt } from '@/game/audio/surface'
+import { HERO_STEP } from '@/game/audio/cues'
+import { SOUND_IDS } from '@/game/audio/bank'
 import { ParticlePool } from '@/game/rendering/vfx/ParticlePool'
 import { isSharedGpuResource } from '@/game/rendering/sharedGpuResources'
 import {
@@ -1670,7 +1673,7 @@ export class GameEngine {
   protected activateShrine(shrineId: string, kind: 'frenzy' | 'fortune' | 'aegis', label: string): void {
     const st = this.shrineStates.get(shrineId)
     if (st && st.cooldown > 0) {
-      this.audio.play('hit')
+      this.audio.play('ui_deny')
       this.pushFeed(
         `แท่นพลังกำลังฟื้นฟู (รออีก ${Math.ceil(st.cooldown)} วินาที)`,
         'text-[#94a3b8]',
@@ -2357,6 +2360,7 @@ export class GameEngine {
 
   public selectClass(classId: ClassId): void {
     applyClassSelection(this.state, classId, true)
+    this.warmAudio()
     rememberClass(classId)
     this.syncAllItemIconUrls()
     this.emit()
@@ -2522,6 +2526,7 @@ export class GameEngine {
     this.lastFogZ = this.playerGroup.position.z
     this.state.started = true
     this.persistWalletProfile()
+    this.warmAudio()
     this.audio.play('levelup')
     const clsName = CLASSES[this.state.classId]?.name || this.state.classId
     const idTag = this.state.walletAddress
@@ -2544,7 +2549,7 @@ export class GameEngine {
   public openModal(modal: ModalId): void {
     if (modal === 'dev' && !IS_DEV_CHEATS_ENABLED) return
     if (modal === 'storage' && !this.isNearHome()) {
-      this.audio.play('hit')
+      this.audio.play('ui_deny')
       this.pushFeed(
         '🏠 ต้องกลับมาที่บ้านในเมือง Sunhaven เพื่อเปิดคลังเก็บของ! (กด [H] เพื่อวาร์ปกลับบ้าน)',
         'text-[#f2d69b]',
@@ -2578,7 +2583,7 @@ export class GameEngine {
         'ไม่สามารถวาร์ปกลับเมืองได้ — นำไอเทม Zone 8 ไป Extract ที่ Extraction Shrine ก่อน!',
         'text-rose-400 font-bold',
       )
-      this.audio.play('hit')
+      this.audio.play('ui_deny')
       return
     }
     if (this.state.homeRecallCd > 0) {
@@ -3496,7 +3501,7 @@ export class GameEngine {
       scene: this.scene,
       playerPos: this.playerGroup.position,
       aoeWarnings: this.aoeWarnings,
-      playAudio: (sfx) => this.audio.play(sfx),
+      playAudio: (sfx, at, rate, gain) => this.audio.play(sfx, { x: at?.x, z: at?.z, rate, gain }),
       triggerCamShake: (intensity) => this.triggerCamShake(intensity),
       spawnParticles: (x, y, z, colorHex, count) => this.spawnParticles(x, y, z, colorHex, count),
       spawnFireStream: (x, y, z, dirX, dirZ, count, speed) =>
@@ -3893,6 +3898,23 @@ export class GameEngine {
     raymarchTerrain(ray, this.aimPoint)
   }
 
+  private playFootstep(run: boolean): void {
+    const p = this.playerGroup.position
+    const hero = HERO_STEP[this.state.classId]
+    const gain = hero.gain * (run ? 1.2 : 0.85)
+    this.audio.play(`step_${surfaceAt(p.x, p.z)}`, { gain, rate: hero.rate * (run ? 1.04 : 1) })
+    this.audio.play(hero.gear, { gain: run ? 1.2 : 0.7 })
+  }
+
+  /** Draws the hero's sounds before they are first needed. */
+  private warmAudio(): void {
+    const cls = this.state.classId
+    const skills = { knight: 'knight_', barbarian: 'berserk_', mage: 'mage_', ranger: 'ranger_', rogue: 'rogue_', summoner: 'summon_' }[cls]
+    const shared = /^(step_|gear_|hit_|swing_|shot_|heavy_|dash|hurt_|block)/
+    this.audio.prewarm(SOUND_IDS.filter((id) => id.startsWith(`voice_${cls}_`) || id.startsWith(skills)))
+    this.audio.prewarm(SOUND_IDS.filter((id) => shared.test(id)))
+  }
+
   private triggerCamShake(amount: number): void {
     this.camShake = Math.min(0.85, Math.max(this.camShake, amount))
   }
@@ -3902,7 +3924,7 @@ export class GameEngine {
     if (this.dashInvulnTimer <= 0) return
     this.perfectDodgeBuff = 2.0
     this.state.dashCd = Math.max(0, this.state.dashCd - 0.55)
-    this.audio.play('dash')
+    this.audio.play('perfect_dodge')
     this.vfxManager.spawnDashBurst(
       new THREE.Vector3(
         this.playerGroup.position.x,
@@ -4146,7 +4168,7 @@ export class GameEngine {
     }
     this.state.mats.seal -= 1
     this.spawnEnemy('wyvern', CALDERA_CENTER.x, CALDERA_CENTER.z - 4, CALDERA_CENTER.x, CALDERA_CENTER.z)
-    this.audio.play('boss')
+    this.audio.play('alert_horn')
     this.pushFeed(
       '🐉 WORLD BOSS: ELDER WYVERN ปรากฏตัว! หลบวงไฟด้วย SPACE!',
       'text-rose-300 font-bold',
@@ -4190,7 +4212,7 @@ export class GameEngine {
       `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! เปิดแผนที่ [M] แล้วรีบวิ่งไปขุด!`,
       'text-sky-300 font-semibold',
     )
-    this.audio.play('boss')
+    this.audio.play('alert_horn')
     this.emit()
   }
 
@@ -4627,13 +4649,10 @@ export class GameEngine {
         bodySpeed = spd
         bodyMoveYaw = Math.atan2(dirX, dirZ)
         bodyRun = useRunAnim
-        // CC0 footsteps: on each planted foot, or on a timer if the gait clips did not load
+        // Heroes with gait clips step when a foot lands (below); the rest keep time
         this.footstepTimer -= dt
-        const hero = this.playerAnim instanceof HeroAnimator ? this.playerAnim : null
-        const stepped = hero ? hero.footfalls > 0 : this.footstepTimer <= 0
-        if (hero) hero.footfalls = 0
-        if (!dashing && stepped) {
-          this.audio.play('footstep')
+        if (!(this.playerAnim instanceof HeroAnimator) && !dashing && this.footstepTimer <= 0) {
+          this.playFootstep(useRunAnim)
           this.footstepTimer = isRoadSprint ? 0.24 : useRunAnim ? 0.31 : 0.42
         }
         if (!this.playerAnim && this.playerLegL && this.playerLegR) {
@@ -4750,6 +4769,9 @@ export class GameEngine {
         }
       }
 
+      // screen right, so a foe on the left is heard on the left
+      const view = this.camera.matrixWorld.elements
+      this.audio.setListener(this.playerGroup.position.x, this.playerGroup.position.z, view[0], view[2])
       this.stepPlayerBody(dt, bodySpeed, bodyMoveYaw, bodyRun, attacking)
 
       // Zone detection, Dynamic Per-Zone Atmosphere Fog/Sky Lerp & Safe Zone healing
@@ -4903,6 +4925,11 @@ export class GameEngine {
     if (this.playerAnim instanceof HeroAnimator) {
       Object.assign(this.playerAnim.motion, this.playerMotion)
       this.playerAnim.update(dt)
+      // read in the same frame as the pose, so the sound lands with the foot
+      if (this.playerAnim.footfalls > 0) {
+        this.playerAnim.footfalls = 0
+        if (this.state.dashTime <= 0 && !this.state.dying && !this.playerMotion.carried) this.playFootstep(this.playerMotion.run)
+      }
     } else {
       updateStylizedMixer(this.playerMixer, dt)
     }

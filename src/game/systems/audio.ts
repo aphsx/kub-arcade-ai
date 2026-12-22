@@ -1,25 +1,31 @@
-export type SfxType =
-  | 'shoot'
-  | 'swing'
-  | 'heavy'
-  | 'hit'
-  | 'crit'
-  | 'poise_break'
-  | 'perfect_dodge'
+import { renderSound, SAMPLE_RATE, SOUNDS, variantCount, type SoundId } from '@/game/audio/bank'
+import type { SoundDef } from '@/game/audio/types'
+
+/** Interface sounds played from the CC0 recordings; everything else is synthesised (audio/bank). */
+export type ClipId =
   | 'loot'
   | 'coin'
   | 'salvage'
   | 'levelup'
   | 'forge'
   | 'potion'
-  | 'footstep'
-  | 'dash'
-  | 'boss'
-  | 'hurt'
   | 'recall_start'
   | 'recall_complete'
   | 'modal_open'
   | 'modal_close'
+
+export type AudioId = ClipId | SoundId
+
+export interface PlayOpts {
+  /** World position: quieter with distance and panned. Leave out for the player's own sounds */
+  x?: number
+  z?: number
+  gain?: number
+  /** Playback rate: below 1 is bigger and lower */
+  rate?: number
+  /** Seconds to wait, sample accurate */
+  delay?: number
+}
 
 export interface AudioVolumes {
   master: number // 0..1
@@ -30,96 +36,10 @@ export interface AudioVolumes {
 const AUDIO_PREFS_KEY = 'vr:audio-prefs:v1'
 
 /**
- * Curated mapping of all 51 CC0 .ogg files under /audio/cc0/rpg-audio/
- * with +/-8% pitch & gain micro-randomization so repeated combat hits feel organic.
+ * CC0 recordings under /audio/cc0/rpg-audio/ for the interface, with +/-8% pitch and gain
+ * variation.
  */
-const SFX_CLIP_MAP: Record<SfxType, { clips: string[]; gain: number; synthFallback?: boolean }> = {
-  swing: {
-    clips: [
-      '/audio/cc0/rpg-audio/drawKnife1.ogg',
-      '/audio/cc0/rpg-audio/drawKnife2.ogg',
-      '/audio/cc0/rpg-audio/drawKnife3.ogg',
-      '/audio/cc0/rpg-audio/knifeSlice.ogg',
-      '/audio/cc0/rpg-audio/knifeSlice2.ogg',
-    ],
-    gain: 0.42,
-  },
-  heavy: {
-    clips: [
-      '/audio/cc0/rpg-audio/chop.ogg',
-      '/audio/cc0/rpg-audio/knifeSlice2.ogg',
-      '/audio/cc0/rpg-audio/metalPot1.ogg',
-    ],
-    gain: 0.56,
-  },
-  shoot: {
-    clips: [
-      '/audio/cc0/rpg-audio/cloth1.ogg',
-      '/audio/cc0/rpg-audio/cloth2.ogg',
-      '/audio/cc0/rpg-audio/bookFlip1.ogg',
-      '/audio/cc0/rpg-audio/bookFlip2.ogg',
-      '/audio/cc0/rpg-audio/bookFlip3.ogg',
-    ],
-    gain: 0.38,
-  },
-  hit: {
-    clips: [
-      '/audio/cc0/rpg-audio/chop.ogg',
-      '/audio/cc0/rpg-audio/dropLeather.ogg',
-      '/audio/cc0/rpg-audio/metalClick.ogg',
-    ],
-    gain: 0.45,
-  },
-  crit: {
-    clips: [
-      '/audio/cc0/rpg-audio/metalPot1.ogg',
-      '/audio/cc0/rpg-audio/metalPot2.ogg',
-      '/audio/cc0/rpg-audio/knifeSlice.ogg',
-    ],
-    gain: 0.55,
-    synthFallback: true,
-  },
-  poise_break: {
-    clips: [
-      '/audio/cc0/rpg-audio/metalPot3.ogg',
-      '/audio/cc0/rpg-audio/metalLatch.ogg',
-      '/audio/cc0/rpg-audio/chop.ogg',
-    ],
-    gain: 0.65,
-    synthFallback: true,
-  },
-  perfect_dodge: {
-    clips: [
-      '/audio/cc0/rpg-audio/clothBelt.ogg',
-      '/audio/cc0/rpg-audio/clothBelt2.ogg',
-      '/audio/cc0/rpg-audio/metalClick.ogg',
-    ],
-    gain: 0.5,
-    synthFallback: true,
-  },
-  dash: {
-    clips: [
-      '/audio/cc0/rpg-audio/cloth3.ogg',
-      '/audio/cc0/rpg-audio/cloth4.ogg',
-      '/audio/cc0/rpg-audio/clothBelt.ogg',
-    ],
-    gain: 0.4,
-  },
-  footstep: {
-    clips: [
-      '/audio/cc0/rpg-audio/footstep00.ogg',
-      '/audio/cc0/rpg-audio/footstep01.ogg',
-      '/audio/cc0/rpg-audio/footstep02.ogg',
-      '/audio/cc0/rpg-audio/footstep03.ogg',
-      '/audio/cc0/rpg-audio/footstep04.ogg',
-      '/audio/cc0/rpg-audio/footstep05.ogg',
-      '/audio/cc0/rpg-audio/footstep06.ogg',
-      '/audio/cc0/rpg-audio/footstep07.ogg',
-      '/audio/cc0/rpg-audio/footstep08.ogg',
-      '/audio/cc0/rpg-audio/footstep09.ogg',
-    ],
-    gain: 0.24,
-  },
+const SFX_CLIP_MAP: Record<ClipId, { clips: string[]; gain: number; synthFallback?: boolean }> = {
   coin: {
     clips: [
       '/audio/cc0/rpg-audio/handleCoins.ogg',
@@ -182,23 +102,6 @@ const SFX_CLIP_MAP: Record<SfxType, { clips: string[]; gain: number; synthFallba
     ],
     gain: 0.32,
   },
-  boss: {
-    clips: [
-      '/audio/cc0/rpg-audio/creak1.ogg',
-      '/audio/cc0/rpg-audio/creak2.ogg',
-      '/audio/cc0/rpg-audio/creak3.ogg',
-    ],
-    gain: 0.55,
-    synthFallback: true,
-  },
-  hurt: {
-    clips: [
-      '/audio/cc0/rpg-audio/dropLeather.ogg',
-      '/audio/cc0/rpg-audio/chop.ogg',
-    ],
-    gain: 0.5,
-    synthFallback: true,
-  },
   levelup: {
     clips: [
       '/audio/cc0/rpg-audio/handleCoins2.ogg',
@@ -219,6 +122,11 @@ const SFX_CLIP_MAP: Record<SfxType, { clips: string[]; gain: number; synthFallba
   },
 }
 
+/** Metres: full volume inside, silent beyond */
+const HEAR_FULL = 7
+const HEAR_NONE = 42
+const MAX_VOICES = 32
+
 interface AmbienceTrack {
   osc1: OscillatorNode
   osc2: OscillatorNode
@@ -235,6 +143,8 @@ const BIOME_AMBIENCE_TONES: Record<string, { f1: number; f2: number; cutoff: num
   boss: { f1: 65.41, f2: 98.0, cutoff: 480, vol: 0.045 }, // Tense C2+G2 boss pulse
 }
 
+const isClip = (id: AudioId): id is ClipId => id in SFX_CLIP_MAP
+
 export class AudioSynth {
   private ctx: AudioContext | null = null
   public enabled = true
@@ -244,6 +154,13 @@ export class AudioSynth {
   private activeAmbience: AmbienceTrack | null = null
   private currentAmbienceKey = ''
   private preloaded = false
+  private sfxBus: GainNode | null = null
+  private voices = 0
+  private readonly lastPlay = new Map<SoundId, number>()
+  private readonly lastVariant = new Map<SoundId, number>()
+  private warmQueue: Array<[SoundId, number]> = []
+  private warmTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly listener = { x: 0, z: 0, rx: 1, rz: 0 }
 
   constructor() {
     this.loadSavedPrefs()
@@ -282,21 +199,95 @@ export class AudioSynth {
       const AC =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (AC) this.ctx = new AC()
+      if (AC) {
+        this.ctx = new AC({ latencyHint: 'interactive' })
+        // one compressor keeps a crowded fight from clipping
+        const comp = this.ctx.createDynamicsCompressor()
+        comp.threshold.value = -16
+        comp.knee.value = 12
+        comp.ratio.value = 5
+        comp.attack.value = 0.003
+        comp.release.value = 0.18
+        this.sfxBus = this.ctx.createGain()
+        this.sfxBus.connect(comp)
+        comp.connect(this.ctx.destination)
+        this.applyBusGain()
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume()
     }
     if (this.ctx && !this.preloaded) {
       this.preloaded = true
-      // Preload core combat & footstep .ogg clips lazily in background
-      const coreTypes: SfxType[] = ['swing', 'heavy', 'hit', 'crit', 'coin', 'loot', 'footstep', 'dash', 'forge']
-      for (const t of coreTypes) {
-        for (const url of SFX_CLIP_MAP[t].clips) {
-          void this.ensureBuffer(url)
+      for (const t of ['loot', 'coin', 'forge', 'modal_open', 'modal_close'] as const) {
+        for (const url of SFX_CLIP_MAP[t].clips) void this.ensureBuffer(url)
+      }
+      this.pump()
+    }
+  }
+
+  /** Where the player stands and which way is screen right, for distance and panning. */
+  public setListener(x: number, z: number, rightX: number, rightZ: number): void {
+    const len = Math.hypot(rightX, rightZ) || 1
+    this.listener.x = x
+    this.listener.z = z
+    this.listener.rx = rightX / len
+    this.listener.rz = rightZ / len
+  }
+
+  /** Draws sounds ahead of time, a few milliseconds per slice, so a first cast never hitches. */
+  public prewarm(ids: readonly SoundId[]): void {
+    for (const id of ids) {
+      for (let v = 0; v < variantCount(id); v++) {
+        if (!this.bufferCache.has(`${id}#${v}`)) this.warmQueue.push([id, v])
+      }
+    }
+    this.pump()
+  }
+
+  private pump(): void {
+    if (!this.ctx || this.warmTimer !== null || this.warmQueue.length === 0) return
+    this.warmTimer = setTimeout(() => {
+      this.warmTimer = null
+      const until = performance.now() + 6
+      while (this.warmQueue.length && performance.now() < until) {
+        const [id, v] = this.warmQueue.shift()!
+        this.draw(id, v)
+      }
+      this.pump()
+    }, 30)
+  }
+
+  private draw(id: SoundId, variant: number): AudioBuffer | null {
+    if (!this.ctx) return null
+    const key = `${id}#${variant}`
+    const have = this.bufferCache.get(key)
+    if (have) return have
+    const data = renderSound(id, variant)
+    const buffer = this.ctx.createBuffer(1, data.length, SAMPLE_RATE)
+    buffer.getChannelData(0).set(data)
+    this.bufferCache.set(key, buffer)
+    return buffer
+  }
+
+  /** A take that is not the one just heard; one already drawn is preferred over drawing now. */
+  private take(id: SoundId): AudioBuffer | null {
+    const count = variantCount(id)
+    const last = this.lastVariant.get(id) ?? -1
+    let v = Math.floor(Math.random() * count)
+    if (count > 1 && v === last) v = (v + 1) % count
+    if (!this.bufferCache.has(`${id}#${v}`)) {
+      for (let i = 0; i < count; i++) {
+        if (i !== last && this.bufferCache.has(`${id}#${i}`)) {
+          this.warmQueue.push([id, v])
+          this.pump()
+          v = i
+          break
         }
       }
     }
+    this.lastVariant.set(id, v)
+    return this.draw(id, v)
   }
 
   private async ensureBuffer(url: string): Promise<AudioBuffer | null> {
@@ -325,6 +316,7 @@ export class AudioSynth {
     if (typeof patch.sfx === 'number') this.volumes.sfx = Math.max(0, Math.min(1, patch.sfx))
     if (typeof patch.music === 'number') this.volumes.music = Math.max(0, Math.min(1, patch.music))
     this.updateAmbienceGain()
+    this.applyBusGain()
     this.savePrefs()
     return { ...this.volumes }
   }
@@ -332,8 +324,15 @@ export class AudioSynth {
   public toggle(): boolean {
     this.enabled = !this.enabled
     this.updateAmbienceGain()
+    this.applyBusGain()
     this.savePrefs()
     return this.enabled
+  }
+
+  private applyBusGain(): void {
+    if (!this.ctx || !this.sfxBus) return
+    const target = this.enabled ? this.volumes.master * this.volumes.sfx : 0
+    this.sfxBus.gain.setTargetAtTime(target, this.ctx.currentTime, 0.03)
   }
 
   private updateAmbienceGain(): void {
@@ -408,66 +407,92 @@ export class AudioSynth {
     }
   }
 
-  public play(type: SfxType): void {
-    if (!this.enabled || !this.ctx) return
-    const sfxVol = this.volumes.master * this.volumes.sfx
-    if (sfxVol <= 0.001) return
-
-    const spec = SFX_CLIP_MAP[type]
-    if (spec && spec.clips.length > 0) {
-      const url = spec.clips[Math.floor(Math.random() * spec.clips.length)]
-      const buf = this.bufferCache.get(url)
-      if (buf) {
-        try {
-          const src = this.ctx.createBufferSource()
-          src.buffer = buf
-          // +/-8% pitch & gain micro-randomization
-          src.playbackRate.value = 0.92 + Math.random() * 0.16
-          const g = this.ctx.createGain()
-          g.gain.value = spec.gain * sfxVol * (0.92 + Math.random() * 0.16)
-          src.connect(g)
-          g.connect(this.ctx.destination)
-          src.start(this.ctx.currentTime)
-          if (!spec.synthFallback) return
-        } catch {
-          // fall through to synth
-        }
-      } else {
-        void this.ensureBuffer(url)
-      }
+  public play(id: AudioId, opts: PlayOpts = {}): void {
+    const ctx = this.ctx
+    if (!ctx || !this.sfxBus || !this.enabled || this.volumes.master * this.volumes.sfx <= 0.001) return
+    // a suspended context would hold every sound and release them all at once
+    if (ctx.state !== 'running') {
+      void ctx.resume()
+      return
     }
 
-    // Crisp synth accent / fallback while buffer decodes
-    this.playSynthAccent(type, sfxVol)
+    let gain = opts.gain ?? 1
+    let pan = 0
+    if (opts.x !== undefined && opts.z !== undefined) {
+      const dx = opts.x - this.listener.x
+      const dz = opts.z - this.listener.z
+      const far = Math.min(1, Math.max(0, (Math.hypot(dx, dz) - HEAR_FULL) / (HEAR_NONE - HEAR_FULL)))
+      gain *= (1 - far) * (1 - far)
+      if (gain <= 0.01) return
+      pan = Math.max(-0.75, Math.min(0.75, (dx * this.listener.rx + dz * this.listener.rz) / 18))
+    }
+
+    if (isClip(id)) {
+      this.playClip(id, gain, pan)
+      return
+    }
+
+    const def = SOUNDS[id] as SoundDef
+    const at = ctx.currentTime + (opts.delay ?? 0)
+    if (at - (this.lastPlay.get(id) ?? -1) < (def.gap ?? 0.03)) return
+    const level = def.gain * gain
+    if (this.voices >= MAX_VOICES || (this.voices >= MAX_VOICES * 0.7 && level < 0.12)) return
+    const buffer = this.take(id)
+    if (!buffer) return
+    this.lastPlay.set(id, at)
+    const jitter = def.jitter ?? 0.05
+    this.start(buffer, level * (0.93 + Math.random() * 0.14), (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * jitter), pan, at)
   }
 
-  private playSynthAccent(type: SfxType, sfxVol: number): void {
+  private start(buffer: AudioBuffer, gain: number, rate: number, pan: number, at: number): void {
+    const ctx = this.ctx
+    if (!ctx || !this.sfxBus) return
+    const src = ctx.createBufferSource()
+    src.buffer = buffer
+    src.playbackRate.value = rate
+    const g = ctx.createGain()
+    g.gain.value = gain
+    src.connect(g)
+    let out: AudioNode = g
+    if (Math.abs(pan) > 0.05 && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner()
+      p.pan.value = pan
+      g.connect(p)
+      out = p
+    }
+    out.connect(this.sfxBus)
+    this.voices++
+    src.onended = () => {
+      this.voices--
+      out.disconnect()
+    }
+    src.start(at)
+  }
+
+  private playClip(id: ClipId, gain: number, pan: number): void {
     if (!this.ctx) return
+    const spec = SFX_CLIP_MAP[id]
+    const url = spec.clips[Math.floor(Math.random() * spec.clips.length)]
+    const buf = this.bufferCache.get(url)
+    if (buf) {
+      this.start(buf, spec.gain * gain * (0.92 + Math.random() * 0.16), 0.92 + Math.random() * 0.16, pan, this.ctx.currentTime)
+      if (!spec.synthFallback) return
+    } else void this.ensureBuffer(url)
+    // Synth accent, or the whole sound while the recording is still decoding
+    this.playSynthAccent(id, gain)
+  }
+
+  private playSynthAccent(type: ClipId, level: number): void {
+    if (!this.ctx || !this.sfxBus) return
     try {
       const now = this.ctx.currentTime
       const osc = this.ctx.createOscillator()
       const gain = this.ctx.createGain()
       osc.connect(gain)
-      gain.connect(this.ctx.destination)
-      const v = (base: number) => Math.max(0.001, base * sfxVol)
+      gain.connect(this.sfxBus)
+      const v = (base: number) => Math.max(0.001, base * level)
 
-      if (type === 'crit' || type === 'poise_break') {
-        osc.type = 'triangle'
-        osc.frequency.setValueAtTime(type === 'poise_break' ? 880 : 720, now)
-        osc.frequency.exponentialRampToValueAtTime(260, now + 0.14)
-        gain.gain.setValueAtTime(v(0.08), now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
-        osc.start(now)
-        osc.stop(now + 0.14)
-      } else if (type === 'perfect_dodge') {
-        osc.type = 'sine'
-        osc.frequency.setValueAtTime(880, now)
-        osc.frequency.setValueAtTime(1320, now + 0.05)
-        gain.gain.setValueAtTime(v(0.09), now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2)
-        osc.start(now)
-        osc.stop(now + 0.2)
-      } else if (type === 'levelup' || type === 'forge') {
+      if (type === 'levelup' || type === 'forge') {
         osc.type = 'triangle'
         osc.frequency.setValueAtTime(440, now)
         osc.frequency.setValueAtTime(554, now + 0.07)
@@ -477,22 +502,6 @@ export class AudioSynth {
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36)
         osc.start(now)
         osc.stop(now + 0.36)
-      } else if (type === 'boss') {
-        osc.type = 'sawtooth'
-        osc.frequency.setValueAtTime(105, now)
-        osc.frequency.exponentialRampToValueAtTime(44, now + 0.42)
-        gain.gain.setValueAtTime(v(0.12), now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42)
-        osc.start(now)
-        osc.stop(now + 0.42)
-      } else if (type === 'hurt') {
-        osc.type = 'sawtooth'
-        osc.frequency.setValueAtTime(140, now)
-        osc.frequency.exponentialRampToValueAtTime(58, now + 0.12)
-        gain.gain.setValueAtTime(v(0.08), now)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12)
-        osc.start(now)
-        osc.stop(now + 0.12)
       } else if (type === 'recall_start') {
         osc.type = 'sine'
         osc.frequency.setValueAtTime(392, now)
@@ -534,6 +543,9 @@ export class AudioSynth {
   }
 
   public dispose(): void {
+    if (this.warmTimer !== null) clearTimeout(this.warmTimer)
+    this.warmTimer = null
+    this.warmQueue = []
     if (this.activeAmbience) {
       try {
         this.activeAmbience.osc1.stop()
@@ -546,6 +558,7 @@ export class AudioSynth {
     if (this.ctx) {
       void this.ctx.close().catch(() => {})
       this.ctx = null
+      this.sfxBus = null
     }
   }
 }

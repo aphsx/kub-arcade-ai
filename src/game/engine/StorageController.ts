@@ -45,7 +45,7 @@ export function depositItemToStorage(
     const res = addItemToGrid(host.state.storageItems, clone, tier.cols, tier.rows)
     if (!res.ok) {
       host.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเพิ่มพื้นที่', 'text-[#e5989b]')
-      host.audio.play('hit')
+      host.audio.play('ui_deny')
       return
     }
   }
@@ -81,7 +81,7 @@ export function withdrawItemFromStorage(
     const res = addItemToGrid(host.state.gridItems, clone)
     if (!res.ok) {
       host.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
-      host.audio.play('hit')
+      host.audio.play('ui_deny')
       return
     }
   }
@@ -149,7 +149,7 @@ export function depositAllToStorage(host: StorageHost, keepConsumables = true): 
     host.persistWalletProfile()
     host.emit()
   } else if (blockedCount > 0) {
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     host.pushFeed('คลังเก็บของเต็มแล้ว! อัปเกรดขยายคลังเพื่อเก็บเพิ่ม', 'text-[#e5989b]')
   } else {
     host.pushFeed('ไม่มีไอเทมในกระเป๋าที่ต้องฝาก', 'text-[#c8bba6]')
@@ -185,7 +185,7 @@ export function autoPackStorage(host: StorageHost): void {
     host.audio.play('loot')
     host.persistWalletProfile()
   } else {
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     host.pushFeed('จัดคลังไม่สำเร็จ — ลองเบิกของออกบางชิ้นก่อน', 'text-amber-300')
   }
   host.emit()
@@ -222,7 +222,7 @@ export function withdrawAllFromStorage(host: StorageHost): void {
     host.persistWalletProfile()
     host.emit()
   } else if (blockedCount > 0) {
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     host.pushFeed('กระเป๋าเต็ม! เคลียร์พื้นที่กระเป๋าก่อนเบิกของ', 'text-[#e5989b]')
   }
 }
@@ -236,7 +236,7 @@ export function upgradeStorage(host: StorageHost): void {
   }
   if (host.state.gold < cur.upgradeCost) {
     host.pushFeed(`Gold ไม่พอ! ต้องใช้ ${cur.upgradeCost} G เพื่อขยายคลัง`, 'text-[#e5989b]')
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     return
   }
   host.state.gold -= cur.upgradeCost
