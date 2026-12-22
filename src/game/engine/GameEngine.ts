@@ -1979,8 +1979,8 @@ export class GameEngine {
     return ForgingCtrl.forgeModularWeapon(this.getForgingHost(), input)
   }
 
-  public evolveWeapon(archetype: import('@/game/types').ForgeArchetype, targetTier: 2 | 3 | 4 | 5): ItemInstance | null {
-    return ForgingCtrl.evolveWeapon(this.getForgingHost(), archetype, targetTier)
+  public evolveWeapon(archetype: import('@/game/types').ForgeArchetype, targetTier: 2 | 3 | 4 | 5, baseUid?: string): ItemInstance | null {
+    return ForgingCtrl.evolveWeapon(this.getForgingHost(), archetype, targetTier, baseUid)
   }
 
   /**
@@ -3293,19 +3293,14 @@ export class GameEngine {
     this.emit()
   }
 
-  public enhanceWeapon(useProtection = false): void { void this.enhanceSlot('weapon', useProtection) }
-  public async enhanceSlot(slotId: EquipmentSlotId, useProtection = false): Promise<void> { await ForgeCtrl.enhanceSlot(this.getControllerHost(), slotId, useProtection) }
   public repairAllEquipped(): void { ForgeCtrl.repairAllEquipped(this.getControllerHost()) }
   public toggleItemLock(itemUid: string): void { ForgeCtrl.toggleItemLock(this.getControllerHost(), itemUid) }
-  public corruptItem(itemUid: string): void { ForgeCtrl.corruptItem(this.getControllerHost(), itemUid) }
+  public async enhanceItem(itemUid: string, useProtection = false): Promise<void> { await ForgeCtrl.enhanceItem(this.getControllerHost(), itemUid, useProtection) }
   public synthesizeSoulCards(cardUids: string[]): void { ForgeCtrl.synthesizeSoulCards(this.getControllerHost(), cardUids) }
-  public reforgeItemAffixes(itemUid: string, lockedAffixIndex?: number): void { ForgeCtrl.reforgeItemAffixes(this.getControllerHost(), itemUid, lockedAffixIndex) }
 
   public claimSagaQuest(questId: string): void { QuestEngineCtrl.claimSagaQuest(this.getControllerHost(), questId) }
   public togglePinQuest(questId: string): void { QuestEngineCtrl.togglePinQuest(this.getControllerHost(), questId) }
   public sealToArchive(itemUid: string): void { ForgeCtrl.sealToArchive(this.getControllerHost(), itemUid) }
-  public extractAffixEssence(itemUid: string, affixIndex: number): void { ForgeCtrl.extractAffixEssence(this.getControllerHost(), itemUid, affixIndex) }
-  public imbueAffixEssence(targetUid: string, essenceId: string, replaceIndex = 0): void { ForgeCtrl.imbueAffixEssence(this.getControllerHost(), targetUid, essenceId, replaceIndex) }
   public awakenGear(targetUid: string, fodderUid: string): void { ForgeCtrl.awakenGear(this.getControllerHost(), targetUid, fodderUid) }
   public rerollHuntBoard(): void { QuestEngineCtrl.rerollHuntBoard(this.getControllerHost()) }
   public activateHuntContract(offerId?: string, juiced = false): void { QuestEngineCtrl.activateHuntContract(this.getControllerHost(), offerId, juiced) }

@@ -84,7 +84,11 @@ export function RewardOverlay() {
   const celebrate = !KIND_ICON[reward.kind]
   const broken = reward.kind === 'broken'
 
-  const close = () => setReward(null)
+  // Closing the dialog itself hands focus back to the button that opened it (forge: strike again with Enter)
+  const close = () => {
+    dialogRef.current?.close()
+    setReward(null)
+  }
 
   return (
     <dialog

@@ -1,4 +1,4 @@
-import type { AffixEssence, ItemAffix, ItemInstance } from '@/game/types'
+import type { ItemInstance } from '@/game/types'
 
 export const MAX_AWAKENING_STARS = 3
 
@@ -147,43 +147,7 @@ export function computeArchiveBonuses(sealedIds: string[] = []): {
 }
 
 /**
- * Natural Item Utility Loop #2 — Affix Essence Extraction & Imbuing.
- * Distill any T3 Gold Affix off an unlocked gear piece into a reusable AffixEssence,
- * then imbue that exact T3 roll onto a target weapon or armor piece.
- */
-export const ESSENCE_EXTRACT_COST = { gold: 150, arcaneDust: 4 }
-export const ESSENCE_IMBUE_COST = { gold: 250, arcaneDust: 8, reforgeShards: 1 }
-
-export function getExtractableT3Affixes(item: ItemInstance): Array<{ index: number; affix: ItemAffix }> {
-  if (!item.slot || item.locked || item.unextractedZone5 || item.origin === 'starter') return []
-  if (!item.affixes || item.affixes.length === 0) return []
-  const res: Array<{ index: number; affix: ItemAffix }> = []
-  item.affixes.forEach((affix, index) => {
-    if (affix.tier === 3) {
-      res.push({ index, affix })
-    }
-  })
-  return res
-}
-
-export function createAffixEssence(item: ItemInstance, affixIndex: number): AffixEssence | null {
-  const affix = item.affixes?.[affixIndex]
-  if (!affix || affix.tier !== 3) return null
-  return {
-    id: `ess_${Date.now().toString(36)}_${Math.floor(Math.random() * 9999)}`,
-    affix: { ...affix },
-    sourceName: item.name,
-    createdAt: Date.now(),
-  }
-}
-
-export function canImbueEssenceOnItem(target: ItemInstance): boolean {
-  if (!target.slot || target.locked || target.corrupted || target.unextractedZone5) return false
-  return true
-}
-
-/**
- * Natural Item Utility Loop #3 — Duplicate Awakening (★1 -> ★3).
+ * Natural Item Utility Loop #2 — Duplicate Awakening (★1 -> ★3).
  * Fuse an unlocked duplicate or same-slot/same-rarity gear piece into the target
  * to boost base ATK/DEF/HP by +6% / +12% / +18%.
  */

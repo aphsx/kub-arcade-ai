@@ -20,12 +20,6 @@ import { ItemIcon } from '@/components/game/ItemIcon'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import {
-  canImbueEssenceOnItem,
-  ESSENCE_EXTRACT_COST,
-  ESSENCE_IMBUE_COST,
-  getExtractableT3Affixes,
-} from '@/game/economy/ItemUtilitySystem'
 import { getMaterialBreakdown, getTotalMaterialCount } from '@/game/systems/materialLedger'
 import type { ForgeRecipe, GameUISnapshot, ItemInstance, MaterialKey } from '@/game/types'
 import { ModalFrame } from './ModalFrame'
@@ -36,8 +30,6 @@ interface AlchemyModalProps {
   onClose: () => void
   onCraft: (recipeId: string) => void
   onSynthesizeCards?: (cardUids: string[]) => void
-  onExtractEssence?: (itemUid: string, affixIdx: number) => void
-  onImbueEssence?: (targetUid: string, essenceId: string, replaceIdx: number) => void
 }
 
 const ALCHEMY_RECIPE_IDS = new Set([
@@ -151,10 +143,8 @@ export function AlchemyModal({
   onClose,
   onCraft,
   onSynthesizeCards,
-  onExtractEssence,
-  onImbueEssence,
 }: AlchemyModalProps) {
-  const [tab, setTab] = useState<'brew' | 'essence'>('brew')
+  const [tab, setTab] = useState<'brew' | 'cards'>('brew')
   const [cat, setCat] = useState<BrewCategory>('all')
   const [selectedRecipeId, setSelectedRecipeId] = useState<string>('alch_hp_potion')
   const [brewingId, setBrewingId] = useState<string | null>(null)
@@ -202,15 +192,6 @@ export function AlchemyModal({
   const TOTAL_SLOTS = 16
   const emptyCount = Math.max(0, TOTAL_SLOTS - filtered.length)
 
-  const weaponTarget = snapshot.equipment.weapon
-  const essences = snapshot.affixEssences ?? []
-  const extractable = useMemo(
-    () =>
-      snapshot.gridItems
-        .map((it) => ({ item: it, t3s: getExtractableT3Affixes(it) }))
-        .filter((x) => x.t3s.length > 0),
-    [snapshot.gridItems],
-  )
   const unlockedCards = useMemo(
     () => snapshot.gridItems.filter((it) => Boolean(it.cardId) && !it.locked),
     [snapshot.gridItems],
@@ -221,7 +202,7 @@ export function AlchemyModal({
       open={open}
       onClose={onClose}
       title="Sunhaven Alchemy"
-      subtitle="โต๊ะปรุงยา · น้ำมันอาวุธ · ยันต์กันแตก · สกัด Affix & รวมการ์ด"
+      subtitle="โต๊ะปรุงยา · น้ำมันอาวุธ · ยันต์กันแตก · รวมการ์ด"
       icon={<FlaskConical className="h-4 w-4 text-[#dcfce7]" />}
       headerGradient="linear-gradient(180deg, #3df24c 0%, #12ab22 100%)"
       maxWidthClass="max-w-[920px]"
@@ -241,13 +222,13 @@ export function AlchemyModal({
         </button>
         <button
           type="button"
-          onClick={() => setTab('essence')}
+          onClick={() => setTab('cards')}
           className={`stud-btn px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
-            tab === 'essence' ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
+            tab === 'cards' ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
           }`}
         >
           <Sparkles className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
-          <span>สกัด & รวมการ์ด</span>
+          <span>รวมการ์ด</span>
         </button>
         <div className="ml-auto hidden sm:flex items-center gap-2 font-mono-code text-[10.5px]">
           <span className="px-2 py-0.5 rounded bg-[#161820] text-[#ffd624] font-extrabold">
@@ -450,76 +431,9 @@ export function AlchemyModal({
         </div>
       )}
 
-      {/* TAB 2: ESSENCE & SOUL CARD SYNTHESIS */}
-      {tab === 'essence' && (
+      {/* TAB 2: SOUL CARD SYNTHESIS */}
+      {tab === 'cards' && (
         <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#1f2924]/95">
-          {/* Affix Essence */}
-          <div className="rpg-slot p-3 space-y-2 bg-[#1b2420]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-display text-[12px] font-extrabold text-[#38bdf8] stud-text-stroke-sm">
-                <Sparkles className="h-4 w-4" />
-                <span>Affix Essence (มี {essences.length})</span>
-              </span>
-              <div className="flex gap-1">
-                <AlchCostChip matKey="gold" need={ESSENCE_EXTRACT_COST.gold} snapshot={snapshot} />
-                <AlchCostChip matKey="arcaneDust" need={ESSENCE_EXTRACT_COST.arcaneDust} snapshot={snapshot} />
-              </div>
-            </div>
-
-            {essences.length > 0 && weaponTarget && canImbueEssenceOnItem(weaponTarget) && onImbueEssence && (
-              <div className="rounded-[7px] border-2 border-[#161820] bg-[#142029] p-2 space-y-1.5">
-                <div className="text-[10px] text-amber-200 font-semibold">
-                  ถ่ายทอดลงอาวุธที่ใส่อยู่: <b>{weaponTarget.name}</b> ({ESSENCE_IMBUE_COST.gold}G + {ESSENCE_IMBUE_COST.arcaneDust}D + {ESSENCE_IMBUE_COST.reforgeShards}S)
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {essences.map((ess) => (
-                    <button
-                      key={ess.id}
-                      type="button"
-                      disabled={
-                        snapshot.gold < ESSENCE_IMBUE_COST.gold ||
-                        snapshot.mats.arcaneDust < ESSENCE_IMBUE_COST.arcaneDust ||
-                        snapshot.mats.reforgeShards < ESSENCE_IMBUE_COST.reforgeShards
-                      }
-                      onClick={() => runBrew('imbue', () => onImbueEssence(weaponTarget.uid, ess.id, 0))}
-                      className="stud-btn stud-btn-blue px-2 py-1 text-[9.5px] font-extrabold stud-text-stroke-sm disabled:opacity-45 cursor-pointer"
-                    >
-                      ใส่ {ess.affix.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {onExtractEssence && extractable.length > 0 ? (
-              <div className="space-y-1">
-                <div className="text-[10px] text-[#b4c9bf]">สกัด Affix ทอง T3 จากอุปกรณ์ในกระเป๋า:</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {extractable.flatMap(({ item, t3s }) =>
-                    t3s.map(({ index, affix }) => (
-                      <button
-                        key={`${item.uid}_${index}`}
-                        type="button"
-                        disabled={
-                          snapshot.gold < ESSENCE_EXTRACT_COST.gold ||
-                          snapshot.mats.arcaneDust < ESSENCE_EXTRACT_COST.arcaneDust
-                        }
-                        onClick={() => runBrew('extract', () => onExtractEssence(item.uid, index))}
-                        className="px-2 py-1 rounded-[6px] bg-amber-950/70 border-2 border-[#161820] text-amber-200 text-[9.5px] font-bold hover:bg-amber-900/70 disabled:opacity-45 cursor-pointer"
-                      >
-                        สกัด {affix.label} ({item.name})
-                      </button>
-                    )),
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="text-[10px] text-[#9ab5a8]">
-                เมื่อดรอปอุปกรณ์ที่ติด Affix สีทอง (T3) สามารถสกัดเก็บไว้ยัดใส่อาวุธหลักได้ที่นี่
-              </div>
-            )}
-          </div>
-
           {/* Soul Card Synthesis */}
           {onSynthesizeCards && (
             <div className="rpg-slot p-3 space-y-2 bg-[#1b2420]">

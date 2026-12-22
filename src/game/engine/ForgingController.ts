@@ -543,6 +543,18 @@ export function forgeModularWeapon(host: ForgingHost, input: ModularForgeInput):
 // - Auto-refunds ALL socketed Soul Cards to bag or Home Vault (ZERO card loss)
 // =========================================================================
 
+/** Where a weapon sits on its evolution line, or null for weapons outside every line. */
+export function getWeaponLine(
+  templateId: string | undefined,
+): { archetype: ForgeArchetype; tier: 1 | 2 | 3 | 4 | 5; templateIds: string[] } | null {
+  for (const archetype of Object.keys(ARCHETYPE_TEMPLATES) as ForgeArchetype[]) {
+    const templateIds = Object.values(ARCHETYPE_TEMPLATES[archetype])
+    const idx = templateIds.findIndex((id) => id === templateId)
+    if (idx >= 0) return { archetype, tier: (idx + 1) as 1 | 2 | 3 | 4 | 5, templateIds }
+  }
+  return null
+}
+
 export const EVOLVE_MIN_PLUS: Record<2 | 3 | 4 | 5, number> = {
   2: 3,
   3: 5,
@@ -573,6 +585,8 @@ export function getWeaponEvolutionPlan(
   state: Pick<GameState, 'equipment' | 'gridItems' | 'storageItems' | 'mats' | 'gold'>,
   archetype: ForgeArchetype,
   targetTier: 2 | 3 | 4 | 5,
+  /** Evolve exactly this weapon; without it the best match is picked. */
+  baseUid?: string,
 ): WeaponEvolutionPlan {
   const prevTier = (targetTier - 1) as 1 | 2 | 3 | 4
   const prevTplId = ARCHETYPE_TEMPLATES[archetype][prevTier]
@@ -588,7 +602,14 @@ export function getWeaponEvolutionPlan(
   let baseItem: ItemInstance | null = null
   let baseLocation: 'equip' | 'grid' | null = null
   const eqWpn = state.equipment.weapon
-  if (eqWpn && eqWpn.templateId === prevTplId && !eqWpn.locked) {
+  if (baseUid) {
+    const worn = eqWpn?.uid === baseUid
+    const picked = worn ? eqWpn : state.gridItems.find((it) => it.uid === baseUid)
+    if (picked && picked.templateId === prevTplId) {
+      baseItem = picked
+      baseLocation = worn ? 'equip' : 'grid'
+    }
+  } else if (eqWpn && eqWpn.templateId === prevTplId && !eqWpn.locked) {
     baseItem = eqWpn
     baseLocation = 'equip'
   } else {
@@ -644,8 +665,9 @@ export function evolveWeapon(
   host: ForgingHost,
   archetype: ForgeArchetype,
   targetTier: 2 | 3 | 4 | 5,
+  baseUid?: string,
 ): ItemInstance | null {
-  const plan = getWeaponEvolutionPlan(host.state, archetype, targetTier)
+  const plan = getWeaponEvolutionPlan(host.state, archetype, targetTier, baseUid)
   if (!plan.ok || !plan.baseItem || !plan.baseLocation) {
     host.pushFeed(`ไม่สามารถเลื่อนขั้นได้: ${plan.reason ?? 'เงื่อนไขไม่ครบ'}`, 'text-rose-300')
     return null

@@ -54,8 +54,6 @@ interface InventoryModalProps {
   onSalvageAllJunk?: () => void
   onSocketCard?: (cardUid: string, slotId: EquipmentSlotId) => void
   onExtractCard?: (slotId: EquipmentSlotId, cardIdx: number) => void
-  onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
-  onCorruptItem?: (itemUid: string) => void
   onSealToArchive?: (itemUid: string) => void
   onToggleLockItem?: (itemUid: string) => void
   onSplitStack?: (itemUid: string) => void
@@ -108,8 +106,6 @@ export function InventoryModal({
   onSalvageAllJunk,
   onSocketCard,
   onExtractCard,
-  onReforgeItem,
-  onCorruptItem,
   onSealToArchive,
   onToggleLockItem,
   onSplitStack,
@@ -120,7 +116,6 @@ export function InventoryModal({
   onOpenMarket,
 }: InventoryModalProps) {
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null)
-  const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
   const [pendingDiscardUid, setPendingDiscardUid] = useState<string | null>(null)
   const [dragVisual, setDragVisual] = useState<ActiveDragState | null>(null)
   const [portalTarget, setPortalTarget] = useState<HTMLDialogElement | null>(null)
@@ -1123,8 +1118,6 @@ export function InventoryModal({
                   item={selItem}
                   compareItem={cmpItem}
                   equipment={snapshot.equipment}
-                  lockedAffixIdx={lockedAffixIdx}
-                  onToggleAffixLock={(idx) => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
                   onExtractCard={
                     resolvedSelection.source === 'equip' && onExtractCard
                       ? (sIdx) => onExtractCard(resolvedSelection.slotId, sIdx)
@@ -1187,45 +1180,10 @@ export function InventoryModal({
                     className={`stud-btn px-2.5 py-1 text-[10.5px] stud-text-stroke-sm inline-flex items-center gap-1 ${
                       selItem.locked ? 'stud-btn-gold' : 'stud-btn-slate'
                     }`}
-                    title="ล็อก/ปลดล็อกไอเทม (กันเผลอแยกส่วน/เผา/Corrupt)"
+                    title="ล็อก/ปลดล็อกไอเทม (กันเผลอแยกส่วน/เผา)"
                   >
                     {selItem.locked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
                     <span>{selItem.locked ? 'Locked' : 'Lock'}</span>
-                  </button>
-                )}
-                {selItem.slot && !selItem.corrupted && onReforgeItem && (
-                  <button
-                    type="button"
-                    disabled={
-                      lockedAffixIdx !== null
-                        ? snapshot.mats.arcaneDust < 15 ||
-                          snapshot.mats.reforgeShards < 3 ||
-                          snapshot.mats.rune < 2 ||
-                          snapshot.gold < 350
-                        : snapshot.mats.arcaneDust < 5 ||
-                          snapshot.mats.reforgeShards < 1 ||
-                          snapshot.gold < 120
-                    }
-                    onClick={() => onReforgeItem(selItem.uid, lockedAffixIdx ?? undefined)}
-                    className="stud-btn stud-btn-blue px-2.5 py-1 text-[10.5px] stud-text-stroke-sm disabled:opacity-55"
-                    title={
-                      lockedAffixIdx !== null
-                        ? 'Locked Reforge: 15 Dust + 3 Shards + 2 Runes + 350 G'
-                        : 'Reforge: 5 Dust + 1 Shard + 120 G'
-                    }
-                  >
-                    {lockedAffixIdx !== null ? 'Locked Reforge' : 'Reforge'}
-                  </button>
-                )}
-                {selItem.slot && !selItem.corrupted && !selItem.locked && onCorruptItem && (
-                  <button
-                    type="button"
-                    disabled={(snapshot.mats.corruptionOrb ?? 0) < 1}
-                    onClick={() => onCorruptItem(selItem.uid)}
-                    className="stud-btn stud-btn-pink px-2.5 py-1 text-[10.5px] stud-text-stroke-sm disabled:opacity-55"
-                    title="ใช้ 1 Corruption Orb เดิมพัน Abyssal Implicit / Overcharge / Mutate / Brick"
-                  >
-                    Corrupt (1 Orb)
                   </button>
                 )}
                 {resolvedSelection.source === 'grid' && selItem.stackable && selItem.qty > 1 && onSplitStack && (

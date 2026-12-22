@@ -48,9 +48,6 @@ export interface ItemDetailBodyProps {
   compareItem?: ItemInstance | null
   /** Full equipment map — used to resolve active armor-set bonus counts. */
   equipment: GameUISnapshot['equipment']
-  /** When set, affixes become clickable to lock one for a Locked Reforge. */
-  lockedAffixIdx?: number | null
-  onToggleAffixLock?: (idx: number) => void
   /** When provided, socketed cards show an Extract action (equipped items only). */
   onExtractCard?: (socketIdx: number) => void
   className?: string
@@ -65,8 +62,6 @@ export function ItemDetailBody({
   item,
   compareItem,
   equipment,
-  lockedAffixIdx = null,
-  onToggleAffixLock,
   onExtractCard,
   className = '',
 }: ItemDetailBodyProps) {
@@ -123,35 +118,16 @@ export function ItemDetailBody({
           )}
           {item.affixes && item.affixes.length > 0 && (
             <div className="flex flex-wrap gap-1">
-              {item.affixes.map((af, idx) => {
-                const isAffixLocked = lockedAffixIdx === idx
-                const clickable = Boolean(onToggleAffixLock)
-                const tierColor = !isAffixLocked
-                  ? af.tier >= 3
-                    ? 'text-[#ffd624]'
-                    : af.tier === 2
-                      ? 'text-[#38bdf8]'
-                      : 'text-[#cbd5e1]'
-                  : ''
-                return (
-                  <button
-                    key={`${af.stat}-${idx}`}
-                    type="button"
-                    disabled={!clickable}
-                    onClick={clickable ? () => onToggleAffixLock!(idx) : undefined}
-                    title={clickable ? 'คลิกเพื่อล็อก Affix นี้ไว้สำหรับ Locked Reforge' : undefined}
-                    className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded border transition ${
-                      clickable ? 'cursor-pointer' : 'cursor-default'
-                    } ${
-                      isAffixLocked
-                        ? 'bg-[#422006] border-[#ffd624] text-[#ffd624]'
-                        : 'bg-[#232836] border-[#161820]'
-                    } ${tierColor}`}
-                  >
-                    {isAffixLocked ? '[LOCK] ' : ''}[T{af.tier}] {af.label}
-                  </button>
-                )
-              })}
+              {item.affixes.map((af, idx) => (
+                <span
+                  key={`${af.stat}-${idx}`}
+                  className={`font-mono-code text-[9.5px] font-bold px-1.5 py-0.5 rounded border bg-[#232836] border-[#161820] ${
+                    af.tier >= 3 ? 'text-[#ffd624]' : af.tier === 2 ? 'text-[#38bdf8]' : 'text-[#cbd5e1]'
+                  }`}
+                >
+                  [T{af.tier}] {af.label}
+                </span>
+              ))}
             </div>
           )}
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">

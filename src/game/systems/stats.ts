@@ -18,6 +18,10 @@ import type {
   ItemInstance,
 } from '@/game/types'
 
+/** Flat main stat gained per enhancement level. */
+const PLUS_ATK_PER_LEVEL = 3.5
+const PLUS_DEF_PER_LEVEL = 2.2
+
 type NumericEquipKey = 'baseAtk' | 'baseDef' | 'baseHp' | 'baseCrit' | 'baseSpd'
 
 export interface AggregatedEquipmentBonuses {
@@ -97,8 +101,8 @@ export function aggregateEquipmentBonuses(state: GameState): AggregatedEquipment
     const mult = qualMult * durMult * awakenMult * weaponMasteryMult
     const plus = it.plus || 0
 
-    if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * 3.5 : 0)) * mult
-    if (it.baseDef) out.def += (it.baseDef + (s !== 'weapon' ? plus * 2.2 : 0)) * mult
+    if (it.baseAtk) out.atk += (it.baseAtk + (s === 'weapon' ? plus * PLUS_ATK_PER_LEVEL : 0)) * mult
+    if (it.baseDef) out.def += (it.baseDef + (s !== 'weapon' ? plus * PLUS_DEF_PER_LEVEL : 0)) * mult
     if (it.baseHp) out.hp += it.baseHp * mult
     if (it.baseCrit) {
       const raw = it.baseCrit > 1 ? it.baseCrit / 100 : it.baseCrit
@@ -430,9 +434,9 @@ export function extractItemStats(item: ItemInstance | null | undefined): Extract
   const plus = Number(item.plus) || 0
   const qual = (item.quality ?? 100) / 100
   const baseAtk = Number(item.baseAtk || 0)
-  const atk = Math.round((baseAtk + (baseAtk > 0 ? plus * 3.5 : 0)) * qual)
+  const atk = Math.round((baseAtk + (baseAtk > 0 ? plus * PLUS_ATK_PER_LEVEL : 0)) * qual)
   const baseDef = Number(item.baseDef || 0)
-  const def = Math.round((baseDef + (baseDef > 0 && baseAtk === 0 ? plus * 2.2 : 0)) * qual)
+  const def = Math.round((baseDef + (baseDef > 0 && baseAtk === 0 ? plus * PLUS_DEF_PER_LEVEL : 0)) * qual)
   const maxHp = Math.round(Number(item.baseHp || 0) * qual)
   const rawCrit = Number(item.baseCrit || 0)
   const critPct = rawCrit > 0 && rawCrit <= 1 ? Math.round(rawCrit * 100) : Math.round(rawCrit)
@@ -440,6 +444,22 @@ export function extractItemStats(item: ItemInstance | null | undefined): Extract
   const multishot = Number(item.multishot || 0)
   const heal = Number(item.healAmount || 0)
   return { atk, def, maxHp, crit: critPct, spd, multishot, heal }
+}
+
+/**
+ * The one stat that enhancing raises on this item (weapons ATK, everything else DEF), at any
+ * plus / star level, so the forge can show before and after. Null when enhancing raises neither.
+ */
+export function getEnhanceStat(
+  item: ItemInstance,
+  plus = item.plus || 0,
+  stars = item.awakeningStars || 0,
+): { label: 'ATK' | 'DEF'; value: number } | null {
+  const mult = ((item.quality ?? 100) / 100) * getAwakeningMultiplier(stars)
+  if (item.slot === 'weapon') {
+    return item.baseAtk ? { label: 'ATK', value: Math.round((item.baseAtk + plus * PLUS_ATK_PER_LEVEL) * mult) } : null
+  }
+  return item.baseDef ? { label: 'DEF', value: Math.round((item.baseDef + plus * PLUS_DEF_PER_LEVEL) * mult) } : null
 }
 
 export function formatItemSpecLine(it: ItemInstance | null | undefined): string {

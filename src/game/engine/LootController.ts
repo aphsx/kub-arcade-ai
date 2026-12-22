@@ -755,8 +755,8 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
     host.state.bossActive = null
     grantPhysicalMaterial(host.state, 'astralOre', 2, { origin: 'farm', tradable: true })
     if (Math.random() < 0.35) {
-      host.state.mats.corruptionOrb = (host.state.mats.corruptionOrb ?? 0) + 1
-      host.pushFeed('Abyssal Stalker ดรอป Corruption Orb +1!', 'text-purple-300 font-bold')
+      host.state.mats.dragonwardShard = (host.state.mats.dragonwardShard ?? 0) + 1
+      host.pushFeed('Abyssal Stalker ดรอป Ward Shard +1!', 'text-purple-300 font-bold')
     }
     host.audio.play('levelup')
     host.pushFeed('โค่น Abyssal Stalker! รับ Astral Ore ×2', 'text-purple-300 font-bold')

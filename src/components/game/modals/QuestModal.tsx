@@ -412,7 +412,7 @@ export function QuestModal({
           <div className="rpg-slot px-3.5 py-2.5 border-2 border-[#161820] shadow-[0_2px_0_#161820] flex flex-wrap items-center justify-between gap-2">
             <div className="text-[11px] text-[#cfd7e8] font-semibold">
               เลือกล่าฝูง <b className="text-[#c084fc]">Elite / Apex Mini-Boss</b> ได้ไม่จำกัดรอบ — ติ๊ก{' '}
-              <b className="text-[#ffd624]">Apex Juice</b> เพื่ออัปเกรดรางวัล +65% การันตี Rift Key และลุ้น Corruption Orb
+              <b className="text-[#ffd624]">Apex Juice</b> เพื่ออัปเกรดรางวัล +65% การันตี Rift Key และลุ้น Ward Shard เพิ่ม
             </div>
             <button
               type="button"

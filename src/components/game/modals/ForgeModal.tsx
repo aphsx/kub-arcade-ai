@@ -2,46 +2,28 @@
 
 import {
   AlertTriangle,
-  ArrowRight,
   BookOpen,
-  Coins,
   Crosshair,
-  ExternalLink,
   Flame,
   FlaskConical,
   Gem,
   Hammer,
   Layers,
-  Leaf,
   Lock,
-  RefreshCw,
   Search,
   Shield,
-  ShieldCheck,
   Sparkles,
   Swords,
-  TreePine,
   Wand2,
-  Wrench,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { GearSlotRow } from '@/components/game/gear/GearSlotRow'
-import { ItemDetailBody } from '@/components/game/gear/ItemDetailBody'
+import { EnhanceStation, type EnhanceStationActions } from '@/components/game/forge/EnhanceStation'
+import { COST_ICON_META, CostChip } from '@/components/game/forge/forgeShared'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { hasClassWeaponMastery, WEAPON_ARCHETYPE_META } from '@/game/combat/DamageFormula'
 import { ITEM_TEMPLATES, resolveItemReqLevel } from '@/game/data/catalog'
 import { RARITY_STYLE } from '@/game/data/rarity'
 import { FORGE_RECIPES } from '@/game/data/recipes'
-import { calcRepairAllCost, getEnhanceRule, MAX_ENHANCE_LEVEL } from '@/game/economy/EnhancementSystem'
-import {
-  canAwakenWithFodder,
-  canImbueEssenceOnItem,
-  ESSENCE_EXTRACT_COST,
-  ESSENCE_IMBUE_COST,
-  getAwakeningCost,
-  getExtractableT3Affixes,
-  MAX_AWAKENING_STARS,
-} from '@/game/economy/ItemUtilitySystem'
 import {
   ALLOY_SMELT_RECIPES,
   canForgeModularWeapon,
@@ -50,7 +32,6 @@ import {
   getMasteryPerks,
   getMasteryXpNext,
   getMaxSmeltCount,
-  getWeaponEvolutionPlan,
   MODULAR_TIER_META,
   type CatalystKey,
   type ModularForgeInput,
@@ -60,45 +41,21 @@ import { getMaterialBreakdown, getTotalMaterialCount } from '@/game/systems/mate
 import type {
   AlloyKey,
   CraftedCoreKey,
-  EquipmentSlotId,
   ForgeArchetype,
   ForgeRecipe,
   GameUISnapshot,
   ItemInstance,
   MaterialKey,
 } from '@/game/types'
-import type { LastTxRecord } from '@/hooks/useKubWallet'
-import type { OwnedOnChainRelic } from '@/hooks/useVerdantContracts'
 import { isAlchemyRecipe } from './AlchemyModal'
 import { ModalFrame } from './ModalFrame'
 
-interface ForgeOnChainProps {
-  contractsReady: boolean
-  isConnectedOnChain: boolean
-  myRelics: OwnedOnChainRelic[]
-  busyLabel: string | null
-  errorMessage: string | null
-  lastTx: LastTxRecord | null
-  onEnhanceNft: (tokenId: string, name: string) => Promise<LastTxRecord | null>
-}
-
-interface ForgeModalProps {
+interface ForgeModalProps extends EnhanceStationActions {
   open: boolean
   snapshot: GameUISnapshot
-  onChainForge?: ForgeOnChainProps
   onClose: () => void
-  onEnhance: () => void
-  onEnhanceSlot?: (slotId: EquipmentSlotId, useProtection: boolean) => void
-  onRepairAll?: () => void
-  onReforgeItem?: (itemUid: string, lockedAffixIndex?: number) => void
-  onCorruptItem?: (itemUid: string) => void
-  onSynthesizeCards?: (cardUids: string[]) => void
-  onAwakenGear?: (targetUid: string, fodderUid: string) => void
-  onExtractEssence?: (itemUid: string, affixIdx: number) => void
-  onImbueEssence?: (targetUid: string, essenceId: string, replaceIdx: number) => void
   onSmeltAlloy?: (alloyKey: AlloyKey, count: number) => void
   onForgeModular?: (input: ModularForgeInput) => void
-  onEvolveWeapon?: (archetype: ForgeArchetype, targetTier: 2 | 3 | 4 | 5) => void
   onCraft: (recipeId: string) => void
 }
 
@@ -142,88 +99,6 @@ function recipeToIconItem(recipe: ForgeRecipe): Partial<ItemInstance> {
   return { name: recipe.name, rarity: recipe.rarity, icon: '⚔️' }
 }
 
-function relicToIconItem(relic: OwnedOnChainRelic): Partial<ItemInstance> {
-  const clean = relic.name
-    .replace(/\s*\[[^\]]+\]\s*/g, ' ')
-    .replace(/\s*\+\d+\s*$/, '')
-    .trim()
-    .toLowerCase()
-  const aliasMap: Array<[string, string]> = [
-    ['elven recurve bow', 'wpn_elven_bow'],
-    ['mythril stormbow', 'wpn_mythril_bow'],
-    ['sunforged dragonbow', 'wpn_dragon_bow'],
-  ]
-  for (const [alias, tplId] of aliasMap) {
-    if (clean === alias || clean.startsWith(alias)) {
-      const tpl = ITEM_TEMPLATES[tplId]
-      if (tpl) {
-        return {
-          templateId: tpl.templateId,
-          name: relic.name,
-          rarity: relic.rarity,
-          icon: tpl.icon,
-          iconUrl: tpl.iconUrl,
-          plus: relic.plusLevel,
-        }
-      }
-    }
-  }
-  const all = Object.values(ITEM_TEMPLATES)
-  const match =
-    all.find((t) => t.name.toLowerCase() === clean || clean.startsWith(t.name.toLowerCase())) ||
-    (clean.includes('bow')
-      ? all.find((t) => t.weaponModel === 'bow' && t.rarity === relic.rarity) ||
-        all.find((t) => t.weaponModel === 'bow')
-      : undefined)
-  if (match) {
-    return {
-      templateId: match.templateId,
-      name: relic.name,
-      rarity: relic.rarity,
-      icon: match.icon,
-      iconUrl: match.iconUrl,
-      plus: relic.plusLevel,
-    }
-  }
-  return { name: relic.name, rarity: relic.rarity, icon: '⚔️', plus: relic.plusLevel }
-}
-
-const COST_ICON_META: Record<
-  'gold' | MaterialKey,
-  { label: string; short: string; img?: string; icon?: typeof Gem; color: string }
-> = {
-  gold: { label: 'Gold', short: 'G', img: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
-  wood: { label: 'Timber', short: 'Wood', icon: TreePine, color: 'text-[#fb923c]' },
-  iron: { label: 'Iron', short: 'Iron', img: '/stud-ui/icons_ink/gear_ink.webp', color: 'text-[#e2e8f0]' },
-  rune: { label: 'Rune', short: 'Rune', img: '/stud-ui/icons_ink/rune_ink.webp', color: 'text-[#60a5fa]' },
-  mythril: { label: 'Mythril', short: 'Myth', icon: Gem, color: 'text-[#38bdf8]' },
-  core: { label: 'Core', short: 'Core', img: '/stud-ui/icons_ink/chest_ink.webp', color: 'text-[#ff8aa1]' },
-  arcaneDust: { label: 'Arcane Dust', short: 'Dust', img: '/stud-ui/icons_ink/arcane_dust_ink.webp', color: 'text-[#c084fc]' },
-  herb: { label: 'Herb', short: 'Herb', icon: Leaf, color: 'text-[#4ade80]' },
-  coral: { label: 'Coral', short: 'Coral', img: '/stud-ui/icons_ink/coral_ink.webp', color: 'text-[#2dd4bf]' },
-  sunstone: { label: 'Sunstone', short: 'Sun', img: '/stud-ui/icons_ink/sunstone_ink.webp', color: 'text-[#fbbf24]' },
-  frostcrystal: { label: 'Frostcrystal', short: 'Frost', img: '/stud-ui/icons_ink/frostcrystal_ink.webp', color: 'text-[#67e8f9]' },
-  astralOre: { label: 'Astral Ore', short: 'Astral', img: '/stud-ui/icons_ink/astral_ore_ink.webp', color: 'text-[#a78bfa]' },
-  dragonwardShard: { label: 'Ward Shard', short: 'Shard', img: '/stud-ui/icons_ink/wyvern_crest_ink.webp', color: 'text-[#fb7185]' },
-  dragonwardScroll: { label: 'Dragonward', short: 'Scroll', icon: ShieldCheck, color: 'text-[#fda4af]' },
-  pureOre: { label: 'Pure Ore', short: 'Pure', img: '/stud-ui/icons_ink/pure_ore_ink.webp', color: 'text-[#22d3ee]' },
-  pristineOre: { label: 'Pristine Ore', short: 'Pristine', img: '/stud-ui/icons_ink/pristine_ore_ink.webp', color: 'text-[#fde047]' },
-  reforgeShards: { label: 'Reforge Shard', short: 'R.Shard', img: '/stud-ui/icons_ink/reforge_shard_ink.webp', color: 'text-[#f472b6]' },
-  corruptionOrb: { label: 'Corruption Orb', short: 'C.Orb', icon: Flame, color: 'text-[#e879f9]' },
-  riftKey: { label: 'Rift Key', short: 'Key', img: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
-  seal: { label: 'Boss Seal', short: 'Seal', icon: Shield, color: 'text-[#f59e0b]' },
-  cardExtractor: { label: 'Extractor', short: 'Extr', icon: Wrench, color: 'text-[#93c5fd]' },
-  alloyIron: { label: 'T1 Iron Alloy', short: 'T1 Alloy', img: '/stud-ui/icons_ink/alloy_iron_ink.webp', color: 'text-[#cbd5e1]' },
-  alloyRunesteel: { label: 'T2 Runesteel', short: 'T2 Alloy', img: '/stud-ui/icons_ink/alloy_runesteel_ink.webp', color: 'text-[#60a5fa]' },
-  alloySunMythril: { label: 'T3 Sun-Mythril', short: 'T3 Alloy', img: '/stud-ui/icons_ink/alloy_sun_mythril_ink.webp', color: 'text-[#fbbf24]' },
-  alloyDragonfrost: { label: 'T4 Dragonfrost', short: 'T4 Alloy', img: '/stud-ui/icons_ink/alloy_dragonfrost_ink.webp', color: 'text-[#67e8f9]' },
-  alloyAstralVoid: { label: 'T5 Astral-Void', short: 'T5 Alloy', img: '/stud-ui/icons_ink/alloy_astral_void_ink.webp', color: 'text-[#c084fc]' },
-  pelt: { label: 'Pelt', short: 'Pelt', img: '/stud-ui/icons_ink/bear_pelt_ink.webp', color: 'text-[#d6b48a]' },
-  rawOre: { label: 'Raw Ore', short: 'Raw', icon: Gem, color: 'text-[#94a3b8]' },
-  ember: { label: 'Ember', short: 'Ember', icon: Flame, color: 'text-[#fb923c]' },
-  shadowDust: { label: 'Shadow Dust', short: 'Shadow', icon: Sparkles, color: 'text-[#a78bfa]' },
-} as Record<string, { label: string; short: string; img?: string; icon?: typeof Gem; color: string }>
-
 function getRecipeCostEntries(cost: ForgeRecipe['cost']): Array<{ key: 'gold' | MaterialKey; need: number }> {
   const out: Array<{ key: 'gold' | MaterialKey; need: number }> = []
   if ((cost.gold ?? 0) > 0) out.push({ key: 'gold', need: cost.gold })
@@ -246,61 +121,6 @@ function canCraftRecipe(snapshot: GameUISnapshot, recipe: ForgeRecipe): boolean 
   return getRecipeCostEntries(recipe.cost).every(({ key, need }) => getAvailableAmount(snapshot, key).total >= need)
 }
 
-function CostChip({
-  label,
-  need,
-  have,
-  bag,
-  vault,
-  matKey,
-  showHaveWhenShort,
-}: {
-  label?: string
-  need: number
-  have: number
-  bag?: number
-  vault?: number
-  matKey?: 'gold' | MaterialKey
-  showHaveWhenShort?: boolean
-}) {
-  const ok = have >= need
-  const meta = matKey ? COST_ICON_META[matKey] : undefined
-  const displayLabel = label ?? meta?.short ?? matKey ?? ''
-  const IconComp = meta?.icon
-  const tipName = meta?.label ?? displayLabel
-  const tip =
-    bag !== undefined && vault !== undefined
-      ? `${tipName}: มี ${have}/${need} (เป้ ${bag} · คลัง ${vault})`
-      : `${tipName}: มี ${have}/${need}`
-  return (
-    <span
-      title={tip}
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] shadow-[0_1px_0_#161820] font-mono-code text-[10px] font-extrabold leading-none ${
-        ok
-          ? 'bg-[#1a202c] text-[#e2e8f0]'
-          : 'bg-[#3a1620] text-[#ff9bb0]'
-      }`}
-    >
-      {meta?.img ? (
-        <img
-          src={meta.img}
-          alt=""
-          draggable={false}
-          className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
-        />
-      ) : IconComp ? (
-        <IconComp className={`h-3 w-3 shrink-0 ${ok ? meta?.color ?? 'text-[#e2e8f0]' : 'text-[#ff8aa1]'}`} />
-      ) : matKey === 'gold' ? (
-        <Coins className="h-3 w-3 shrink-0 text-[#ffd624]" />
-      ) : null}
-      <span className={ok ? 'text-[#9aa7bf] font-bold' : 'text-[#ff9bb0]'}>{displayLabel}</span>
-      <span className={ok ? 'text-white' : 'text-[#ffd1db]'}>
-        {showHaveWhenShort && !ok ? `${have}/${need}` : need}
-      </span>
-    </span>
-  )
-}
-
 const ARCHETYPE_ICON_META: Record<ForgeArchetype, { label: string; th: string; icon: typeof Swords }> = {
   blade: { label: 'Blade', th: 'ดาบ', icon: Swords },
   axe: { label: 'Axe', th: 'ขวาน', icon: Hammer },
@@ -309,29 +129,14 @@ const ARCHETYPE_ICON_META: Record<ForgeArchetype, { label: string; th: string; i
   staff: { label: 'Staff', th: 'คทา', icon: Wand2 },
 }
 
-const SLOT_LABELS_TH: Record<EquipmentSlotId, string> = {
-  weapon: 'อาวุธ',
-  head: 'หมวก',
-  body: 'เกราะ',
-  offhand: 'โล่/รอง',
-  cloak: 'ผ้าคลุม',
-  accessory: 'แหวน',
-}
-
 export function ForgeModal({
   open,
   snapshot,
   onChainForge,
   onClose,
-  onEnhance,
-  onEnhanceSlot,
+  onEnhanceItem,
   onRepairAll,
-  onReforgeItem,
-  onCorruptItem,
-  onSynthesizeCards,
   onAwakenGear,
-  onExtractEssence,
-  onImbueEssence,
   onSmeltAlloy,
   onForgeModular,
   onEvolveWeapon,
@@ -339,16 +144,8 @@ export function ForgeModal({
 }: ForgeModalProps) {
   const [activeTab, setActiveTab] = useState<'smelt' | 'artisan' | 'recipes' | 'enhance'>('artisan')
   const [forgingKey, setForgingKey] = useState<string | null>(null)
-  const [selectedSlot, setSelectedSlot] = useState<EquipmentSlotId>('weapon')
-  const [selectedBagUid, setSelectedBagUid] = useState<string | null>(null)
-  const [evoArch, setEvoArch] = useState<ForgeArchetype>('blade')
-  const [evoTier, setEvoTier] = useState<2 | 3 | 4 | 5>(2)
-  const [useProtection, setUseProtection] = useState(false)
-  const [lockedAffixIdx, setLockedAffixIdx] = useState<number | null>(null)
-  const [synthPicked, setSynthPicked] = useState<string[]>([])
   const [craftFilter, setCraftFilter] = useState<'all' | 'my_class' | 'weapon' | 'armor' | 'utility'>('all')
   const [craftSearch, setCraftSearch] = useState('')
-  const [enhanceSubTab, setEnhanceSubTab] = useState<'enhance' | 'upgrade' | 'onchain'>('enhance')
 
   // Modular Artisan Forge 2.0 state
   const [modArchetype, setModArchetype] = useState<ForgeArchetype>('blade')
@@ -456,43 +253,6 @@ export function ForgeModal({
     }, durationMs)
   }
 
-  const bagGearItems = useMemo(
-    () =>
-      snapshot.gridItems.filter(
-        (it) => Boolean(it.slot) && !it.cardId && it.category !== 'goods' && it.category !== 'consumable',
-      ),
-    [snapshot.gridItems],
-  )
-  const selectedBagItem = selectedBagUid
-    ? bagGearItems.find((it) => it.uid === selectedBagUid) ?? null
-    : null
-  const isBagTarget = Boolean(selectedBagItem)
-  const targetItem = selectedBagItem ?? snapshot.equipment[selectedSlot]
-  const equippedStyle = RARITY_STYLE[targetItem?.rarity || 'common'] || RARITY_STYLE.common
-  const enhRule = targetItem ? getEnhanceRule(targetItem.plus || 0) : null
-  const maxEnhanced = !targetItem || (targetItem.plus || 0) >= MAX_ENHANCE_LEVEL
-  const repairCost = calcRepairAllCost(Object.values(snapshot.equipment))
-  const protCount =
-    enhRule?.protectionMat ? snapshot.mats[enhRule.protectionMat] || 0 : 0
-  const canEnhance =
-    !isBagTarget &&
-    Boolean(targetItem && enhRule) &&
-    snapshot.mats.iron >= (enhRule?.ironCost ?? 0) &&
-    snapshot.gold >= (enhRule?.goldCost ?? 0) &&
-    snapshot.mats.arcaneDust >= (enhRule?.dustCost ?? 0) &&
-    (!useProtection || !enhRule?.protectionMat || protCount > 0)
-
-  const pouchCards = [
-    { label: 'Gold', value: `${snapshot.gold.toLocaleString()} G`, icon: '/stud-ui/icons_ink/gold_coin.svg', color: 'text-[#ffd624]' },
-    { label: 'Timber', value: String(snapshot.mats.wood), icon: '/stud-ui/icons_ink/torch_ink.webp', color: 'text-[#ffa629]' },
-    { label: 'Iron', value: String(snapshot.mats.iron), icon: '/stud-ui/icons_ink/gear_ink.webp', color: 'text-[#e2e8f0]' },
-    { label: 'Rune', value: String(snapshot.mats.rune), icon: '/stud-ui/icons_ink/rune_ink.webp', color: 'text-[#60a5fa]' },
-    { label: 'Mythril', value: String(snapshot.mats.mythril), icon: '/stud-ui/icons_ink/orb_ink.webp', color: 'text-[#93c5fd]' },
-    { label: 'Core', value: String(snapshot.mats.core), icon: '/stud-ui/icons_ink/chest_ink.webp', color: 'text-[#ff8aa1]' },
-    { label: 'Dust', value: String(snapshot.mats.arcaneDust), icon: '/stud-ui/icons_ink/arcane_dust_ink.webp', color: 'text-[#c084fc]' },
-    { label: 'Rift Key', value: String(snapshot.mats.riftKey), icon: '/stud-ui/icons_ink/key_ink.webp', color: 'text-[#e879f9]' },
-  ]
-
   const modInput: ModularForgeInput = {
     archetype: modArchetype,
     tier: modTier,
@@ -528,14 +288,14 @@ export function ForgeModal({
       open={open}
       onClose={onClose}
       title="Sunhaven Blacksmith"
-      subtitle="เตาหลอม Alloy · ตีอาวุธ Modular 2.0 · ตีบวก +1..+15 & Corruption"
+      subtitle="หลอมแร่ · ตีอาวุธใหม่ · ตีบวกและเสริมพลังอุปกรณ์"
       icon={<Hammer className="h-4 w-4 text-[#ffd624]" />}
       headerGradient="linear-gradient(180deg, #ffa629 0%, #e06200 100%)"
       maxWidthClass="max-w-[980px]"
       heightClass="h-[min(88vh,740px,calc(100dvh-1.5rem))]"
     >
       {/* 3-Tab Stud UI Switcher */}
-      <div className="flex items-center gap-1.5 px-3.5 py-2 bg-[#232733] border-b-[3px] border-[#161820] shrink-0">
+      <div className="flex items-center gap-1.5 overflow-x-auto px-3.5 py-2 bg-[#232733] border-b-[3px] border-[#161820] shrink-0">
         {(
           [
             ['smelt', 'เตาหลอม', Flame],
@@ -548,7 +308,7 @@ export function ForgeModal({
             key={id}
             type="button"
             onClick={() => setActiveTab(id)}
-            className={`stud-btn px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`stud-btn shrink-0 whitespace-nowrap px-3 py-1.5 text-[11px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1.5 cursor-pointer ${
               activeTab === id ? 'stud-btn-gold' : 'stud-btn-slate opacity-80'
             }`}
           >
@@ -560,18 +320,22 @@ export function ForgeModal({
           <span className="px-2 py-0.5 rounded bg-[#161820] text-[#ffd624] font-extrabold">
             {snapshot.gold.toLocaleString()} G
           </span>
-          <span className="px-2 py-0.5 rounded bg-[#161820] text-[#22d3ee] font-extrabold">
-            Pure {snapshot.mats.pureOre ?? 0}
-          </span>
-          <span className="px-2 py-0.5 rounded bg-[#161820] text-[#fbbf24] font-extrabold">
-            Pristine {snapshot.mats.pristineOre ?? 0}
-          </span>
+          {activeTab !== 'enhance' && (
+            <>
+              <span className="px-2 py-0.5 rounded bg-[#161820] text-[#22d3ee] font-extrabold">
+                Pure {snapshot.mats.pureOre ?? 0}
+              </span>
+              <span className="px-2 py-0.5 rounded bg-[#161820] text-[#fbbf24] font-extrabold">
+                Pristine {snapshot.mats.pristineOre ?? 0}
+              </span>
+            </>
+          )}
         </div>
       </div>
 
       {/* TAB 1: SMELTING */}
       {activeTab === 'smelt' && (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/95">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/90">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {ALLOY_SMELT_RECIPES.map((spec) => {
               const maxCan = getMaxSmeltCount(snapshot as unknown as import('@/game/types').GameState, spec.key)
@@ -715,7 +479,7 @@ export function ForgeModal({
         const rStyle = RARITY_STYLE[modMeta.rarity] || RARITY_STYLE.common
 
         return (
-          <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#262b38]">
+          <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/90">
             {/* Archetype Selector + Compact Forge Mastery Bar */}
             <div className="rpg-slot p-2 bg-[#1c212c] flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 flex-wrap">
@@ -1496,7 +1260,7 @@ export function ForgeModal({
 
       {/* TAB 3: DEDICATED BLACKSMITH RECIPES (Armor, Shields, Rings, Classic Weapons, Boss Seal, Rift Key) */}
       {activeTab === 'recipes' && (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#262b38]">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#2f3442]/90">
           <div className="rpg-slot p-3 space-y-2.5 bg-[#1f2532]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1695,826 +1459,16 @@ export function ForgeModal({
         </div>
       )}
 
-      {/* TAB 4: ENHANCE +1..+15, REFORGE/UPGRADE, ON-CHAIN RELICS */}
+      {/* TAB 4: ENHANCE STATION (pick a piece, pick a service, strike) */}
       {activeTab === 'enhance' && (
-        <div className="grid min-h-0 flex-1 grid-cols-1 divide-y-[3px] divide-[#161820] overflow-y-auto md:grid-cols-12 md:divide-x-[3px] md:divide-y-0 md:overflow-hidden">
-          {/* Left Pane (6 cols): Slot Picker + Hero Enhance Card + Materials */}
-          <div className="md:col-span-6 md:min-h-0 md:overflow-y-auto p-3.5 space-y-3 bg-[#363c4a]/90">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-display uppercase tracking-wider font-extrabold text-[#ffd624] stud-text-stroke-sm">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>ตีบวกอุปกรณ์ (+1..+15)</span>
-              </div>
-              {repairCost > 0 && onRepairAll && (
-                <button
-                  type="button"
-                  onClick={onRepairAll}
-                  className="stud-btn stud-btn-blue px-2.5 py-0.5 text-[10px] font-mono-code font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Wrench className="h-3 w-3" />
-                  <span>ซ่อมทั้งหมด ({repairCost} G)</span>
-                </button>
-              )}
-            </div>
-
-            {/* Visual 6-Slot Picker with real ItemIcons */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[9.5px] font-mono-code text-[#9aa7bf]">
-                <span>ที่สวมใส่อยู่ (6 ช่อง)</span>
-                {isBagTarget && (
-                  <span className="text-[#7dd3fc] font-bold">กำลังเลือกของในกระเป๋า</span>
-                )}
-              </div>
-              <GearSlotRow
-                equipment={snapshot.equipment}
-                selectedSlot={selectedSlot}
-                dimmed={isBagTarget}
-                labels={SLOT_LABELS_TH}
-                onSelect={(s) => {
-                  setSelectedBagUid(null)
-                  setSelectedSlot(s)
-                  setLockedAffixIdx(null)
-                }}
-              />
-
-              {/* Optional In-Bag Gear Picker (for Reforge / Awaken / Corrupt / Essence) */}
-              {bagGearItems.length > 0 && (
-                <div className="rounded-[8px] border-2 border-[#161820] bg-[#1c212c] p-1.5 space-y-1">
-                  <div className="flex items-center justify-between text-[9px] font-mono-code text-[#9aa7bf] px-0.5">
-                    <span>อุปกรณ์ในกระเป๋า ({bagGearItems.length}) — คลิกเพื่อรีฟอร์จ/อัปเกรด</span>
-                  </div>
-                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                    {bagGearItems.map((it) => {
-                      const bStyle = RARITY_STYLE[it.rarity || 'common'] || RARITY_STYLE.common
-                      const active = selectedBagUid === it.uid
-                      return (
-                        <button
-                          key={it.uid}
-                          type="button"
-                          title={it.name}
-                          onClick={() => {
-                            setSelectedBagUid(it.uid)
-                            setLockedAffixIdx(null)
-                          }}
-                          className={`stud-card relative w-10 h-10 shrink-0 flex items-center justify-center overflow-hidden cursor-pointer transition ${
-                            active ? 'ring-2 ring-[#38bdf8] scale-105' : 'opacity-85 hover:opacity-100'
-                          }`}
-                          style={{ background: bStyle.studBg }}
-                        >
-                          <ItemIcon
-                            item={it}
-                            imgClassName="w-8 h-8 object-contain pointer-events-none"
-                          />
-                          {it.plus > 0 && (
-                            <span className="absolute top-0 right-0 z-20 px-1 rounded-bl-[4px] bg-[#161820]/90 font-mono-code text-[8px] font-extrabold text-[#ffd624] leading-tight">
-                              +{it.plus}
-                            </span>
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Hero Enhancement Card */}
-            <div className="rpg-slot p-3 space-y-3 bg-[#202532]">
-              <div className="flex items-center gap-3">
-                <div
-                  className="stud-card relative w-16 h-16 shrink-0 flex items-center justify-center overflow-hidden"
-                  style={{ background: equippedStyle.studBg }}
-                >
-                  <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
-                  {targetItem ? (
-                    <ItemIcon
-                      item={targetItem}
-                      showBurst
-                      imgClassName="w-12 h-12 object-contain pointer-events-none"
-                    />
-                  ) : (
-                    <Hammer className="relative z-10 h-7 w-7 text-white drop-shadow-[0_2px_0_#161820]" />
-                  )}
-                  {targetItem && targetItem.plus > 0 && (
-                    <span className="absolute top-0.5 right-0.5 z-20 font-mono-code text-[9px] font-extrabold px-1 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm leading-tight">
-                      +{targetItem.plus}
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className={`font-display text-[14px] font-extrabold stud-text-stroke-sm truncate ${equippedStyle.text}`}>
-                      {targetItem ? targetItem.name : `ช่อง${SLOT_LABELS_TH[selectedSlot]}ว่าง`}
-                    </span>
-                    {targetItem && !maxEnhanced && (
-                      <span className="font-mono-code text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-[#161a24] border border-[#161820] text-[#4ade80]">
-                        +{targetItem.plus} → +{targetItem.plus + 1}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-[10px]">
-                    <span className="px-1.5 py-0.5 rounded bg-[#161a24] text-[#ffd624] font-bold">
-                      ATK {snapshot.computedStats.atk}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#161a24] text-[#7dd3fc] font-bold">
-                      DEF {snapshot.computedStats.def}
-                    </span>
-                    {targetItem && (targetItem.awakeningStars ?? 0) > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#3b2e10] text-[#fbbf24] font-bold">
-                        ★{targetItem.awakeningStars}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Shared item inspector — same card used in Inventory */}
-              {targetItem && (
-                <ItemDetailBody
-                  item={targetItem}
-                  equipment={snapshot.equipment}
-                  lockedAffixIdx={lockedAffixIdx}
-                  onToggleAffixLock={(idx) => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
-                  className="rounded-[7px] border-2 border-[#161820] bg-[#181c26] p-2"
-                />
-              )}
-
-              {/* Success Rate Bar & Risk Badge */}
-              {!targetItem ? (
-                <div className="rounded-[7px] border-2 border-dashed border-[#333c4f] bg-[#171b24] py-3 px-2 text-center text-[10.5px] text-[#9aa5bd]">
-                  สวมใส่อุปกรณ์ในช่อง{SLOT_LABELS_TH[selectedSlot]}ก่อนเริ่มตีบวก
-                </div>
-              ) : !enhRule ? (
-                <div className="rounded-[7px] border-2 border-[#161820] bg-[#143321] py-2.5 px-3 text-center text-[11px] font-bold text-[#4ade80]">
-                  อุปกรณ์ชิ้นนี้ตีบวกเต็มขั้น +15 แล้ว!
-                </div>
-              ) : (
-                <>
-                  {(() => {
-                    const pct = Math.round(enhRule.successRate * 100)
-                    const barColor =
-                      pct >= 70
-                        ? 'from-[#22c55e] to-[#4ade80]'
-                        : pct >= 40
-                          ? 'from-[#f59e0b] to-[#fde047]'
-                          : 'from-[#ef4444] to-[#fb7185]'
-                    const riskClass =
-                      enhRule.penalty === 'safe'
-                        ? 'bg-[#143321] text-[#4ade80] border-[#22c55e]/50'
-                        : enhRule.penalty === 'destroy'
-                          ? 'bg-[#3a1620] text-[#ff8aa1] border-[#ef4444]/60'
-                          : 'bg-[#3a2a12] text-[#fcd34d] border-[#f59e0b]/60'
-                    return (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                          <span className="font-mono-code font-bold text-[#e2e8f0]">
-                            โอกาสสำเร็จ <b className="text-[12px] text-[#ffd624]">{pct}%</b>
-                          </span>
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-[9.5px] font-extrabold ${riskClass}`}>
-                            {enhRule.penalty === 'safe' ? (
-                              <ShieldCheck className="h-3 w-3" />
-                            ) : (
-                              <AlertTriangle className="h-3 w-3" />
-                            )}
-                            <span>
-                              {enhRule.penalty === 'safe'
-                                ? 'ปลอดภัย (ไม่ลด/ไม่แตก)'
-                                : enhRule.penalty === 'destroy'
-                                  ? 'เสี่ยงแตก!'
-                                  : 'พลาดลดระดับ -1'}
-                            </span>
-                          </span>
-                        </div>
-                        <div className="h-2.5 rounded-full bg-[#12161f] border border-[#2d3446] overflow-hidden">
-                          <div
-                            className={`h-full bg-gradient-to-r ${barColor} transition-all`}
-                            style={{ width: `${Math.max(4, pct)}%` }}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })()}
-
-                  {/* Icon-equipped Enhance Cost Chips */}
-                  <div className="rounded-[7px] border-2 border-[#161820] bg-[#181c26] p-2 space-y-1">
-                    <div className="text-[9px] font-display uppercase tracking-wider text-[#9aa7bf] font-extrabold">
-                      ค่าใช้จ่ายต่อการตี 1 ครั้ง
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      <CostChip matKey="gold" need={enhRule.goldCost} have={snapshot.gold} showHaveWhenShort />
-                      <CostChip matKey="iron" need={enhRule.ironCost} have={snapshot.mats.iron} showHaveWhenShort />
-                      {(enhRule.dustCost ?? 0) > 0 && (
-                        <CostChip matKey="arcaneDust" need={enhRule.dustCost!} have={snapshot.mats.arcaneDust} showHaveWhenShort />
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {enhRule?.protectionMat && (
-                <button
-                  type="button"
-                  onClick={() => setUseProtection((v) => !v)}
-                  className={`w-full flex items-center justify-between text-[10.5px] font-mono-code font-bold px-2.5 py-1.5 rounded-[7px] border-2 border-[#161820] shadow-[0_2px_0_#161820] cursor-pointer transition ${
-                    useProtection
-                      ? 'bg-[#12ad22]/30 text-[#b8ffbf]'
-                      : 'bg-[#1e232e] text-[#cfd7e8] hover:brightness-110'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <ShieldCheck
-                      className={`h-3.5 w-3.5 ${useProtection ? 'text-[#4ade80]' : 'text-[#9aa5bd]'}`}
-                    />
-                    <span>
-                      {useProtection ? 'เปิดใช้: ' : 'ป้องกัน: '}
-                      {enhRule.protectionLabel}
-                    </span>
-                  </span>
-                  <span className={protCount > 0 ? 'text-[#4ade80]' : 'text-[#ff8aa1]'}>
-                    มี {protCount}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                disabled={!canEnhance || Boolean(forgingKey)}
-                onClick={() =>
-                  runWithForgeAnim('enhance', () => {
-                    if (onEnhanceSlot) onEnhanceSlot(selectedSlot, useProtection)
-                    else onEnhance()
-                  })
-                }
-                className="stud-btn stud-btn-gold w-full py-2.5 text-[12px] font-display font-extrabold tracking-wide stud-text-stroke-sm inline-flex items-center justify-center gap-1.5"
-              >
-                <Hammer className={`h-4 w-4 ${forgingKey === 'enhance' ? 'animate-bounce' : ''}`} />
-                <span>
-                  {isBagTarget
-                    ? 'สวมใส่อุปกรณ์ก่อนตีบวก (+1..+15)'
-                    : forgingKey === 'enhance'
-                      ? 'กำลังตีบวก…'
-                      : maxEnhanced
-                        ? targetItem
-                          ? 'ตีบวกเต็มขั้น (+15)'
-                          : 'ไม่มีอุปกรณ์'
-                        : `ตีบวก (+${(targetItem?.plus || 0) + 1})`}
-                </span>
-              </button>
-            </div>
-
-            {/* Compact Materials Pouch */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-display uppercase tracking-[0.12em] text-[#cfd7e8] font-extrabold stud-text-stroke-sm">
-                  วัตถุดิบในกระเป๋า
-                </span>
-                <span className="font-mono-code text-[10px] font-extrabold px-2 py-0.5 rounded-[5px] bg-[#222631] border-2 border-[#161820] text-[#c084fc]">
-                  LUK {snapshot.stats.luk}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] font-mono-code">
-                {pouchCards.map((m) => (
-                  <div key={m.label} className="rpg-slot px-2 py-1 flex items-center justify-between gap-1">
-                    <span className="inline-flex items-center gap-1 text-[#aeb8cc] font-bold truncate">
-                      <img
-                        src={m.icon}
-                        alt={m.label}
-                        draggable={false}
-                        className="w-3.5 h-3.5 object-contain shrink-0 pointer-events-none"
-                      />
-                      <span className="truncate">{m.label}</span>
-                    </span>
-                    <b className={`${m.color} shrink-0`}>{m.value}</b>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Right Pane (6 cols): Clean Sub-Tab Switcher (Upgrade Tools vs On-Chain Relics) */}
-          <div className="md:col-span-6 md:min-h-0 md:overflow-y-auto p-3.5 space-y-2.5 bg-[#2f3442]/95">
-            <div className="flex items-center gap-1.5 pb-1">
-              <button
-                type="button"
-                onClick={() => setEnhanceSubTab('upgrade')}
-                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
-                  enhanceSubTab !== 'onchain' ? 'stud-btn-blue' : 'stud-btn-slate opacity-80'
-                }`}
-              >
-                <RefreshCw className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
-                <span>รีฟอร์จ & อัปเกรด</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setEnhanceSubTab('onchain')}
-                className={`stud-btn px-2.5 py-1 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center gap-1 cursor-pointer ${
-                  enhanceSubTab === 'onchain' ? 'stud-btn-green' : 'stud-btn-slate opacity-80'
-                }`}
-              >
-                <Gem className="h-3.5 w-3.5 drop-shadow-[0_1px_0_#161820]" />
-                <span>On-Chain Relics ({onChainForge?.myRelics.length ?? 0})</span>
-              </button>
-            </div>
-
-            {onChainForge?.busyLabel && (
-              <div className="rounded-[7px] border-2 border-[#161820] bg-[#143321] px-2.5 py-1.5 font-mono-code text-[10.5px] font-bold text-[#4ade80]">
-                {onChainForge.busyLabel}
-              </div>
-            )}
-
-            {onChainForge?.errorMessage && (
-              <div className="rounded-[8px] border-2 border-[#161820] bg-[#3a1620] px-3 py-2 text-[10.5px] font-semibold text-[#ff8aa1]">
-                {onChainForge.errorMessage}
-              </div>
-            )}
-
-            {onChainForge?.lastTx && (
-              <div className="rounded-[8px] border-2 border-[#161820] bg-[#143321] px-3 py-2 flex items-center justify-between gap-2 text-[10.5px]">
-                <span className="text-[#4ade80] font-bold truncate">✓ {onChainForge.lastTx.label}</span>
-                <a
-                  href={onChainForge.lastTx.explorerUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-mono-code text-[10px] font-bold text-[#4ade80] underline inline-flex items-center gap-1 shrink-0"
-                >
-                  <span>KubScan</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            )}
-
-            {enhanceSubTab === 'onchain' ? (
-              <div className="space-y-2">
-                {!onChainForge?.contractsReady ? (
-                  <div className="rpg-slot px-3 py-4 text-center text-[11px] text-[#9aa5bd] font-semibold">
-                    Waiting for KUB contract deploy…
-                  </div>
-                ) : !onChainForge.isConnectedOnChain ? (
-                  <div className="rpg-slot px-3 py-4 text-center text-[11px] text-[#9aa5bd] font-semibold">
-                    เชื่อมต่อ KUB Wallet ด้านบนเพื่อตีบวก ERC-721 Relics (ลงขายได้ใน Market [B])
-                  </div>
-                ) : onChainForge.myRelics.length === 0 ? (
-                  <div className="rpg-slot px-3 py-4 text-center text-[11px] text-[#9aa5bd] font-semibold">
-                    ยังไม่มี On-Chain Relics — คราฟต์หรือฟาร์มของ Tradable แล้วกด <b>List on Market</b> ใน Market [B]
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {onChainForge.myRelics.map((r) => {
-                      const st = RARITY_STYLE[r.rarity] || RARITY_STYLE.common
-                      return (
-                        <div
-                          key={r.tokenId}
-                          className="rpg-slot p-2.5 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div
-                              className="stud-card relative w-11 h-11 shrink-0 flex items-center justify-center overflow-hidden"
-                              style={{ background: st.studBg }}
-                            >
-                              <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                              <ItemIcon
-                                item={relicToIconItem(r)}
-                                showBurst
-                                imgClassName="w-8 h-8 object-contain pointer-events-none"
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-display text-[12px] font-extrabold truncate stud-text-stroke-sm">
-                                #{r.tokenId} {r.name}
-                                {r.plusLevel > 0 ? ` +${r.plusLevel}` : ''}
-                              </div>
-                              <div className="font-mono-code text-[10px] text-[#aeb8cc]">
-                                ATK {r.atk} · CRT {(r.critBps / 100).toFixed(0)}%
-                              </div>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={r.plusLevel >= 5 || Boolean(onChainForge.busyLabel)}
-                            onClick={() => void onChainForge.onEnhanceNft(r.tokenId, r.name)}
-                            className="stud-btn stud-btn-gold px-3 py-1.5 text-[10.5px] font-extrabold stud-text-stroke-sm shrink-0 cursor-pointer"
-                          >
-                            {r.plusLevel >= 5 ? 'MAX' : `+${r.plusLevel + 1}`}
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {/* Personal Weapon Evolution (moved from Artisan Tab -> Upgrade Tab) */}
-                {(() => {
-                  const evoPlan = getWeaponEvolutionPlan(
-                    snapshot as unknown as import('@/game/types').GameState,
-                    evoArch,
-                    evoTier,
-                  )
-                  return (
-                    <div className="rpg-slot p-2.5 border-2 border-[#38bdf8]/60 bg-[#14202e]/90 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="inline-flex items-center gap-1.5 font-display text-[11px] font-extrabold text-[#7dd3fc] stud-text-stroke-sm">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>เลื่อนขั้นอาวุธคู่ใจ (T1 → T5)</span>
-                        </span>
-                        <div className="flex gap-1">
-                          {([2, 3, 4, 5] as const).map((t) => (
-                            <button
-                              key={t}
-                              type="button"
-                              onClick={() => setEvoTier(t)}
-                              className={`px-1.5 py-0.5 rounded-[5px] border-2 border-[#161820] font-mono-code text-[9px] font-extrabold cursor-pointer ${
-                                evoTier === t ? 'bg-[#38bdf8] text-[#161820]' : 'bg-[#1a2230] text-[#aeb8cc]'
-                              }`}
-                            >
-                              T{t}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-5 gap-1">
-                        {(['blade', 'axe', 'dagger', 'bow', 'staff'] as ForgeArchetype[]).map((arch) => {
-                          const aMeta = ARCHETYPE_ICON_META[arch]
-                          const AIcon = aMeta.icon
-                          return (
-                            <button
-                              key={arch}
-                              type="button"
-                              onClick={() => setEvoArch(arch)}
-                              className={`py-1 rounded-[6px] border-2 border-[#161820] text-[8.5px] font-display font-extrabold flex flex-col items-center gap-0.5 cursor-pointer ${
-                                evoArch === arch ? 'bg-[#1d4ed8] text-white' : 'bg-[#1a202c] text-[#9aa7bf]'
-                              }`}
-                            >
-                              <AIcon className="h-3 w-3" />
-                              <span>{aMeta.th}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] bg-[#121824] border border-[#161820] px-2 py-1.5 text-[10px]">
-                        <div className="space-y-0.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1 text-[#e2e8f0] font-semibold">
-                            <span>{evoPlan.prevName}</span>
-                            <span className="text-[#ffd624] font-mono-code">+{evoPlan.minPlus}</span>
-                            <ArrowRight className="h-3 w-3 text-[#38bdf8]" />
-                            <span className="text-[#7dd3fc] font-bold">{evoPlan.targetName}</span>
-                            <span className="text-[#4ade80] font-mono-code">+{evoPlan.nextPlus}</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            <CostChip matKey="gold" need={evoPlan.goldCost} have={snapshot.gold} showHaveWhenShort />
-                            <CostChip
-                              matKey={evoPlan.alloyKey}
-                              label={MAT_LABELS[evoPlan.alloyKey] ?? undefined}
-                              need={evoPlan.alloyQty}
-                              have={snapshot.mats[evoPlan.alloyKey] ?? 0}
-                              showHaveWhenShort
-                            />
-                          </div>
-                          {!evoPlan.ok && (
-                            <div className="text-[9.5px] text-[#ff8aa1] font-semibold">{evoPlan.reason}</div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={!evoPlan.ok || !onEvolveWeapon || Boolean(forgingKey)}
-                          onClick={() =>
-                            runWithForgeAnim(
-                              'evolve_weapon',
-                              () => onEvolveWeapon?.(evoArch, evoTier),
-                              1000,
-                            )
-                          }
-                          className={`stud-btn px-3 py-1.5 text-[10px] font-display font-extrabold stud-text-stroke-sm shrink-0 ${
-                            forgingKey === 'evolve_weapon'
-                              ? 'stud-btn-orange animate-pulse'
-                              : evoPlan.ok
-                                ? 'stud-btn-blue cursor-pointer'
-                                : 'stud-btn-slate opacity-55'
-                          }`}
-                        >
-                          {forgingKey === 'evolve_weapon' ? 'กำลังเลื่อนขั้น...' : `เลื่อนเป็น T${evoTier}`}
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })()}
-
-                {/* Locked Reforge */}
-                {targetItem && !targetItem.corrupted && onReforgeItem && (
-                  <div className="rpg-slot p-2.5 space-y-2 bg-[#232836]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-display font-extrabold text-[#7dd3fc] stud-text-stroke-sm">
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>Reforge Affixes {lockedAffixIdx !== null ? '(Locked)' : ''}</span>
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        <CostChip
-                          matKey="arcaneDust"
-                          need={lockedAffixIdx !== null ? 15 : 5}
-                          have={snapshot.mats.arcaneDust}
-                          showHaveWhenShort
-                        />
-                        <CostChip
-                          matKey="reforgeShards"
-                          need={lockedAffixIdx !== null ? 3 : 1}
-                          have={snapshot.mats.reforgeShards}
-                          showHaveWhenShort
-                        />
-                        {lockedAffixIdx !== null && (
-                          <CostChip matKey="rune" need={2} have={snapshot.mats.rune} showHaveWhenShort />
-                        )}
-                        <CostChip
-                          matKey="gold"
-                          need={lockedAffixIdx !== null ? 350 : 120}
-                          have={snapshot.gold}
-                          showHaveWhenShort
-                        />
-                      </div>
-                    </div>
-                    {targetItem.affixes && targetItem.affixes.length > 0 && (
-                      <div className="space-y-1">
-                        <div className="text-[9.5px] font-mono-code text-[#94a3b8]">
-                          คลิก Affix เพื่อล็อกไว้ไม่ให้สุ่มทับ:
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {targetItem.affixes.map((af, idx) => (
-                            <button
-                              key={`${af.id}_${idx}`}
-                              type="button"
-                              onClick={() => setLockedAffixIdx(lockedAffixIdx === idx ? null : idx)}
-                              className={`px-2 py-0.5 rounded-[5px] border-2 border-[#161820] text-[9.5px] font-mono-code inline-flex items-center gap-1 cursor-pointer ${
-                                lockedAffixIdx === idx ? 'bg-[#1d4ed8] text-white font-bold' : 'bg-[#1a1f2b] text-[#cbd5e1]'
-                              }`}
-                            >
-                              {lockedAffixIdx === idx && <Lock className="h-2.5 w-2.5" />}
-                              <span>{af.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      disabled={
-                        (lockedAffixIdx !== null
-                          ? snapshot.mats.arcaneDust < 15 || snapshot.mats.reforgeShards < 3 || snapshot.mats.rune < 2 || snapshot.gold < 350
-                          : snapshot.mats.arcaneDust < 5 || snapshot.mats.reforgeShards < 1 || snapshot.gold < 120) ||
-                        Boolean(forgingKey)
-                      }
-                      onClick={() => runWithForgeAnim('reforge', () => onReforgeItem(targetItem.uid, lockedAffixIdx ?? undefined))}
-                      className={`stud-btn w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm inline-flex items-center justify-center gap-1.5 ${
-                        (lockedAffixIdx !== null
-                          ? snapshot.mats.arcaneDust >= 15 && snapshot.mats.reforgeShards >= 3 && snapshot.mats.rune >= 2 && snapshot.gold >= 350
-                          : snapshot.mats.arcaneDust >= 5 && snapshot.mats.reforgeShards >= 1 && snapshot.gold >= 120)
-                          ? 'stud-btn-blue cursor-pointer'
-                          : 'stud-btn-slate opacity-60'
-                      }`}
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>{lockedAffixIdx !== null ? 'Locked Reforge' : 'Reforge Affixes'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Abyssal Corrupt */}
-                {targetItem && !targetItem.corrupted && !targetItem.locked && onCorruptItem && (
-                  <div className="rpg-slot p-2.5 flex items-center justify-between gap-2 bg-[#232836]">
-                    <div className="space-y-0.5 min-w-0">
-                      <div className="inline-flex items-center gap-1.5 text-[11px] font-display font-extrabold text-[#f472b6] stud-text-stroke-sm">
-                        <Flame className="h-3.5 w-3.5" />
-                        <span>Abyssal Corrupt</span>
-                      </div>
-                      <CostChip
-                        matKey="corruptionOrb"
-                        need={1}
-                        have={snapshot.mats.corruptionOrb ?? 0}
-                        showHaveWhenShort
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={(snapshot.mats.corruptionOrb ?? 0) < 1 || Boolean(forgingKey)}
-                      onClick={() => runWithForgeAnim('corrupt', () => onCorruptItem(targetItem.uid))}
-                      className={`stud-btn px-3 py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm shrink-0 ${
-                        (snapshot.mats.corruptionOrb ?? 0) >= 1 ? 'stud-btn-pink cursor-pointer' : 'stud-btn-slate opacity-60'
-                      }`}
-                    >
-                      Corrupt
-                    </button>
-                  </div>
-                )}
-
-                {/* Duplicate Awakening (★1 -> ★3) */}
-                {targetItem && onAwakenGear && (() => {
-                  const stars = targetItem.awakeningStars || 0
-                  const cost = getAwakeningCost(stars)
-                  const fodders = snapshot.gridItems.filter((it) => canAwakenWithFodder(targetItem, it))
-                  return (
-                    <div className="rpg-slot p-2.5 space-y-1.5 bg-[#232836]">
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                        <span className="inline-flex items-center gap-1.5 font-display font-extrabold text-[#fbbf24] stud-text-stroke-sm">
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>Duplicate Awakening (★{stars}/{MAX_AWAKENING_STARS})</span>
-                        </span>
-                        {cost ? (
-                          <div className="flex gap-1">
-                            <CostChip matKey="gold" need={cost.gold} have={snapshot.gold} showHaveWhenShort />
-                            <CostChip matKey="arcaneDust" need={cost.arcaneDust} have={snapshot.mats.arcaneDust} showHaveWhenShort />
-                          </div>
-                        ) : (
-                          <span className="font-mono-code text-[9.5px] text-[#4ade80] font-bold">MAX ★3 (+18%)</span>
-                        )}
-                      </div>
-                      {!cost ? (
-                        <div className="text-[9.5px] text-emerald-300 font-semibold">
-                          ปลุกพลังสูงสุด ★3 แล้ว (+18% Base ATK/DEF/HP)
-                        </div>
-                      ) : fodders.length === 0 ? (
-                        <div className="text-[9.5px] text-[#94a3b8]">
-                          ต้องมีอุปกรณ์ซ้ำ/ระดับเดียวกันที่ปลดล็อกแล้วในกระเป๋าเพื่อรวมปลุกพลัง (+6%/ขั้น)
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-                          {fodders.map((f) => (
-                            <button
-                              key={f.uid}
-                              type="button"
-                              disabled={snapshot.gold < cost.gold || snapshot.mats.arcaneDust < cost.arcaneDust}
-                              onClick={() => runWithForgeAnim('awaken', () => onAwakenGear(targetItem.uid, f.uid))}
-                              className="stud-btn stud-btn-gold px-2 py-1 text-[9.5px] font-extrabold stud-text-stroke-sm disabled:opacity-45 cursor-pointer"
-                            >
-                              รวม {f.name} → ★{stars + 1}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })()}
-
-                {/* Affix Essence (Extract T3 Gold Affix & Imbue) */}
-                {(onExtractEssence || onImbueEssence) && (() => {
-                  const extractable = snapshot.gridItems
-                    .map((it) => ({ item: it, t3s: getExtractableT3Affixes(it) }))
-                    .filter((x) => x.t3s.length > 0)
-                  const essences = snapshot.affixEssences ?? []
-                  const canImbueTarget = Boolean(targetItem && canImbueEssenceOnItem(targetItem))
-                  return (
-                    <div className="rpg-slot p-2.5 space-y-1.5 bg-[#232836]">
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                        <span className="inline-flex items-center gap-1.5 font-display font-extrabold text-[#38bdf8] stud-text-stroke-sm">
-                          <FlaskConical className="h-3.5 w-3.5" />
-                          <span>Affix Essence (มี {essences.length})</span>
-                        </span>
-                        <div className="flex gap-1">
-                          <CostChip matKey="gold" need={ESSENCE_EXTRACT_COST.gold} have={snapshot.gold} showHaveWhenShort />
-                          <CostChip matKey="arcaneDust" need={ESSENCE_EXTRACT_COST.arcaneDust} have={snapshot.mats.arcaneDust} showHaveWhenShort />
-                        </div>
-                      </div>
-                      {essences.length > 0 && canImbueTarget && targetItem && onImbueEssence && (
-                        <div className="space-y-1">
-                          <div className="text-[9.5px] text-amber-200 font-semibold">
-                            ถ่ายทอดลง {targetItem.name} ({ESSENCE_IMBUE_COST.gold}G + {ESSENCE_IMBUE_COST.arcaneDust}D + {ESSENCE_IMBUE_COST.reforgeShards}S):
-                          </div>
-                          <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
-                            {essences.map((ess) => (
-                              <button
-                                key={ess.id}
-                                type="button"
-                                disabled={
-                                  snapshot.gold < ESSENCE_IMBUE_COST.gold ||
-                                  snapshot.mats.arcaneDust < ESSENCE_IMBUE_COST.arcaneDust ||
-                                  snapshot.mats.reforgeShards < ESSENCE_IMBUE_COST.reforgeShards
-                                }
-                                onClick={() =>
-                                  runWithForgeAnim('imbue', () => onImbueEssence(targetItem.uid, ess.id, 0))
-                                }
-                                className="stud-btn stud-btn-blue px-2 py-0.5 text-[9.5px] font-extrabold stud-text-stroke-sm disabled:opacity-45 cursor-pointer"
-                              >
-                                ใส่ {ess.affix.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {onExtractEssence && extractable.length > 0 ? (
-                        <div className="space-y-1">
-                          <div className="text-[9.5px] text-slate-300">สกัดออฟทอง T3 จากของในกระเป๋า:</div>
-                          <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-                            {extractable.flatMap(({ item, t3s }) =>
-                              t3s.map(({ index, affix }) => (
-                                <button
-                                  key={`${item.uid}_${index}`}
-                                  type="button"
-                                  disabled={
-                                    snapshot.gold < ESSENCE_EXTRACT_COST.gold ||
-                                    snapshot.mats.arcaneDust < ESSENCE_EXTRACT_COST.arcaneDust
-                                  }
-                                  onClick={() =>
-                                    runWithForgeAnim('extract', () => onExtractEssence(item.uid, index))
-                                  }
-                                  className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-400/60 text-amber-200 text-[9px] font-bold hover:bg-amber-900/70 disabled:opacity-45 cursor-pointer"
-                                >
-                                  สกัด {affix.label} ({item.name})
-                                </button>
-                              )),
-                            )}
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-[9.5px] text-[#94a3b8]">
-                          เมื่อดรอปของต่างสายที่ติด Affix สีทอง (T3) สามารถสกัดเก็บไว้ใส่ชิ้นหลักได้ที่นี่
-                        </div>
-                      )}
-                    </div>
-                  )
-                })()}
-
-                {/* Soul Card Synthesis (3->1) */}
-                {onSynthesizeCards && (() => {
-                  const unlockedCards = snapshot.gridItems.filter((it) => Boolean(it.cardId) && !it.locked)
-                  return (
-                    <div className="rpg-slot p-2.5 space-y-1.5 bg-[#232836]">
-                      <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                        <span className="inline-flex items-center gap-1.5 font-display font-extrabold text-[#fde68a] stud-text-stroke-sm">
-                          <Layers className="h-3.5 w-3.5" />
-                          <span>Soul Card Synthesis (3→1)</span>
-                        </span>
-                        <div className="flex gap-1">
-                          <CostChip matKey="arcaneDust" need={10} have={snapshot.mats.arcaneDust} showHaveWhenShort />
-                          <CostChip matKey="gold" need={180} have={snapshot.gold} showHaveWhenShort />
-                        </div>
-                      </div>
-                      {unlockedCards.length < 3 ? (
-                        <div className="text-[9.5px] text-[#94a3b8]">
-                          ต้องการ Soul Card ที่ปลดล็อกแล้ว 3 ใบในกระเป๋า (มี {unlockedCards.length})
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap gap-1 max-h-16 overflow-y-auto">
-                            {unlockedCards.map((c) => {
-                              const picked = synthPicked.includes(c.uid)
-                              return (
-                                <button
-                                  key={c.uid}
-                                  type="button"
-                                  onClick={() =>
-                                    setSynthPicked((prev) =>
-                                      prev.includes(c.uid)
-                                        ? prev.filter((x) => x !== c.uid)
-                                        : [...prev.slice(-2), c.uid],
-                                    )
-                                  }
-                                  className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${
-                                    picked
-                                      ? 'bg-[#eab308] text-[#161820] border-[#161820]'
-                                      : 'bg-[#1e222d] text-[#cbd5e1] border-[#334155]'
-                                  }`}
-                                >
-                                  {c.name}
-                                </button>
-                              )
-                            })}
-                          </div>
-                          <button
-                            type="button"
-                            disabled={synthPicked.length < 3 || snapshot.mats.arcaneDust < 10 || snapshot.gold < 180}
-                            onClick={() => {
-                              onSynthesizeCards(synthPicked)
-                              setSynthPicked([])
-                            }}
-                            className="stud-btn stud-btn-gold w-full py-1.5 text-[10.5px] font-display font-extrabold stud-text-stroke-sm disabled:opacity-55 cursor-pointer"
-                          >
-                            รวมการ์ด 3→1 ({synthPicked.length}/3)
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )
-                })()}
-              </div>
-            )}
-
-            {/* Shortcut to Recipes Tab */}
-            <div className="rpg-slot p-2.5 bg-[#1b202b] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <BookOpen className="h-4 w-4 text-[#ffd624] shrink-0" />
-                <div className="text-[10px] text-[#cfd7e8] truncate">
-                  อยากคราฟต์เกราะ / อาวุธ / กุญแจบอส? <span className="text-[#4ade80] font-bold">(สร้างได้ {recipeCounts.craftable}/{blacksmithRecipes.length})</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('recipes')}
-                className="stud-btn stud-btn-orange px-2.5 py-1 text-[10px] font-display font-extrabold stud-text-stroke-sm shrink-0 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <span>ไปคราฟต์สูตร</span>
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            </div>
-          </div>
-        </div>
+        <EnhanceStation
+          snapshot={snapshot}
+          onChainForge={onChainForge}
+          onEnhanceItem={onEnhanceItem}
+          onRepairAll={onRepairAll}
+          onAwakenGear={onAwakenGear}
+          onEvolveWeapon={onEvolveWeapon}
+        />
       )}
     </ModalFrame>
   )

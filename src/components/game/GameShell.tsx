@@ -519,12 +519,6 @@ export function GameShell() {
                 onClose={handleCloseModal}
                 onCraft={(id) => engineRef.current?.craftRecipe(id)}
                 onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
-                onExtractEssence={(itemUid, affixIdx) =>
-                  engineRef.current?.extractAffixEssence(itemUid, affixIdx)
-                }
-                onImbueEssence={(targetUid, essenceId, replaceIdx) =>
-                  engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
-                }
               />
             )}
 
@@ -542,23 +536,13 @@ export function GameShell() {
                   onEnhanceNft: verdantContracts.enhanceNft,
                 }}
                 onClose={handleCloseModal}
-                onEnhance={() => engineRef.current?.enhanceWeapon()}
-                onEnhanceSlot={(slotId, useProt) => void engineRef.current?.enhanceSlot(slotId, useProt)}
+                onEnhanceItem={(uid, useProt) => void engineRef.current?.enhanceItem(uid, useProt)}
                 onRepairAll={() => engineRef.current?.repairAllEquipped()}
-                onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
-                onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
-                onSynthesizeCards={(uids) => engineRef.current?.synthesizeSoulCards(uids)}
                 onAwakenGear={(targetUid, fodderUid) => engineRef.current?.awakenGear(targetUid, fodderUid)}
-                onExtractEssence={(itemUid, affixIdx) =>
-                  engineRef.current?.extractAffixEssence(itemUid, affixIdx)
-                }
-                onImbueEssence={(targetUid, essenceId, replaceIdx) =>
-                  engineRef.current?.imbueAffixEssence(targetUid, essenceId, replaceIdx)
-                }
                 onSmeltAlloy={(alloyKey, count) => engineRef.current?.smeltAlloy(alloyKey, count)}
                 onForgeModular={(input) => engineRef.current?.forgeModularWeapon(input)}
-                onEvolveWeapon={(archetype, targetTier) =>
-                  engineRef.current?.evolveWeapon(archetype, targetTier)
+                onEvolveWeapon={(archetype, targetTier, baseUid) =>
+                  engineRef.current?.evolveWeapon(archetype, targetTier, baseUid)
                 }
                 onCraft={(id) => engineRef.current?.craftRecipe(id)}
               />
@@ -584,8 +568,6 @@ export function GameShell() {
                 onSalvageAllJunk={() => engineRef.current?.salvageAllJunk()}
                 onSocketCard={(cardUid, slotId) => engineRef.current?.socketCardIntoEquipped(cardUid, slotId)}
                 onExtractCard={(slotId, idx) => engineRef.current?.extractCardFromEquipped(slotId, idx)}
-                onReforgeItem={(uid, lockedIdx) => engineRef.current?.reforgeItemAffixes(uid, lockedIdx)}
-                onCorruptItem={(uid) => engineRef.current?.corruptItem(uid)}
                 onSealToArchive={(uid) => engineRef.current?.sealToArchive(uid)}
                 onToggleLockItem={(uid) => engineRef.current?.toggleItemLock(uid)}
                 onSplitStack={(uid) => engineRef.current?.splitGridItemStack(uid)}
