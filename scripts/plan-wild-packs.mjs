@@ -4,10 +4,11 @@
  * Lays out the wild packs between the authored camps (data/zones.ts WORLD_CAMPS) as hunting
  * grounds on the real terrain and writes src/game/data/wildPacks.generated.ts. Rules
  * (docs/world/biome-placement.md 5):
- *   - a ground = a loop of 3-4 packs, 29-46u apart, each next one a short walk away
+ *   - a ground = one kind of monster scattered over a ~30u field in singles, pairs and small
+ *     groups, by its habits (data/wildHabits.ts); a few loners live in the empty country between
  *   - inside its own zone, dry, flat enough, and reachable on foot from the hub
  *   - >= 30u from waystones, zone spawns, camps and boss lairs; off the roads (>= 6u)
- *   - every pack gets a short route to stroll
+ *   - every group gets an uneven route to wander
  *   - only deep packs may stand on a harvest site (they guard it)
  * Deterministic: same terrain + same seed = same file. Re-run after moving camps or terrain.
  */
@@ -25,6 +26,7 @@ const hs = await import('@/game/data/harvestSites')
 const layout = await import('@/game/world/worldLayout')
 const riverMod = await import('@/game/rendering/world/river')
 const noiseMod = await import('@/game/rendering/world/noise')
+const habits = await import('@/game/data/wildHabits')
 const wilds = await import('@/game/rendering/world/wilds')
 const noise = noiseMod.createSeededNoise(noiseMod.SCATTER_SEED)
 const river = riverMod.generateRiverPoints(noise)
@@ -80,56 +82,57 @@ const reach = (x, z) => seen[toG(z) * n + toG(x)] === 1
 
 // ------------------------------------------------------------------ rules
 /**
- * Hunting grounds per zone. A ground is a loop of 4 packs of one main monster (so you can farm
- * the drop you want), plus helpers. `near` 1 leans towards the waystone, 0 does not care.
+ * Hunting grounds per zone: which monster, how deep, in what country. Group sizes, room and
+ * roaming come from its habits (data/wildHabits.ts). `with` adds kin of the same tribe, which
+ * never lead a group. `near` 1 leans towards the waystone, 0 does not care.
  */
 const PLAN = {
   1: [
-    { theme: 'forest_wolf', roster: ['forest_wolf'], bands: ['outer', 'mid'], near: 1, habitat: 'woods' },
-    { theme: 'goblin', roster: ['goblin', 'goblin', 'goblin_archer'], bands: ['mid', 'outer'], near: 1, habitat: 'open' },
-    { theme: 'forest_wolf', roster: ['forest_wolf', 'forest_wolf', 'forest_wolf', 'forest_wolf'], bands: ['deep', 'mid'], near: 0, habitat: 'woods' },
-    { theme: 'goblin', roster: ['goblin', 'goblin_archer', 'chieftain'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'forest_wolf', bands: ['outer', 'mid'], near: 1, habitat: 'woods' },
+    { theme: 'goblin', with: ['goblin', 'goblin_archer'], bands: ['mid', 'outer'], near: 1, habitat: 'open' },
+    { theme: 'forest_wolf', bands: ['deep', 'mid'], near: 0, habitat: 'woods' },
+    { theme: 'goblin', with: ['goblin_archer', 'goblin'], bands: ['deep'], near: 0, habitat: 'open' },
   ],
   2: [
-    { theme: 'tideclaw_crab', roster: ['tideclaw_crab'], bands: ['outer', 'mid'], near: 1, habitat: 'coast' },
-    { theme: 'smuggler_marauder', roster: ['smuggler_marauder'], bands: ['mid', 'deep'], near: 1, habitat: 'open' },
-    { theme: 'smuggler_marauder', roster: ['smuggler_marauder', 'smuggler_marauder', 'tideclaw_crab'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'tideclaw_crab', bands: ['outer', 'mid'], near: 1, habitat: 'coast' },
+    { theme: 'smuggler_marauder', bands: ['mid', 'deep'], near: 1, habitat: 'open' },
+    { theme: 'smuggler_marauder', bands: ['deep'], near: 0, habitat: 'open' },
   ],
   3: [
-    { theme: 'rootwoken_skeleton', roster: ['rootwoken_skeleton'], bands: ['outer', 'mid'], near: 1, habitat: 'open' },
-    { theme: 'jungle_spider', roster: ['jungle_spider'], bands: ['mid', 'deep'], near: 1, habitat: 'woods' },
-    { theme: 'moss_golem', roster: ['moss_golem', 'rootwoken_skeleton', 'rootwoken_skeleton'], bands: ['deep'], near: 0, habitat: 'woods' },
+    { theme: 'rootwoken_skeleton', bands: ['outer', 'mid'], near: 1, habitat: 'open' },
+    { theme: 'jungle_spider', bands: ['mid', 'deep'], near: 1, habitat: 'woods' },
+    { theme: 'moss_golem', bands: ['deep'], near: 0, habitat: 'woods' },
   ],
   4: [
-    { theme: 'dune_scorpion', roster: ['dune_scorpion'], bands: ['outer', 'mid'], near: 1, habitat: 'open' },
-    { theme: 'sunscarred_mummy', roster: ['sunscarred_mummy', 'sunscarred_mummy', 'dune_scorpion'], bands: ['mid', 'deep'], near: 1, habitat: 'open' },
-    { theme: 'sunscarred_mummy', roster: ['sunscarred_mummy'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'dune_scorpion', bands: ['outer', 'mid'], near: 1, habitat: 'open' },
+    { theme: 'sunscarred_mummy', bands: ['mid', 'deep'], near: 1, habitat: 'open' },
+    { theme: 'sunscarred_mummy', bands: ['deep'], near: 0, habitat: 'open' },
   ],
   5: [
-    { theme: 'crystal_stalker', roster: ['crystal_stalker'], bands: ['outer', 'mid'], near: 1, habitat: 'open' },
-    { theme: 'stone_golem', roster: ['stone_golem', 'stone_golem', 'crystal_stalker'], bands: ['mid', 'deep'], near: 1, habitat: 'open' },
-    { theme: 'crystal_stalker', roster: ['crystal_stalker', 'crystal_stalker', 'stone_golem'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'crystal_stalker', bands: ['outer', 'mid'], near: 1, habitat: 'open' },
+    { theme: 'stone_golem', bands: ['mid', 'deep'], near: 1, habitat: 'open' },
+    { theme: 'crystal_stalker', bands: ['deep'], near: 0, habitat: 'open' },
   ],
   6: [
-    { theme: 'frostfang_wolf', roster: ['frostfang_wolf'], bands: ['outer', 'mid'], near: 1, habitat: 'open' },
-    { theme: 'frostfang_wolf', roster: ['frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf'], bands: ['mid', 'deep'], near: 0, habitat: 'woods' },
-    { theme: 'glacial_yeti', roster: ['glacial_yeti', 'frostfang_wolf', 'glacial_yeti'], bands: ['deep', 'mid', 'outer'], near: 0, habitat: 'open' },
+    { theme: 'frostfang_wolf', bands: ['outer', 'mid'], near: 1, habitat: 'open' },
+    { theme: 'frostfang_wolf', bands: ['mid', 'deep'], near: 0, habitat: 'woods' },
+    { theme: 'glacial_yeti', bands: ['deep', 'mid', 'outer'], near: 0, habitat: 'open' },
   ],
   7: [
-    { theme: 'flame_drake', roster: ['flame_drake'], bands: ['outer', 'mid'], near: 1, habitat: 'open' },
-    { theme: 'ash_templar', roster: ['ash_templar', 'ash_templar', 'flame_drake'], bands: ['mid', 'deep'], near: 1, habitat: 'open' },
-    { theme: 'ash_templar', roster: ['ash_templar'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'flame_drake', bands: ['outer', 'mid'], near: 1, habitat: 'open' },
+    { theme: 'ash_templar', bands: ['mid', 'deep'], near: 1, habitat: 'open' },
+    { theme: 'ash_templar', bands: ['deep'], near: 0, habitat: 'open' },
   ],
   8: [
-    { theme: 'void_wraith', roster: ['void_wraith'], bands: ['outer', 'mid'], near: 1, habitat: 'woods' },
-    { theme: 'blighted_knight', roster: ['blighted_knight', 'void_wraith', 'void_wraith'], bands: ['mid', 'deep'], near: 1, habitat: 'open' },
-    { theme: 'blighted_knight', roster: ['blighted_knight', 'blighted_knight', 'void_wraith'], bands: ['deep'], near: 0, habitat: 'open' },
+    { theme: 'void_wraith', bands: ['outer', 'mid'], near: 1, habitat: 'woods' },
+    { theme: 'blighted_knight', bands: ['mid', 'deep'], near: 1, habitat: 'open' },
+    { theme: 'blighted_knight', bands: ['deep'], near: 0, habitat: 'open' },
   ],
 }
-/** Next pack: far enough to be its own fight, close enough to see and walk to in a few seconds. */
-const PACK_GAP_MIN = 29
-const PACK_GAP_MAX = 46
-const LOOP_R = 27
+const FIELD_R = 30
+/** Loners between the grounds, so empty country is not dead: at most this many per zone, this far from any other home. */
+const STRAYS_PER_ZONE = 5
+const STRAY_CLEAR = 42
 
 function bandOf(zoneId, x, z) {
   if (zoneId === 1) {
@@ -215,14 +218,16 @@ function clearLine(ax, az, bx, bz) {
   for (let t = 0; t <= len; t += 0.7) if (!standable(ax + ((bx - ax) * t) / len, az + ((bz - az) * t) / len)) return false
   return true
 }
-function planRoute(p) {
+/** An uneven walk around home: each leg is a straight, dry line. */
+function planRoute(p, roam) {
   const base = rand() * Math.PI * 2
   const out = []
-  for (let i = 0; i < 4; i++) {
-    const a = base + (Math.PI * 2 * i) / 4
-    for (const r of [8, 6.5, 5, 3.5]) {
-      const x = Math.round((p.x + Math.cos(a) * r) * 10) / 10
-      const z = Math.round((p.z + Math.sin(a) * r) * 10) / 10
+  for (let i = 0; i < 5; i++) {
+    const a = base + (Math.PI * 2 * (i + (rand() - 0.5) * 0.7)) / 5
+    const want = roam * (0.45 + rand() * 0.55)
+    for (const k of [1, 0.75, 0.5, 0.3]) {
+      const x = Math.round((p.x + Math.cos(a) * want * k) * 10) / 10
+      const z = Math.round((p.z + Math.sin(a) * want * k) * 10) / 10
       const from = out.length ? out[out.length - 1] : [p.x, p.z]
       if (!clearLine(p.x, p.z, x, z) || !clearLine(from[0], from[1], x, z)) continue
       out.push([x, z])
@@ -232,7 +237,25 @@ function planRoute(p) {
   return out
 }
 
+/** Mates stand loosely around the first one, never in a ring. */
+function placeMembers(p, types, spread) {
+  const out = [[types[0], p.x, p.z]]
+  for (const type of types.slice(1)) {
+    for (let t = 0; t < 40; t++) {
+      const a = rand() * Math.PI * 2
+      const d = 1.8 + rand() * (spread - 1.8)
+      const x = Math.round((p.x + Math.cos(a) * d) * 10) / 10
+      const z = Math.round((p.z + Math.sin(a) * d) * 10) / 10
+      if (!standable(x, z) || out.some((m) => Math.hypot(m[1] - x, m[2] - z) < 1.8)) continue
+      out.push([type, x, z])
+      break
+    }
+  }
+  return out
+}
+
 const packs = []
+const strayJobs = []
 const grounds = []
 let failed = 0
 for (const [zid, specs] of Object.entries(PLAN)) {
@@ -250,43 +273,48 @@ for (const [zid, specs] of Object.entries(PLAN)) {
   }
   const report = []
   specs.forEach((spec, si) => {
+    const habit = habits.wildHabit(spec.theme)
+    const sizes = []
+    for (let left = habit.count, i = 0; left > 0; i++) {
+      const size = Math.min(left, habit.groups[i % habit.groups.length])
+      sizes.push(size)
+      left -= size
+    }
     let best = null
-    for (const [gapToGround, need] of [[80, 4], [66, 4], [66, 3], [58, 3], [46, 3]]) {
+    for (const [gapToGround, share] of [[80, 1], [68, 1], [68, 0.8], [60, 0.7]]) {
+      const need = Math.ceil(sizes.length * share)
       const options = []
       for (const c of spots) {
         if (!spec.bands.includes(c.band)) continue
         if (grounds.some((g) => Math.hypot(g.x - c.x, g.z - c.z) < gapToGround)) continue
-        const around = spots.filter((s) => {
-          const d = Math.hypot(s.x - c.x, s.z - c.z)
-          return d >= 15 && d <= LOOP_R && spec.bands.includes(s.band) && !packs.some((p) => Math.hypot(p.x - s.x, p.z - s.z) < PACK_GAP_MIN)
-        })
-        if (around.length < need) continue
-        // One spot in each quarter (or third) of the ring, turned to the best fitting angle
-        for (let turn = 0; turn < 4; turn++) {
-          const loop = []
-          for (let i = 0; i < need; i++) {
-            const a = ((i + turn / 4) / need) * Math.PI * 2
-            const tx = c.x + Math.cos(a) * 23, tz = c.z + Math.sin(a) * 23
-            let pick = null, pd = 9
-            for (const s of around) {
-              const d = Math.hypot(s.x - tx, s.z - tz)
-              if (d < pd) { pd = d; pick = s }
-            }
-            if (pick) loop.push(pick)
-          }
-          if (loop.length < need) continue
-          const gaps = loop.map((p, i) => Math.hypot(p.x - loop[(i + 1) % need].x, p.z - loop[(i + 1) % need].z))
-          if (Math.min(...gaps) < PACK_GAP_MIN || Math.max(...gaps) > PACK_GAP_MAX) continue
-          const rank = spec.bands.indexOf(c.band)
-          const score = habitatScore(spec.habitat, c.x, c.z) - rank * 6 - spec.near * Math.hypot(ws.x - c.x, ws.z - c.z) * 0.06 + rand()
-          options.push({ c, loop, score })
-        }
+        const field = spots.filter((s) => Math.hypot(s.x - c.x, s.z - c.z) <= FIELD_R && spec.bands.includes(s.band))
+        if (field.length < need) continue
+        const rank = spec.bands.indexOf(c.band)
+        options.push({ c, field, score: habitatScore(spec.habitat, c.x, c.z) - rank * 6 - spec.near * Math.hypot(ws.x - c.x, ws.z - c.z) * 0.06 + rand() })
       }
       options.sort((a, b) => b.score - a.score)
-      best = options.slice(0, 400).find((o) => o.loop.every((p, i) => {
-        const q = o.loop[(i + 1) % o.loop.length]
-        return walkLen(p, q, Math.hypot(p.x - q.x, p.z - q.z) * 1.35) < Infinity
-      }))
+      for (const o of options.slice(0, 200)) {
+        // Scatter the groups: any free spot will do, with uneven room between them
+        const homes = []
+        const pool = o.field.map((s) => ({ s, k: rand() })).sort((a, b) => a.k - b.k)
+        for (const { s } of pool) {
+          if (homes.length >= sizes.length) break
+          const room = habit.gap * (0.85 + rand() * 0.45)
+          if (homes.some((h) => Math.hypot(h.x - s.x, h.z - s.z) < room)) continue
+          if (packs.some((h) => Math.hypot(h.x - s.x, h.z - s.z) < 24)) continue
+          homes.push(s)
+        }
+        if (homes.length < need) continue
+        // Walking order: once around the middle
+        homes.sort((a, b) => Math.atan2(a.z - o.c.z, a.x - o.c.x) - Math.atan2(b.z - o.c.z, b.x - o.c.x))
+        const linked = homes.every((p, i) => {
+          const q = homes[(i + 1) % homes.length]
+          return walkLen(p, q, Math.hypot(p.x - q.x, p.z - q.z) * 1.5 + 4) < Infinity
+        })
+        if (!linked) continue
+        best = { c: o.c, homes }
+        break
+      }
       if (best) break
     }
     if (!best) {
@@ -296,26 +324,35 @@ for (const [zid, specs] of Object.entries(PLAN)) {
     }
     const id = `z${zoneId}_hunt_${si + 1}`
     const band = best.c.band
-    grounds.push({ id, zoneId, theme: spec.theme, band, x: best.c.x, z: best.c.z, r: LOOP_R + 8 })
-    best.loop.forEach((p, pi) => {
-      const size = Math.max(3, spec.roster.length)
-      const members = []
-      for (let i = 0; i < size; i++) {
-        for (let t = 0; t < 8; t++) {
-          const a = (Math.PI * 2 * i) / size + rand() * 0.7 + t * 0.4
-          const d = 1.8 + rand() * 2
-          const mx = Math.round((p.x + Math.cos(a) * d) * 10) / 10
-          const mz = Math.round((p.z + Math.sin(a) * d) * 10) / 10
-          if (!standable(mx, mz)) continue
-          members.push([spec.roster[i % spec.roster.length], mx, mz])
-          break
-        }
-      }
-      packs.push({ id: `${id}_${pi + 1}`, groundId: id, zoneId, band, x: p.x, z: p.z, members, route: planRoute(p) })
+    grounds.push({ id, zoneId, theme: spec.theme, band, x: best.c.x, z: best.c.z, r: FIELD_R + 8 })
+    let kin = 0
+    best.homes.forEach((p, pi) => {
+      const types = [spec.theme]
+      while (types.length < sizes[pi]) types.push(spec.with ? spec.with[kin++ % spec.with.length] : spec.theme)
+      packs.push({ id: `${id}_${pi + 1}`, groundId: id, zoneId, band, x: p.x, z: p.z, members: placeMembers(p, types, habit.spread), route: planRoute(p, habit.roam) })
     })
-    report.push(`${spec.theme} ${band} x${best.loop.length} @${best.c.x},${best.c.z}`)
+    report.push(`${spec.theme} ${band} ${best.homes.length} groups @${best.c.x},${best.c.z}`)
   })
+  strayJobs.push({ zoneId, specs, spots })
   console.log(`Z${zoneId} (${spots.length} spots): ${report.join(' | ')}`)
+}
+
+// Loners go last, into whatever country is still empty
+for (const { zoneId, specs, spots } of strayJobs) {
+  const kinds = [...new Set(specs.map((s) => s.theme))]
+  const homes = [...packs, ...zones.AUTHORED_BOSS_AND_CAMP_SPAWNS.map((s) => ({ x: s.homeX, z: s.homeZ }))]
+  let placed = 0
+  for (const { s } of spots.map((s) => ({ s, k: rand() })).sort((a, b) => a.k - b.k)) {
+    if (placed >= STRAYS_PER_ZONE) break
+    if (homes.some((h) => Math.hypot(h.x - s.x, h.z - s.z) < STRAY_CLEAR)) continue
+    // The kind whose hunting ground is nearest: a straggler from there
+    const near = grounds.filter((g) => g.zoneId === zoneId).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0]
+    const type = near?.theme ?? kinds[0]
+    if (type === 'tideclaw_crab' && wm.getCoastDistance(s.x, s.z) > 45) continue
+    placed++
+    homes.push(s)
+    packs.push({ id: `z${zoneId}_stray_${placed}`, groundId: '', zoneId, band: s.band, x: s.x, z: s.z, members: [[type, s.x, s.z]], route: planRoute(s, habits.wildHabit(type).roam) })
+  }
 }
 
 const lines = packs.map(
@@ -327,7 +364,7 @@ import type { EnemyType } from '@/game/types'
 
 export interface WildPack {
   id: string
-  /** Hunting ground this pack belongs to; its packs are listed in walking order. */
+  /** Hunting ground this pack belongs to (packs are listed in walking order); '' for a loner between grounds. */
   groundId: string
   zoneId: number
   band: 'outer' | 'mid' | 'deep'
@@ -339,7 +376,7 @@ export interface WildPack {
   route: Array<[number, number]>
 }
 
-/** A loop of packs of one main monster, made to be farmed in circles. */
+/** A field where one kind of monster lives, made to be farmed in circles. */
 export interface HuntGround {
   id: string
   zoneId: number

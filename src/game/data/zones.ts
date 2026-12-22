@@ -480,22 +480,22 @@ export const WORLD_CAMPS: CampSpec[] = [
   { id: 'z1_wolf_den', name: 'Wolf Den', zoneId: 1, band: 'deep', x: 225, z: 15, members: ['forest_wolf', 'forest_wolf', 'forest_wolf'], kind: 'den', rot: 2.62 },
   { id: 'z1_pine_raiders', name: 'Pine Raiders', zoneId: 1, band: 'deep', x: 355, z: 60, members: ['goblin', 'goblin', 'goblin_archer', 'goblin_archer', 'chieftain'], kind: 'goblin', rot: 1.96, chest: 70 },
   // Zone 2: Sunlit Coast
-  { id: 'z2_smuggler_camp', name: 'Smuggler Camp', zoneId: 2, band: 'mid', x: 23, z: 317, members: ['smuggler_marauder', 'smuggler_marauder', 'smuggler_marauder', 'tideclaw_crab'], kind: 'smuggler', rot: 0.98, chest: 70 },
-  { id: 'z2_shipwreck', name: 'The Shipwreck', zoneId: 2, band: 'deep', x: -110, z: 330, members: ['tideclaw_crab', 'tideclaw_crab', 'smuggler_marauder'], kind: 'wreck', rot: -1.18, chest: 80 },
+  { id: 'z2_smuggler_camp', name: 'Smuggler Camp', zoneId: 2, band: 'mid', x: 23, z: 317, members: ['smuggler_marauder', 'smuggler_marauder', 'smuggler_marauder', 'smuggler_marauder'], kind: 'smuggler', rot: 0.98, chest: 70 },
+  { id: 'z2_shipwreck', name: 'The Shipwreck', zoneId: 2, band: 'deep', x: -110, z: 330, members: ['tideclaw_crab', 'tideclaw_crab', 'tideclaw_crab'], kind: 'wreck', rot: -1.18, chest: 80 },
   // Zone 3: Whispering Jungle Ruins
   { id: 'z3_ruin_watch', name: 'Ruin Watch', zoneId: 3, band: 'outer', x: -106, z: 146, members: ['rootwoken_skeleton', 'rootwoken_skeleton'], kind: 'shrine', rot: 1.18 },
   { id: 'z3_spider_hollow', name: 'Spider Hollow', zoneId: 3, band: 'mid', x: -250, z: 125, members: ['jungle_spider', 'jungle_spider', 'jungle_spider'], kind: 'nest', rot: -1.18 },
   { id: 'z3_crypt_shrine', name: 'Crypt Shrine', zoneId: 3, band: 'deep', x: -175, z: 30, members: ['rootwoken_skeleton', 'rootwoken_skeleton', 'rootwoken_skeleton', 'rootwoken_skeleton'], kind: 'shrine', rot: 2.88, chest: 80 },
   // Zone 4: Sunscarred Badlands
-  { id: 'z4_scorpion_nest', name: 'Scorpion Nest', zoneId: 4, band: 'mid', x: 252, z: 260, members: ['dune_scorpion', 'dune_scorpion', 'sunscarred_mummy'], kind: 'nest', rot: 1.18 },
+  { id: 'z4_scorpion_nest', name: 'Scorpion Nest', zoneId: 4, band: 'mid', x: 252, z: 260, members: ['dune_scorpion', 'dune_scorpion', 'dune_scorpion'], kind: 'nest', rot: 1.18 },
   { id: 'z4_caravan_wreck', name: 'Lost Caravan', zoneId: 4, band: 'deep', x: 337, z: 187, members: ['dune_scorpion', 'dune_scorpion', 'dune_scorpion'], kind: 'caravan', rot: 1.18, chest: 90 },
-  { id: 'z4_mesa_tomb', name: 'Mesa Tomb', zoneId: 4, band: 'deep', x: 410, z: 249, members: ['sunscarred_mummy', 'sunscarred_mummy', 'dune_scorpion'], kind: 'tomb', rot: 0.53 },
+  { id: 'z4_mesa_tomb', name: 'Mesa Tomb', zoneId: 4, band: 'deep', x: 410, z: 249, members: ['sunscarred_mummy', 'sunscarred_mummy', 'sunscarred_mummy'], kind: 'tomb', rot: 0.53 },
   // Zone 5: Ironcrag Highlands
-  { id: 'z5_bridgehead', name: 'Tribal Guard Post', zoneId: 5, band: 'mid', x: 231, z: -91, members: ['stone_golem', 'crystal_stalker', 'crystal_stalker'], kind: 'bridgehead', rot: 0.39 },
-  { id: 'z5_old_mine', name: 'Abandoned Mine', zoneId: 5, band: 'deep', x: 239, z: -183, members: ['stone_golem', 'stone_golem', 'crystal_stalker'], kind: 'mine', rot: 1.83, chest: 95 },
+  { id: 'z5_bridgehead', name: 'Tribal Guard Post', zoneId: 5, band: 'mid', x: 231, z: -91, members: ['crystal_stalker', 'crystal_stalker', 'crystal_stalker'], kind: 'bridgehead', rot: 0.39 },
+  { id: 'z5_old_mine', name: 'Abandoned Mine', zoneId: 5, band: 'deep', x: 239, z: -183, members: ['stone_golem', 'stone_golem', 'stone_golem'], kind: 'mine', rot: 1.83, chest: 95 },
   // Zone 6: Frostpeak Tundra
   { id: 'z6_lost_expedition', name: 'Lost Expedition', zoneId: 6, band: 'mid', x: 273, z: -301, members: ['frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf', 'frostfang_wolf'], kind: 'expedition', rot: -1.18 },
-  { id: 'z6_yeti_cave', name: 'Yeti Cave', zoneId: 6, band: 'deep', x: 343, z: -247, members: ['glacial_yeti', 'glacial_yeti', 'frostfang_wolf', 'frostfang_wolf'], kind: 'cave', rot: 0.39, chest: 110 },
+  { id: 'z6_yeti_cave', name: 'Yeti Cave', zoneId: 6, band: 'deep', x: 343, z: -247, members: ['glacial_yeti', 'glacial_yeti', 'glacial_yeti'], kind: 'cave', rot: 0.39, chest: 110 },
   // Zone 7: Ashen Caldera
   { id: 'z7_ash_cult', name: 'Ash Cult Post', zoneId: 7, band: 'mid', x: -58, z: -112, members: ['ash_templar', 'ash_templar', 'flame_drake'], kind: 'templar', rot: -0.39, chest: 100 },
   // Zone 8: The Obsidian Frontier
@@ -591,7 +591,7 @@ const AUTHORED_SPAWNS: AuthoredSpawn[] = [
   // Zone 2: Sunlit Coast — Captain Dreadtide Cove (off main South Trail)
   { type: 'captain_dreadtide', x: -78, z: 326, homeX: -78, homeZ: 326 },
   { type: 'smuggler_marauder', x: -70, z: 322, homeX: -78, homeZ: 326 },
-  { type: 'tideclaw_crab', x: -84, z: 324, homeX: -78, homeZ: 326 },
+  { type: 'smuggler_marauder', x: -84, z: 324, homeX: -78, homeZ: 326 },
   // Zone 3: Whispering Jungle Ruins — Rootwoken Crypt Warden Boss + Cryptlings on dry outer clearing (24u north of moat)
   { type: 'rootwoken_warden', x: -175, z: 76, homeX: -175, homeZ: 76 },
   { type: 'rootwoken_skeleton', x: -169, z: 79, homeX: -175, homeZ: 76 },
@@ -601,15 +601,15 @@ const AUTHORED_SPAWNS: AuthoredSpawn[] = [
   // Zone 4: Sunscarred Badlands — Pharaoh's Colossus Lair (deep mesa off road)
   { type: 'pharaoh_colossus', x: 348, z: 246, homeX: 348, homeZ: 246 },
   { type: 'sunscarred_mummy', x: 340, z: 242, homeX: 348, homeZ: 246 },
-  { type: 'dune_scorpion', x: 354, z: 240, homeX: 348, homeZ: 246 },
+  { type: 'sunscarred_mummy', x: 354, z: 240, homeX: 348, homeZ: 246 },
   // Zone 5: Ironcrag Highlands — Obsidian Colossus Lair (off Ironcrag road)
   { type: 'colossus', x: 266, z: -118, homeX: 266, homeZ: -118 },
   { type: 'stone_golem', x: 258, z: -122, homeX: 266, homeZ: -118 },
-  { type: 'crystal_stalker', x: 272, z: -112, homeX: 266, homeZ: -118 },
+  { type: 'stone_golem', x: 272, z: -112, homeX: 266, homeZ: -118 },
   // Zone 6: Frostpeak Tundra — Frostpeak Sovereign Lair (deep glacier off road)
   { type: 'frostpeak_sovereign', x: 354, z: -330, homeX: 354, homeZ: -330 },
   { type: 'glacial_yeti', x: 346, z: -324, homeX: 354, homeZ: -330 },
-  { type: 'frostfang_wolf', x: 360, z: -327, homeX: 354, homeZ: -330 },
+  { type: 'glacial_yeti', x: 360, z: -327, homeX: 354, homeZ: -330 },
   // Zone 7: Ashen Caldera — guards inside the Dragon Gate pass, 30u+ up from the waystone so a
   // warp-in is never an ambush (Elder Wyvern is summoned at the altar)
   { type: 'ash_templar', x: -22, z: -216, homeX: -22, homeZ: -216 },

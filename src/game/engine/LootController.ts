@@ -9,6 +9,8 @@ import { hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { createItemInstance, ITEM_TEMPLATES } from '@/game/data/catalog'
 import { getZoneAt } from '@/game/data/zones'
 import { rollMonsterCardDrop } from '@/game/economy/AffixGenerator'
+import { nextRichGround, stockKey, takeHuntStock, THIN_LOOT, THIN_XP } from '@/game/economy/huntStock'
+import { MONSTER_MATERIALS } from '@/game/economy/monsterMaterials'
 import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { AudioSynth } from '@/game/systems/audio'
 import { ensureQuestSystem, recordQuestEvent } from '@/game/systems/QuestManager'
@@ -101,12 +103,12 @@ export const ENEMY_LOOT_POOLS: Partial<
   // === ZONE 4: Sunscarred Badlands (T2/T3 cap) ===
   dune_scorpion: {
     tier: 3,
-    common: ['cons_hp_potion', 'good_gem', 'good_spice'],
+    common: ['cons_hp_potion', 'good_gem', 'head_iron_helm'],
     rare: ['wpn_shadow_fang', 'wpn_berserker_axe', 'acc_ruby_ring'],
   },
   sunscarred_mummy: {
     tier: 3,
-    common: ['cons_elixir', 'good_silk', 'good_gem'],
+    common: ['cons_elixir', 'good_silk', 'off_iron_kite'],
     rare: ['wpn_runeblade', 'wpn_crag_morningstar', 'wpn_mythril_bow', 'body_emerald_mail'],
   },
   pharaoh_colossus: {
@@ -119,7 +121,7 @@ export const ENEMY_LOOT_POOLS: Partial<
   stone_golem: {
     tier: 3,
     common: ['cons_elixir', 'good_gem', 'body_emerald_mail'],
-    rare: ['wpn_crag_morningstar', 'wpn_runeblade', 'wpn_mythril_bow', 'off_iron_kite', 'acc_prospector_ring', 'card_goblin_miner'],
+    rare: ['wpn_crag_morningstar', 'wpn_runeblade', 'wpn_mythril_bow', 'off_iron_kite', 'acc_prospector_ring'],
   },
   crystal_stalker: {
     tier: 3,
@@ -318,13 +320,32 @@ export interface LootHost {
   emit: () => void
 }
 
-export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 1): void {
+/** What this kind of monster carries (economy/monsterMaterials.ts). */
+function dropMonsterMaterials(host: LootHost, e: EnemyEntity): void {
+  const luck = 1 + Math.max(0, host.state.stats.luk - 1) * 0.01
+  for (const m of MONSTER_MATERIALS[e.type] ?? []) {
+    if (Math.random() >= m.chance * luck) continue
+    if (m.key === 'arcaneDust') {
+      host.state.mats.arcaneDust += m.qty
+      continue
+    }
+    grantPhysicalMaterial(host.state, m.key, m.qty, { origin: 'farm', tradable: m.tradable })
+    if (m.key === 'rune') host.advanceQuest('runesMined', m.qty)
+    if (m.key === 'mythril') {
+      host.advanceQuest('mythrilMined', m.qty)
+      host.pushFeed(`${e.name} ดรอป Mythril Ore +${m.qty} ขายในตลาด KUB [B] ได้!`, 'text-sky-300 font-bold')
+    }
+  }
+}
+
+/** `paysLoot` false = a kill on thin ground: only the healing orb, never gold, dust, gear or cards. */
+export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 1, paysLoot = true): void {
   // Redesigned Gold Economy:
   // - Normal trash mobs: 40% chance for small pocket change (15% base gold) -> encourages Quests, Contracts, Bosses & Salvage
   // - Elites: 100% drop at 40% base gold + Arcane Dust
   // - Zone/World Bosses: 100% full Gold Fountain (100% base gold)
   const isBoss = e.role === 'boss' || e.type === 'wyvern'
-  const shouldDropGold = isBoss || e.isElite || Math.random() < 0.4
+  const shouldDropGold = paysLoot && (isBoss || e.isElite || Math.random() < 0.4)
   if (shouldDropGold) {
     const tierGoldFactor = isBoss ? 1.0 : e.isElite ? 0.4 : 0.15
     const totalGold = Math.max(1, Math.round(e.gold * tierGoldFactor * goldMult))
@@ -371,6 +392,8 @@ export function tryDropLootFromEnemy(host: LootHost, e: EnemyEntity, goldMult = 
       })
     }
   }
+
+  if (!paysLoot) return
 
   const computed = computePlayerStats(host.state)
   const lukBonus = Math.max(0, host.state.stats.luk - 1) * 0.002 + computed.magicFind * 0.06
@@ -681,7 +704,20 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   host.killStreak = host.killStreakTimer > 0 ? host.killStreak + 1 : 1
   host.killStreakTimer = 7.5
   const streakBonus = Math.min(0.4, Math.max(0, host.killStreak - 1) * 0.08)
-  const xpGain = Math.round(e.xp * (1 + streakBonus))
+  // Wild monsters and camps draw on the richness of their ground; bosses, rifts and events do not
+  const ground = e.spawn && e.role !== 'boss' && !e.isEvent && !e.isRift ? stockKey(e.spawn) : null
+  const stock = ground ? takeHuntStock(host.state, ground) : null
+  const paysLoot = !stock || stock.rich || Math.random() < THIN_LOOT
+  const xpGain = Math.round(e.xp * (1 + streakBonus) * (stock && !stock.rich ? THIN_XP : 1))
+  if (ground && stock?.ranOut && ground.includes('_hunt_')) {
+    const next = nextRichGround(host.state, ground, e.x, e.z)
+    host.pushFeed(
+      next
+        ? `ทุ่งนี้เริ่มบางแล้ว ของดรอปน้อยลง ทุ่ง ${next.name} ยังอุดม (${next.dist} ม. ดูวงใน Atlas [M])`
+        : 'ทุ่งนี้เริ่มบางแล้ว ของดรอปน้อยลง พักไปเก็บแร่ ลุยค่าย หรือล่าบอสก่อน เดี๋ยวกลับมาอุดม',
+      'text-amber-300 font-bold',
+    )
+  }
 
   host.spawnParticles(e.x, 1.2, e.z, 0xef4444, e.type === 'wyvern' ? 32 : 14)
   if (e.type === 'wyvern') host.triggerCamShake(0.65)
@@ -705,32 +741,8 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
   if (host.state.bossActive?.id === e.id) {
     host.state.bossActive = null
   }
-  if (e.type === 'goblin' || e.type === 'chieftain') {
-    host.advanceQuest('goblinKills', 1)
-    const woodGain = e.type === 'chieftain' ? 2 : Math.random() < 0.4 ? 1 : 0
-    if (woodGain > 0) grantPhysicalMaterial(host.state, 'wood', woodGain, { origin: 'farm', tradable: false })
-    if (e.type === 'chieftain') {
-      grantPhysicalMaterial(host.state, 'iron', 1, { origin: 'farm', tradable: false })
-      host.pushFeed(
-        `ปราบ Goblin Chieftain! ได้ +${woodGain} Wood, +1 Iron`,
-        'text-emerald-300',
-      )
-    }
-  } else if (e.type === 'moss_golem') {
-    grantPhysicalMaterial(host.state, 'rune', 1, { origin: 'farm', tradable: false })
-    host.advanceQuest('runesMined', 1)
-    host.pushFeed('โกเล็มมอสดรอป Runestone +1', 'text-cyan-300')
-  } else if (e.type === 'stone_golem') {
-    grantPhysicalMaterial(host.state, 'iron', 2, { origin: 'farm', tradable: false })
-    if (Math.random() < 0.35 + Math.max(0, host.state.stats.luk - 1) * 0.008) {
-      grantPhysicalMaterial(host.state, 'mythril', 1, { origin: 'farm', tradable: true })
-      host.advanceQuest('mythrilMined', 1)
-      host.pushFeed(
-        'Ironcrag Golem ดรอป Mythril Ore +1 — ขายในตลาด KUB [B] ได้!',
-        'text-sky-300 font-bold',
-      )
-    }
-  } else if (e.type === 'wyvern') {
+  if (e.type === 'goblin' || e.type === 'chieftain') host.advanceQuest('goblinKills', 1)
+  if (e.type === 'wyvern') {
     host.state.bossActive = null
     grantPhysicalMaterial(host.state, 'core', 1, { origin: 'farm', tradable: false })
     host.advanceQuest('bossKills', 1)
@@ -755,19 +767,8 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
     else if (zId === 4) grantPhysicalMaterial(host.state, 'sunstone', 3, { origin: 'farm', tradable: true })
     else if (zId === 5) grantPhysicalMaterial(host.state, 'mythril', 2, { origin: 'farm', tradable: true })
     else if (zId === 6) grantPhysicalMaterial(host.state, 'frostcrystal', 3, { origin: 'farm', tradable: true })
-  } else {
-    // Layer 1 Heartbeat: zone material chance from normal/bruiser kills
-    const matChance = e.role === 'bruiser' ? 0.55 : 0.28
-    if (Math.random() < matChance) {
-      const zId = getZoneAt(e.x, e.z).id
-      if (zId === 1) grantPhysicalMaterial(host.state, 'wood', 1, { origin: 'farm', tradable: false })
-      else if (zId === 2) grantPhysicalMaterial(host.state, 'coral', 1, { origin: 'farm', tradable: true })
-      else if (zId === 3) grantPhysicalMaterial(host.state, 'herb', 1, { origin: 'farm', tradable: false })
-      else if (zId === 4) grantPhysicalMaterial(host.state, 'sunstone', 1, { origin: 'farm', tradable: true })
-      else if (zId === 5) grantPhysicalMaterial(host.state, 'iron', 1, { origin: 'farm', tradable: false })
-      else if (zId === 6) grantPhysicalMaterial(host.state, 'frostcrystal', 1, { origin: 'farm', tradable: true })
-      else if (zId === 7) host.state.mats.arcaneDust += 2
-    }
+  } else if (paysLoot) {
+    dropMonsterMaterials(host, e)
   }
 
   const killZone = getZoneAt(e.x, e.z).id
@@ -803,14 +804,12 @@ export function handleEnemyKill(host: LootHost, e: EnemyEntity): void {
     }
   }
 
-  tryDropLootFromEnemy(host, e, 1 + streakBonus)
+  tryDropLootFromEnemy(host, e, 1 + streakBonus, paysLoot)
   // No synchronous full-profile save per kill (it stalled the kill frame on tablets): host.emit()
   // at the end schedules the debounced idle-time save, flushed on tab hide / page close.
   e.despawnIn = 0.9
 
-  // Director packs are pacing, not population: they never respawn, so they cannot turn into
-  // permanent camps and grow the world's enemy count (docs/world/exploration-design.md 5.2)
-  if (e.type !== 'wyvern' && !e.isEvent && e.source !== 'director') {
+  if (e.type !== 'wyvern' && !e.isEvent) {
     if (e.role === 'boss') {
       // Zone bosses 8 min, Abyssal Stalker 15 min (exploration-design 5.2); saved, so a reload can't skip it
       scheduleBossRespawn(host.state, e.type, e.homeX, e.homeZ, Date.now() + respawnDelayMs(e), host.scheduleTimeout, host)

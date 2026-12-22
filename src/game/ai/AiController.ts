@@ -4,6 +4,7 @@ import { enemyHpFill } from '@/game/engine/enemyBars'
 import type { MonsterEvent } from '@/game/audio/bank'
 import { MONSTER_VOICE, monsterSound } from '@/game/audio/cues'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
+import { wildHabit } from '@/game/data/wildHabits'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
 import type { AnimController, EnemyAiState, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
@@ -69,17 +70,24 @@ interface CombatFeel {
   offX: number
   offZ: number
   packT: number
+  /** Seconds before it follows its leader again, and whether it is walking there */
+  lag: number
+  trailing: boolean
   /** Ground covered since the last stomp, and where it was measured from */
   stride: number
   lastX: number
   lastZ: number
 }
+/** A calm wild monster minds its own business until you come this close (share of its vision). */
+const WILD_CALM_SIGHT = 0.7
+/** Wild monsters calm down once back in their own range, not on one exact spot. */
+const WILD_HOME_R = 5
 const tauntPos = new THREE.Vector3()
 const feel = new WeakMap<EnemyEntity, CombatFeel>()
 function combatFeel(e: EnemyEntity): CombatFeel {
   let c = feel.get(e)
   if (!c) {
-    c = { prev: e.aiState, notice: 0, backoff: 0, side: Math.random() < 0.5 ? 1 : -1, flee: 0, fled: false, leader: null, offX: 0, offZ: 0, packT: Math.random() * 2, stride: 0, lastX: e.x, lastZ: e.z }
+    c = { prev: e.aiState, notice: 0, backoff: 0, side: Math.random() < 0.5 ? 1 : -1, flee: 0, fled: false, leader: null, offX: 0, offZ: 0, packT: Math.random() * 2, lag: 0, trailing: false, stride: 0, lastX: e.x, lastZ: e.z }
     feel.set(e, c)
   }
   return c
@@ -474,13 +482,13 @@ export function updateEnemiesAi(
           e.aiState = 'chase'
         }
       } else if (e.aiState === 'return') {
-        if (homeDist < 1.35) {
+        if (homeDist < (e.spawn?.route ? WILD_HOME_R : 1.35)) {
           e.aiState = 'patrol'
           e.think = 0.25
         } else if (dist < e.vision * 0.7 && homeDist < e.leash * 0.75) {
           e.aiState = 'chase'
         }
-      } else if (dist < e.vision) {
+      } else if (dist < e.vision * (e.spawn?.route ? WILD_CALM_SIGHT : 1)) {
         e.aiState = dist <= e.range ? 'attack' : 'chase'
         ctx.alertNearbyAllies(e, 8.5)
       }
@@ -873,7 +881,7 @@ export function updateEnemiesAi(
             if (Math.hypot(o.x - e.x, o.z - e.z) > (e.spawn?.route ? 15 : 7) || feel.get(o)?.leader === e) continue
             pcf.leader = o
             const a = Math.random() * Math.PI * 2
-            const r = 1.8 + Math.random() * 1.6
+            const r = 1.8 + Math.random() * (e.spawn?.route ? wildHabit(e.type).spread - 1.8 : 1.6)
             pcf.offX = Math.cos(a) * r
             pcf.offZ = Math.sin(a) * r
             break
@@ -884,7 +892,15 @@ export function updateEnemiesAi(
         const lx = pcf.leader.x + pcf.offX
         const lz = pcf.leader.z + pcf.offZ
         const ld = Math.hypot(lx - e.x, lz - e.z)
-        if (ld > 1.3) {
+        // Mates set off one after another and stop where they are, not in formation
+        if (!pcf.trailing && ld > 2.4) {
+          pcf.lag -= dt
+          if (pcf.lag <= 0 || ld > 6) pcf.trailing = true
+        } else if (pcf.trailing && ld < 0.8) {
+          pcf.trailing = false
+          pcf.lag = Math.random() * 1.8
+        }
+        if (pcf.trailing) {
           moveToward(lx, lz, ld > 6 ? 0.75 : 0.45, false)
         } else if (eAnim && !eAnim.locked()) {
           eAnim.play('idle')
@@ -902,12 +918,13 @@ export function updateEnemiesAi(
       if (route && route.length > 0) {
         if (e.routeI === undefined) e.routeI = Math.floor(Math.random() * route.length)
         const [rx, rz] = route[e.routeI]
+        const habit = wildHabit(e.type)
         if (Math.hypot(rx - e.x, rz - e.z) > 0.8 && e.think > 0) {
-          moveToward(rx, rz, 0.42, false)
+          moveToward(rx, rz, habit.pace, false)
         } else {
           // Arrived, or gave up on a blocked leg: `think` is the time allowed for the next one
-          e.routeI = (e.routeI + 1) % route.length
-          e.restT = 1.5 + Math.random() * 2.5
+          e.routeI = (e.routeI + 1 + Math.floor(Math.random() * 2)) % route.length
+          e.restT = habit.rest[0] + Math.random() * (habit.rest[1] - habit.rest[0])
           e.think = 14
         }
         continue

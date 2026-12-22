@@ -50,6 +50,8 @@ export interface MinimapRenderData {
 export interface WorldMapRenderData extends MinimapRenderData {
   /** Boss lairs on their respawn timer (drawn as a dim ring + m:ss countdown). */
   bossRespawns?: Array<{ x: number; z: number; msLeft: number }>
+  /** Hunting grounds out of rich loot -> minutes until full (drawn grey). */
+  thinGrounds?: Map<string, number>
   selectedZoneId: number
   hoveredZoneId: number
   layers: MapLayerFlags
@@ -934,7 +936,8 @@ export function drawWorldMapCanvas(
       const gy = toY(g.z)
       const gr = ((g.r - 8) / (WORLD_HALF * 2)) * mapW
       if (gx < -gr - 60 || gx > W + gr + 60 || gy < -gr - 20 || gy > H + gr + 20) continue
-      ctx.strokeStyle = 'rgba(252, 165, 165, 0.85)'
+      const thin = data.thinGrounds?.get(g.id)
+      ctx.strokeStyle = thin === undefined ? 'rgba(252, 165, 165, 0.85)' : 'rgba(148, 163, 184, 0.7)'
       ctx.lineWidth = 1.5
       ctx.setLineDash([5, 4])
       ctx.beginPath()
@@ -942,12 +945,12 @@ export function drawWorldMapCanvas(
       ctx.stroke()
       ctx.setLineDash([])
       if (zoom < 1.8) continue
-      const label = `ลานล่า ${getEnemyDef(g.theme).name}`
+      const label = `ทุ่ง ${getEnemyDef(g.theme).name}${thin === undefined ? '' : ` (ฟื้นเต็มใน ${thin} นาที)`}`
       ctx.font = 'bold 10px sans-serif'
       ctx.lineWidth = 3
       ctx.strokeStyle = '#161820'
       ctx.strokeText(label, gx, gy + 3)
-      ctx.fillStyle = '#fecaca'
+      ctx.fillStyle = thin === undefined ? '#fecaca' : '#cbd5e1'
       ctx.fillText(label, gx, gy + 3)
     }
     ctx.restore()

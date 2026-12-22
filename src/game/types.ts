@@ -885,12 +885,6 @@ export interface EnemyEntity {
   /** Whether spawned by a temporary world event or rift */
   isEvent?: boolean
   isRift?: boolean
-  /**
-   * Where this enemy came from. 'director' = rolled by EncounterDirector while walking
-   * unexplored ground; those never respawn (docs/world/exploration-design.md 5.2).
-   * Undefined = authored/static camp (respawns with its pack).
-   */
-  source?: 'camp' | 'director'
   /** The authored/planned post this monster fills; dead ones return with their pack (PackRespawner). */
   spawn?: import('@/game/data/zones').FrontierEnemySpawn
   /** Current waypoint of `spawn.route` */
@@ -1087,6 +1081,8 @@ export interface GameState {
   defeatedBosses: string[]
   /** Boss lair respawn deadlines (epoch ms) keyed by bossRespawnKey(); saved with the profile. */
   bossRespawnAt?: Record<string, number>
+  /** Rich kills left per hunting ground or camp when last touched (economy/huntStock.ts). */
+  huntStock?: Record<string, { left: number; at: number }>
   gold: number
   /** Connected wallet address = player identity on KUB Chain. */
   walletAddress: string | null

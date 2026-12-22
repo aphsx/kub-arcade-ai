@@ -101,8 +101,8 @@ import {
   generateRiverPoints,
 } from '@/game/rendering/world/river'
 import { growWilds } from '@/game/rendering/world/wilds'
+import { GROUND_STOCK, huntStockLeft, huntStockMinutes } from '@/game/economy/huntStock'
 import { applyBand, PackRespawner, type PackHost } from '@/game/engine/PackRespawner'
-import { EncounterDirector, type EncounterHost } from '@/game/engine/EncounterDirector'
 import {
   bossRespawnKey,
   isBossOnRespawnTimer,
@@ -339,7 +339,6 @@ export class GameEngine {
   private readonly propInstancer = new PropInstancer()
   private readonly discoveredWaystones = new Set<string>(['ws_sunhaven'])
   private readonly fogOfWar = new FogOfWar()
-  private readonly encounters = new EncounterDirector()
   private readonly packs = new PackRespawner()
   private fogMistMesh: THREE.Mesh | null = null
   private lastFogX = Number.NaN
@@ -2083,18 +2082,6 @@ export class GameEngine {
     return chest
   }
 
-  /** Built once: the director is ticked every frame and used to get a fresh object + 3 closures each time. */
-  private readonly encounterHost: EncounterHost = {
-    enemies: this.enemies,
-    isExplored: (x, z) => this.fogOfWar.isExplored(x, z, 48),
-    spawnEnemy: (t, x, z, hx, hz) => this.spawnEnemy(t, x, z, hx, hz),
-    removeEnemy: (e) => {
-      releaseEnemyMesh(e.mesh)
-      const i = this.enemies.indexOf(e)
-      if (i >= 0) this.enemies.splice(i, 1)
-    },
-  }
-
   private spawnEnemy(
     type: EnemyType,
     x: number,
@@ -2126,19 +2113,27 @@ export class GameEngine {
     return e
   }
 
+  private readonly viewProbe = new THREE.Vector3()
   private readonly packHost: PackHost = {
     enemies: this.enemies,
-    spawnFrontier: (s, alpha) => this.spawnFrontier(s, alpha),
+    spawnFrontier: (s, alpha, x, z) => this.spawnFrontier(s, alpha, x, z),
+    inView: (x, z) => {
+      const p = this.viewProbe.set(x, getWalkableHeight(x, z) + 1, z).project(this.camera)
+      return p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1
+    },
     onLapDone: () => {
       this.audio.play('levelup')
-      this.pushFeed('เคลียร์ลานล่าครบวง! ฝูงถัดไปจะมีตัว Elite นำมา', 'text-amber-300 font-bold')
+      this.pushFeed('เคลียร์ทุ่งครบรอบ! ฝูงถัดไปจะมีตัว Elite นำมา', 'text-amber-300 font-bold')
     },
   }
 
   /** One monster of an authored or planned pack, on load and on every respawn. */
-  private spawnFrontier(s: FrontierEnemySpawn, alpha = false): EnemyEntity {
-    const e = this.spawnEnemy(s.type, s.x, s.z, s.homeX, s.homeZ, false, alpha)
+  private spawnFrontier(s: FrontierEnemySpawn, alpha = false, x = s.x, z = s.z): EnemyEntity {
+    const e = this.spawnEnemy(s.type, x, z, s.homeX, s.homeZ, false, alpha)
     e.spawn = s
+    // No two alike: each has its own size and looks its own way
+    if (e.role !== 'boss') e.mesh.scale.multiplyScalar(0.9 + Math.random() * 0.22)
+    e.mesh.rotation.y = Math.random() * Math.PI * 2
     applyBand(e, s.band)
     return e
   }
@@ -3370,6 +3365,15 @@ export class GameEngine {
     return out
   }
 
+  /** Hunting grounds out of rich kills: minutes until each is full again. */
+  private getThinGrounds(): Map<string, number> {
+    const out = new Map<string, number>()
+    for (const key of Object.keys(this.state.huntStock ?? {})) {
+      if (huntStockLeft(this.state, key) < GROUND_STOCK / 4) out.set(key, huntStockMinutes(this.state, key))
+    }
+    return out
+  }
+
   public drawAtlasMap(
     canvas: HTMLCanvasElement,
     selectedZoneId: number,
@@ -3393,6 +3397,7 @@ export class GameEngine {
         resolveQuestTargetCoords(ensureQuestSystem(this.state, () => this.adapters.rng.nextFloat())),
       fogOfWar: this.fogOfWar,
       bossRespawns: this.getBossRespawnMarkers(),
+      thinGrounds: this.getThinGrounds(),
       selectedZoneId,
       hoveredZoneId,
       layers,
@@ -3535,6 +3540,8 @@ export class GameEngine {
   private alertNearbyAllies(source: EnemyEntity, radius = 9.5): void {
     for (const ally of this.enemies) {
       if (ally === source || ally.dead || ally.aiState !== 'patrol') continue
+      // In the wild only its own group answers, so you choose how many you fight
+      if ((source.spawn?.route || ally.spawn?.route) && ally.spawn?.packId !== source.spawn?.packId) continue
       if (Math.hypot(ally.x - source.x, ally.z - source.z) <= radius) {
         ally.aiState = 'chase'
       }
@@ -4831,15 +4838,7 @@ export class GameEngine {
       FrameSim.stepChestsAndNodes(this.cachedFrameSimHost, dt)
       FrameSim.stepProjectiles(this.cachedFrameSimHost, dt)
 
-      // Extra roaming packs while walking through ground not yet uncovered on the map
       this.packs.tick(dt, this.playerGroup.position.x, this.playerGroup.position.z, this.packHost)
-      this.encounters.tick(
-        dt,
-        this.playerGroup.position.x,
-        this.playerGroup.position.z,
-        curZone.id === 0 || this.state.dying,
-        this.encounterHost,
-      )
 
       // Enemy visibility culling + active list (eliminates rendering/animating 160+ distant SkinnedMeshes!)
       const pPos = this.playerGroup.position

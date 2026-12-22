@@ -148,7 +148,7 @@ export function growWilds(
       getRoadDistance(x, z) < 1.8 + pad ||
       CLEARINGS.some(([cx, cz, r]) => warpedClearingDist(x, z, cx, cz, r + pad) < 1.0) ||
       // wild packs stand in small glades so they are seen before they are on you
-      WILD_PACKS.some((p) => Math.abs(p.x - x) < 7 + pad && Math.abs(p.z - z) < 7 + pad && Math.hypot(x - p.x, z - p.z) < 6 + pad) ||
+      WILD_PACKS.some((p) => Math.abs(p.x - x) < 4 + pad && Math.abs(p.z - z) < 4 + pad && Math.hypot(x - p.x, z - p.z) < 4 + pad) ||
       // and an open lane leads from each pack of a hunting ground to the next
       huntLaneDist(x, z) < 2.2 + pad ||
       WAYSTONES.some((ws) => Math.hypot(x - ws.x, z - ws.z) < 6.0 + pad) ||

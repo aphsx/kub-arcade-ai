@@ -170,6 +170,8 @@ export interface WalletPlayerSave {
   atlasPingPos?: { x: number; z: number; label: string } | null
   /** Boss lair respawn deadlines (epoch ms), see game/engine/bossRespawn.ts */
   bossRespawnAt?: Record<string, number>
+  /** Rich kills left per hunting ground or camp when last touched (economy/huntStock.ts). */
+  huntStock?: Record<string, { left: number; at: number }>
   playerX?: number
   playerZ?: number
   marketHistory?: MarketHistoryEntry[]
