@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { GameAdapters } from '@/game/adapters'
 import { applyIconUrlToItem } from '@/game/assets/itemIconBaker'
 import { createItemInstance, makeUid, resolveItemReqLevel } from '@/game/data/catalog'
+import { hasClassWeaponMastery } from '@/game/combat/DamageFormula'
 import { FORGE_RECIPES } from '@/game/data/recipes'
 import { MONSTER_CARDS, rollAffixesForItem, synthesizeSoulCardResult } from '@/game/economy/AffixGenerator'
 import {
@@ -105,6 +106,7 @@ export async function enhanceSlot(
   host.state.mats.arcaneDust -= rule.dustCost
 
   const { roll } = await host.adapters.rng.rollEnhancement(item.uid, item.plus || 0)
+  const oldPlus = item.plus || 0
   const outcome = resolveEnhancement(item, roll, canProtect)
   host.audio.play(outcome.success ? 'forge' : 'hurt')
   host.vfxManager.spawnEnhanceResult(
@@ -127,6 +129,16 @@ export async function enhanceSlot(
       `💥 ตีบวกล้มเหลว! ${item.name} แตกสลายกลายเป็น +12 Arcane Dust`,
       'text-rose-400 font-bold',
     )
+    emitForgePopup({
+      kind: 'broken',
+      badge: 'อุปกรณ์แตก!',
+      title: item.name,
+      change: { from: `+${oldPlus}`, to: 'แตก' },
+      subtitle: `ตีบวกไม่สำเร็จ ชิ้นนี้หายไปแล้ว ครั้งหน้าใช้ ${rule.protectionLabel} กันแตกได้`,
+      rarity: item.rarity,
+      item,
+      pills: [{ label: 'ได้คืน', value: '+12 Arcane Dust', colorClass: 'text-[#e879f9]' }],
+    })
   } else if (outcome.success) {
     recordQuestEvent(host.state, { kind: 'enhance_plus', amount: outcome.newPlus })
     const statLabel = slotId === 'weapon' ? 'ATK' : 'DEF'
@@ -153,9 +165,29 @@ export async function enhanceSlot(
     host.pushFeed(
       outcome.protectedUsed
         ? `🛡️ ตีบวกไม่ติด แต่ ${rule.protectionLabel} ป้องกันระดับ +${outcome.newPlus} ไว้ได้!`
-        : `⚠️ ตีบวกไม่ติด — ${item.name} ลดระดับเหลือ +${outcome.newPlus}`,
+        : outcome.newPlus < oldPlus
+          ? `⚠️ ตีบวกไม่ติด — ${item.name} ลดระดับเหลือ +${outcome.newPlus}`
+          : `⚠️ ตีบวกไม่ติด — ${item.name} ยังอยู่ที่ +${outcome.newPlus}`,
       'text-amber-300',
     )
+    emitForgePopup({
+      kind: outcome.protectedUsed ? 'protected' : 'fail',
+      badge: outcome.protectedUsed ? 'ไม่ติด แต่กันไว้ได้' : 'ตีบวกไม่ติด',
+      title: item.name,
+      change: { from: `+${oldPlus}`, to: `+${outcome.newPlus}` },
+      subtitle: outcome.protectedUsed
+        ? `${rule.protectionLabel} รับผลเสียแทน ระดับไม่ลด`
+        : outcome.newPlus < oldPlus
+          ? `ระดับลดลง ${oldPlus - outcome.newPlus} ขั้น ใช้ ${rule.protectionLabel} กันระดับลดได้`
+          : 'ระดับไม่ลด ลองใหม่ได้เลย',
+      rarity: item.rarity,
+      item,
+      pills: [
+        { label: 'ใช้ไป', value: `${rule.goldCost} G`, colorClass: 'text-[#ffd624]' },
+        { label: '', value: `${rule.ironCost} Iron`, colorClass: 'text-[#cbd5e1]' },
+        ...(rule.dustCost ? [{ label: '', value: `${rule.dustCost} Dust`, colorClass: 'text-[#e879f9]' }] : []),
+      ],
+    })
   }
 
   host.state.maxHp = getPlayerMaxHp(host.state)
@@ -244,7 +276,17 @@ export function corruptItem(host: ForgeHost, itemUid: string): void {
     res.kind === 'brick' ? 'destroy' : 'mythic',
   )
   host.pushFeed(`${res.headline} ${res.detail}`, res.kind === 'brick' ? 'text-rose-400 font-bold' : 'text-purple-300 font-bold')
-  if (res.kind !== 'brick') {
+  if (res.kind === 'brick') {
+    emitForgePopup({
+      kind: 'broken',
+      badge: 'Corrupt ล้มเหลว!',
+      title: item.name,
+      subtitle: res.detail,
+      rarity: item.rarity,
+      item,
+      pills: [{ label: 'STATE', value: 'BRICKED', colorClass: 'text-[#ff8aa1]' }],
+    })
+  } else {
     emitForgePopup({
       kind: 'nft',
       badge: 'Abyssal Corruption!',
@@ -679,18 +721,28 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
   if (!r) return
   const { gold } = host.state
   const costEntries = Object.entries(r.cost) as Array<['gold' | import('@/game/types').MaterialKey, number]>
-  if (gold < r.cost.gold) return
+  const missing: string[] = gold < r.cost.gold ? ['Gold'] : []
   for (const [k, need] of costEntries) {
     if (k === 'gold' || !need || need <= 0) continue
-    if (getTotalMaterialCount(host.state, k) < need) return
+    if (getTotalMaterialCount(host.state, k) < need) missing.push(k)
   }
+  if (missing.length > 0) {
+    host.pushFeed(`คราฟต์ ${r.name} ไม่ได้ — ขาด ${missing.join(', ')}`, 'text-rose-300')
+    host.audio.play('hit')
+    return
+  }
+  // Kept so a craft that does not fit in the pack can be undone in full
+  const before = structuredClone({
+    gold: host.state.gold,
+    mats: host.state.mats,
+    gridItems: host.state.gridItems,
+    storageItems: host.state.storageItems,
+  })
   host.state.gold -= r.cost.gold
   for (const [k, need] of costEntries) {
     if (k === 'gold' || !need || need <= 0) continue
     consumeMaterial(host.state, k, need)
   }
-  recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
-  host.audio.play('forge')
 
   if (r.type === 'seal') {
     host.state.mats.seal += 1
@@ -752,39 +804,46 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
         rollAffixesForItem(item, r.tier ?? 2, () => host.adapters.rng.nextFloat())
       }
       applyIconUrlToItem(item)
-      const res = host.addItemToPlayerPack(item)
-      if (res.ok) {
-        host.persistWalletProfile()
-        host.pushFeed(
-          `หลอมสำเร็จ: ${item.name}${item.quality ? ` (Q${item.quality}%)` : ''} — เก็บเข้ากระเป๋าแล้ว`,
-          'text-[#7ee2b4] font-semibold',
-        )
-        if (typeof window !== 'undefined') {
-          const pills: Array<{ label: string; value: string; colorClass?: string }> = []
-          if (item.baseAtk) pills.push({ label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' })
-          if (item.baseDef) pills.push({ label: 'DEF', value: String(item.baseDef), colorClass: 'text-[#60a5fa]' })
-          if (item.quality) pills.push({ label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' })
-          if (item.multishot > 1) {
-            pills.push({ label: 'SHOTS', value: `×${item.multishot}`, colorClass: 'text-[#ff8aa1]' })
-          }
-          window.dispatchEvent(
-            new CustomEvent('vr:reward-popup', {
-              detail: {
-                kind: 'craft',
-                badge: (item.quality ?? 100) >= 110 ? 'Masterwork Forge!' : 'Forge Success!',
-                title: item.name,
-                subtitle: item.tradable ? 'หลอมสำเร็จ! สวมใส่หรือขายบนตลาด KUB ได้' : 'หลอมสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
-                rarity: item.rarity,
-                item,
-                pills,
-                buttonLabel: 'เก็บเข้ากระเป๋า!',
-              },
-            }),
-          )
+      const res = host.addItemToPlayerPack(item, true)
+      if (!res.ok) {
+        Object.assign(host.state, before)
+        host.audio.play('hit')
+        host.pushFeed(`กระเป๋าเต็ม! คราฟต์ ${r.name} ไม่ได้ — คืนวัตถุดิบให้แล้ว`, 'text-rose-300')
+        host.emit()
+        return
+      }
+      host.pushFeed(
+        `หลอมสำเร็จ: ${item.name}${item.quality ? ` (Q${item.quality}%)` : ''} — เก็บเข้ากระเป๋าแล้ว`,
+        'text-[#7ee2b4] font-semibold',
+      )
+      if (typeof window !== 'undefined') {
+        const pills: Array<{ label: string; value: string; colorClass?: string }> = []
+        if (item.baseAtk) pills.push({ label: 'ATK', value: String(item.baseAtk), colorClass: 'text-[#ffd624]' })
+        if (item.baseDef) pills.push({ label: 'DEF', value: String(item.baseDef), colorClass: 'text-[#60a5fa]' })
+        if (item.quality) pills.push({ label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' })
+        if (item.multishot > 1) {
+          pills.push({ label: 'SHOTS', value: `×${item.multishot}`, colorClass: 'text-[#ff8aa1]' })
         }
+        window.dispatchEvent(
+          new CustomEvent('vr:reward-popup', {
+            detail: {
+              kind: 'craft',
+              badge: (item.quality ?? 100) >= 110 ? 'Masterwork Forge!' : 'Forge Success!',
+              title: item.name,
+              subtitle: item.tradable ? 'หลอมสำเร็จ! สวมใส่หรือขายบนตลาด KUB ได้' : 'หลอมสำเร็จ! เก็บเข้ากระเป๋าแล้ว',
+              rarity: item.rarity,
+              item,
+              pills,
+              buttonLabel: 'เก็บเข้ากระเป๋า!',
+            },
+          }),
+        )
       }
     }
   }
+  recordQuestEvent(host.state, { kind: 'craft_item', amount: 1 })
+  host.audio.play('forge')
+  host.persistWalletProfile()
   host.emit()
 }
 
@@ -798,12 +857,13 @@ export function equipFromGrid(
   const item = host.state.gridItems[idx]
   const slot = targetSlot || item.slot
   if (!slot || item.slot !== slot) {
-    host.pushFeed(`ไม่สามารถสวมใส่ ${item.name} ลงในช่องนี้ได้`, 'text-[#e5989b]')
+    host.pushFeed(`ใส่ ${item.name} ในช่องนี้ไม่ได้`, 'text-[#e5989b]')
+    host.audio.play('hit')
     return
   }
   const reqLv = resolveItemReqLevel(item)
   if (host.state.level < reqLv) {
-    host.pushFeed(`ต้องการ Lv.${reqLv} เพื่อสวมใส่ ${item.name} (ปัจจุบัน Lv.${host.state.level})`, 'text-rose-400 font-bold')
+    host.pushFeed(`ใส่ ${item.name} ไม่ได้ — ต้อง Lv.${reqLv} (ตอนนี้ Lv.${host.state.level})`, 'text-rose-400 font-bold')
     host.audio.play('hit')
     return
   }
@@ -829,7 +889,7 @@ export function equipFromGrid(
     }
     if (!placed) {
       host.state.gridItems.splice(idx, 0, item)
-      host.pushFeed('กระเป๋า Tetris ไม่มีพื้นที่ว่างพอสลับอุปกรณ์ชิ้นเดิม!', 'text-[#e5989b]')
+      host.pushFeed('กระเป๋าไม่มีที่ว่างพอเก็บอุปกรณ์ชิ้นเดิม จัดกระเป๋าก่อน', 'text-[#e5989b]')
       return
     }
   }
@@ -840,6 +900,9 @@ export function equipFromGrid(
     `สวมใส่ ${item.icon || ''} ${item.name} แล้ว (ATK ${getPlayerAtk(host.state)} · DEF ${getPlayerDef(host.state)})`,
     'text-[#8ecae6]',
   )
+  if (slot === 'weapon' && !hasClassWeaponMastery(host.state.classId, item)) {
+    host.pushFeed(`${item.name} ไม่ตรงอาชีพ — ใส่ได้ แต่ใช้สกิล Q / E / R ไม่ได้`, 'text-amber-300')
+  }
   host.emit()
 }
 

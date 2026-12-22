@@ -1,6 +1,7 @@
 'use client'
 
-import { Backpack, Lock, RotateCcw, Sparkles, Unlock } from 'lucide-react'
+import { Backpack, Gem, Hexagon, KeyRound, Lock, Mountain, RotateCcw, Sparkles, Trees, Unlock } from 'lucide-react'
+import { emitNotice } from '@/game/systems/notice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { npcSalvageGold, shortAddress } from '@/config/economy'
@@ -238,7 +239,7 @@ export function InventoryModal({
           return {
             type: 'equip',
             slotId: sid,
-            valid: drag.item.slot === sid,
+            valid: drag.item.slot === sid && snapshotRef.current.level >= resolveItemReqLevel(drag.item),
           }
         }
       }
@@ -296,7 +297,13 @@ export function InventoryModal({
       }
 
       const target = current.dropTarget
-      if (!target || !target.valid) return
+      if (!target) return
+      if (!target.valid) {
+        // Say why, instead of the item silently jumping back
+        if (target.type === 'grid') emitNotice('error', 'วางตรงนี้ไม่ได้ — ช่องไม่ว่างพอ')
+        else if (current.source === 'grid') onEquipFromGrid(current.item.uid, target.slotId)
+        return
+      }
 
       if (target.type === 'equip') {
         if (current.source === 'grid') {
@@ -365,12 +372,11 @@ export function InventoryModal({
     const onKeyDown = (ev: KeyboardEvent) => {
       const drag = dragRef.current
       if (!drag || !drag.active) return
-      const key = ev.key.toLowerCase()
-      if (key === 'r') {
+      if (ev.code === 'KeyR') {
         ev.preventDefault()
         ev.stopPropagation()
         toggleRotation()
-      } else if (key === 'escape') {
+      } else if (ev.code === 'Escape') {
         ev.preventDefault()
         ev.stopPropagation()
         endDrag(true)
@@ -464,7 +470,8 @@ export function InventoryModal({
     let outlineStyle: string | undefined
     if (dragVisual?.active) {
       const hoveredSlot = dragVisual.dropTarget?.type === 'equip' ? dragVisual.dropTarget.slotId : null
-      const compatible = dragVisual.item.slot === slotId
+      const compatible =
+        dragVisual.item.slot === slotId && snapshot.level >= resolveItemReqLevel(dragVisual.item)
       if (hoveredSlot === slotId) {
         outlineStyle = compatible ? '2px solid #34d399' : '2px solid #f87171'
       } else if (compatible) {
@@ -531,6 +538,11 @@ export function InventoryModal({
         {item.plus > 0 && (
           <span className="absolute top-1 right-1 z-20 font-mono-code text-[10px] font-extrabold px-1.5 rounded-[4px] bg-[#ffd624] border-2 border-[#161820] text-white stud-text-stroke-sm leading-tight pointer-events-none">
             +{item.plus}
+          </span>
+        )}
+        {item.durability === 0 && (
+          <span className="absolute top-1 left-1 z-20 rounded-[4px] border-2 border-[#161820] bg-[#e11d48] px-1 text-[9px] font-extrabold leading-tight text-white pointer-events-none">
+            พัง -50%
           </span>
         )}
         <ItemIcon
@@ -651,6 +663,25 @@ export function InventoryModal({
                 {spdDisplay}
               </div>
             </div>
+          </div>
+
+          {/* Materials (moved here from the HUD) */}
+          <div className="rpg-slot flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-2.5 py-1.5">
+            {(
+              [
+                ['Timber', snapshot.mats.wood, Trees, 'text-[#ffa629]'],
+                ['Iron Ore', snapshot.mats.iron, Mountain, 'text-[#cbd5e1]'],
+                ['Runestone', snapshot.mats.rune, Gem, 'text-[#38bdf8]'],
+                ['Mythril Ore', snapshot.mats.mythril, Hexagon, 'text-[#60a5fa]'],
+                ['Boss Seal', snapshot.mats.seal, KeyRound, 'text-[#ff4769]'],
+                ['Arcane Dust', snapshot.mats.arcaneDust, Sparkles, 'text-[#c084fc]'],
+              ] as const
+            ).map(([label, qty, Icon, color]) => (
+              <span key={label} title={label} className="inline-flex items-center gap-1 font-mono-code text-[11px] font-bold text-white">
+                <Icon aria-label={label} className={`h-3.5 w-3.5 ${color}`} />
+                {qty}
+              </span>
+            ))}
           </div>
 
           {/* Attributes */}
@@ -841,6 +872,8 @@ export function InventoryModal({
                       dragVisual.source === 'grid' &&
                       dragVisual.item.uid === item.uid,
                   )
+                  const reqLv = item.slot ? resolveItemReqLevel(item) : 0
+                  const underLevel = snapshot.level < reqLv
                   const showName = dims.h >= 2
                   const showDims = dims.w >= 2 && dims.h >= 2
                   const large = dims.w >= 2 && dims.h >= 2
@@ -884,6 +917,18 @@ export function InventoryModal({
                         }}
                       >
                         <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                        {underLevel && (
+                          <>
+                            <span className="absolute inset-0 z-[15] bg-black/50 pointer-events-none" />
+                            <span
+                              title={`ใส่ไม่ได้ ต้อง Lv.${reqLv}`}
+                              className="absolute bottom-0.5 right-0.5 z-20 inline-flex items-center gap-0.5 rounded-[4px] border-2 border-[#161820] bg-[#e11d48] px-1 font-mono-code text-[9px] font-extrabold leading-tight text-white pointer-events-none"
+                            >
+                              <Lock className="h-2.5 w-2.5" />
+                              Lv.{reqLv}
+                            </span>
+                          </>
+                        )}
                         {item.tradable && (
                           <span
                             className="absolute top-1 left-1 z-20 w-2 h-2 rounded-full bg-[#3be826] border border-[#161820] shadow-[0_0_6px_#3be826] pointer-events-none"
@@ -1105,7 +1150,7 @@ export function InventoryModal({
                         underLv ? 'stud-btn-slate opacity-60' : 'stud-btn-green'
                       }`}
                     >
-                      {underLv ? `Req Lv.${reqLv}` : 'Equip'}
+                      {underLv ? `ต้อง Lv.${reqLv}` : 'Equip'}
                     </button>
                   )
                 })()}

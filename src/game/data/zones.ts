@@ -91,7 +91,7 @@ export const ZONES: ZoneDefinition[] = [
     mapColor: '#d4b678',
     spawn: { x: HUB_SPAWN.x, z: HUB_SPAWN.z },
     tier: 'Tier 0 (Hub)',
-    desc: 'เมืองหลวงป้อมหิน 7 เหลี่ยมบนเนินเขา มีโรงตีเหล็ก [C], ตลาด KUB [B], คลังบ้าน [V] และ Abyssal Rift Portal',
+    desc: 'เมืองหลวงป้อมหิน 7 เหลี่ยมบนเนินเขา มีโรงตีเหล็ก [C], ตลาด KUB [B], คลังบ้าน [H] และ Abyssal Rift Portal',
   },
   {
     id: 1,

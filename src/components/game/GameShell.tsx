@@ -1,6 +1,6 @@
 'use client'
 
-import { Camera, Ghost, Sun } from 'lucide-react'
+import { Ghost, Sun } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { GameEngine, type PerfStatsSnapshot, type PreviewHelpers } from '@/game/engine/GameEngine'
@@ -12,6 +12,7 @@ import { useKubWallet } from '@/hooks/useKubWallet'
 import { useVerdantContracts } from '@/hooks/useVerdantContracts'
 import { GameHud } from './GameHud'
 import type { GameSettings } from './modals/SettingsModal'
+import { NoticeToast } from './NoticeToast'
 import { RewardOverlay } from './RewardOverlay'
 import { StartScreen } from './StartScreen'
 
@@ -127,7 +128,7 @@ export function GameShell() {
       else if (e.pointerType === 'mouse') setIsTouchDevice(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (['w', 'a', 's', 'd', ' ', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase())) {
+      if (/^(Key[WASD]|Space|Shift(Left|Right)|Arrow(Up|Down|Left|Right))$/.test(e.code)) {
         setIsTouchDevice(false)
       }
     }
@@ -253,12 +254,9 @@ export function GameShell() {
   }, [effectiveTouchMode])
 
   // Camera scheme: explicit preference wins; auto = isometric for touch, 3rd person for PC
-  const resolvedCamera: 'isometric' | 'third_person' =
-    settings.cameraPref === 'auto'
-      ? effectiveTouchMode
-        ? 'isometric'
-        : 'third_person'
-      : settings.cameraPref
+  const resolveCamera = (pref: GameSettings['cameraPref']): 'isometric' | 'third_person' =>
+    pref === 'auto' ? (effectiveTouchMode ? 'isometric' : 'third_person') : pref
+  const resolvedCamera = resolveCamera(settings.cameraPref)
   const gameStarted = Boolean(snapshot?.started)
   useEffect(() => {
     if (gameStarted) engineRef.current?.setCameraMode(resolvedCamera)
@@ -284,16 +282,11 @@ export function GameShell() {
 
   const handleOpenModal = useCallback((m: ModalId) => engineRef.current?.openModal(m), [])
   const handleCloseModal = useCallback(() => engineRef.current?.closeModal(), [])
-  const handleToggleSound = useCallback(() => engineRef.current?.toggleSound(), [])
   const handleDash = useCallback(() => engineRef.current?.triggerDash(), [])
   const handleAllocateStat = useCallback((k: StatKey) => engineRef.current?.allocateStat(k), [])
   const handleClaimQuest = useCallback(() => engineRef.current?.claimQuestReward(), [])
   const handleTeleportEvent = useCallback(() => engineRef.current?.teleportToActiveEvent(), [])
   const handleRecallHome = useCallback(() => engineRef.current?.recallHome(), [])
-  const handleVirtualKey = useCallback(
-    (k: string, pressed: boolean) => engineRef.current?.setVirtualKey(k, pressed),
-    [],
-  )
   const handleVirtualMove = useCallback(
     (dx: number, dz: number) => engineRef.current?.setVirtualMove(dx, dz),
     [],
@@ -435,13 +428,11 @@ export function GameShell() {
             coordsRef={coordsRef}
             dashFillRef={dashFillRef}
             onOpenModal={handleOpenModal}
-            onToggleSound={handleToggleSound}
             onDash={handleDash}
             onAllocateStat={handleAllocateStat}
             onClaimQuest={handleClaimQuest}
             onTeleportEvent={handleTeleportEvent}
             onRecallHome={handleRecallHome}
-            onVirtualKey={handleVirtualKey}
             onVirtualMove={handleVirtualMove}
             onVirtualSprint={handleVirtualSprint}
             onVirtualAttack={handleVirtualAttack}
@@ -487,10 +478,15 @@ export function GameShell() {
                 onClose={handleCloseModal}
                 settings={settings}
                 effectiveTouchMode={effectiveTouchMode}
+                cameraMode={snapshot.cameraMode ?? resolvedCamera}
                 soundEnabled={snapshot.soundEnabled}
                 audioVolumes={audioVolumes}
                 cameraZoom={cameraZoom}
-                onUpdateSettings={handleUpdateSettings}
+                onUpdateSettings={(patch) => {
+                  handleUpdateSettings(patch)
+                  // The V key may have switched the camera since, so apply even an unchanged choice
+                  if (patch.cameraPref) engineRef.current?.setCameraMode(resolveCamera(patch.cameraPref))
+                }}
                 onToggleSound={() => engineRef.current?.toggleSound()}
                 onChangeAudioVolumes={handleChangeAudioVolumes}
                 onChangeZoom={handleChangeZoom}
@@ -747,7 +743,8 @@ export function GameShell() {
           </Suspense>
 
           <RewardOverlay />
-          {snapshot.cameraMode === 'third_person' && !effectiveTouchMode && !snapshot.activeModal && !snapshot.paused && (
+          <NoticeToast />
+          {snapshot.started && snapshot.cameraMode === 'third_person' && !effectiveTouchMode && !snapshot.activeModal && !snapshot.paused && (
             <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
               <div className="relative h-5 w-5 opacity-90 drop-shadow-[0_1px_2px_#161820]">
                 <span className="absolute left-1/2 top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full bg-white" />
@@ -758,18 +755,8 @@ export function GameShell() {
               </div>
             </div>
           )}
-          {((snapshot.cameraMode === 'third_person' && !effectiveTouchMode) ||
-            (IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap))) && (
+          {IS_DEV_CHEATS_ENABLED && (snapshot.devCheats.ghostMode || snapshot.devCheats.revealMap) && (
             <div className="fixed top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none flex flex-wrap items-center justify-center gap-2">
-              {snapshot.cameraMode === 'third_person' && !effectiveTouchMode && (
-                <div className="flex items-center gap-1.5 rounded-[8px] border-2 border-[#161820] bg-[#7c3aed]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
-                  <Camera className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />
-                  <span className="stud-text-stroke-sm">3RD PERSON</span>
-                  <span className="font-mono-code text-[10px] font-bold text-white/95">
-                    [P] มุมสูง ~55° · ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · Scroll ซูม
-                  </span>
-                </div>
-              )}
               {IS_DEV_CHEATS_ENABLED && snapshot.devCheats.ghostMode && (
                 <div className="flex items-center gap-2 rounded-[8px] border-2 border-[#161820] bg-[#0ea5e9]/95 px-3 py-1 font-display text-[11px] font-extrabold text-white shadow-[0_3px_0_#161820]">
                   <Ghost className="h-3.5 w-3.5 text-white drop-shadow-[0_2px_0_#161820]" />

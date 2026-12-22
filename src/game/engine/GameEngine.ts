@@ -13,6 +13,8 @@ import {
 } from '@/game/assets/itemIconBaker'
 import { createProceduralTextures, type ProceduralTextures } from '@/game/assets/textures'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES, makeUid } from '@/game/data/catalog'
+import { emitFeedNotice } from '@/game/systems/notice'
+import { KEY_LABEL } from '@/game/config/keybinds'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { getSiteSlots, type HarvestBand, type HarvestSite } from '@/game/data/harvestSites'
 import { QUEST_CHAIN } from '@/game/data/quests'
@@ -1784,7 +1786,7 @@ export class GameEngine {
     const kind = opts.kind
     const radius = opts.radius ?? (kind === 'interact' ? 4.5 : opts.onInteract ? 6.5 : 0)
     const softRadius = opts.softRadius ?? (kind === 'interact' ? 9 : 14)
-    const hotkey = (opts.hotkey || 'E').toUpperCase()
+    const hotkey = (opts.hotkey || KEY_LABEL.interact).toUpperCase()
     const action = opts.action || opts.title
     const onInteract = opts.onInteract ?? null
 
@@ -2598,7 +2600,7 @@ export class GameEngine {
     this.spawnParticles(HOME_SPAWN.x, 1.6, HOME_SPAWN.z, 0x38bdf8, 16)
     this.audio.play('recall_complete')
     this.pushFeed(
-      '🏠 วาร์ปกลับหน้าบ้านพัก Sunhaven สำเร็จ — คลิกตัวบ้านหรือกด [E] เพื่อเปิดคลัง',
+      '🏠 วาร์ปกลับหน้าบ้านพัก Sunhaven สำเร็จ — คลิกตัวบ้านหรือกด [H] เพื่อเปิดคลัง',
       'text-[#f2d69b] font-semibold',
     )
     this.emit()
@@ -2680,7 +2682,7 @@ export class GameEngine {
       // Align camera behind the player's current facing direction for a seamless transition
       this.thirdPersonYaw = this.playerGroup.rotation.y + Math.PI
       this.thirdPersonPitch = 0.34
-      if (!this.touchMode) {
+      if (!this.touchMode && !this.activeModal) {
         try {
           this.canvas.requestPointerLock?.()
         } catch {
@@ -2691,7 +2693,7 @@ export class GameEngine {
         this.pushFeed(
           this.touchMode
             ? 'มุมมอง Third-Person — ลากนิ้วบนจอเพื่อหมุนกล้อง · จอยซ้ายเดิน'
-            : 'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [P] สลับมุมมองบน',
+            : 'โหมด Third-Person (3PS) — ขยับเมาส์หัน/เล็ง (คลิกจอเพื่อล็อก) · Esc ปลดเมาส์ · [V] สลับมุมมองบน',
           'text-sky-300 font-bold',
         )
       }
@@ -2706,7 +2708,7 @@ export class GameEngine {
         this.pushFeed(
           this.touchMode
             ? 'มุมมอง Isometric — จอยซ้ายเดิน · ปุ่มตีล็อกเป้าอัตโนมัติ'
-            : 'โหมด Isometric มุมสูง (~55°) · กด [P] กลับ 3PS',
+            : 'โหมด Isometric มุมสูง (~55°) · กด [V] กลับ 3PS',
           'text-slate-300',
         )
       }
@@ -2810,10 +2812,6 @@ export class GameEngine {
   public triggerRmbHeavy(): void {
     if (this.inKnightSkill()) return
     HeavyCtrl.triggerRmbHeavy(this.getCombatHost())
-  }
-
-  public setVirtualKey(key: string, pressed: boolean): void {
-    this.keys[key.toLowerCase()] = pressed
   }
 
   public setVirtualMove(dx: number, dz: number): void {
@@ -3374,6 +3372,7 @@ export class GameEngine {
 
   private pushFeed(msg: string, colorClass = 'text-[#e6dccb]'): void {
     const id = makeUid('feed')
+    if (this.activeModal) emitFeedNotice(msg, colorClass)
     this.feed = [{ id, msg, colorClass }, ...this.feed].slice(0, 4)
     this.emit()
     this.scheduleTimeout(() => {
@@ -4052,7 +4051,7 @@ export class GameEngine {
     this.state.activeEvent = { ...spot, timeLeft: 90, beamMesh: beam, nodes, chest }
     this.lastEventSec = 90
     this.pushFeed(
-      `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! เปิดแผนที่ [TAB] แล้วรีบวิ่งไปขุด!`,
+      `☄️ World Event: อุกกาบาต Mythril ตกที่${spot.name}! เปิดแผนที่ [M] แล้วรีบวิ่งไปขุด!`,
       'text-sky-300 font-semibold',
     )
     this.audio.play('boss')
@@ -4127,7 +4126,7 @@ export class GameEngine {
         castSkill: (s) => self.castSkill(s),
         tryInteractNearestPoi: () => self.tryInteractNearestPoi(),
         recallHome: () => self.recallHome(),
-        toggleSound: () => self.toggleSound(),
+        isNearHome: () => self.isNearHome(),
         triggerRmbHeavy: () => self.triggerRmbHeavy(),
         raycastInteractableBuilding: () => self.raycastInteractableBuilding(),
         scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
@@ -4422,7 +4421,7 @@ export class GameEngine {
       }
 
       const ghostFlying = this.devCheats.ghostMode && !this.state.dying
-      const attacking = !this.state.dying && !ghostFlying && (!!this.keys['f'] || this.mouseDown || this.virtualAttack)
+      const attacking = !this.state.dying && !ghostFlying && (this.mouseDown || this.virtualAttack)
       const dashing = !this.state.dying && !ghostFlying && this.state.dashTime > 0
 
       // Recall Channeling tick: cancels cleanly on movement, dash, or attack

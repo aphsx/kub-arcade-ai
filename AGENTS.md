@@ -55,7 +55,10 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
   - Buttons: `.stud-btn` + color variant (`.stud-btn-gold`, `.stud-btn-green`, `.stud-btn-blue`, `.stud-btn-pink`, `.stud-btn-orange`) or `.stud-card` with `.stud-bg-pattern` overlay + vibrant 2-stop vertical gradients.
   - Text & Badges: `.font-display` + `.stud-text-stroke-sm` for labels, `.font-mono-code` for numbers, `.keycap` for hotkeys in top-right corners.
   - **Icons:** Use `lucide-react` white SVG icons with `drop-shadow-[0_2px_0_#161820]` or `/stud-ui/icons_ink/*` assets. **NEVER use raw emojis (`🔥`, `🔧`, `⚠️`, `🌀`) inside HUD buttons, tickers, or modal controls.**
-  - **HUD Layout:** Keep all bottom-center bars (Resource bar, Materials strip, Main Hotbar Dock) inside the single `flex-col` dock stack so elements never overlap. Forge is camp-only (Sunhaven Citadel Zone 0) — do NOT put a Forge button on the global hotbar.
+  - **HUD Layout:** Keep all bottom-center bars (Resource bar, Main Hotbar Dock) inside the single `flex-col` dock stack so elements never overlap. Forge is camp-only (Sunhaven Citadel Zone 0) — do NOT put a Forge button on the global hotbar.
+  - **Keep the HUD quiet:** on desktop, actions done with the mouse or movement keys (attack, heavy attack, run, dash) get no button, only a small cooldown mark. Materials live in the inventory, sound and version in Settings. Food and oil slots show only when owned.
+  - **Keys:** one key does one job everywhere. Keys and labels live only in `src/game/config/keybinds.ts` and match `KeyboardEvent.code` (works with a Thai layout); never compare `e.key` for game keys. `F` interacts, `Q/E/R` only cast skills.
+  - **Results and refusals:** the HUD feed is hidden behind open windows. `pushFeed` shows its line through `NoticeToast` while a window is open (rose = refused, amber = warning), so never return silently from a refused action. Results that change or destroy an item use the `RewardOverlay` popup, including failures (`fail`, `broken`, `protected`).
 
 ## 3D Visual Style Rules (Anime JRPG — Mandatory)
 

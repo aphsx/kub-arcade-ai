@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
+import { getHeldKeyName, getKeyAction } from '@/game/config/keybinds'
 import { getZoneAt } from '@/game/data/zones'
 import type { AudioSynth } from '@/game/systems/audio'
 import type { DevCheatFlags, GameState, ModalId, WorldLabelEntry } from '@/game/types'
@@ -38,7 +39,7 @@ export interface InputHost {
   castSkill: (slot: 0 | 1 | 2) => void
   tryInteractNearestPoi: () => void
   recallHome: () => void
-  toggleSound: () => void
+  isNearHome: () => boolean
   triggerRmbHeavy: () => void
   raycastInteractableBuilding: () => WorldLabelEntry | null
   scheduleTimeout: (fn: () => void, ms: number) => void
@@ -55,6 +56,8 @@ export function bindInputEvents(host: InputHost): () => void {
   let orbitLastY = 0
   let orbitMoved = false
 
+  const toggleModal = (modal: ModalId): void => host.openModal(host.activeModal === modal ? null : modal)
+
   const onKeyDown = (e: KeyboardEvent): void => {
     const target = e.target as HTMLElement | null
     const tag = target?.tagName || ''
@@ -62,102 +65,97 @@ export function bindInputEvents(host: InputHost): () => void {
       if (e.key === 'Escape') host.closeModal()
       return
     }
-    const k = e.key.toLowerCase()
-    host.keys[k] = true
+    host.keys[getHeldKeyName(e)] = true
     if (!host.state.started) return
-    if (k === 'escape') {
-      if (host.activeModal) host.closeModal()
-    } else if (IS_DEV_CHEATS_ENABLED && (k === '`' || k === 'f9')) {
-      e.preventDefault()
-      if (!e.repeat) host.openModal(host.activeModal === 'dev' ? null : 'dev')
-    } else if (IS_DEV_CHEATS_ENABLED && (k === 'g' || e.code === 'KeyG')) {
-      if (!host.activeModal) {
+    // Browser shortcuts (Ctrl+R, Ctrl+C, ...) must never cast a skill or open a window
+    if (e.ctrlKey || e.metaKey || e.altKey) return
+
+    if (IS_DEV_CHEATS_ENABLED) {
+      if (e.code === 'Backquote' || e.code === 'F9') {
         e.preventDefault()
-        if (!e.repeat) host.devToggleCheat('ghostMode')
+        if (!e.repeat) toggleModal('dev')
+        return
       }
-    } else if (IS_DEV_CHEATS_ENABLED && (k === 'l' || e.code === 'KeyL')) {
-      if (!host.activeModal) {
+      const cheat = e.code === 'KeyG' ? 'ghostMode' : e.code === 'KeyL' ? 'revealMap' : null
+      if (cheat && !host.activeModal) {
         e.preventDefault()
-        if (!e.repeat) host.devToggleCheat('revealMap')
+        if (!e.repeat) host.devToggleCheat(cheat)
+        return
       }
-    } else if (k === ' ') {
-      if (!host.activeModal) {
+    }
+
+    const action = getKeyAction(e)
+    if (!action) return
+    const inWorld = !host.activeModal
+
+    switch (action) {
+      case 'menu':
+        if (host.activeModal) host.closeModal()
+        // Another layer (reward popup, wallet) handles its own Esc
+        else if (!e.repeat && !document.querySelector('dialog[open]')) host.openModal('settings')
+        break
+      case 'map':
+        e.preventDefault()
+        if (!e.repeat) toggleModal('atlas')
+        break
+      case 'inventory':
+      case 'quests':
+      case 'market':
+        if (!e.repeat) toggleModal(action)
+        break
+      case 'forge':
+        if (e.repeat) break
+        if (host.activeModal === 'forge' || getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z).id === 0) {
+          toggleModal('forge')
+        } else {
+          host.pushFeed('ต้องกลับไปที่โรงตีเหล็กในเมือง Sunhaven [H] เพื่อตีเหล็ก!', 'text-amber-300')
+        }
+        break
+      case 'home':
+        if (e.repeat) break
+        if (host.activeModal === 'storage' || (inWorld && host.isNearHome())) toggleModal('storage')
+        else if (inWorld) host.recallHome()
+        break
+      case 'dash':
+        if (!inWorld) break
         e.preventDefault()
         if (!host.devCheats.ghostMode) host.triggerDash()
-      }
-    } else if (k === '1') {
-      if (!host.activeModal) host.useHotbarSlot(1)
-    } else if (k === '2') {
-      if (!host.activeModal) host.useHotbarSlot(2)
-    } else if (k === '3') {
-      if (!host.activeModal) host.useHotbarSlot(3)
-    } else if (k === 'r') {
-      if (!host.activeModal) host.castSkill(2)
-    } else if (k === 'e') {
-      if (!host.activeModal) {
-        const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
-        const nearestPoi = host.worldLabels.find((l) => {
-          if (!l.onInteract) return false
-          const ip = l.interactPos ?? l.pos
-          return (
-            Math.hypot(host.playerGroup.position.x - ip.x, host.playerGroup.position.z - ip.z) <=
-            l.radius
-          )
-        })
-        if (nearestPoi || (curZone.id === 0 && !host.devCheats.skillsInTown)) host.tryInteractNearestPoi()
-        else host.castSkill(1)
-      }
-    } else if (k === 'c') {
-      const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
-      if (host.activeModal === 'forge') {
-        host.openModal(null)
-      } else if (curZone.id === 0) {
-        host.openModal('forge')
-      } else {
-        host.pushFeed('🔨 ต้องกลับไปที่โรงตีเหล็กในเมือง Sunhaven Citadel [H] เพื่อตีเหล็ก!', 'text-amber-300')
-      }
-    } else if (k === 'i') {
-      host.openModal(host.activeModal === 'inventory' ? null : 'inventory')
-    } else if (k === 'j') {
-      host.openModal(host.activeModal === 'quests' ? null : 'quests')
-    } else if (k === 'b') {
-      host.openModal(host.activeModal === 'market' ? null : 'market')
-    } else if (k === 'q') {
-      const curZone = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
-      if (!host.activeModal && (curZone.id !== 0 || host.devCheats.skillsInTown)) {
-        host.castSkill(0)
-      } else {
-        host.openModal(host.activeModal === 'atlas' ? null : 'atlas')
-      }
-    } else if (k === 'tab') {
-      e.preventDefault()
-      host.openModal(host.activeModal === 'atlas' ? null : 'atlas')
-    } else if (k === 'v') {
-      host.openModal(host.activeModal === 'storage' ? null : 'storage')
-    } else if (k === 'h') {
-      if (!host.activeModal) host.recallHome()
-    } else if (k === 'm') {
-      host.toggleSound()
-    } else if (k === 'p' || e.code === 'KeyP') {
-      if (!host.activeModal) {
+        break
+      case 'skillQ':
+        if (inWorld) host.castSkill(0)
+        break
+      case 'skillE':
+        if (inWorld) host.castSkill(1)
+        break
+      case 'skillR':
+        if (inWorld) host.castSkill(2)
+        break
+      case 'item1':
+        if (inWorld) host.useHotbarSlot(1)
+        break
+      case 'item2':
+        if (inWorld) host.useHotbarSlot(2)
+        break
+      case 'item3':
+        if (inWorld) host.useHotbarSlot(3)
+        break
+      case 'interact':
+        if (inWorld && !e.repeat) host.tryInteractNearestPoi()
+        break
+      case 'camera':
+        if (inWorld && !e.repeat) host.toggleCameraMode()
+        break
+      case 'zoomIn':
+      case 'zoomOut':
+        if (!inWorld) break
         e.preventDefault()
-        if (!e.repeat) host.toggleCameraMode()
-      }
-    } else if (k === 'pageup') {
-      if (!host.activeModal) {
-        e.preventDefault()
-        host.camZoom = Math.max(CAM_ZOOM_MIN, host.camZoom - 3.5)
-      }
-    } else if (k === 'pagedown') {
-      if (!host.activeModal) {
-        e.preventDefault()
-        host.camZoom = Math.min(CAM_ZOOM_MAX, host.camZoom + 3.5)
-      }
+        host.camZoom = Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, host.camZoom + (action === 'zoomIn' ? -3.5 : 3.5)))
+        break
     }
   }
 
   const onKeyUp = (e: KeyboardEvent): void => {
-    host.keys[e.key.toLowerCase()] = false
+    host.keys[getHeldKeyName(e)] = false
   }
 
   const onMouseMove = (e: MouseEvent): void => {

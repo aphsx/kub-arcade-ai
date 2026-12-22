@@ -379,7 +379,7 @@ export function StorageModal({
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'r' || e.key === 'R') {
+      if (e.code === 'KeyR') {
         setDrag((prev) => {
           if (!prev || !prev.active) return prev
           const nextRot = !prev.rotated

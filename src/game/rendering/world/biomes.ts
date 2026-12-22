@@ -712,7 +712,7 @@ function buildVista(ctx: WorldBuilderContext, v: VistaSpec): void {
   ctx.registerWorldLabel({
     kind: 'interact',
     title: v.th,
-    action: 'ชมวิว [E]',
+    action: 'ชมวิว',
     pos: new THREE.Vector3(v.x, y + 3.6, v.z),
     radius: 4.5,
     softRadius: 10,
@@ -1319,7 +1319,7 @@ export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
   ctx.registerWorldLabel({
     kind: 'interact',
     title: 'เสาวาร์ปโบราณสถาน',
-    action: 'เปิดแผนที่ Waystone [Q]',
+    action: 'เปิดแผนที่ Waystone',
     pos: new THREE.Vector3(cx, tileTop2 + 5.6, cz),
     radius: 6,
     softRadius: 14,
@@ -2332,7 +2332,6 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
     kind: 'landmark',
     title: 'แท่น Wyvern (Ashen Caldera)',
     action: 'อัญเชิญบอส (3 Phases)',
-    hotkey: 'E',
     pos: new THREE.Vector3(cx, cy + 5.2, cz),
     radius: 8.5,
     softRadius: 18,

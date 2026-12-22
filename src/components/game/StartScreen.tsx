@@ -569,24 +569,19 @@ export function StartScreen({
       </div>
 
       <div className="rpg-frame shrink-0 px-4 py-1.5 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[11px] text-[#cfd7e8] font-semibold">
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">WASD</kbd> เดิน
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">SPACE</kbd> Dash
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">I</kbd> กระเป๋า
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">B</kbd> ตลาด
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">C</kbd> ตีเหล็ก
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <kbd className="keycap">Q</kbd> แผนที่
-        </span>
+        {[
+          ['WASD', 'เดิน'],
+          ['SPACE', 'พุ่งหลบ'],
+          ['Q E R', 'สกิล'],
+          ['F', 'ใช้งาน'],
+          ['I', 'กระเป๋า'],
+          ['M', 'แผนที่'],
+          ['ESC', 'ตั้งค่า'],
+        ].map(([key, label]) => (
+          <span key={key} className="inline-flex items-center gap-1">
+            <kbd className="keycap">{key}</kbd> {label}
+          </span>
+        ))}
       </div>
 
       <VersionBadge className="fixed bottom-2.5 right-3 z-40" />

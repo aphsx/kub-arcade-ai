@@ -982,7 +982,7 @@ export function stepZoneHazardsAndDiscoveries(
       recordQuestEvent(host.state, { kind: 'discover_waystone', zoneId: ws.zoneId, amount: 1 })
       host.audio.play('levelup')
       host.spawnParticles(ws.x, getTerrainHeight(ws.x, ws.z) + 2.2, ws.z, 0x38bdf8, 18)
-      host.pushFeed(`🧭 ค้นพบ Waystone: ${ws.th}! ปลดล็อก Fast Travel ในแผนที่ [Q]`, 'text-sky-300 font-bold')
+      host.pushFeed(`🧭 ค้นพบ Waystone: ${ws.th}! ปลดล็อก Fast Travel ในแผนที่ [M]`, 'text-sky-300 font-bold')
       host.emit()
     }
   }

@@ -108,7 +108,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.6,
     mapColor: '#34d399',
     action: 'เปิดคลัง / พักผ่อน',
-    hotkey: 'E',
     modal: 'storage',
   },
   {
@@ -128,7 +127,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.8,
     mapColor: '#fb923c',
     action: 'ตีบวก & คราฟต์',
-    hotkey: 'E',
     modal: 'forge',
   },
   {
@@ -148,7 +146,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.8,
     mapColor: '#facc15',
     action: 'ตลาดแลกเปลี่ยน KUB',
-    hotkey: 'E',
     modal: 'market',
   },
   {
@@ -167,7 +164,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.6,
     mapColor: '#c084fc',
     action: 'เข้า Rift (1 Key)',
-    hotkey: 'E',
     interact: 'rift',
   },
   {
@@ -184,8 +180,7 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     labelYOffset: 5.0,
     colliderRadius: 1.45,
     mapColor: '#22d3ee',
-    action: 'เปิดแผนที่ Waystone [Q]',
-    hotkey: 'E',
+    action: 'เปิดแผนที่ Waystone',
     modal: 'atlas',
   },
   {
@@ -205,7 +200,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 3.0,
     mapColor: '#60a5fa',
     action: 'เปิดแผนที่ & เควส',
-    hotkey: 'E',
     modal: 'atlas',
   },
   {
@@ -225,7 +219,6 @@ export const SUNHAVEN_LANDMARKS: readonly SunhavenLandmark[] = [
     colliderRadius: 2.3,
     mapColor: '#4ade80',
     action: 'ปรุงยา & คราฟต์',
-    hotkey: 'E',
     modal: 'alchemy',
   },
   {

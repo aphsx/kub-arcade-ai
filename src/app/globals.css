@@ -785,6 +785,24 @@ dialog.rpg-dialog::backdrop {
   }
 }
 
+@keyframes noticeShake {
+  0% { opacity: 0; transform: translateX(-10px); }
+  30% { opacity: 1; transform: translateX(8px); }
+  55% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+  100% { opacity: 1; transform: none; }
+}
+
+.notice-shake {
+  animation: noticeShake 0.32s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-shake {
+    animation: none;
+  }
+}
+
 .fade-up {
   animation: fadeUp 0.16s ease-out forwards;
 }

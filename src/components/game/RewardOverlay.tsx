@@ -1,6 +1,6 @@
 'use client'
 
-import { Sparkles } from 'lucide-react'
+import { ArrowDown, HeartCrack, ShieldCheck, Sparkles } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { RARITY_STYLE } from '@/game/data/rarity'
@@ -14,10 +14,13 @@ export interface RewardPopupPill {
 }
 
 export interface RewardPopupData {
-  kind: 'craft' | 'enhance' | 'quest' | 'nft'
+  /** fail = did not succeed, broken = the item is lost or ruined, protected = a ward absorbed the failure */
+  kind: 'craft' | 'enhance' | 'quest' | 'nft' | 'fail' | 'broken' | 'protected'
   badge: string
   title: string
   subtitle?: string
+  /** Before and after, for results that change a level */
+  change?: { from: string; to: string }
   rarity?: Rarity
   item?: Partial<ItemInstance> | null
   fallbackIconSrc?: string
@@ -37,6 +40,15 @@ const KIND_HEADER_BG: Record<RewardPopupData['kind'], string> = {
   enhance: 'linear-gradient(180deg, #ffd624 0%, #eb9e00 100%)',
   quest: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
   nft: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)',
+  fail: 'linear-gradient(180deg, #64748b 0%, #334155 100%)',
+  broken: 'linear-gradient(180deg, #ff3b5c 0%, #9f1239 100%)',
+  protected: 'linear-gradient(180deg, #2ca4ff 0%, #006be6 100%)',
+}
+
+const KIND_ICON: Partial<Record<RewardPopupData['kind'], typeof Sparkles>> = {
+  fail: ArrowDown,
+  broken: HeartCrack,
+  protected: ShieldCheck,
 }
 
 export function RewardOverlay() {
@@ -67,6 +79,11 @@ export function RewardOverlay() {
   const rStyle = RARITY_STYLE[reward.rarity || reward.item?.rarity || 'rare'] || RARITY_STYLE.rare
   const headerBg = KIND_HEADER_BG[reward.kind]
 
+  const HeaderIcon = KIND_ICON[reward.kind] ?? Sparkles
+  // Failures drop the celebration: no light rays, and a broken item is grey and cracked
+  const celebrate = !KIND_ICON[reward.kind]
+  const broken = reward.kind === 'broken'
+
   const close = () => setReward(null)
 
   return (
@@ -90,7 +107,7 @@ export function RewardOverlay() {
           style={{ background: headerBg }}
         >
           <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-30" />
-          <Sparkles className="relative z-10 h-4 w-4 text-white drop-shadow-[0_1px_0_#161820]" />
+          <HeaderIcon className="relative z-10 h-4 w-4 text-white drop-shadow-[0_1px_0_#161820]" />
           <span className="relative z-10 font-display text-sm font-black uppercase tracking-wider stud-text-stroke">
             {reward.badge}
           </span>
@@ -99,29 +116,29 @@ export function RewardOverlay() {
         {/* Center Showcase */}
         <div className="relative p-5 bg-[#2a2f3d]/95 flex flex-col items-center text-center gap-3.5 overflow-hidden">
           {/* Spinning Light Rays */}
-          <div className="relative w-36 h-36 flex items-center justify-center">
-            <img
+          <div className={`relative flex items-center justify-center ${celebrate ? 'w-36 h-36' : 'w-28 h-28 notice-shake'}`}>
+            {celebrate && <img
               src="/stud-ui/textures/rays_light.webp"
               alt=""
               draggable={false}
               className="spin-slow pointer-events-none absolute inset-0 w-full h-full object-contain opacity-65"
-            />
-            <img
+            />}
+            {celebrate && <img
               src="/stud-ui/textures/sparkle.webp"
               alt=""
               draggable={false}
               className="pointer-events-none absolute -top-1 -right-1 w-8 h-8 object-contain opacity-90"
-            />
+            />}
 
             <div
               className="stud-card relative z-10 w-24 h-24 flex items-center justify-center overflow-hidden"
-              style={{ background: rStyle.studBg }}
+              style={{ background: rStyle.studBg, filter: broken ? 'grayscale(0.9) brightness(0.7)' : undefined }}
             >
               <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
               {reward.item ? (
                 <ItemIcon
                   item={reward.item}
-                  showBurst
+                  showBurst={celebrate}
                   imgClassName="w-16 h-16 object-contain pointer-events-none"
                   emojiClassName="text-4xl leading-none pointer-events-none"
                 />
@@ -139,6 +156,12 @@ export function RewardOverlay() {
                 </span>
               ) : null}
             </div>
+            {broken && (
+              <svg viewBox="0 0 96 96" aria-hidden="true" className="pointer-events-none absolute z-20 h-24 w-24">
+                <path d="M58 2 44 28l13 11-19 20 11 9-9 26" fill="none" stroke="#161820" strokeWidth="8" strokeLinejoin="round" />
+                <path d="M58 2 44 28l13 11-19 20 11 9-9 26" fill="none" stroke="#ff8aa1" strokeWidth="3" strokeLinejoin="round" />
+              </svg>
+            )}
           </div>
 
           <div className="space-y-1">
@@ -155,6 +178,13 @@ export function RewardOverlay() {
                 </span>
               )}
             </div>
+            {reward.change && (
+              <div className="flex items-center justify-center gap-2 py-0.5 font-mono-code text-xl font-extrabold">
+                <span className="text-[#cfd7e8]">{reward.change.from}</span>
+                <span className="text-sm text-[#9aa5bd]">→</span>
+                <span className={broken || reward.kind === 'fail' ? 'text-[#ff8aa1]' : 'text-[#7dd3fc]'}>{reward.change.to}</span>
+              </div>
+            )}
             {reward.subtitle && (
               <p className="text-xs font-semibold text-[#cfd7e8] leading-snug">{reward.subtitle}</p>
             )}
@@ -185,9 +215,9 @@ export function RewardOverlay() {
           <button
             type="button"
             onClick={close}
-            className="stud-btn stud-btn-green w-full py-2.5 font-display text-sm font-black tracking-wider uppercase stud-text-stroke-sm"
+            className={`stud-btn ${celebrate ? 'stud-btn-green' : 'stud-btn-slate'} w-full py-2.5 font-display text-sm font-black tracking-wider uppercase stud-text-stroke-sm`}
           >
-            {reward.buttonLabel || 'เก็บเข้ากระเป๋า!'}
+            {reward.buttonLabel || (celebrate ? 'เก็บเข้ากระเป๋า!' : 'รับทราบ')}
           </button>
         </div>
       </div>

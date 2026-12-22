@@ -11,12 +11,9 @@ import {
   Feather,
   Flame,
   FlaskConical,
-  Gem,
   Ghost,
   Hammer,
-  Hexagon,
   Home,
-  KeyRound,
   Link,
   Lock,
   Map as MapIcon,
@@ -38,25 +35,19 @@ import {
   Swords,
   Terminal,
   Timer,
-  Trees,
   Utensils,
-  Volume2,
-  VolumeX,
   Wallet,
   Warehouse,
   Wind,
   Zap,
 } from 'lucide-react'
 import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
-import { VersionBadge } from '@/components/game/VersionBadge'
-import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
+import { KEY_LABEL } from '@/game/config/keybinds'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES } from '@/game/data/catalog'
 import { getQuestDef, resolveQuestTargetCoords } from '@/game/systems/QuestManager'
-import { RARITY_STYLE } from '@/game/data/rarity'
 import type { PreviewHelpers } from '@/game/engine/GameEngine'
 import type { SnapshotStore } from '@/game/engine/SnapshotStore'
 import { renderCharacterPortraitSnapshot } from '@/game/rendering/SharedOffscreenRenderer'
@@ -214,13 +205,11 @@ interface GameHudProps {
   coordsRef: RefObject<HTMLSpanElement | null>
   dashFillRef: RefObject<HTMLDivElement | null>
   onOpenModal: (modal: ModalId) => void
-  onToggleSound: () => void
   onDash: () => void
   onAllocateStat: (key: StatKey) => void
   onClaimQuest: () => void
   onTeleportEvent: () => void
   onRecallHome: () => void
-  onVirtualKey: (key: string, pressed: boolean) => void
   onVirtualMove?: (dx: number, dz: number) => void
   onVirtualSprint?: (pressed: boolean) => void
   onVirtualAttack?: (pressed: boolean) => void
@@ -251,13 +240,11 @@ export function GameHud({
   coordsRef,
   dashFillRef,
   onOpenModal,
-  onToggleSound,
   onDash,
   onAllocateStat,
   onClaimQuest: _onClaimQuest,
   onTeleportEvent: _onTeleportEvent,
   onRecallHome,
-  onVirtualKey,
   onVirtualMove,
   onVirtualSprint,
   onVirtualAttack,
@@ -802,26 +789,11 @@ export function GameHud({
               type="button"
               onPointerEnter={() => onPrefetchModal?.('settings')}
               onClick={() => onOpenModal('settings')}
-              title="ตั้งค่าเกม (จอยสติก / เสียง / กล้อง)"
+              title="ตั้งค่า [Esc]"
               aria-label="Open Settings"
               className="stud-btn stud-btn-slate p-1.5 stud-text-stroke-sm inline-flex items-center justify-center"
             >
               <Settings className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleSound}
-              title="เปิด/ปิดเสียง [M]"
-              aria-label="Toggle Sound"
-              className={`stud-btn p-1.5 stud-text-stroke-sm inline-flex items-center justify-center ${
-                snapshot.soundEnabled ? 'stud-btn-slate' : 'stud-btn-pink'
-              }`}
-            >
-              {snapshot.soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
             </button>
           </div>
 
@@ -881,7 +853,7 @@ export function GameHud({
               onPointerEnter={() => onPrefetchModal?.('atlas')}
               onClick={() => onOpenModal('atlas')}
               className="minimap-bezel cursor-pointer group border-[3px] border-[#161820] shadow-[0_4px_0_#161820]"
-              title="คลิกเพื่อเปิดแผนที่โลก [TAB / Q]"
+              title="คลิกเพื่อเปิดแผนที่โลก [M]"
               aria-label="Open Frontier World Map"
             >
               <span className="compass-tick top-[1px] left-1/2 -translate-x-1/2 text-[#ffd624] stud-text-stroke-sm">
@@ -901,9 +873,9 @@ export function GameHud({
                 <div className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-white/15 group-hover:ring-[#ffd624]/80 transition" />
               </div>
             </button>
-            <span className="keycap pointer-events-none absolute -bottom-0.5 right-1 z-20">
-              TAB
-            </span>
+            {!touchMode && (
+              <span className="keycap pointer-events-none absolute -bottom-0.5 right-1 z-20">{KEY_LABEL.map}</span>
+            )}
           </div>
           <div className="rpg-frame mt-1.5 z-10 px-2 py-0.5 min-w-[144px] flex items-center justify-center gap-1.5 text-[10px]">
             <span
@@ -1186,7 +1158,7 @@ export function GameHud({
         })}
       </div>
 
-      {/* BOTTOM-CENTER: Single flex-col Dock Stack (Recall Channel + Resource Bar + Materials + Hotbar) */}
+      {/* BOTTOM-CENTER: Single flex-col Dock Stack (Recall Channel + Resource Bar + Hotbar) */}
       <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5">
         {snapshot.recallChannelTime > 0 && (
           <div className="rpg-frame px-3 py-1.5 w-64 flex flex-col gap-1">
@@ -1210,8 +1182,26 @@ export function GameHud({
             </div>
           </div>
         )}
-        {/* Top sub-row: Class Resource Bar + Materials Pouch */}
-        <div className="flex items-center gap-2">
+        {/* Top sub-row: Class Resource Bar + gathering target */}
+        <div className="relative flex items-center gap-2">
+          {/* Desktop: Dash and the heavy attack have no button, only a small cooldown mark */}
+          {!touchMode && (
+            <div className="absolute right-full mr-2 flex items-center gap-1.5">
+              {snapshot.rmbHeavyCd > 0.05 && (
+                <div className="relative flex h-6 w-6 items-center justify-center overflow-hidden rounded-[7px] border-2 border-[#161820] bg-[#c2570c]">
+                  <div
+                    className="absolute inset-x-0 bottom-0 bg-black/65"
+                    style={{ height: `${Math.min(100, (snapshot.rmbHeavyCd / Math.max(0.1, snapshot.rmbHeavyMaxCd)) * 100)}%` }}
+                  />
+                  <Sword className="relative h-3.5 w-3.5 text-white" />
+                </div>
+              )}
+              <div className="relative flex h-6 w-6 items-center justify-center overflow-hidden rounded-[7px] border-2 border-[#161820] bg-[#1b202b]">
+                <div ref={dashFillRef} className="absolute inset-x-0 bottom-0 bg-[#8b3dff]" style={{ height: '100%' }} />
+                <Wind className="relative h-3.5 w-3.5 text-white" />
+              </div>
+            </div>
+          )}
           {(() => {
             const kit = CLASS_KITS[snapshot.classId]
             const resPct = Math.max(
@@ -1318,167 +1308,12 @@ export function GameHud({
               )}
             </div>
           )}
-
-          <div
-            className={`${
-              touchMode ? 'hidden lg:flex' : 'hidden sm:flex'
-            } h-6 items-center gap-2.5 px-3 bg-[#2b303d]/95 border-[3px] border-[#161820] rounded-[8px] shadow-[0_3px_0_#161820] text-[10.5px] font-mono-code font-bold text-white`}
-          >
-            <span className="flex items-center gap-1" title="Timber (Soulbound)">
-              <Trees className="h-3.5 w-3.5 text-[#ffa629]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.wood}</span>
-            </span>
-            <span className="flex items-center gap-1" title="Iron Ore (Soulbound)">
-              <Mountain className="h-3.5 w-3.5 text-[#cbd5e1]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.iron}</span>
-            </span>
-            <span className="flex items-center gap-1 text-[#7dd3fc]" title="Runestone (Soulbound)">
-              <Gem className="h-3.5 w-3.5 text-[#38bdf8]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.rune}</span>
-            </span>
-            <span className="h-3.5 w-[2px] bg-[#161820]" />
-            <span
-              className="flex items-center gap-1 text-[#93c5fd] font-extrabold"
-              title="Mythril Ore (Tradable on KUB Market)"
-            >
-              <Hexagon className="h-3.5 w-3.5 text-[#60a5fa]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.mythril}</span>
-            </span>
-            <span className="flex items-center gap-1 text-[#fca5a5] font-extrabold" title="Boss Summoning Seal">
-              <KeyRound className="h-3.5 w-3.5 text-[#ff4769]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.seal}</span>
-            </span>
-            <span className="flex items-center gap-1 text-[#e879f9] font-extrabold" title="Arcane Dust (Salvage / Enhance)">
-              <Sparkles className="h-3.5 w-3.5 text-[#c084fc]" />
-              <span className="stud-text-stroke-sm">{snapshot.mats.arcaneDust}</span>
-            </span>
-          </div>
         </div>
 
         {/* Main Hotbar Dock */}
         <div className="rpg-frame px-2 py-1.5 flex items-center gap-1.5 sm:gap-2">
-          <button
-            type="button"
-            onPointerEnter={() => onPrefetchModal?.('inventory')}
-            onClick={() => onOpenModal('inventory')}
-            className={`${
-              touchMode ? 'hidden md:flex' : 'flex'
-            } stud-card relative overflow-hidden px-2.5 py-1.5 h-14 items-center gap-2 text-left max-w-[180px] cursor-pointer hover:brightness-105 active:translate-y-[1px] transition`}
-            style={{
-              background: (
-                RARITY_STYLE[snapshot.equipment.weapon?.rarity || 'common'] || RARITY_STYLE.common
-              ).studBg,
-            }}
-            title="อาวุธที่สวมใส่ — คลิกเพื่อเปิดกระเป๋า [I]"
-          >
-            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-            <div className="relative z-10 w-9 h-9 rounded-[7px] border-2 border-[#161820] bg-[#1e222d]/85 flex items-center justify-center shrink-0 overflow-hidden">
-              {snapshot.equipment.weapon ? (
-                <ItemIcon
-                  item={snapshot.equipment.weapon}
-                  showBurst
-                  imgClassName="w-7 h-7 object-contain pointer-events-none"
-                />
-              ) : (
-                <Crosshair className="h-4 w-4 text-[#ffd624]" />
-              )}
-            </div>
-            <div className="relative z-10 min-w-0 leading-tight">
-              <div className="font-display text-[11.5px] font-extrabold stud-text-stroke-sm truncate">
-                {snapshot.equipped.name}
-                {snapshot.equipped.plus ? ` +${snapshot.equipped.plus}` : ''}
-              </div>
-              <div className="font-mono-code text-[9.5px] font-bold text-white/95 stud-text-stroke-sm mt-0.5">
-                ATK {snapshot.computedStats.atk} · CRT{' '}
-                {Math.round(snapshot.computedStats.crit * 100)}%
-              </div>
-            </div>
-          </button>
-
           {!touchMode && (
             <>
-              <div className={`${touchMode ? 'hidden md:block' : 'block'} h-9 w-[2px] bg-[#161820] mx-0.5`} />
-
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault()
-                  onVirtualKey('shift', true)
-                }}
-                onPointerUp={() => onVirtualKey('shift', false)}
-                onPointerLeave={() => onVirtualKey('shift', false)}
-                onPointerCancel={() => onVirtualKey('shift', false)}
-                className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-                style={{ background: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)' }}
-                title="วิ่ง [SHIFT]"
-              >
-                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                <img
-                  src="/stud-ui/icons_ink/sneaker_ink.webp"
-                  alt=""
-                  draggable={false}
-                  className="relative z-10 w-7 h-7 object-contain pointer-events-none"
-                />
-                <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-                  SHF
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onDash}
-                className="stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer hover:brightness-108 active:translate-y-[1px] transition"
-                style={{ background: 'linear-gradient(180deg, #a64dff 0%, #6818cc 100%)' }}
-                title="Dash หลบหลีก [SPACE]"
-              >
-                <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                <div
-                  ref={dashFillRef}
-                  className="absolute inset-x-0 bottom-0 bg-white/20 transition-all duration-75 pointer-events-none"
-                  style={{ height: '100%' }}
-                />
-                <img
-                  src="/stud-ui/icons_ink/stopwatch_ink.webp"
-                  alt=""
-                  draggable={false}
-                  className="relative z-10 w-7 h-7 object-contain pointer-events-none"
-                />
-                <span className="relative z-10 font-display text-[9px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
-                  SPC
-                </span>
-              </button>
-
-              {/* Heavy attack of the equipped weapon (right click) */}
-              {(() => {
-                const { heavy } = resolveWeaponCombatProfile(snapshot.equipment.weapon?.weaponModel ?? null, snapshot.equipment.weapon)
-                const cd = snapshot.rmbHeavyCd
-                return (
-                  <button
-                    type="button"
-                    onClick={onHeavyAttack}
-                    disabled={cd > 0.05}
-                    title={`${heavy.name} [คลิกขวา]: ${heavy.desc}`}
-                    className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                      cd > 0.05 ? 'opacity-85 cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                    }`}
-                    style={{ background: 'linear-gradient(180deg, #ffa629 0%, #c2570c 100%)' }}
-                  >
-                    <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
-                    {cd > 0.05 && (
-                      <div
-                        className="absolute inset-x-0 bottom-0 bg-black/65 pointer-events-none z-10"
-                        style={{ height: `${Math.min(100, (cd / Math.max(0.1, snapshot.rmbHeavyMaxCd)) * 100)}%` }}
-                      />
-                    )}
-                    <Sword className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
-                    <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
-                      {heavy.name.split(' ')[0]}
-                    </span>
-                    <span className="keycap absolute top-0.5 right-0.5 z-20">RMB</span>
-                  </button>
-                )
-              })()}
-
               {/* Class Q / E / R Active Skill Buttons (with Lv.5 / Lv.10 unlock gates & Rank badge) */}
               {(() => {
                 const kit = CLASS_KITS[snapshot.classId]
@@ -1579,7 +1414,7 @@ export function GameHud({
                       type="button"
                       onClick={() => onUseHotbarSlot?.(1)}
                       disabled={potCd > 0.05 || potCount === 0}
-                      title="HP Potion [1] (CD 3s)"
+                      title="ยาฟื้นเลือด [1]"
                       className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
                         potCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
                       }`}
@@ -1590,17 +1425,14 @@ export function GameHud({
                       <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
                         {potCd > 0.05 ? `${potCd.toFixed(1)}s` : `x${potCount}`}
                       </span>
-                      <span className="keycap absolute top-0.5 right-0.5 z-20">1</span>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.item1}</span>
                     </button>
 
-                    <button
+                    {foodCount > 0 && <button
                       type="button"
                       onClick={() => onUseHotbarSlot?.(2)}
-                      disabled={foodCount === 0}
-                      title="Food Buff [2]"
-                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        foodCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                      title="อาหารบัฟ [2]"
+                      className="stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition hover:brightness-108 active:translate-y-[1px]"
                       style={{ background: 'linear-gradient(180deg, #f59e0b 0%, #b45309 100%)' }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1608,17 +1440,14 @@ export function GameHud({
                       <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
                         {snapshot.foodBuffTime > 0 ? `${Math.ceil(snapshot.foodBuffTime)}s` : `x${foodCount}`}
                       </span>
-                      <span className="keycap absolute top-0.5 right-0.5 z-20">2</span>
-                    </button>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.item2}</span>
+                    </button>}
 
-                    <button
+                    {oilCount > 0 && <button
                       type="button"
                       onClick={() => onUseHotbarSlot?.(3)}
-                      disabled={oilCount === 0}
-                      title="Weapon Oil [3]"
-                      className={`stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
-                        oilCount === 0 ? 'opacity-45 grayscale cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
-                      }`}
+                      title="น้ำมันอาวุธ [3]"
+                      className="stud-card relative overflow-hidden w-12 h-14 flex flex-col items-center justify-center cursor-pointer transition hover:brightness-108 active:translate-y-[1px]"
                       style={{ background: 'linear-gradient(180deg, #9333ea 0%, #581c87 100%)' }}
                     >
                       <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
@@ -1626,8 +1455,8 @@ export function GameHud({
                       <span className="relative z-10 font-mono-code text-[9px] font-extrabold stud-text-stroke-sm mt-0.5">
                         {snapshot.oilBuffTime > 0 ? `${Math.ceil(snapshot.oilBuffTime)}s` : `x${oilCount}`}
                       </span>
-                      <span className="keycap absolute top-0.5 right-0.5 z-20">3</span>
-                    </button>
+                      <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.item3}</span>
+                    </button>}
                   </>
                 )
               })()}
@@ -1654,14 +1483,15 @@ export function GameHud({
             <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               กระเป๋า
             </span>
-            <span
-              className={`font-mono-code text-[8px] font-extrabold px-1 rounded-[4px] border-2 border-[#161820] text-white stud-text-stroke-sm absolute top-0.5 right-0.5 z-20 leading-tight ${
-                packAlmostFull ? 'bg-[#ff3b5c] animate-pulse' : 'bg-[#ffd624]'
-              }`}
-              title={`ใช้พื้นที่กระเป๋า ${packUsedCells}/${TOTAL_CELLS} ช่อง`}
-            >
-              {packAlmostFull ? `${packUsedCells}/${TOTAL_CELLS}` : snapshot.gridItems.length}
-            </span>
+            {packAlmostFull && (
+              <span
+                className="absolute top-0.5 left-0.5 z-20 animate-pulse rounded-[4px] border-2 border-[#161820] bg-[#ff3b5c] px-0.5 font-mono-code text-[8px] font-extrabold leading-tight text-white stud-text-stroke-sm"
+                title={`กระเป๋าใกล้เต็ม ${packUsedCells}/${TOTAL_CELLS} ช่อง`}
+              >
+                {packUsedCells}/{TOTAL_CELLS}
+              </span>
+            )}
+            {!touchMode && <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.inventory}</span>}
           </button>
 
           <button
@@ -1679,7 +1509,7 @@ export function GameHud({
             }}
             title={
               snapshot.nearHome
-                ? 'เปิดคลังเก็บของที่บ้าน [V]'
+                ? 'เปิดคลังเก็บของที่บ้าน [H]'
                 : 'วาร์ปกลับบ้าน Sunhaven เพื่อเก็บของ [H]'
             }
           >
@@ -1696,9 +1526,7 @@ export function GameHud({
                   ? `${recallCdSec}s`
                   : 'กลับบ้าน'}
             </span>
-            <span className="keycap absolute top-0.5 right-0.5 z-20">
-              {snapshot.nearHome ? 'V' : 'H'}
-            </span>
+            {!touchMode && <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.home}</span>}
           </button>
 
           <button
@@ -1719,7 +1547,7 @@ export function GameHud({
             <span className="relative z-10 font-display text-[9.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">
               ร้านค้า
             </span>
-            <span className="keycap absolute top-0.5 right-0.5 z-20">B</span>
+            {!touchMode && <span className="keycap absolute top-0.5 right-0.5 z-20">{KEY_LABEL.market}</span>}
           </button>
         </div>
       </div>
@@ -1740,12 +1568,6 @@ export function GameHud({
           onInteract={() => onInteractPoi?.()}
         />
       )}
-
-      {/* BOTTOM-RIGHT: Build / Patch Version Badge */}
-      <VersionBadge
-        compact={touchMode}
-        className={touchMode ? 'absolute bottom-1 right-2.5 z-20' : 'absolute bottom-2.5 right-3 z-20'}
-      />
     </div>
   )
 }
