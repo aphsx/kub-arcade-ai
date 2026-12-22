@@ -284,6 +284,8 @@ export class HeroAnimator implements AnimController {
       this.pace = THREE.MathUtils.clamp(Math.abs(m.turn) / 4, 0.7, 1.3) / (layer?.duration || 1)
     }
     if ((moving || turning) && !dashing) {
+      // setting off from a stand: begin just before a footfall, so the first step is heard at once
+      if (this.legW === 0 && m.speed > 0) this.phase = 0.3
       const before = this.phase
       this.phase += this.pace * dt
       if (m.speed > 0 && this.legW > 0.5) this.footfalls += Math.floor(this.phase * 2) - Math.floor(before * 2)

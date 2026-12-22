@@ -454,6 +454,8 @@ export interface ProjectileStyle {
   onHit?: ProjectileEntity['onHit']
   /** Foes it passes through before it stops */
   pierce?: number
+  /** Its own shot sound; otherwise it follows the weapon */
+  sound?: import('@/game/audio/bank').SoundId
 }
 
 export interface ClassDefinition {

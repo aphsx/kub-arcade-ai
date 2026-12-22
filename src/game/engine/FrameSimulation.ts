@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { blastSound } from '@/game/audio/cues'
 import type { GameAdapters } from '@/game/adapters'
 import { applyStatusToEnemy, tickEnemyStatuses } from '@/game/combat/StatusSystem'
 import { DISCOVERY_SPOTS } from '@/game/data/quests'
@@ -527,6 +528,7 @@ export function stepAoeWarnings(host: FrameSimHost, dt: number): void {
 
     if (a.timer <= 0) {
       if (a.kind === 'breath' && a.dirX != null && a.dirZ != null && a.length) {
+        host.audio.play('breath_release', { x: a.x, z: a.z })
         const mouthX = a.fromX ?? a.x
         const mouthZ = a.fromZ ?? a.z
         const mouthY = a.fromY ?? 2.5
@@ -547,6 +549,7 @@ export function stepAoeWarnings(host: FrameSimHost, dt: number): void {
         }
       } else {
         host.spawnParticles(a.x, 0.7, a.z, a.fxColor ?? 0xf97316, 18)
+        host.audio.play(blastSound(a.fxColor ?? 0xf97316), { x: a.x, z: a.z })
         if (a.r >= 3.5) host.triggerCamShake(0.26)
         host.damageAlliesAt(a.x, a.z, a.r, a.dmg)
         if (Math.hypot(pPos.x - a.x, pPos.z - a.z) < a.r + host.playerRadius * 0.35) {

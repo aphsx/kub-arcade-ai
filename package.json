@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "audio:check": "node scripts/audio-check.mjs",
     "world:check": "node scripts/world-check.mjs",
     "world:plan-packs": "node scripts/plan-wild-packs.mjs",
     "lint": "oxlint",

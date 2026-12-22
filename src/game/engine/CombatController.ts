@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { SWING_PEAK, type MeleeKind } from '@/game/audio/recipes/weapons'
+import { monsterSound, SKILL_CAST, WEAPON_HIT } from '@/game/audio/cues'
 import { checkBossPhaseTransitions, type BossControllerContext } from '@/game/ai/BossController'
 import {
   calcDamageToEnemy,
@@ -164,7 +166,7 @@ export function applyPoiseDamage(host: CombatHost, e: EnemyEntity, rawPoiseDmg: 
     host.hitStopTimer = Math.max(host.hitStopTimer, 0.05)
     host.triggerCamShake(0.28)
     host.vfxManager.spawnPoiseBreak(new THREE.Vector3(e.x, getWalkableHeight(e.x, e.z), e.z))
-    host.audio.play('crit')
+    host.audio.play('poise_break', { x: e.x, z: e.z })
     host.spawnFloatingText(
       e.x,
       e.type === 'wyvern' ? 4.8 : 2.8,
@@ -296,7 +298,7 @@ export function applyHitToEnemy(
     isCrit ? `💥 ${dmg}!` : `${dmg}`,
     backstab ? 'text-pink-300 text-sm font-bold' : isCrit ? 'text-amber-300 text-sm font-bold' : 'text-white',
   )
-  host.audio.play(isCrit ? 'crit' : 'hit')
+  playHit(host, e, isCrit, quiet)
 
   const bar = e.mesh.getObjectByName('hpFill')
   if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
@@ -337,13 +339,29 @@ export function applyHitToEnemy(
   }
 }
 
+/** The weapon's own voice where it lands; the creature answers now and then. */
+function playHit(host: CombatHost, e: EnemyEntity, isCrit: boolean, quiet: boolean): void {
+  const at = { x: e.x, z: e.z }
+  if (quiet) {
+    host.audio.play('hit_tick', at)
+    return
+  }
+  const kind = host.state.classId === 'summoner' ? 'spirit' : WEAPON_HIT[host.getWeaponCombatProfile().kind]
+  host.audio.play(`hit_${kind}`, at)
+  if (isCrit) host.audio.play('hit_crit', at)
+  if (e.hp > 0 && Math.random() < 0.4) {
+    const cry = monsterSound(e.type, 'hurt')
+    host.audio.play(cry.id, { ...at, rate: cry.rate })
+  }
+}
+
 /** Berserker only: feeds the rage meter and announces Berserk when it fills. */
 export function addRage(host: CombatHost, amount: number): void {
   if (!gainRage(host.state, amount)) return
   const p = host.playerGroup.position
   host.vfxManager.igniteBerserk(new THREE.Vector3(p.x, getWalkableHeight(p.x, p.z), p.z))
   host.spawnFloatingText(p.x, 2.9, p.z, 'BERSERK!', 'text-red-300 font-bold')
-  host.audio.play('boss')
+  host.audio.play('voice_barbarian_big')
   host.triggerCamShake(0.3)
   host.emit()
 }
@@ -376,15 +394,23 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
   const swing = host.getWeaponCombo()?.[step]
   const aps = getPlayerAps(host.state)
   const speed = swing ? Math.max(1, swing.clip * aps) : 1
+  const kage = host.state.classId === 'rogue'
   if (swing) {
     host.setPlayerAnim(`melee_combo${step + 1}`, { force: true, loop: false, lock: swing.lock / speed, speed })
-    host.audio.play('swing')
   } else {
     host.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    host.audio.play(step === 2 ? 'crit' : 'swing')
   }
+  // Everyone else's blow lands at the weapon's own contact time, always before the next swing starts
+  const hitAt = swing ? swing.hit / speed : Math.min(combat.hitDelay, 0.4 / aps)
+  // the air is loudest just as the weapon arrives
+  if (combat.mode === 'melee') {
+    const kind = combat.kind as MeleeKind
+    const id = `swing_${kind}${step === 2 ? '_big' : ''}` as const
+    host.audio.play(id, { delay: Math.max(0, hitAt - SWING_PEAK) })
+    if (kage && step === 2) host.audio.play(`swing_${kind}`, { delay: hitAt + 0.08 / speed - SWING_PEAK, rate: 1.15 })
+  }
+  if (step === 2 || Math.random() < 0.3) host.audio.play(`voice_${host.state.classId}_effort`)
 
-  const kage = host.state.classId === 'rogue'
   if (kage) host.skills.shadowSwing(step, speed)
 
   /** `share` splits one blow into several cuts */
@@ -438,8 +464,6 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
     host.tryMeleeHitResourceNode(nodeReach, combat.minDot, 1, false)
   }
 
-  // Everyone else's blow lands at the weapon's own contact time, always before the next swing starts
-  const hitAt = swing ? swing.hit / speed : Math.min(combat.hitDelay, 0.4 / aps)
   if (kage && step === 2) {
     // The Assassin's third swing is a spin with both blades: two cuts
     host.skills.after(hitAt, () => land(0.5, 0))
@@ -485,7 +509,7 @@ export function burstSunwall(host: CombatHost, byHand: boolean): void {
   if (sword) {
     host.vfxManager.breakHeavenfall(new THREE.Vector3(sword.x, getWalkableHeight(sword.x, sword.z), sword.z), sword.radius)
   }
-  host.audio.play('boss')
+  host.audio.play('knight_wall_burst')
   host.triggerCamShake(sword ? 0.7 : 0.35)
   host.hitStopTimer = Math.max(host.hitStopTimer, sword ? 0.08 : 0.04)
 
@@ -519,6 +543,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   if (!spec) return
   const reqLv = getSkillUnlockLevel(slot)
   if (host.state.level < reqLv) {
+    host.audio.play('ui_deny')
     host.pushFeed(`🔒 สกิล ${spec.key} (${spec.name}) ปลดล็อกที่ Lv.${reqLv}`, 'text-amber-300')
     return
   }
@@ -526,6 +551,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
     // It cannot be set off in the first moments, so a double press does not waste it
     if (host.state.shieldTime <= KNIGHT.wall.sec - KNIGHT.wall.arm) {
       host.setPlayerAnim('skill_sunburst', { force: true, loop: false, lock: 0.36 })
+      host.audio.play('voice_knight_effort')
       host.skills.after(0.15, () => {
         if (host.state.shieldTime > 0) burstSunwall(host, true)
       })
@@ -539,11 +565,13 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   const rankInfo = getSkillRankInfo(host.state.level)
   const { power } = getSkillPower(host.state)
   if (!hasClassWeaponMastery(host.state.classId, host.state.equipment.weapon)) {
+    host.audio.play('ui_deny')
     host.pushFeed(`⚠️ ต้องสวมอาวุธตรงสาย ${host.state.classId.toUpperCase()} เพื่อปลดล็อกสกิล ${spec.key}`, 'text-amber-300')
     return
   }
   const berserk = isBerserk(host.state)
   if (!host.devCheats.noCooldown && host.state.resource < spec.cost && !berserk) {
+    host.audio.play('ui_deny')
     host.pushFeed(`⚡ ${kit.resourceLabel} ไม่พอ (ต้องการ ${spec.cost})`, 'text-sky-300')
     return
   }
@@ -571,7 +599,8 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
 
   const forceCrit = host.skills.spendStars(slot)
 
-  host.audio.play(slot === 2 ? 'boss' : 'crit')
+  host.audio.play(SKILL_CAST[host.state.classId][slot])
+  host.audio.play(`voice_${host.state.classId}_${slot === 2 ? 'big' : 'effort'}`)
   host.spawnFloatingText(px, 2.7, pz, `${spec.name}!`, 'text-amber-200 font-bold')
 
   const hitWhere = (
@@ -636,7 +665,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
           if (host.disposed || host.state.dying) return
           host.triggerCamShake(pride ? 0.65 : 0.5)
           host.hitStopTimer = Math.max(host.hitStopTimer, 0.07)
-          host.audio.play('boss')
+          host.audio.play('knight_roar')
           host.vfxManager.spawnLionRoar(new THREE.Vector3(nx, getWalkableHeight(nx, nz), nz), aimYaw, 4.6)
           const inside = (e: EnemyEntity) =>
             Math.hypot(e.x - nx, e.z - nz) <= T.radius + (pride ? T.prideWidth : 0) + e.r ||
@@ -686,7 +715,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
           host.triggerCamShake(0.8)
           host.hitStopTimer = Math.max(host.hitStopTimer, 0.09)
           host.vfxManager.swingSunblade(host.playerGroup, 2, 3.4)
-          host.audio.play('boss')
+          host.audio.play('knight_heaven_slam')
           hitInRadius(sx, sz, radius, T.mul, [{ kind: 'stun', dur: T.stun }], 48)
           const field: CombatHost['activeSkillZones'][number] = {
             kind: 'holy',
@@ -705,6 +734,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
           for (let i = 0; i < valor; i++) {
             host.skills.after(T.valorFirst + i * T.valorEvery, () => {
               host.vfxManager.dropValorSword(center, radius, i)
+              host.audio.play('knight_valor')
               host.triggerCamShake(0.35)
               hitInRadius(sx, sz, radius, T.valorMul, undefined, 14)
             })
@@ -714,7 +744,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
             if (!host.activeSkillZones.includes(field)) return
             host.vfxManager.burstHeavenfall(center, radius)
             host.triggerCamShake(0.5)
-            host.audio.play('boss')
+            host.audio.play('knight_heaven_burst')
             hitInRadius(sx, sz, radius, T.burstMul, undefined, 30)
           })
         },
@@ -787,7 +817,10 @@ export function damagePlayer(
       }
     }
   }
-  host.audio.play('hurt')
+  if (finalDmg > 0) {
+    host.audio.play('hurt_impact')
+    if (host.state.hp > 0) host.audio.play(`voice_${host.state.classId}_hurt`)
+  } else host.audio.play('block')
   host.triggerCamShake(finalDmg >= 18 ? 0.38 : 0.18)
   host.setPlayerAnim('hit', { force: true, loop: false, lock: 0.25 })
 
@@ -848,6 +881,8 @@ export function damagePlayer(
     const droppedZ5 = before - host.state.gridItems.length
 
     host.setPlayerAnim('death', { force: true, loop: false, lock: 1.35 })
+    host.audio.play(`voice_${host.state.classId}_death`)
+    host.audio.play('body_fall', { delay: 0.6 })
     host.pushFeed(
       droppedZ5 > 0 || curZone.id === 8
         ? `💀 พ่ายแพ้! เสียไอเทม Zone 8 ที่ยังไม่ Extract ${droppedZ5} ชิ้น (อุปกรณ์สวมใส่/NFT ปลอดภัย 100%)`

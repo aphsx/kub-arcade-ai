@@ -108,7 +108,7 @@ export async function enhanceSlot(
   const { roll } = await host.adapters.rng.rollEnhancement(item.uid, item.plus || 0)
   const oldPlus = item.plus || 0
   const outcome = resolveEnhancement(item, roll, canProtect)
-  host.audio.play(outcome.success ? 'forge' : 'hurt')
+  host.audio.play(outcome.success ? 'forge' : 'forge_fail')
   host.vfxManager.spawnEnhanceResult(
     host.playerGroup.position.clone(),
     outcome.destroyed
@@ -270,7 +270,7 @@ export function corruptItem(host: ForgeHost, itemUid: string): void {
   host.state.mats.corruptionOrb = Math.max(0, (host.state.mats.corruptionOrb ?? 0) - 1)
   host.state.gold -= goldCost
   const res = resolveAbyssalCorruption(item, () => host.adapters.rng.nextFloat())
-  host.audio.play(res.kind === 'brick' ? 'hurt' : 'boss')
+  host.audio.play(res.kind === 'brick' ? 'forge_fail' : 'boss_phase')
   host.vfxManager.spawnEnhanceResult(
     new THREE.Vector3(host.playerGroup.position.x, host.playerGroup.position.y + 1.2, host.playerGroup.position.z),
     res.kind === 'brick' ? 'destroy' : 'mythic',
@@ -728,7 +728,7 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
   }
   if (missing.length > 0) {
     host.pushFeed(`คราฟต์ ${r.name} ไม่ได้ — ขาด ${missing.join(', ')}`, 'text-rose-300')
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     return
   }
   // Kept so a craft that does not fit in the pack can be undone in full
@@ -807,7 +807,7 @@ export function craftRecipe(host: ForgeHost, recipeId: string): void {
       const res = host.addItemToPlayerPack(item, true)
       if (!res.ok) {
         Object.assign(host.state, before)
-        host.audio.play('hit')
+        host.audio.play('ui_deny')
         host.pushFeed(`กระเป๋าเต็ม! คราฟต์ ${r.name} ไม่ได้ — คืนวัตถุดิบให้แล้ว`, 'text-rose-300')
         host.emit()
         return
@@ -858,13 +858,13 @@ export function equipFromGrid(
   const slot = targetSlot || item.slot
   if (!slot || item.slot !== slot) {
     host.pushFeed(`ใส่ ${item.name} ในช่องนี้ไม่ได้`, 'text-[#e5989b]')
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     return
   }
   const reqLv = resolveItemReqLevel(item)
   if (host.state.level < reqLv) {
     host.pushFeed(`ใส่ ${item.name} ไม่ได้ — ต้อง Lv.${reqLv} (ตอนนี้ Lv.${host.state.level})`, 'text-rose-400 font-bold')
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     return
   }
   const prev = host.state.equipment[slot]
@@ -942,7 +942,7 @@ export function unequipToGrid(
   }
   host.state.equipment[slotId] = null
   host.refreshPlayerAppearance()
-  host.audio.play('hit')
+  host.audio.play('ui_deny')
   host.pushFeed(`ถอด ${item.name} เก็บลงกระเป๋าแล้ว`, 'text-[#c8bba6]')
   host.emit()
 }
@@ -970,7 +970,7 @@ export function autoPackPack(host: ForgeHost): void {
     host.audio.play('loot')
     host.persistWalletProfile()
   } else {
-    host.audio.play('hit')
+    host.audio.play('ui_deny')
     host.pushFeed('จัดกระเป๋าไม่สำเร็จ — ลองย่อยของหรือฝากเข้าคลังบางชิ้นก่อน', 'text-amber-300')
   }
   host.emit()
