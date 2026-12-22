@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { enemyHpFill, enemyPoiseFill } from '@/game/engine/enemyBars'
 import { checkBossPhaseTransitions, type BossControllerContext } from '@/game/ai/BossController'
 import {
   calcDamageToEnemy,
@@ -8,7 +9,7 @@ import {
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import { applyStatusToEnemy, getEnemyEffectiveDef } from '@/game/combat/StatusSystem'
 import { ITEM_TEMPLATES } from '@/game/data/catalog'
-import { getZoneAt, HUB_SPAWN } from '@/game/data/zones'
+import { getZoneAt, HUB_SPAWN, isSafeZoneAt } from '@/game/data/zones'
 import type { WeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import type { WeaponStance } from '@/game/combat/weaponStances'
 import { gainRage, hurtRage, isBerserk, swingRage } from '@/game/combat/rage'
@@ -114,6 +115,7 @@ export interface CombatHost {
   scheduleTimeout: (fn: () => void, ms: number) => void
   pushFeed: (msg: string, colorClass?: string) => void
   persistWalletProfile: () => void
+  emitHud: () => void
   emit: () => void
 }
 
@@ -150,7 +152,7 @@ export function applyPoiseDamage(host: CombatHost, e: EnemyEntity, rawPoiseDmg: 
   const perkMult = 1 + (host.state.masteryPerks?.poiseBreak ?? 0) * 0.05 + (computed.poiseBreakPct ?? 0)
   e.poiseCurrent = Math.max(0, e.poiseCurrent - rawPoiseDmg * perkMult)
   e.poiseRegenDelay = 4.0
-  const pBar = e.mesh.getObjectByName('poiseFill')
+  const pBar = enemyPoiseFill(e.mesh)
   if (pBar) pBar.scale.x = Math.max(0.001, e.poiseCurrent / Math.max(1, e.maxPoise))
 
   if (e.poiseCurrent <= 0) {
@@ -298,7 +300,7 @@ export function applyHitToEnemy(
   )
   host.audio.play(isCrit ? 'crit' : 'hit')
 
-  const bar = e.mesh.getObjectByName('hpFill')
+  const bar = enemyHpFill(e.mesh)
   if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
 
   const eAnim = e.mesh.userData.anim as AnimController | undefined
@@ -324,7 +326,7 @@ export function applyHitToEnemy(
   checkBossPhaseTransitions(e, host.createBossControllerContext())
 
   const homeDist = Math.hypot(e.x - e.homeX, e.z - e.homeZ)
-  const inSafe = getZoneAt(host.playerGroup.position.x, host.playerGroup.position.z).id === 0
+  const inSafe = isSafeZoneAt(host.playerGroup.position.x, host.playerGroup.position.z)
   if (!inSafe) {
     if (e.aiState === 'patrol' || (e.aiState === 'return' && homeDist < e.leash * 0.85)) {
       e.aiState = 'chase'
@@ -332,8 +334,13 @@ export function applyHitToEnemy(
     host.alertNearbyAllies(e, 9.5)
   }
   if (e.role === 'boss') {
-    host.state.bossActive = e
-    host.emit()
+    if (host.state.bossActive !== e) {
+      host.state.bossActive = e
+      host.emit()
+    } else {
+      // Same boss: only its HP/poise bar moved, which the HUD fast patch carries (bossInfo)
+      host.emitHud()
+    }
   }
 }
 

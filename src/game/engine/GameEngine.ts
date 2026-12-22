@@ -993,117 +993,131 @@ export class GameEngine {
     }))
   }
 
+  /** Built once: every member is a live getter/setter or a delegating closure. */
+  private combatHostCache: CombatCtrl.CombatHost | null = null
+
   private getCombatHost(): CombatCtrl.CombatHost {
-    return this.bindHost((self) => ({
-      get state() { return self.state },
-      get devCheats() { return self.devCheats },
-      get activeModal() { return self.activeModal },
-      get disposed() { return self.disposed },
-      get touchMode() { return self.touchMode },
-      get skills() { return self.skills },
-      get scene() { return self.scene },
-      get playerGroup() { return self.playerGroup },
-      get aimPoint() { return self.aimPoint },
-      get enemies() { return self.enemies },
-      get projectiles() { return self.projectiles },
-      get resourceNodes() { return self.resourceNodes },
-      get vfxManager() { return self.vfxManager },
-      get combatVfx() { return self.combatVfx },
-      get audio() { return self.audio },
-      get hurtVignette() { return self.domRefs.hurtVignette },
-      get combatIdleTimer() { return self.combatIdleTimer },
-      set combatIdleTimer(v) { self.combatIdleTimer = v },
-      get hitStopTimer() { return self.hitStopTimer },
-      set hitStopTimer(v) { self.hitStopTimer = v },
-      get perfectDodgeBuff() { return self.perfectDodgeBuff },
-      set perfectDodgeBuff(v) { self.perfectDodgeBuff = v },
-      get hurtInvulnTimer() { return self.hurtInvulnTimer },
-      set hurtInvulnTimer(v) { self.hurtInvulnTimer = v },
-      get skillInvulnTimer() { return self.skillInvulnTimer },
-      set skillInvulnTimer(v) { self.skillInvulnTimer = v },
-      get comboStep() { return self.comboStep },
-      set comboStep(v) { self.comboStep = v },
-      get comboResetTimer() { return self.comboResetTimer },
-      set comboResetTimer(v) { self.comboResetTimer = v },
-      get mythicHitCounter() { return self.mythicHitCounter },
-      set mythicHitCounter(v) { self.mythicHitCounter = v },
-      get killStreak() { return self.killStreak },
-      set killStreak(v) { self.killStreak = v },
-      get killStreakTimer() { return self.killStreakTimer },
-      set killStreakTimer(v) { self.killStreakTimer = v },
-      get playerKbX() { return self.playerKbX },
-      set playerKbX(v) { self.playerKbX = v },
-      get playerKbZ() { return self.playerKbZ },
-      set playerKbZ(v) { self.playerKbZ = v },
-      get activeSkillZones() { return self.activeSkillZones },
-      updateTouchFacingAim: () => self.updateTouchFacingAim(),
-      getEquippedWeaponModel: () => self.getEquippedWeaponModel(),
-      getWeaponCombatProfile: () => self.getWeaponCombatProfile(),
-      getWeaponCombo: () => (self.playerClips ? WEAPON_STANCES[self.getWeaponCombatProfile().kind].combo : undefined),
-      setPlayerHidden: (hidden) => {
-        if (self.playerModelRoot) self.playerModelRoot.visible = !hidden
-      },
-      setPlayerAnim: (n, o) => self.setPlayerAnim(n, o),
-      startSkillMotion: (o) => self.startSkillMotion(o),
-      enemiesInMeleeArc: (r, d, m) => self.enemiesInMeleeArc(r, d, m),
-      facingDotToward: (x, z) => self.facingDotToward(x, z),
-      hasMythicPassive: (n) => self.hasMythicPassive(n),
-      hasSet4pc: (s) => self.hasSet4pc(s),
-      flashEnemyMesh: (e) => self.flashEnemyMesh(e),
-      clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
-      createBossControllerContext: () => self.createBossControllerContext(),
-      alertNearbyAllies: (s, r) => self.alertNearbyAllies(s, r),
-      handleEnemyKill: (e) => self.handleEnemyKill(e),
-      tryMeleeHitResourceNode: (r, md, h, hv) =>
-        GatheringCtrl.tryMeleeHitResourceNode(self.getGatheringHost(), r, md, h, hv),
-      clearRiftArenaVisuals: () => self.clearRiftArenaVisuals(),
-      cancelRecallChannel: (r) => self.cancelRecallChannel(r),
-      snapCamFollow: () => self.snapCamFollow(),
-      triggerCamShake: (a) => self.triggerCamShake(a),
-      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
-      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
-      scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
-      pushFeed: (m, c) => self.pushFeed(m, c),
-      persistWalletProfile: () => self.persistWalletProfile(),
-      emit: () => self.emit(),
-    }))
+    if (!this.combatHostCache) {
+      this.combatHostCache = this.bindHost<CombatCtrl.CombatHost>((self) => ({
+        get state() { return self.state },
+        get devCheats() { return self.devCheats },
+        get activeModal() { return self.activeModal },
+        get disposed() { return self.disposed },
+        get touchMode() { return self.touchMode },
+        get skills() { return self.skills },
+        get scene() { return self.scene },
+        get playerGroup() { return self.playerGroup },
+        get aimPoint() { return self.aimPoint },
+        get enemies() { return self.enemies },
+        get projectiles() { return self.projectiles },
+        get resourceNodes() { return self.resourceNodes },
+        get vfxManager() { return self.vfxManager },
+        get combatVfx() { return self.combatVfx },
+        get audio() { return self.audio },
+        get hurtVignette() { return self.domRefs.hurtVignette },
+        get combatIdleTimer() { return self.combatIdleTimer },
+        set combatIdleTimer(v) { self.combatIdleTimer = v },
+        get hitStopTimer() { return self.hitStopTimer },
+        set hitStopTimer(v) { self.hitStopTimer = v },
+        get perfectDodgeBuff() { return self.perfectDodgeBuff },
+        set perfectDodgeBuff(v) { self.perfectDodgeBuff = v },
+        get hurtInvulnTimer() { return self.hurtInvulnTimer },
+        set hurtInvulnTimer(v) { self.hurtInvulnTimer = v },
+        get skillInvulnTimer() { return self.skillInvulnTimer },
+        set skillInvulnTimer(v) { self.skillInvulnTimer = v },
+        get comboStep() { return self.comboStep },
+        set comboStep(v) { self.comboStep = v },
+        get comboResetTimer() { return self.comboResetTimer },
+        set comboResetTimer(v) { self.comboResetTimer = v },
+        get mythicHitCounter() { return self.mythicHitCounter },
+        set mythicHitCounter(v) { self.mythicHitCounter = v },
+        get killStreak() { return self.killStreak },
+        set killStreak(v) { self.killStreak = v },
+        get killStreakTimer() { return self.killStreakTimer },
+        set killStreakTimer(v) { self.killStreakTimer = v },
+        get playerKbX() { return self.playerKbX },
+        set playerKbX(v) { self.playerKbX = v },
+        get playerKbZ() { return self.playerKbZ },
+        set playerKbZ(v) { self.playerKbZ = v },
+        get activeSkillZones() { return self.activeSkillZones },
+        updateTouchFacingAim: () => self.updateTouchFacingAim(),
+        getEquippedWeaponModel: () => self.getEquippedWeaponModel(),
+        getWeaponCombatProfile: () => self.getWeaponCombatProfile(),
+        getWeaponCombo: () => (self.playerClips ? WEAPON_STANCES[self.getWeaponCombatProfile().kind].combo : undefined),
+        setPlayerHidden: (hidden) => {
+          if (self.playerModelRoot) self.playerModelRoot.visible = !hidden
+        },
+        setPlayerAnim: (n, o) => self.setPlayerAnim(n, o),
+        startSkillMotion: (o) => self.startSkillMotion(o),
+        enemiesInMeleeArc: (r, d, m) => self.enemiesInMeleeArc(r, d, m),
+        facingDotToward: (x, z) => self.facingDotToward(x, z),
+        hasMythicPassive: (n) => self.hasMythicPassive(n),
+        hasSet4pc: (s) => self.hasSet4pc(s),
+        flashEnemyMesh: (e) => self.flashEnemyMesh(e),
+        clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
+        // Same live context the AI uses: only constructor-time refs and delegating closures
+        createBossControllerContext: () => self.cachedBossCtx,
+        alertNearbyAllies: (s, r) => self.alertNearbyAllies(s, r),
+        handleEnemyKill: (e) => self.handleEnemyKill(e),
+        tryMeleeHitResourceNode: (r, md, h, hv) =>
+          GatheringCtrl.tryMeleeHitResourceNode(self.getGatheringHost(), r, md, h, hv),
+        clearRiftArenaVisuals: () => self.clearRiftArenaVisuals(),
+        cancelRecallChannel: (r) => self.cancelRecallChannel(r),
+        snapCamFollow: () => self.snapCamFollow(),
+        triggerCamShake: (a) => self.triggerCamShake(a),
+        spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+        scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+        pushFeed: (m, c) => self.pushFeed(m, c),
+        persistWalletProfile: () => self.persistWalletProfile(),
+        emitHud: () => self.emitHud(),
+        emit: () => self.emit(),
+      }))
+    }
+    return this.combatHostCache
   }
 
+  /** Built once: every member is a live getter/setter or a delegating closure. */
+  private lootHostCache: LootCtrl.LootHost | null = null
+
   private getLootHost(): LootCtrl.LootHost {
-    return this.bindHost((self) => ({
-      get state() { return self.state },
-      get scene() { return self.scene },
-      get enemies() { return self.enemies },
-      get aoeWarnings() { return self.aoeWarnings },
-      get enemyFlashTimers() { return self.enemyFlashTimers },
-      get adapters() { return self.adapters },
-      get vfxManager() { return self.vfxManager },
-      get audio() { return self.audio },
-      get killStreak() { return self.killStreak },
-      set killStreak(v) { self.killStreak = v },
-      get killStreakTimer() { return self.killStreakTimer },
-      set killStreakTimer(v) { self.killStreakTimer = v },
-      spawnWorldDrop: (o) => self.spawnWorldDrop(o),
-      rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
-      spawnGroundRingAoe: (o) => self.spawnGroundRingAoe(o),
-      spawnEnemy: (t, x, z, px, pz, ev, ri) => self.spawnEnemy(t, x, z, px, pz, ev, ri),
-      applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
-      hasMythicPassive: (n) => self.hasMythicPassive(n),
-      hasSet4pc: (s) => self.hasSet4pc(s),
-      clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
-      restoreEnemyFlash: (e) => self.restoreEnemyFlash(e),
-      disposeObject3D: (o) => self.disposeObject3D(o),
-      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
-      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
-      triggerCamShake: (a) => self.triggerCamShake(a),
-      gainXp: (a) => self.gainXp(a),
-      advanceQuest: (k, a) => self.advanceQuest(k, a),
-      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
-      scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
-      pushFeed: (m, c) => self.pushFeed(m, c),
-      persistWalletProfile: () => self.persistWalletProfile(),
-      emit: () => self.emit(),
-    }))
+    if (!this.lootHostCache) {
+      this.lootHostCache = this.bindHost<LootCtrl.LootHost>((self) => ({
+        get state() { return self.state },
+        get scene() { return self.scene },
+        get enemies() { return self.enemies },
+        get aoeWarnings() { return self.aoeWarnings },
+        get enemyFlashTimers() { return self.enemyFlashTimers },
+        get adapters() { return self.adapters },
+        get vfxManager() { return self.vfxManager },
+        get audio() { return self.audio },
+        get killStreak() { return self.killStreak },
+        set killStreak(v) { self.killStreak = v },
+        get killStreakTimer() { return self.killStreakTimer },
+        set killStreakTimer(v) { self.killStreakTimer = v },
+        spawnWorldDrop: (o) => self.spawnWorldDrop(o),
+        rollFarmedItem: (t, ti) => self.rollFarmedItem(t, ti),
+        spawnGroundRingAoe: (o) => self.spawnGroundRingAoe(o),
+        spawnEnemy: (t, x, z, px, pz, ev, ri) => self.spawnEnemy(t, x, z, px, pz, ev, ri),
+        applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
+        hasMythicPassive: (n) => self.hasMythicPassive(n),
+        hasSet4pc: (s) => self.hasSet4pc(s),
+        clearEnemyPendingAttack: (e) => self.clearEnemyPendingAttack(e),
+        restoreEnemyFlash: (e) => self.restoreEnemyFlash(e),
+        disposeObject3D: (o) => self.disposeObject3D(o),
+        spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+        triggerCamShake: (a) => self.triggerCamShake(a),
+        gainXp: (a) => self.gainXp(a),
+        advanceQuest: (k, a) => self.advanceQuest(k, a),
+        addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+        scheduleTimeout: (fn, ms) => self.scheduleTimeout(fn, ms),
+        pushFeed: (m, c) => self.pushFeed(m, c),
+        persistWalletProfile: () => self.persistWalletProfile(),
+        emit: () => self.emit(),
+      }))
+    }
+    return this.lootHostCache
   }
 
   private getWorldPoiHost(): WorldPoiCtrl.WorldPoiHost {
@@ -1872,40 +1886,46 @@ export class GameEngine {
     return true
   }
 
+  /** Built once: every member is a live getter/setter or a delegating closure. */
+  private gatheringHostCache: GatheringCtrl.GatheringHost | null = null
+
   private getGatheringHost(): GatheringCtrl.GatheringHost {
-    return this.bindHost((self) => ({
-      get state() { return self.state },
-      get scene() { return self.scene },
-      get playerGroup() { return self.playerGroup },
-      get resourceNodes() { return self.resourceNodes },
-      get spatialGrid() { return self.obstacleGrid },
-      get audio() { return self.audio },
-      get vfxManager() { return self.vfxManager },
-      facingDotToward: (x, z) => self.facingDotToward(x, z),
-      spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
-      spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
-      triggerCamShake: (a) => self.triggerCamShake(a),
-      setHitStop: (sec) => { self.hitStopTimer = Math.max(self.hitStopTimer, sec) },
-      alertEnemiesNear: (x, z, r) => {
-        for (const e of self.enemies) {
-          if (e.dead) continue
-          if (Math.hypot(e.x - x, e.z - z) <= r) {
-            e.aiState = 'chase'
+    if (!this.gatheringHostCache) {
+      this.gatheringHostCache = this.bindHost<GatheringCtrl.GatheringHost>((self) => ({
+        get state() { return self.state },
+        get scene() { return self.scene },
+        get playerGroup() { return self.playerGroup },
+        get resourceNodes() { return self.resourceNodes },
+        get spatialGrid() { return self.obstacleGrid },
+        get audio() { return self.audio },
+        get vfxManager() { return self.vfxManager },
+        facingDotToward: (x, z) => self.facingDotToward(x, z),
+        spawnParticles: (x, y, z, c, n) => self.spawnParticles(x, y, z, c, n),
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+        triggerCamShake: (a) => self.triggerCamShake(a),
+        setHitStop: (sec) => { self.hitStopTimer = Math.max(self.hitStopTimer, sec) },
+        alertEnemiesNear: (x, z, r) => {
+          for (const e of self.enemies) {
+            if (e.dead) continue
+            if (Math.hypot(e.x - x, e.z - z) <= r) {
+              e.aiState = 'chase'
+            }
           }
-        }
-      },
-      gainXp: (a) => self.gainXp(a),
-      advanceQuest: (k, a) => self.advanceQuest(k, a),
-      pushFeed: (m, c) => self.pushFeed(m, c),
-      addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
-      spawnWorldDrop: (o) => self.spawnWorldDrop(o),
-      spawnEnemy: (t, x, z, hx, hz, ev) => self.spawnEnemy(t, x, z, hx, hz, ev),
-      spawnSurgeNode: (kind, x, z) => self.spawnResourceNode(kind, x, z, false, 'pristine', false, true),
-      persistWalletProfile: () => self.persistWalletProfile(),
-      emit: () => self.emit(),
-      emitHud: () => self.emitHud(),
-      nextRng: () => self.adapters.rng.nextFloat(),
-    }))
+        },
+        gainXp: (a) => self.gainXp(a),
+        advanceQuest: (k, a) => self.advanceQuest(k, a),
+        pushFeed: (m, c) => self.pushFeed(m, c),
+        addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
+        spawnWorldDrop: (o) => self.spawnWorldDrop(o),
+        spawnEnemy: (t, x, z, hx, hz, ev) => self.spawnEnemy(t, x, z, hx, hz, ev),
+        spawnSurgeNode: (kind, x, z) => self.spawnResourceNode(kind, x, z, false, 'pristine', false, true),
+        persistWalletProfile: () => self.persistWalletProfile(),
+        emit: () => self.emit(),
+        emitHud: () => self.emitHud(),
+        nextRng: () => self.adapters.rng.nextFloat(),
+      }))
+    }
+    return this.gatheringHostCache
   }
 
   private getForgingHost(): ForgingCtrl.ForgingHost {
@@ -3480,19 +3500,62 @@ export class GameEngine {
     }
   }
 
-  private getSpawnHost(): SpawnCtrl.SpawnHost {
-    return {
-      scene: this.scene,
-      playerGroup: this.playerGroup,
-      aimPoint: this.aimPoint,
-      aoeWarnings: this.aoeWarnings,
-      projectiles: this.projectiles,
-      worldDrops: this.worldDrops,
-      vfxManager: this.vfxManager,
-      audio: this.audio,
-      assets: this.assets,
-      rarityBeamColor: (r) => this.rarityBeamColor(r),
+  /** Per-frame hosts for the skill-zone/rift and enemy-status steps, built once (live getters). */
+  private skillZoneHostCache: Parameters<typeof FrameSim.stepActiveSkillZonesAndRift>[0] | null = null
+  private enemyStatusHostCache: Parameters<typeof FrameSim.stepEnemyStatusAndPoise>[0] | null = null
+
+  private getSkillZoneHost(): Parameters<typeof FrameSim.stepActiveSkillZonesAndRift>[0] {
+    if (!this.skillZoneHostCache) {
+      this.skillZoneHostCache = this.bindHost<Parameters<typeof FrameSim.stepActiveSkillZonesAndRift>[0]>((self) => ({
+        get state() { return self.state },
+        get playerGroup() { return self.playerGroup },
+        get enemies() { return self.enemies },
+        get activeSkillZones() { return self.activeSkillZones },
+        get shrineStates() { return self.shrineStates },
+        get vfxManager() { return self.vfxManager },
+        applyHitToEnemy: (e, d, m, f, p) => self.applyHitToEnemy(e, d, m, f, p),
+        spawnRiftWave: (r, c) => self.spawnRiftWave(r, c),
+        spawnGroundRingAoe: (o) => self.spawnGroundRingAoe(o),
+        clearRiftArenaVisuals: () => self.clearRiftArenaVisuals(),
+        snapCamFollow: () => self.snapCamFollow(),
+        pushFeed: (m, c) => self.pushFeed(m, c),
+        emit: () => self.emit(),
+      }))
     }
+    return this.skillZoneHostCache
+  }
+
+  private getEnemyStatusHost(): Parameters<typeof FrameSim.stepEnemyStatusAndPoise>[0] {
+    if (!this.enemyStatusHostCache) {
+      this.enemyStatusHostCache = this.bindHost<Parameters<typeof FrameSim.stepEnemyStatusAndPoise>[0]>((self) => ({
+        get enemies() { return self.enemies },
+        get vfxManager() { return self.vfxManager },
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+        handleEnemyKill: (e) => self.handleEnemyKill(e),
+      }))
+    }
+    return this.enemyStatusHostCache
+  }
+
+  /** Built once (live getters), so spawning a projectile or telegraph allocates no host object. */
+  private spawnHostCache: SpawnCtrl.SpawnHost | null = null
+
+  private getSpawnHost(): SpawnCtrl.SpawnHost {
+    if (!this.spawnHostCache) {
+      this.spawnHostCache = this.bindHost<SpawnCtrl.SpawnHost>((self) => ({
+        get scene() { return self.scene },
+        get playerGroup() { return self.playerGroup },
+        get aimPoint() { return self.aimPoint },
+        get aoeWarnings() { return self.aoeWarnings },
+        get projectiles() { return self.projectiles },
+        get worldDrops() { return self.worldDrops },
+        get vfxManager() { return self.vfxManager },
+        get audio() { return self.audio },
+        get assets() { return self.assets },
+        rarityBeamColor: (r) => self.rarityBeamColor(r),
+      }))
+    }
+    return this.spawnHostCache
   }
 
   private spawnGroundRingAoe(opts: {
@@ -3701,6 +3764,22 @@ export class GameEngine {
    * tall Colossus, or hillside Goblin snaps aim dead-center onto them instead of the dirt behind them!).
    * Falls back to raymarchTerrain() when hovering empty ground.
    */
+  /** Same priority as before (bosses/rift, then fighting mobs, then closest); stable sort, no per-frame closure or slice. */
+  private readonly aiPriorityCompare = (a: EnemyEntity, b: EnemyEntity): number => {
+    const pPos = this.playerGroup.position
+    const pa = a.role === 'boss' || a.isRift ? -100000 : a.aiState !== 'patrol' ? -50000 : 0
+    const pb = b.role === 'boss' || b.isRift ? -100000 : b.aiState !== 'patrol' ? -50000 : 0
+    const da = (pPos.x - a.x) ** 2 + (pPos.z - a.z) ** 2 + pa
+    const db = (pPos.x - b.x) ** 2 + (pPos.z - b.z) ** 2 + pb
+    return da - db
+  }
+
+  private topAiEnemies(visible: readonly EnemyEntity[], max: number): EnemyEntity[] {
+    const sorted = this.copyIntoScratch(this.aiSortScratch, visible).sort(this.aiPriorityCompare)
+    if (sorted.length > max) sorted.length = max
+    return sorted
+  }
+
   private copyIntoScratch<T>(scratch: T[], src: readonly T[]): T[] {
     scratch.length = src.length
     for (let i = 0; i < src.length; i++) scratch[i] = src[i]
@@ -4346,24 +4425,7 @@ export class GameEngine {
       if (this.hurtInvulnTimer > 0) this.hurtInvulnTimer = Math.max(0, this.hurtInvulnTimer - dt)
       if (this.skillInvulnTimer > 0) this.skillInvulnTimer = Math.max(0, this.skillInvulnTimer - dt)
 
-      FrameSim.stepActiveSkillZonesAndRift(
-        {
-          state: this.state,
-          playerGroup: this.playerGroup,
-          enemies: this.enemies,
-          activeSkillZones: this.activeSkillZones,
-          shrineStates: this.shrineStates,
-          vfxManager: this.vfxManager,
-          applyHitToEnemy: (e, d, m, f, p) => this.applyHitToEnemy(e, d, m, f, p),
-          spawnRiftWave: (r, c) => this.spawnRiftWave(r, c),
-          spawnGroundRingAoe: (o) => this.spawnGroundRingAoe(o),
-          clearRiftArenaVisuals: () => this.clearRiftArenaVisuals(),
-          snapCamFollow: () => this.snapCamFollow(),
-          pushFeed: (m, c) => this.pushFeed(m, c),
-          emit: () => this.emit(),
-        },
-        dt,
-      )
+      FrameSim.stepActiveSkillZonesAndRift(this.getSkillZoneHost(), dt)
       if (skillHudDirty && now - this.lastBuffHudTick > 250) {
         this.lastBuffHudTick = now
         this.emit()
@@ -4371,15 +4433,7 @@ export class GameEngine {
 
       this.skills.step(dt)
 
-      FrameSim.stepEnemyStatusAndPoise(
-        {
-          enemies: this.enemies,
-          vfxManager: this.vfxManager,
-          spawnFloatingText: (x, y, z, t, c) => this.spawnFloatingText(x, y, z, t, c),
-          handleEnemyKill: (e) => this.handleEnemyKill(e),
-        },
-        dt,
-      )
+      FrameSim.stepEnemyStatusAndPoise(this.getEnemyStatusHost(), dt)
 
       let mx = this.virtualMoveX
       let mz = this.virtualMoveZ
@@ -4736,15 +4790,7 @@ export class GameEngine {
       const aiEnemies =
         visibleEnemies.length <= 30
           ? visibleEnemies
-          : this.copyIntoScratch(this.aiSortScratch, visibleEnemies)
-              .sort((a, b) => {
-                const pa = a.role === 'boss' || a.isRift ? -100000 : a.aiState !== 'patrol' ? -50000 : 0
-                const pb = b.role === 'boss' || b.isRift ? -100000 : b.aiState !== 'patrol' ? -50000 : 0
-                const da = (pPos.x - a.x) ** 2 + (pPos.z - a.z) ** 2 + pa
-                const db = (pPos.x - b.x) ** 2 + (pPos.z - b.z) ** 2 + pb
-                return da - db
-              })
-              .slice(0, 30)
+          : this.topAiEnemies(visibleEnemies, 30)
 
       // Enemy AI — delegated to AiController + BossController + ChunkManager (capped <= 30 active ticks)
       this.cachedAiCtx.inSafe = curZone.id === 0

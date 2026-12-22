@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { enemyHpFill } from '@/game/engine/enemyBars'
 import { getEnemyDef } from '@/game/ai/EnemyRegistry'
 import { getEnemySpeedMultiplier, hasEnemyStatus } from '@/game/combat/StatusSystem'
 import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
@@ -390,7 +391,7 @@ export function updateEnemiesAi(
               if (e.isElite && e.eliteAffixes?.includes('vampiric')) {
                 const siphon = Math.max(8, Math.round(pa.dmg * 0.25))
                 e.hp = Math.min(e.maxHp, e.hp + siphon)
-                const bar = e.mesh.getObjectByName('hpFill')
+                const bar = enemyHpFill(e.mesh)
                 if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
                 ctx.spawnParticles(e.x, 1.6, e.z, 0xef4444, 8)
               }
@@ -809,7 +810,7 @@ export function updateEnemiesAi(
       moveToward(e.homeX, e.homeZ, 0.82, false)
       if (e.hp < e.maxHp) {
         e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.14 * dt)
-        const bar = e.mesh.getObjectByName('hpFill')
+        const bar = enemyHpFill(e.mesh)
         if (bar) bar.scale.x = Math.max(0.01, e.hp / e.maxHp)
         if (e.role === 'boss') {
           ctx.onBossRegen(e)
