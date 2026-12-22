@@ -34,6 +34,7 @@ import {
   buildWaterGeometry,
   dressRiverbanks,
 } from './river'
+import { buildZoneCamps } from './campStructures'
 import { buildSunhavenCitadelV2, buildSunhavenFloorMesh } from './sunhavenCitadel'
 import {
   buildChunkedTerrainSplatMeshes,
@@ -524,127 +525,6 @@ function placeCampPond(ctx: WorldBuilderContext, x: number, z: number, r = 2.4):
   }
 }
 
-function buildGoblinCamp(
-  ctx: WorldBuilderContext,
-  cx: number,
-  cz: number,
-  opts: { rot: number; largeTent: boolean; phase: number },
-): void {
-  const back = opts.rot
-  const fx = Math.sin(back)
-  const fz = Math.cos(back)
-  const rx = Math.cos(back)
-  const rz = -Math.sin(back)
-  const baseY = getTerrainHeight(cx, cz)
-
-  // Main Tent behind fire (hero-proportioned scale 4.2-4.8 instead of dollhouse 2.5)
-  const tx = cx + fx * 5.2
-  const tz = cz + fz * 5.2
-  const tent = ctx.cloneAsset(opts.largeTent ? 'tent' : 'tent_sm', opts.largeTent ? 4.8 : 4.2)
-  if (tent) {
-    tent.position.set(tx, getTerrainHeight(tx, tz) - 0.08, tz)
-    tent.rotation.y = back + Math.PI
-    ctx.scene.add(tent)
-  }
-  ctx.addObstacle(tx, tz, 2.8)
-
-  // Secondary flank tent for large camps
-  if (opts.largeTent) {
-    const t2x = cx - rx * 5.6 + fx * 2.2
-    const t2z = cz - rz * 5.6 + fz * 2.2
-    const tent2 = ctx.cloneAsset('tent_sm', 3.8)
-    if (tent2) {
-      tent2.position.set(t2x, getTerrainHeight(t2x, t2z) - 0.08, t2z)
-      tent2.rotation.y = back + Math.PI * 0.72
-      ctx.scene.add(tent2)
-      ctx.addObstacle(t2x, t2z, 2.3)
-    }
-  }
-
-  // Campfire center (scaled up)
-  const fire = ctx.cloneAsset('campfire', 3.2)
-  if (fire) {
-    fire.position.set(cx, baseY, cz)
-    ctx.scene.add(fire)
-    ctx.animatedProps.push({ mesh: fire, kind: 'flame', phase: opts.phase })
-  }
-
-  // Seat logs in a tidy front arc (3 logs so they never look like a wall)
-  for (let i = -1; i <= 1; i++) {
-    const ang = back + Math.PI + i * 0.55
-    const lx = cx + Math.sin(ang) * 4.0
-    const lz = cz + Math.cos(ang) * 4.0
-    const log = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 2.0, 6), ctx.trunkMat)
-    log.rotation.z = Math.PI / 2
-    log.rotation.y = ang
-    log.position.set(lx, getTerrainHeight(lx, lz) + 0.24, lz)
-    ctx.scene.add(log)
-  }
-  ctx.addObstacle(cx, cz, 1.3)
-
-  // Supply cart + KayKit banner + torch on flanks (clear of front seat logs)
-  const cartX = cx + rx * 5.6 - fx * 0.4
-  const cartZ = cz + rz * 5.6 - fz * 0.4
-  const cart = ctx.cloneAsset('cart', 2.85)
-  if (cart) {
-    cart.position.set(cartX, getTerrainHeight(cartX, cartZ), cartZ)
-    cart.rotation.y = back + 0.55
-    ctx.scene.add(cart)
-    ctx.addObstacle(cartX, cartZ, 1.8)
-  }
-  const flagX = cx + rx * 3.8 + fx * 4.8
-  const flagZ = cz + rz * 3.8 + fz * 4.8
-  const flag = ctx.loadTownModel?.('kk_banner_shield_red') ?? ctx.cloneAsset('banner', 2.4)
-  if (flag) {
-    flag.scale.setScalar(1.35)
-    flag.position.set(flagX, getTerrainHeight(flagX, flagZ) + 1.15, flagZ)
-    flag.rotation.y = back + Math.PI
-    ctx.scene.add(flag)
-  }
-  const lanX = cx - rx * 3.8 + fx * 1.4
-  const lanZ = cz - rz * 3.8 + fz * 1.4
-  const lantern = ctx.loadTownModel?.('kk_torch_lit') ?? ctx.cloneAsset('lantern', 2.5)
-  if (lantern) {
-    lantern.scale.setScalar(1.35)
-    lantern.position.set(lanX, getTerrainHeight(lanX, lanZ), lanZ)
-    ctx.scene.add(lantern)
-  }
-
-  // KayKit Dungeon Pack barrels & stacked crates tucked beside tent & cart (zero log overlap)
-  const crateX = cx - rx * 4.4 + fx * 3.9
-  const crateZ = cz - rz * 4.4 + fz * 3.9
-  const campCrates = ctx.loadTownModel?.('kk_crates_stacked')
-  if (campCrates) {
-    campCrates.scale.setScalar(1.05)
-    campCrates.position.set(crateX, getTerrainHeight(crateX, crateZ), crateZ)
-    campCrates.rotation.y = back + 0.45
-    ctx.scene.add(campCrates)
-    ctx.addObstacle(crateX, crateZ, 1.15)
-  }
-  const barrelX = cx + rx * 5.6 + fx * 2.4
-  const barrelZ = cz + rz * 5.6 + fz * 2.4
-  const campBarrels = ctx.loadTownModel?.('kk_barrel_small_stack') ?? ctx.loadTownModel?.('kk_barrel_large')
-  if (campBarrels) {
-    campBarrels.scale.setScalar(1.05)
-    campBarrels.position.set(barrelX, getTerrainHeight(barrelX, barrelZ), barrelZ)
-    campBarrels.rotation.y = back - 0.5
-    ctx.scene.add(campBarrels)
-    ctx.addObstacle(barrelX, barrelZ, 1.0)
-  }
-
-  // Rock + bush ring framing the larger camp perimeter
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.2
-    const dist = 8.4 + (i % 2) * 1.2
-    const px = cx + Math.cos(a) * dist
-    const pz = cz + Math.sin(a) * dist
-    if (i % 2 === 0) plantRock(ctx, px, pz, 2.0 + (i % 3) * 0.35, i, a)
-    else plantBush(ctx, px, pz, 1.85 + (i % 3) * 0.25, i)
-  }
-
-  ctx.spawnTreasureChest(cx - fx * 2.6 + rx * 2.0, cz - fz * 2.6 + rz * 2.0, 55, false)
-}
-
 let signWoodMat: THREE.MeshStandardMaterial | null = null
 let signBoardMat: THREE.MeshStandardMaterial | null = null
 let signPoleGeo: THREE.CylinderGeometry | null = null
@@ -679,21 +559,6 @@ function buildSignpost(ctx: WorldBuilderContext, x: number, z: number, rot: numb
   })
 }
 
-/** Wolf Den: ring of tall rocks with a bare clearing; the pack sits inside (data/zones.ts camps). */
-function buildWolfDen(ctx: WorldBuilderContext, cx: number, cz: number): void {
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.3
-    const d = 7 + (i % 2) * 1.4
-    plantRock(ctx, cx + Math.cos(a) * d, cz + Math.sin(a) * d, 2.4 + (i % 3) * 0.4, i, a)
-  }
-  ctx.registerWorldLabel({
-    kind: 'landmark',
-    title: 'Wolf Den (ถ้ำหมาป่า)',
-    pos: new THREE.Vector3(cx, getTerrainHeight(cx, cz) + 4, cz),
-    softRadius: 20,
-  })
-}
-
 let vistaStoneMat: THREE.MeshStandardMaterial | null = null
 /** Lookout cairn: stacked stones on the summit; interact once for the view. */
 function buildVista(ctx: WorldBuilderContext, v: VistaSpec): void {
@@ -720,38 +585,17 @@ function buildVista(ctx: WorldBuilderContext, v: VistaSpec): void {
   })
 }
 
-export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
-  // 1) Three distinct Goblin camps + Pond landmark (960x960 scaled)
-  buildGoblinCamp(ctx, 114, 158, { rot: Math.PI, largeTent: false, phase: 1.1 })
-  buildGoblinCamp(ctx, 185, 78, { rot: 0.4, largeTent: true, phase: 2.2 })
-  placeCampPond(ctx, 150, 116, 4.2)
-  buildGoblinCamp(ctx, 355, 60, { rot: -0.6, largeTent: false, phase: 0.7 }) // Pine Raiders (shoreline camp)
-  buildWolfDen(ctx, 225, 15)
-  for (const sg of SIGNPOSTS) buildSignpost(ctx, sg.x, sg.z, sg.rot, sg.lines)
-  for (const v of VISTAS) if (v.zoneId === 1) buildVista(ctx, v)
+/** Data-driven camps, lairs and the lookout of one zone (joins that zone's cull group). */
+function dressZone(ctx: WorldBuilderContext, zoneId: number): void {
+  buildZoneCamps(ctx, zoneId)
+  for (const v of VISTAS) if (v.zoneId === zoneId) buildVista(ctx, v)
+}
 
-  // 2) Deepwood Goblin Warlord Timber Fort (236, 178) — off main East Trail
-  const fx = 236
-  const fz = 178
-  const fy = getTerrainHeight(fx, fz)
-  buildGoblinCamp(ctx, fx, fz, { rot: -Math.PI * 0.7, largeTent: true, phase: 3.1 })
-  for (let i = 0; i < 8; i++) {
-    const ang = (i / 8) * Math.PI * 1.45 - Math.PI * 0.2
-    const wx = fx + Math.cos(ang) * 9.5
-    const wz = fz + Math.sin(ang) * 9.5
-    const wall = ctx.cloneAsset(i === 3 ? 'wall_wood_door' : 'wall_wood', 2.4)
-    if (wall) {
-      wall.position.set(wx, getTerrainHeight(wx, wz) - 0.15, wz)
-      wall.rotation.y = -ang + Math.PI / 2
-      ctx.scene.add(wall)
-      ctx.addObstacle(wx, wz, 1.2)
-    }
-  }
-  const flag = ctx.cloneAsset('cflag', 2.4)
-  if (flag) {
-    flag.position.set(fx + 5.5, fy, fz - 4.5)
-    ctx.scene.add(flag)
-  }
+export function buildEmeraldMeadow(ctx: WorldBuilderContext): void {
+  // 1) Camps, wolf den and the Warlord fort come from data (WORLD_CAMPS / BOSS_LAIRS)
+  dressZone(ctx, 1)
+  placeCampPond(ctx, 150, 116, 4.2)
+  for (const sg of SIGNPOSTS) buildSignpost(ctx, sg.x, sg.z, sg.rot, sg.lines)
 
   // 3) Riverside Watermill Vignette (88, -14): Tudor mill house + mounted waterwheel right on the Great River bank
   const millHouse = buildTudorHouse(ctx, 88, -14, -0.25, true, 2.8)
@@ -853,6 +697,7 @@ function createMoatWaterMaterial(
 }
 
 export function buildWhisperingRuins(ctx: WorldBuilderContext): void {
+  dressZone(ctx, 3)
   const { x: cx, z: cz } = WHISPERING_TEMPLE
   const moss = TEMPLE.mossTint
   const cyan = TEMPLE.runeCyan
@@ -1636,6 +1481,7 @@ function buildMicroRuin(
 }
 
 export function buildIroncragMines(ctx: WorldBuilderContext): void {
+  dressZone(ctx, 5)
   // 1) Grand NE Mountain Cliff Rim framing scaled Ironcrag Highlands (BIOME_SEEDS[5] = 185, -148)
   const rim: Array<[number, number, number]> = [
     [112, -218, 7.6],
@@ -1894,6 +1740,7 @@ function tintObsidianDark(obj: THREE.Object3D, hex = 0x2b2833): void {
 }
 
 export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
+  dressZone(ctx, 7)
   // Aligned with Heightmap flat Caldera arena center (-8, -126)
   const cx = CALDERA_CENTER.x
   const cz = CALDERA_CENTER.z
@@ -2346,6 +2193,7 @@ export function buildWyvernSanctum(ctx: WorldBuilderContext): void {
  * Built with dark-obsidian tinted Castle Kit ruins, cliff ridges, and glowing void spores.
  */
 export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
+  dressZone(ctx, 8)
   const tintObsidian = (obj: THREE.Object3D) => {
     obj.traverse((o) => {
       const mesh = o as THREE.Mesh
@@ -2409,15 +2257,41 @@ export function buildObsidianFrontier(ctx: WorldBuilderContext): void {
     plantRock(ctx, x, z, s, 3 + (i % 3), i * 0.6, 0x7d7099)
   })
 
-  // 4) Glowing violet void-spore mushrooms across full Zone 8
-  const sporeMat = new THREE.MeshBasicMaterial({ color: 0xc084fc })
-  for (let i = 0; i < 64; i++) {
-    const sx = -112 - ((i * 37) % 248)
-    const sz = -52 - ((i * 53) % 276)
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 6, 5), sporeMat)
-    cap.position.set(sx, getTerrainHeight(sx, sz) + 0.25, sz)
-    if (ctx.addChunkObject) ctx.addChunkObject(cap, sx, sz)
-    else ctx.scene.add(cap)
+  // 4) Glowing violet void-spore mushroom clumps across Zone 8: one merged mesh per material
+  //    (was 64 separate sphere meshes = 64 draw calls that read as floating dots)
+  {
+    const stems: THREE.BufferGeometry[] = []
+    const caps: THREE.BufferGeometry[] = []
+    const stemGeo = new THREE.CylinderGeometry(0.07, 0.1, 0.5, 5).toNonIndexed()
+    const capGeo = new THREE.SphereGeometry(0.3, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed()
+    const m4 = new THREE.Matrix4()
+    const q4 = new THREE.Quaternion()
+    const v4 = new THREE.Vector3()
+    const s4 = new THREE.Vector3()
+    let clumps = 0
+    for (let i = 0; i < 120 && clumps < 34; i++) {
+      const sx = -112 - ((i * 37) % 248)
+      const sz = -52 - ((i * 53) % 276)
+      if (getCoastDistance(sx, sz) < 6 || getTerrainHeight(sx, sz) < 0.2) continue
+      clumps++
+      for (let j = 0; j < 4; j++) {
+        const mx = sx + Math.cos(i + j * 1.9) * (0.4 + j * 0.35)
+        const mz = sz + Math.sin(i + j * 1.9) * (0.4 + j * 0.35)
+        const sc = 0.7 + ((i * 7 + j * 3) % 5) * 0.22
+        const y = getTerrainHeight(mx, mz)
+        q4.setFromAxisAngle(v4.set(0, 1, 0), j)
+        m4.compose(v4.set(mx, y + 0.22 * sc, mz), q4, s4.set(sc, sc, sc))
+        stems.push(stemGeo.clone().applyMatrix4(m4))
+        m4.compose(v4.set(mx, y + 0.45 * sc, mz), q4, s4.set(sc, sc * 0.8, sc))
+        caps.push(capGeo.clone().applyMatrix4(m4))
+      }
+    }
+    stemGeo.dispose()
+    capGeo.dispose()
+    const stemMesh = new THREE.Mesh(mergeGeometries(stems, false), new THREE.MeshStandardMaterial({ color: 0x9d8fb8, roughness: 0.9 }))
+    const capMesh = new THREE.Mesh(mergeGeometries(caps, false), new THREE.MeshBasicMaterial({ color: 0xc084fc }))
+    for (const g of [...stems, ...caps]) g.dispose()
+    ctx.scene.add(stemMesh, capMesh)
   }
 
   ctx.registerWorldLabel({
@@ -2436,9 +2310,8 @@ export function buildSunlitCoast(ctx: WorldBuilderContext): void {
   const cz = 336
   const cy = getTerrainHeight(cx, cz)
 
-  // 1) Smuggler's Cove Pirate Camp (tents, campfire, supply carts, lanterns, wooden palisade)
-  buildGoblinCamp(ctx, cx - 22, cz - 26, { rot: 0.4, largeTent: true, phase: 0.8 })
-  buildGoblinCamp(ctx, cx + 28, cz - 14, { rot: -0.9, largeTent: false, phase: 2.1 })
+  // 1) Smuggler camp, shipwreck and Dreadtide's lair come from data (WORLD_CAMPS / BOSS_LAIRS)
+  dressZone(ctx, 2)
 
   // 2) Captain Dreadtide's Coastal Dock & Watchtower overlooking the southern ocean
   const dockGroup = new THREE.Group()
@@ -2472,7 +2345,6 @@ export function buildSunlitCoast(ctx: WorldBuilderContext): void {
 
   // 3) Coastal limestone arches & beach boulders framing the bay
   const coastRocks: Array<[number, number, number]> = [
-    [-76, 326, 6.2],
     [-44, 344, 5.4],
     [42, 342, 5.8],
     [82, 318, 6.4],
@@ -2542,7 +2414,7 @@ export function buildSunscarredBadlands(ctx: WorldBuilderContext): void {
   }
 
   // 3) Badlands Explorer Outpost & Red-Rock Mesas
-  buildGoblinCamp(ctx, cx - 44, cz + 26, { rot: 1.1, largeTent: false, phase: 1.4 })
+  dressZone(ctx, 4)
   const mesas: Array<[number, number, number]> = [
     [252, 236, 7.2],
     [288, 258, 7.8],
@@ -2627,7 +2499,7 @@ export function buildFrostpeakTundra(ctx: WorldBuilderContext): void {
   }
 
   // 3) Frostpeak Expedition Camp & Glacier Crags
-  buildGoblinCamp(ctx, cx - 44, cz + 42, { rot: -0.5, largeTent: false, phase: 2.6 })
+  dressZone(ctx, 6)
   const crags: Array<[number, number, number]> = [
     [262, -338, 7.6],
     [308, -352, 8.4],

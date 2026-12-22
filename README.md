@@ -17,6 +17,7 @@ npm run start     # Start production server
 npm run typecheck # TypeScript check
 npm run lint      # oxlint
 npm run world:check # terrain integrity: bridges span the channel, anchors walkable + reachable (see scripts/world-check.mjs)
+npm run world:plan-packs # re-lay the wild monster packs on the terrain -> src/game/data/wildPacks.generated.ts
 node scripts/bake-world-map.mjs # re-bake coast/zone grids from docs/world/island-map-v2-reference.webp
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb # rebuild the Knight model + its walk/run clips
 node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Weapon_Clips_vN.glb --clips # weapon stances + combos shared by every Riftborn hero (poses in scripts/riftborn-weapon-clips.mjs)

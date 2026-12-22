@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { PropAssetKey } from '@/game/assets/assetManifest'
 import { WHISPERING_TEMPLE } from '@/game/world/ruins/whisperingRuinsBlueprint'
+import { WILD_PACKS } from '@/game/data/wildPacks.generated'
 import {
   CLEARINGS,
   getRoadDistance,
@@ -145,6 +146,8 @@ export function growWilds(
       inHardLandmark(x, z, pad) ||
       getRoadDistance(x, z) < 1.8 + pad ||
       CLEARINGS.some(([cx, cz, r]) => warpedClearingDist(x, z, cx, cz, r + pad) < 1.0) ||
+      // wild packs stand in small glades so they are seen before they are on you
+      WILD_PACKS.some((p) => Math.abs(p.x - x) < 6 + pad && Math.abs(p.z - z) < 6 + pad && Math.hypot(x - p.x, z - p.z) < 5 + pad) ||
       WAYSTONES.some((ws) => Math.hypot(x - ws.x, z - ws.z) < 6.0 + pad) ||
       ZONES.some((zn) => Math.hypot(x - zn.spawn.x, z - zn.spawn.z) < 5.5 + pad) ||
       resourceNodes.some((n) => Math.hypot(x - n.x, z - n.z) < 2.6 + pad) ||
@@ -348,9 +351,16 @@ export function growWilds(
         continue
       }
 
+      // Sunlit Coast: the beach itself stays open sand; groves start ~24u inland
+      const bareBeach = zoneId === 2 && coastD < 24
+      // Emerald Deepwood: sunny flower glades break up the canopy (the forest was wall-to-wall)
+      const meadow = zoneId === 1 && noise.fbm(x * 0.045 + 71, z * 0.045 + 19) > 0.6
+
       // Layer 1: Mother Tree + Companion Saplings + Root-Hugging Bushes + Floor Rocks/Logs
       // (hard-blocked inside Ashen Caldera core / lava / transition belt)
       if (
+        !bareBeach &&
+        !meadow &&
         treeProb > 0.16 &&
         roll < treeProb * (ZONE_RECIPES[zoneId]?.density ?? 0.78) &&
         isClear(x, z, 0.5) &&
@@ -438,6 +448,29 @@ export function growWilds(
               castShadow: false,
             })
           }
+        }
+      } else if (
+        // Deepwood meadows: drifts of wildflowers in the open glades (was ~4 flowers in all Zone 1)
+        meadow &&
+        isClear(x, z, -0.6)
+      ) {
+        const drift = 2 + (noise.srand() < 0.5 ? 1 : 0)
+        for (let f = 0; f < drift; f++) {
+          const fx = x + noise.srange(-0.45, 0.45) * CELL
+          const fz = z + noise.srange(-0.45, 0.45) * CELL
+          const fy = getTerrainHeight(fx, fz)
+          if (fy < 0.05) continue
+          instancer.add({
+            key: flowerKeys[Math.floor(noise.srand() * flowerKeys.length)],
+            x: fx,
+            y: fy - 0.05,
+            z: fz,
+            rotY: noise.srand() * Math.PI * 2,
+            scale: noise.srange(1.1, 1.8),
+            sway: true,
+            canopyFade: false,
+            castShadow: false,
+          })
         }
       } else if (
         // Standalone clearing-edge / road-verge shrubs & wildflowers
