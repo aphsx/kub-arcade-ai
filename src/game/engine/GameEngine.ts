@@ -656,6 +656,7 @@ export class GameEngine {
         get assets() { return self.assets },
         get playerPos() { return self.playerGroup.position },
         get camera() { return self.camera },
+        get vfxManager() { return self.vfxManager },
         get classId() { return self.state.classId },
         get enemies() { return self.enemies },
         get river() { return self.river },
@@ -3907,9 +3908,29 @@ export class GameEngine {
     // Bow / staff only
     const weaponModel = this.getEquippedWeaponModel()
     const w = this.state.equipment.weapon || this.state.equipped
-    const pStyle = this.getProjectileStyleForWeapon(weaponModel)
-    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.spawnWeaponProjectiles(pStyle, w, combat.range, combat.dmgMul)
+    let pStyle = this.getProjectileStyleForWeapon(weaponModel)
+    let anim = combat.attack
+    let dmgMul = combat.dmgMul
+    // Casters and archers shoot in threes like every other weapon; the Mage's third star bursts,
+    // the Ranger's third arrow pierces
+    if (this.playerClips && (combat.attack === 'shoot_magic' || combat.attack === 'shoot_bow')) {
+      const step = this.skills.takeDrawnShot() ? 2 : this.comboStep
+      anim = `${combat.attack}${step + 1}`
+      this.comboStep = ((step + 1) % 3) as 0 | 1 | 2
+      this.state.comboStep = this.comboStep
+      this.comboResetTimer = 1.6
+      if (this.state.classId === 'mage') {
+        const star = this.skills.starShot(step, pStyle.speed)
+        pStyle = star.style
+        dmgMul *= star.mul
+      } else if (this.state.classId === 'ranger' && combat.attack === 'shoot_bow') {
+        const arrow = this.skills.windShot(step, pStyle.speed)
+        pStyle = arrow.style
+        dmgMul *= arrow.mul
+      }
+    }
+    this.setPlayerAnim(anim, { force: true, loop: false, lock: combat.attackLock })
+    this.spawnWeaponProjectiles(pStyle, w, combat.range, dmgMul)
   }
 
   private gainXp(amount: number): void {

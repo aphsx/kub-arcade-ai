@@ -412,7 +412,7 @@ export function TouchControls({
           const recast = sk.slot === 1 ? snapshot.skillRecast : null
           // Combo Points feed the Assassin's R; the Summoner's Q counts living foxes
           const charges =
-            snapshot.classId === 'rogue' && sk.slot === 2
+            (snapshot.classId === 'rogue' || snapshot.classId === 'ranger') && sk.slot === 2
               ? snapshot.comboPoints
               : snapshot.classId === 'summoner' && sk.slot === 0
                 ? snapshot.summonCount

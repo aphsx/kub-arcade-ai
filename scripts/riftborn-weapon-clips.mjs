@@ -80,6 +80,11 @@ const AIM = {
   footL: [0.15, 0.085, 0.2, 0], footR: [-0.17, 0.085, -0.18, 0],
 }
 
+/** Level and square to the aim: the axis of a bow laid flat */
+const ACROSS = [Math.cos(SIDE * D), 0, Math.sin(SIDE * D)]
+const WIDE = { footL: [0.17, 0.085, 0.3, 0], footR: [-0.2, 0.085, -0.26, 0] }
+const SKYWARD = { L: [ahead(SIDE, 1.1), ahead(SIDE, 1.2)], gripL: [[Math.sin(SIDE * D), 0.9, -Math.cos(SIDE * D)], ahead(SIDE, 1.1)] }
+
 // ---------------------------------------------------------------- staff upright, wand like a baton
 const STAFF = {
   tilt: 0, hips: [0, -0.03, 0], lean: 3, twist: -6,
@@ -238,6 +243,50 @@ export const weaponClips = (k) => ({
     k(0.42, { ...BOW, ...AIM }),
     k(0.72, BOW),
   ],
+  // a snap shot: bow canted, weight already moving forward
+  Bow_Shoot2: [
+    k(0, { ...BOW, ...AIM, ...BACK_FOOT, hips: [0, -0.1, 0.07], lean: 7, gripL: [[0.42 * ACROSS[0], 0.9, 0.42 * ACROSS[2]], ahead(SIDE)] }),
+    k(0.05, { ...BOW, ...AIM, ...BACK_FOOT, hips: [0, -0.1, 0.08], lean: 8, gripL: [[0.42 * ACROSS[0], 0.9, 0.42 * ACROSS[2]], ahead(SIDE)], R: [[-0.88, -0.1, -0.46], [-0.4, 0.2, -0.88]], edge: [-0.4, 0.2, -0.88] }),
+    k(0.2, { ...BOW, ...AIM, hips: [0, -0.08, 0.04], lean: 4, R: [[-0.6, 0.55, 0.2], [0.3, 0.6, -0.74]], edge: [0.3, 0.6, -0.74], blade: [0.5, 0.5, 0.6] }),
+    k(0.31, { ...BOW, ...AIM, R: [[0.1, -0.15, 0.98], [0.95, 0.1, 0.3]], edge: [0.95, 0.1, 0.3] }),
+    k(0.42, { ...BOW, ...AIM }),
+    k(0.72, BOW),
+  ],
+  // Talon Shot: sunk low behind a full draw, and the string hand is thrown right back
+  Bow_Shoot3: [
+    k(0, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.2, -0.05], lean: -5 }),
+    k(0.05, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.19, -0.1], lean: -10, L: [ahead(SIDE, 0.12), ahead(SIDE, 0.2)], R: [[-0.92, 0.2, -0.34], [-0.8, 0.35, -0.5]], edge: [-0.8, 0.35, -0.5] }),
+    k(0.26, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.18, -0.07], lean: -7, L: [ahead(SIDE, 0.05), ahead(SIDE, 0.1)], R: [[-0.94, 0.05, -0.34], [-0.85, 0.15, -0.5]], edge: [-0.85, 0.15, -0.5] }),
+    k(0.42, { ...BOW, ...AIM, R: [[0.1, -0.15, 0.98], [0.95, 0.1, 0.3]], edge: [0.95, 0.1, 0.3] }),
+    k(0.78, BOW),
+  ],
+
+  // ---- Ranger skills
+  // Gale Volley: the bow laid flat, five arrows across it
+  Bow_Gale: [
+    k(0, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.18, 0], lean: 8, head: -6, gripL: [ACROSS, ahead(SIDE)] }),
+    k(0.05, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.2, 0.02], lean: 12, head: -8, gripL: [ACROSS, ahead(SIDE)], R: [[-0.9, 0.3, -0.3], [-0.8, 0.5, -0.3]], edge: [-0.8, 0.5, -0.3] }),
+    k(0.3, { ...BOW, ...AIM, ...WIDE, hips: [0, -0.19, 0.02], lean: 10, head: -8, gripL: [ACROSS, ahead(SIDE)], R: [[-0.92, 0.2, -0.33], [-0.85, 0.35, -0.4]], edge: [-0.85, 0.35, -0.4] }),
+    k(0.58, BOW),
+  ],
+  // Hawk Vault: curled up in the backflip, then the bow arm flung out to send the hawk
+  Bow_Vault: [
+    k(0, { ...BOW, hips: [0, -0.2, 0], lean: 22 }),
+    k(0.1, { ...BOW, hips: [0, 0, 0], lean: 34, head: 14, twist: 0, footL: [0.13, 0.42, 0.16, 20], footR: [-0.13, 0.36, 0.1, 30], R: [[-0.4, -0.5, 0.75], [0.6, 0.1, 0.78]], edge: [0.6, 0.1, 0.78] }),
+    k(0.22, { ...BOW, hips: [0, 0, 0], lean: 28, head: 10, twist: 0, footL: [0.13, 0.4, 0.18, 20], footR: [-0.13, 0.34, 0.08, 30], R: [[-0.4, -0.5, 0.75], [0.6, 0.1, 0.78]], edge: [0.6, 0.1, 0.78] }),
+    k(0.34, { ...BOW, ...WIDE, hips: [0, -0.26, 0], twist: 24, lean: 18, head: -10, R: [[-0.4, 0.1, 0.9], ahead(24, 0.2)], blade: [0.2, 0.9, 0.2], edge: ahead(24, 0.2), L: [[0.75, -0.6, -0.2], [0.5, -0.6, 0.3]] }),
+    k(0.46, { ...BOW, ...WIDE, hips: [0, -0.24, 0], twist: 22, lean: 16, head: -10, R: [[-0.4, 0.12, 0.9], ahead(22, 0.24)], blade: [0.2, 0.9, 0.2], edge: ahead(22, 0.24), L: [[0.75, -0.6, -0.2], [0.5, -0.6, 0.3]] }),
+    k(0.7, BOW),
+  ],
+  // Stormwing: drawn at the sky, loosed at 0.25s, then the bow swept down along the hawk's path
+  Bow_Storm: [
+    k(0, { ...BOW, ...AIM, ...SKYWARD, hips: [0, -0.1, 0] }),
+    k(0.22, { ...BOW, ...AIM, ...SKYWARD, ...WIDE, hips: [0, -0.17, -0.05], lean: -16, head: -14 }),
+    k(0.28, { ...BOW, ...AIM, ...SKYWARD, ...WIDE, hips: [0, -0.15, -0.07], lean: -20, head: -16, R: [[-0.85, -0.35, -0.4], [-0.6, -0.6, -0.5]], edge: [-0.6, -0.6, -0.5] }),
+    k(0.42, { ...BOW, ...AIM, ...BACK_FOOT, hips: [0, -0.18, 0.1], lean: 14, head: -8, L: [ahead(SIDE, 0.05), ahead(SIDE, 0.08)], R: [[-0.9, -0.1, -0.4], [-0.85, 0.05, -0.5]], edge: [-0.85, 0.05, -0.5] }),
+    k(0.6, { ...BOW, ...AIM, ...BACK_FOOT, hips: [0, -0.17, 0.09], lean: 12, head: -7, L: [ahead(SIDE, 0), ahead(SIDE, 0.04)], R: [[-0.9, -0.15, -0.4], [-0.85, 0, -0.5]], edge: [-0.85, 0, -0.5] }),
+    k(0.9, BOW),
+  ],
 
   Staff_Idle: breathe(k, STAFF),
   Staff_Shoot: [
@@ -253,12 +302,65 @@ export const weaponClips = (k) => ({
     k(0.56, STAFF),
   ],
 
+  // the staff comes back across the body
+  Staff_Shoot2: [
+    k(0, { ...STAFF, twist: 26, lean: 2, R: [[0.35, -0.3, 0.88], [0.7, 0.3, 0.6]], blade: [0.5, 0.85, -0.1] }),
+    k(0.07, { ...STAFF, ...BACK_FOOT, hips: [0, -0.08, 0.09], twist: -18, lean: 12, R: [[-0.62, -0.1, 0.78], ahead(-18, 0.08)], blade: [-0.1, 0.8, 0.6], edge: [0, -0.6, 0.8], L: [[0.7, -0.6, 0.2], [0.5, -0.3, 0.8]] }),
+    k(0.2, { ...STAFF, ...BACK_FOOT, hips: [0, -0.08, 0.08], twist: -22, lean: 11, R: [[-0.7, -0.12, 0.7], ahead(-22, 0.06)], blade: [-0.2, 0.82, 0.55], edge: [0, -0.55, 0.82], L: [[0.7, -0.6, 0.2], [0.5, -0.3, 0.8]] }),
+    k(0.46, STAFF),
+  ],
+  // overhead, off the front foot
+  Staff_Shoot3: [
+    k(0, { ...STAFF, hips: [0, 0, -0.03], twist: -10, lean: -12, head: 0, R: [[-0.3, 0.85, 0.3], [0.1, 0.9, -0.3]], blade: [0, 0.7, -0.7], edge: [0, 0.7, 0.7], L: [[0.6, 0.3, 0.7], [0.3, 0.5, 0.8]] }),
+    k(0.08, { ...STAFF, ...BACK_FOOT, hips: [0, -0.15, 0.13], twist: 14, lean: 26, head: -14, R: [[-0.3, -0.12, 0.95], ahead(14, -0.05)], blade: ahead(14, 0.45), edge: ahead(14, -2), L: [[0.7, -0.4, -0.5], [0.6, -0.5, -0.3]] }),
+    k(0.26, { ...STAFF, ...BACK_FOOT, hips: [0, -0.16, 0.13], twist: 14, lean: 27, head: -15, R: [[-0.3, -0.18, 0.94], ahead(14, -0.1)], blade: ahead(14, 0.35), edge: ahead(14, -2.4), L: [[0.7, -0.4, -0.5], [0.6, -0.5, -0.3]] }),
+    k(0.56, STAFF),
+  ],
+
+  // ---- Mage skills
+  // Comet Lance: drawn to the hip, then the staff thrust out level like a spear
+  Staff_Lance: [
+    k(0, { ...STAFF, twist: -30, R: [[-0.55, -0.7, -0.2], [-0.2, -0.2, 0.96]], blade: ahead(-30, 0.35), edge: [0, -1, 0.3] }),
+    k(0.05, { ...STAFF, ...BACK_FOOT, hips: [0, -0.14, -0.02], twist: -44, lean: 6, R: [[-0.6, -0.55, -0.55], ahead(-44, 0.05)], blade: ahead(-44, 0.12), edge: [0, -1, 0.1], L: [[0.35, -0.15, 0.92], ahead(-44, 0.3)] }),
+    k(0.12, { ...STAFF, ...BACK_FOOT, hips: [0, -0.17, 0.14], twist: 34, lean: 20, head: -10, R: [[-0.5, -0.05, 0.86], ahead(34, 0.05)], blade: ahead(34, 0.08), edge: [0, -1, 0.08], L: [[0.8, -0.35, -0.5], [0.7, -0.2, -0.6]] }),
+    k(0.34, { ...STAFF, ...BACK_FOOT, hips: [0, -0.18, 0.13], twist: 32, lean: 19, head: -9, R: [[-0.5, -0.08, 0.86], ahead(32, 0.02)], blade: ahead(32, 0.12), edge: [0, -1, 0.12], L: [[0.8, -0.35, -0.5], [0.7, -0.2, -0.6]] }),
+    k(0.6, STAFF),
+  ],
+  // Mirror Rift: the free palm pushes the mirror away as she slides back
+  Staff_Mirror: [
+    k(0, { ...STAFF, lean: -6, L: [[0.3, -0.2, 0.93], [-0.1, 0.8, 0.6]] }),
+    k(0.05, { ...STAFF, ...BACK_FOOT, hips: [0, -0.16, -0.06], twist: -26, lean: -10, head: 4, L: [[0.4, 0.08, 0.91], [0, 0.95, 0.3]], R: [[-0.7, -0.4, -0.5], [-0.6, -0.1, -0.3]], blade: [-0.35, 0.9, -0.25] }),
+    k(0.24, { ...STAFF, ...BACK_FOOT, hips: [0, -0.17, -0.05], twist: -24, lean: -8, head: 4, L: [[0.4, 0.05, 0.91], [0, 0.95, 0.3]], R: [[-0.7, -0.4, -0.5], [-0.6, -0.1, -0.3]], blade: [-0.35, 0.9, -0.25] }),
+    k(0.46, STAFF),
+  ],
+  // Falling Sky: the staff held up to call the star, hauled down as it lands at 1.1s
+  Staff_Star: [
+    k(0, STAFF),
+    k(0.16, { ...STAFF, hips: [0, 0, 0], lean: -14, head: -22, twist: 0, R: [[-0.3, 0.88, 0.35], [-0.05, 0.97, 0.2]], blade: [0, 0.99, 0.1], edge: [0, -0.1, 0.99], L: [[0.55, 0.7, 0.45], [0.3, 0.9, 0.3]] }),
+    k(0.94, { ...STAFF, hips: [0, 0.02, -0.03], lean: -20, head: -26, twist: -4, R: [[-0.3, 0.92, 0.2], [-0.05, 0.99, 0.05]], blade: [0, 0.96, -0.25], edge: [0, 0.25, 0.96], L: [[0.6, 0.74, 0.3], [0.3, 0.93, 0.2]] }),
+    k(1.06, { ...STAFF, ...BACK_FOOT, hips: [0, -0.22, 0.12], lean: 32, head: -20, twist: 4, R: [[-0.25, -0.3, 0.92], ahead(4, -0.3)], blade: ahead(4, 0.15), edge: [0, -1, 0.15], L: [[0.6, -0.5, -0.5], [0.5, -0.6, -0.4]] }),
+    k(1.24, { ...STAFF, ...BACK_FOOT, hips: [0, -0.23, 0.12], lean: 33, head: -20, twist: 4, R: [[-0.25, -0.34, 0.9], ahead(4, -0.32)], blade: ahead(4, 0.1), edge: [0, -1, 0.1], L: [[0.6, -0.5, -0.5], [0.5, -0.6, -0.4]] }),
+    k(1.55, STAFF),
+  ],
+
   Wand_Idle: breathe(k, WAND),
   Wand_Shoot: [
     k(0, { ...WAND, twist: -22, R: [[-0.5, -0.45, 0.4], [0, 0.95, 0.2]], blade: [-0.1, 0.8, -0.6], edge: [0, 0.6, 0.8] }),
     k(0.06, { ...WAND, ...BACK_FOOT, hips: [0, -0.08, 0.08], twist: 20, lean: 11, R: [[-0.4, -0.08, 0.91], ahead(20, 0.05)], blade: ahead(20, 0.08), edge: [0, -1, 0.1] }),
     k(0.15, { ...WAND, ...BACK_FOOT, hips: [0, -0.08, 0.07], twist: 18, lean: 10, R: [[-0.4, -0.12, 0.91], ahead(18, 0)], blade: ahead(18, 0), edge: [0, -1, 0] }),
     k(0.34, WAND),
+  ],
+  Wand_Shoot2: [
+    k(0, { ...WAND, twist: 24, R: [[0.4, -0.3, 0.86], [0.6, 0.6, 0.5]], blade: [0.8, 0.6, 0.1], edge: [0, -0.2, 1] }),
+    k(0.06, { ...WAND, ...BACK_FOOT, hips: [0, -0.07, 0.07], twist: -16, lean: 9, R: [[-0.65, -0.05, 0.76], ahead(-16, 0.1)], blade: ahead(-16, 0.1), edge: [0, -1, 0.1] }),
+    k(0.15, { ...WAND, ...BACK_FOOT, hips: [0, -0.07, 0.06], twist: -20, lean: 8, R: [[-0.72, -0.08, 0.68], ahead(-20, 0.05)], blade: ahead(-20, 0.05), edge: [0, -1, 0.05] }),
+    k(0.34, WAND),
+  ],
+  Wand_Shoot3: [
+    k(0, { ...WAND, twist: -10, lean: -8, R: [[-0.3, 0.8, 0.4], [0, 0.95, -0.2]], blade: [0, 0.6, -0.8], edge: [0, 0.8, 0.6] }),
+    k(0.07, { ...WAND, ...BACK_FOOT, hips: [0, -0.13, 0.12], twist: 16, lean: 20, head: -10, R: [[-0.35, -0.12, 0.93], ahead(16, -0.02)], blade: ahead(16, 0.02), edge: [0, -1, 0] }),
+    k(0.2, { ...WAND, ...BACK_FOOT, hips: [0, -0.13, 0.11], twist: 14, lean: 19, head: -10, R: [[-0.35, -0.16, 0.92], ahead(14, -0.06)], blade: ahead(14, -0.02), edge: [0, -1, 0] }),
+    k(0.42, WAND),
   ],
 })
 

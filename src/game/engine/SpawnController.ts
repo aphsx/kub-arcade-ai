@@ -340,8 +340,9 @@ export function spawnWeaponProjectiles(
   const baseAngle = Math.atan2(dx, dz)
   const count = w.multishot || 1
   const spread = count > 1 ? 0.16 : 0
-  const color =
-    w.rarity === 'mythic'
+  const color = pStyle.mesh
+    ? pStyle.color
+    : w.rarity === 'mythic'
       ? 0xf59e0b
       : w.rarity === 'epic'
         ? 0x38bdf8
@@ -350,7 +351,9 @@ export function spawnWeaponProjectiles(
   for (let i = 0; i < count; i++) {
     const ang = baseAngle + (i - (count - 1) / 2) * spread
     let proj: THREE.Mesh
-    if (pStyle.shape === 'orb') {
+    if (pStyle.mesh) {
+      proj = pStyle.mesh(ang)
+    } else if (pStyle.shape === 'orb') {
       proj = new THREE.Mesh(
         getSharedSphereGeometry(0.24 * (pStyle.size || 1), 8, 8),
         getSharedBasicMaterial(color),
@@ -389,6 +392,8 @@ export function spawnWeaponProjectiles(
       radius: pStyle.shape === 'orb' ? 0.52 : 0.45,
       color,
       poiseDmg: 10,
+      onHit: pStyle.onHit,
+      ...(pStyle.pierce ? { pierceLeft: pStyle.pierce, hitEnemyIds: new Set<string>() } : {}),
     })
   }
   host.audio.play('shoot')

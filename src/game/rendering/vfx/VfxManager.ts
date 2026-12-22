@@ -28,6 +28,9 @@ import type { Rarity } from '@/game/types'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 import { HeavenfallVfx, type HeavenfallRank } from './HeavenfallVfx'
 import { BerserkerVfx, type ChainTarget } from './BerserkerSkillVfx'
+import { MageVfx, type StarTarget } from './MageSkillVfx'
+import { RangerVfx, type Prey } from './RangerSkillVfx'
+import { SummonVfx } from './SummonSkillVfx'
 import { AssassinVfx, type MoonCutOptions } from './AssassinSkillVfx'
 import { LionChargeVfx, SunwallVfx } from './KnightSkillVfx'
 import { buildTerrainConformingPlane } from './terrainDecal'
@@ -257,6 +260,9 @@ export class VfxManager {
   private readonly sunwall: SunwallVfx
   private readonly berserker: BerserkerVfx
   private readonly assassin: AssassinVfx
+  private readonly mage: MageVfx
+  private readonly ranger: RangerVfx
+  private readonly summon: SummonVfx
   private readonly tempPos = new THREE.Vector3()
   // Melee swings fire several times per second: reuse ribbon geometry per (radius, arc, thickness)
   // and recycle finished ribbon materials instead of allocating both on every swing.
@@ -280,6 +286,9 @@ export class VfxManager {
     this.sunwall = new SunwallVfx(scene)
     this.berserker = new BerserkerVfx(scene)
     this.assassin = new AssassinVfx(scene)
+    this.mage = new MageVfx(scene)
+    this.ranger = new RangerVfx(scene)
+    this.summon = new SummonVfx(scene, () => this.mage.bolt(0.5, 0.01, 0))
 
     VfxTextureBank.preloadAll()
   }
@@ -314,7 +323,10 @@ export class VfxManager {
       this.lion.hasActive() ||
       this.sunwall.hasActive() ||
       this.berserker.hasActive() ||
-      this.assassin.hasActive()
+      this.assassin.hasActive() ||
+      this.mage.hasActive() ||
+      this.ranger.hasActive() ||
+      this.summon.hasActive()
     )
   }
 
@@ -1661,6 +1673,288 @@ export class VfxManager {
     this.assassin.stop()
   }
 
+  // =========================================================================
+  // MAGE (star bolts, Q: Comet Lance, E: Mirror Rift, R: Falling Sky)
+  // =========================================================================
+
+  /** The body of a star projectile, tail and all. Shares its GPU resources. */
+  public makeStarBolt(size: number, tail: number, yaw: number): THREE.Mesh {
+    return this.mage.bolt(size, tail, yaw)
+  }
+
+  /** Called every frame for the Mage: the stars she has gathered circle her. */
+  public syncOrbitStars(at: THREE.Vector3, count: number, dt: number): void {
+    if (!this.disposed) this.mage.syncOrbit(at, count, dt)
+  }
+
+  public launchStar(i: number, from: THREE.Vector3, to: StarTarget, sec: number): void {
+    if (!this.disposed) this.mage.seek(i, from, to, sec)
+  }
+
+  /** Splinters of starlight where a star lands. */
+  public spawnStarBurst(pos: THREE.Vector3, power = 1, flash = true): void {
+    if (this.disposed) return
+    if (flash) this.mage.burstStar(pos, 2.6 * power)
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'sparkBurst',
+      count: Math.round(12 * power),
+      life: [0.18, 0.45],
+      speed: [5 * power, 11 * power],
+      size: [0.2, 0.46],
+      colorA: 0xd6f4ff,
+      colorB: 0x3b6bff,
+      shape: 'sphere',
+      radius: 0.25,
+      stretched: true,
+    })
+  }
+
+  /** The upright star chart a lance is fired through. */
+  public spawnLanceRune(pos: THREE.Vector3, yaw: number): void {
+    if (!this.disposed) this.mage.openRune(pos, yaw)
+  }
+
+  /** A pair of ice spikes left in a comet's wake. */
+  public spawnFrostWake(x: number, z: number, yaw: number): void {
+    if (this.disposed) return
+    for (const side of [-1, 1]) {
+      const off = 0.35 + Math.random() * 0.35
+      this.mage.ice.grow(
+        x + Math.cos(yaw) * off * side, z - Math.sin(yaw) * off * side,
+        0.7 + Math.random() * 0.6, yaw + side * 1.1, 0.35 + Math.random() * 0.25, 0.7 + Math.random() * 0.3,
+      )
+    }
+  }
+
+  /** Spikes pushing outward in rings. */
+  public spawnIceBloom(pos: THREE.Vector3, radius: number, hold: number, count = 22): void {
+    if (this.disposed) return
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996
+      const k = Math.sqrt((i + 1) / count)
+      this.mage.ice.grow(
+        pos.x + Math.sin(a) * radius * 0.86 * k, pos.z + Math.cos(a) * radius * 0.86 * k,
+        (1.9 - 0.8 * k) * (0.8 + Math.random() * 0.4), a, 0.25 + 0.4 * k, hold, k * 0.12,
+      )
+    }
+  }
+
+  public openNightMirror(pos: THREE.Vector3, yaw: number, sec: number): void {
+    if (this.disposed) return
+    this.mage.mirror.start(pos, yaw, sec)
+    this.mage.chart(pos, 2.4, sec)
+    this.spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 1.3, pos.z), 0.9, false)
+  }
+
+  public flashNightMirror(): void {
+    if (!this.disposed) this.mage.mirror.shine()
+  }
+
+  /** The mirror shatters into ice. */
+  public breakNightMirror(pos: THREE.Vector3, radius: number, hold: number): void {
+    if (this.disposed) return
+    this.mage.mirror.stop()
+    this.spawnShockwave(pos, radius, 0x38bdf8, 0.4)
+    this.spawnIceBloom(pos, radius, hold)
+    this.spawnStarBurst(new THREE.Vector3(pos.x, pos.y + 1.4, pos.z), 1.8)
+    this.spawnQuarksBurst({
+      pos: new THREE.Vector3(pos.x, pos.y + 1.4, pos.z),
+      texKey: 'sparkBolt',
+      additive: false,
+      count: 20,
+      life: [0.35, 0.7],
+      speed: [5, 11],
+      size: [0.25, 0.55],
+      colorA: 0xc9f1ff,
+      colorB: 0x4f7bff,
+      shape: 'sphere',
+      radius: 0.7,
+      gravity: -9,
+      stretched: true,
+    })
+  }
+
+  /** The night opens on the ground and a star comes down into it, from beyond the target. */
+  public spawnFallingStar(pos: THREE.Vector3, radius: number, sec: number, dirX: number, dirZ: number): void {
+    if (this.disposed) return
+    this.mage.chart(pos, radius, sec + 0.35, true)
+    this.mage.dropStar(
+      new THREE.Vector3(pos.x + dirX * 30 - dirZ * 11, pos.y + 15, pos.z + dirZ * 30 + dirX * 11),
+      new THREE.Vector3(pos.x, pos.y + 0.8, pos.z),
+      sec,
+    )
+  }
+
+  public landFallingStar(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.mage.burstStar(new THREE.Vector3(pos.x, pos.y + 1.6, pos.z), radius * 1.7)
+    this.spawnShockwave(pos, radius * 1.1, 0x4f7bff, 0.5)
+    this.spawnShockwave(pos, radius * 0.6, 0xc9f1ff, 0.32)
+    for (const [count, speed, size] of [[26, 17, 0.6], [16, 8, 0.9]]) {
+      this.spawnQuarksBurst({
+        pos: new THREE.Vector3(pos.x, pos.y + 0.6, pos.z),
+        texKey: 'sparkBurst',
+        count,
+        life: [0.3, 0.75],
+        speed: [speed * 0.45, speed],
+        size: [size * 0.5, size],
+        colorA: 0xdff6ff,
+        colorB: 0x5b4bff,
+        shape: 'sphere',
+        radius: 0.8,
+        gravity: -6,
+        stretched: true,
+      })
+    }
+  }
+
+  public startStarHail(pos: THREE.Vector3, radius: number, sec: number): void {
+    if (this.disposed) return
+    this.mage.chart(pos, radius, sec)
+    this.mage.startHail(pos, radius, sec)
+  }
+
+  /** Death or a class change. */
+  // =========================================================================
+  // SUMMONER (Nimbi, Mossback, Astraeon)
+  // =========================================================================
+
+  /** Cyan starlight: a fox appears or bites, the dragon lands. */
+  public spawnSummonSparks(x: number, y: number, z: number, count = 12, speed = 6, size = 0.5): void {
+    if (!this.disposed) this.summon.burst('star', x, y, z, count, speed, 2.5, size)
+  }
+
+  /** Leaves and petals shaken off Mossback. */
+  public spawnLeafBurst(x: number, y: number, z: number, count = 18, speed = 5): void {
+    if (this.disposed) return
+    this.summon.burst('leaf', x, y, z, count, speed, 5, 0.34)
+    this.summon.burst('petal', x, y, z, Math.ceil(count / 5), speed * 0.7, 6, 0.22)
+  }
+
+  public spawnStarfire(x: number, y: number, z: number, yaw: number, range: number, spread: number): void {
+    if (!this.disposed) this.summon.breath(x, y, z, yaw, range, spread)
+  }
+
+  public clearSummon(): void {
+    this.summon.stop()
+  }
+
+  public clearMage(): void {
+    this.mage.stop()
+  }
+
+  // =========================================================================
+  // RANGER (wind arrows, Q: Gale Volley, E: Hawk Vault, R: Stormwing)
+  // =========================================================================
+
+  /** The body of an arrow and its streak of wind. Shares its GPU resources. */
+  public makeWindArrow(size: number, streak: number, yaw: number): THREE.Mesh {
+    return this.ranger.arrow(size, streak, yaw)
+  }
+
+  /** Called every frame for the Ranger: who the hawk has marked, and how much of the mark is left (1..0). */
+  public syncHawkMark(prey: Prey | null, left: number): void {
+    if (!this.disposed) this.ranger.syncMark(prey, left)
+  }
+
+  public diveHawk(from: THREE.Vector3, prey: Prey, sec: number): void {
+    if (!this.disposed) this.ranger.hawk.dive(from, prey, sec)
+  }
+
+  /** Wings of wind open on the wearer's back for `sec` seconds. */
+  public openWindWings(wearer: THREE.Object3D, size: number, sec: number): void {
+    if (!this.disposed) this.ranger.wings.open(wearer, size, sec)
+  }
+
+  /** Three talons raked across the target. */
+  public spawnClawMark(pos: THREE.Vector3, size: number, roll = 0.5): void {
+    if (!this.disposed) this.ranger.claws.start(pos, size, 0.42, { roll })
+  }
+
+  /** A hoop of wind standing across `yaw`, or lying flat. */
+  public spawnWindRing(pos: THREE.Vector3, size: number, yaw: number, flat = false, sec = 0.4): void {
+    if (!this.disposed) this.ranger.rings.start(pos, size, sec, { yaw, pitch: flat ? -Math.PI / 2 : 0 })
+  }
+
+  public spawnUpdraft(pos: THREE.Vector3, radius: number, height: number, sec = 0.7): void {
+    if (!this.disposed) this.ranger.pillars.start(pos, radius, sec, { height })
+  }
+
+  /** The storm hawk strikes: claw, gouged ground, an updraft and hoops running out. */
+  public spawnStormStrike(pos: THREE.Vector3, yaw: number, radius: number): void {
+    if (this.disposed) return
+    this.ranger.tear(pos.x, pos.z, yaw, radius * 0.95)
+    this.spawnClawMark(new THREE.Vector3(pos.x, pos.y + 2, pos.z), radius * 0.95, 0.35)
+    this.spawnUpdraft(pos, radius * 0.6, 13, 0.8)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 0.6, pos.z), radius * 1.5, yaw, true, 0.55)
+    this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + 2.2, pos.z), radius, yaw, true, 0.7)
+    this.spawnShockwave(pos, radius * 1.3, 0x34d399, 0.5)
+    this.spawnFeatherBurst(new THREE.Vector3(pos.x, pos.y + 1.2, pos.z), 2.8)
+  }
+
+  /** The gale bursts: everything it carried is thrown out. */
+  public burstGale(pos: THREE.Vector3, radius: number): void {
+    if (this.disposed) return
+    this.spawnUpdraft(pos, radius * 0.9, 15, 0.9)
+    for (const [y, k, sec] of [[0.5, 2, 0.6], [2.4, 1.5, 0.7], [4.6, 1.1, 0.8]]) {
+      this.spawnWindRing(new THREE.Vector3(pos.x, pos.y + y, pos.z), radius * k, 0, true, sec)
+    }
+    this.spawnShockwave(pos, radius * 1.4, 0x34d399, 0.5)
+    this.spawnFeatherBurst(new THREE.Vector3(pos.x, pos.y + 1.5, pos.z), 3.4)
+  }
+
+  /** White and jade feathers knocked loose, with a snap of wind. */
+  public spawnFeatherBurst(pos: THREE.Vector3, power = 1): void {
+    if (this.disposed) return
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'sparkBolt',
+      additive: false,
+      count: Math.round(9 * power),
+      life: [0.35, 0.8],
+      speed: [2.5 * power, 6 * power],
+      size: [0.16, 0.36],
+      colorA: 0xf4fff8,
+      colorB: 0x34d399,
+      shape: 'sphere',
+      radius: 0.3,
+      gravity: -4,
+      stretched: true,
+    })
+    this.spawnQuarksBurst({
+      pos,
+      texKey: 'sparkBurst',
+      count: Math.round(8 * power),
+      life: [0.12, 0.3],
+      speed: [6 * power, 12 * power],
+      size: [0.16, 0.38],
+      colorA: 0xe6fff2,
+      colorB: 0x22c55e,
+      shape: 'sphere',
+      radius: 0.2,
+      stretched: true,
+    })
+  }
+
+  /** The storm hawk skims from `low` to `end` metres ahead of (x, z), reaching `low` after `wait` seconds. */
+  public flyStormHawk(pos: THREE.Vector3, yaw: number, low: number, end: number, speed: number, wait: number): void {
+    if (!this.disposed) this.ranger.storm.fly(pos.x, pos.z, yaw, low, end, speed, wait)
+  }
+
+  public startGaleAround(prey: Prey, radius: number, sec: number): void {
+    if (!this.disposed) this.ranger.gale.around(prey, radius, sec)
+  }
+
+  public startGaleLane(pos: THREE.Vector3, yaw: number, length: number, halfWidth: number, sec: number): void {
+    if (!this.disposed) this.ranger.gale.along(pos.x, pos.z, yaw, length, halfWidth, sec)
+  }
+
+  /** Death or a class change. */
+  public clearRanger(): void {
+    this.ranger.stop()
+  }
+
   public spawnEarthshatter(pos: THREE.Vector3, radius: number): void {
     this.spawnShockwave(pos, radius, 0xf59e0b, 0.55)
     this.spawnShockwave(pos, radius * 0.72, 0xef4444, 0.38)
@@ -2410,6 +2704,9 @@ export class VfxManager {
     this.sunwall.update(clampedDt)
     this.berserker.update(clampedDt)
     this.assassin.update(clampedDt)
+    this.mage.update(clampedDt)
+    this.ranger.update(clampedDt)
+    this.summon.update(clampedDt)
     this.updateEnhanceAura(clampedDt)
     this.batchedRenderer.update(clampedDt)
   }
@@ -2456,6 +2753,9 @@ export class VfxManager {
     this.sunwall.dispose()
     this.berserker.dispose()
     this.assassin.dispose()
+    this.summon.dispose()
+    this.mage.dispose()
+    this.ranger.dispose()
     this.scene.remove(this.batchedRenderer)
     this.shockwaveGeo.dispose()
     this.glowGeo.dispose()

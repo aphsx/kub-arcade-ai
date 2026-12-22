@@ -163,7 +163,8 @@ export function applyClassSelection(
   state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
   state.skillCds = [0, 0, 0]
   state.comboPoints = 0
-  state.mageCastCount = 0
+  state.shieldHp = 0
+  state.shieldTime = 0
   if (resetEquipment) {
     state.equipment = buildEquipmentForClass(cls.id)
     syncEquippedWeaponRef(state)
@@ -236,7 +237,6 @@ export function createInitialGameState(): GameState {
     stealthTime: 0,
     warCryTime: 0,
     berserkTime: 0,
-    mageCastCount: 0,
     foodBuffTime: 0,
     foodBuffType: null,
     oilBuffTime: 0,

@@ -30,6 +30,13 @@ const combo = (set: string) => ({ melee_combo1: `${set}_1`, melee_combo2: `${set
 /** The Assassin's skills are cast with daggers or claws only, so both carry his clips */
 const ASSASSIN = { skill_fang: 'Dagger_Fang', shadow_seal: 'Dagger_Seal', skill_vanish: 'Dagger_Seal', skill_sheathe: 'Dagger_Sheathe' }
 
+/** The Mage's skills, whichever of her two weapons she holds */
+const MAGE = { skill_lance: 'Staff_Lance', skill_mirror: 'Staff_Mirror', skill_star: 'Staff_Star' }
+/** The Ranger's skills. The arrow of Stormwing leaves at 0.25s; the others leave on the key press */
+const RANGER = { skill_gale: 'Bow_Gale', skill_vault: 'Bow_Vault', skill_storm: 'Bow_Storm' }
+/** Three casts in turn; `shoot_magic` alone is still the first */
+const volley = (set: string) => ({ shoot_magic: `${set}_Shoot`, shoot_magic1: `${set}_Shoot`, shoot_magic2: `${set}_Shoot2`, shoot_magic3: `${set}_Shoot3`, cast_shoot: `${set}_Shoot` })
+
 const HEAVY: WeaponStance = {
   clips: stance('Heavy', { ...gaits('Heavy'), ...combo('Heavy'), melee_axe: 'Heavy_3' }),
   combo: [
@@ -81,7 +88,12 @@ export const WEAPON_STANCES: Record<WeaponKind, WeaponStance> = {
   },
   fist: FIST,
   unarmed: FIST,
-  bow: { clips: stance('Bow', { ...gaits('Bow'), shoot: 'Bow_Shoot', shoot_bow: 'Bow_Shoot' }) },
-  staff: { clips: stance('Staff', { ...gaits('Staff'), shoot_magic: 'Staff_Shoot', cast_shoot: 'Staff_Shoot', cast_raise: 'Staff_Raise' }) },
-  wand: { clips: stance('Wand', { shoot_magic: 'Wand_Shoot', cast_shoot: 'Wand_Shoot' }) },
+  bow: {
+    clips: stance('Bow', {
+      ...gaits('Bow'), shoot: 'Bow_Shoot', shoot_bow: 'Bow_Shoot', shoot_bow1: 'Bow_Shoot', shoot_bow2: 'Bow_Shoot2', shoot_bow3: 'Bow_Shoot3',
+      ...RANGER,
+    }),
+  },
+  staff: { clips: stance('Staff', { ...gaits('Staff'), ...volley('Staff'), ...MAGE, cast_raise: 'Staff_Raise' }) },
+  wand: { clips: stance('Wand', { ...volley('Wand'), ...MAGE, cast_raise: 'Staff_Raise' }) },
 }

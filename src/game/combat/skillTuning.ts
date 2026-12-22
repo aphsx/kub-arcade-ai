@@ -24,19 +24,28 @@ export const SKILL_TUNING = {
     },
   },
   mage: {
-    comet: { mul: 1.9, frozenBonus: 0.4, range: 15, speed: 36, radius: 0.8 },
-    mirror: { blink: 6, sec: 2, hpPct: 0.2, taunt: 8, mul: 1.4, radius: 4.5, freeze: 1.6 },
+    // basics: the third star of a volley bursts. Passive: every volley that lands leaves an orbiting star
+    bolt: { finisher: 1.25, burstMul: 0.5, burstRadius: 2.4 },
+    surge: { max: 3, starMul: 0.3, reach: 16 },
+    // fired through the mirror it splits in three and hits harder
+    comet: { mul: 1.9, frozenBonus: 0.4, range: 15, speed: 36, radius: 0.8, mirrorBonus: 0.3, splitMul: 1.2, splitAngle: 0.38 },
+    mirror: { blink: 6, sec: 2.6, hpPct: 0.2, taunt: 8, mul: 1.4, radius: 4.5, freeze: 1.6 },
     star: {
-      range: 15, fall: 1.1, coreMul: 3.8, coreRadius: 3, mul: 2.4, radius: 7, burnSec: 4, burnDps: 0.35,
+      range: 15, fall: 1.1, pull: 4.5, coreMul: 3.8, coreRadius: 3, mul: 2.4, radius: 7, burnSec: 4, burnDps: 0.35,
       stormTicks: 6, stormEvery: 0.5, stormMul: 0.25,
     },
   },
   ranger: {
+    // Passive: far targets, and Feathers (one per Talon Shot that lands), all spent by R
+    deadeye: { range: 8, bonus: 0.2, maxFeathers: 3 },
+    // Third basic shot
+    talon: { mul: 1.6, pierce: 3, preyMul: 0.6 },
     gale: { arrows: 5, spread: 0.14, mul: 0.9, extraArrowMul: 0.3, speed: 38, outSec: 0.42 },
-    vault: { distance: 5.5, slowRadius: 4.5, slowSec: 2.5, markRange: 16, markMul: 0.8, markSec: 6, markBonus: 0.15 },
+    vault: { distance: 5.5, slowRadius: 4.5, slowSec: 2.5, markRange: 16, markMul: 0.8, markSec: 6, markBonus: 0.15, jump: 10 },
     storm: {
       length: 18, halfWidth: 1.8, mul: 2.3, stun: 0.6, ticks: 6, every: 0.5, tickMul: 0.35,
       markRange: 24, markMul: 1.2, circleRadius: 4.5,
+      perFeather: 0.12, ticksPerFeather: 1, burstMul: 0.8,
     },
   },
   assassin: {
@@ -56,5 +65,32 @@ export const SKILL_TUNING = {
       meteorMul: 2.2, meteorRadius: 5, meteorStun: 1 },
     dragon: { range: 14, land: 1, landMul: 2, landRadius: 6, stun: 0.8, breathTicks: 6, every: 0.4, breathMul: 0.4,
       breathRange: 10, haste: 1.5 },
+  },
+} as const
+
+/** How the summons move and decide (src/game/ai/SummonBrain.ts). Distances in metres, times in seconds. */
+export const SUMMON_BEHAVIOUR = {
+  /** Further from the player than this, a summon is brought back */
+  recall: 26,
+  nimbi: {
+    /** Takes on foes this close to the player, and lets go of them past `drop` */
+    notice: 13, drop: 15,
+    /** Places behind the player: [to the left, behind] */
+    places: [[1.5, 1.5], [-1.5, 1.5], [0, 2.6]],
+    /** Leaves its place once it is this far off */
+    stray: 2.2, followMax: 15, sitAfter: 2.5,
+    arrive: 0.32, rush: 16, run: 12,
+    /** Leaps from between these distances, at most every `leapEvery` */
+    leapMin: 2.4, leapMax: 6, leapEvery: 2.5, crouch: 0.16, leap: 0.3, leapHeight: 1,
+    /** Gap to the foe's body while biting; `slack` more before it steps after it */
+    touch: 0.75, slack: 0.7, biteContact: 0.16, bitesPerSide: 3, hop: 0.32, backOff: 2.8, dodgeEvery: 6,
+  },
+  moss: {
+    notice: 10, drop: 13, near: 4.5,
+    places: [[-2.9, 0.6]],
+    stray: 2.6, followMax: 11, walk: 6,
+    land: 0.35, roar: 0.6, tauntEvery: 3, tauntSec: 3,
+    /** Lets a taunted foe come from this far, for this long, before going to it */
+    wait: 5, patience: 1.4, slamContact: 0.3,
   },
 } as const

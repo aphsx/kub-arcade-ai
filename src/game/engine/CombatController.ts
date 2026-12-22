@@ -204,7 +204,7 @@ export function applyHitToEnemy(
   if (e.poiseBrokenTimer > 0) bonusDmgMult *= 1.35
   if (host.state.classId === 'ranger' && host.state.level >= 5) {
     const dist = Math.hypot(e.x - host.playerGroup.position.x, e.z - host.playerGroup.position.z)
-    if (dist >= 8) bonusDmgMult += 0.2
+    if (dist >= SKILL_TUNING.ranger.deadeye.range) bonusDmgMult += SKILL_TUNING.ranger.deadeye.bonus
   }
 
   bonusDmgMult += host.skills.bonusAgainst(e)
@@ -277,7 +277,7 @@ export function applyHitToEnemy(
     }
   }
 
-  const critColor = host.state.classId === 'rogue' ? 0xec1f7a : 0xfbbf24
+  const critColor = host.state.classId === 'rogue' ? 0xec1f7a : host.state.classId === 'mage' ? 0x4f7bff : 0xfbbf24
   // the cuts of Thousand Cuts come too fast to flash each one: the foe would just stay white
   if (!host.skills.vanished) host.flashEnemyMesh(e)
   if (isCrit && !quiet) {
@@ -572,15 +572,7 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   const dirX = dx / len
   const dirZ = dz / len
 
-  let forceCrit = false
-  if (host.state.classId === 'mage' && host.state.level >= 5) {
-    host.state.mageCastCount += 1
-    if (host.state.mageCastCount >= 3) {
-      forceCrit = true
-      host.state.mageCastCount = 0
-      host.pushFeed('✨ Arcane Surge! สกิลนี้ติดคริติคอล 100%', 'text-purple-300 font-bold')
-    }
-  }
+  const forceCrit = host.skills.spendStars(slot)
 
   host.audio.play(slot === 2 ? 'boss' : 'crit')
   host.spawnFloatingText(px, 2.7, pz, `${spec.name}!`, 'text-amber-200 font-bold')

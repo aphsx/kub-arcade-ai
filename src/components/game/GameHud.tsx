@@ -8,6 +8,7 @@ import {
   Compass,
   Crosshair,
   Droplet,
+  Feather,
   Flame,
   FlaskConical,
   Gem,
@@ -1245,6 +1246,30 @@ export function GameHud({
             </div>
           )}
 
+          {/* Ranger: feathers gathered for Stormwing */}
+          {snapshot.classId === 'ranger' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.ranger.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Feather
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'fill-[#eafff3] text-[#22c55e]' : 'fill-[#4ade80] text-[#14532d]') : 'fill-[#343b4d] text-[#161820]'}`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Mage: stars gathered for Arcane Surge */}
+          {snapshot.classId === 'mage' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.mage.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Star
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'fill-[#d6f4ff] text-[#38bdf8]' : 'fill-[#38bdf8] text-[#0b4f8a]') : 'fill-[#343b4d] text-[#161820]'}`}
+                />
+              ))}
+            </div>
+          )}
+
           {/* Compact World Node Target Indicator (within 4.5u or actively striking) */}
           {snapshot.nearbyNodeTarget && (
             <div className="flex items-center gap-2 px-3 py-1 rounded-[9px] border-[3px] border-[#161820] bg-[#1f2430]/95 shadow-[0_3px_0_#161820] text-[11px] font-display">
@@ -1458,7 +1483,7 @@ export function GameHud({
                   const recast = sk.slot === 1 ? snapshot.skillRecast : null
                   // Combo Points feed the Assassin's R; the Summoner's Q counts living foxes
                   const charges =
-                    snapshot.classId === 'rogue' && sk.slot === 2
+                    (snapshot.classId === 'rogue' || snapshot.classId === 'ranger') && sk.slot === 2
                       ? snapshot.comboPoints
                       : snapshot.classId === 'summoner' && sk.slot === 0
                         ? snapshot.summonCount

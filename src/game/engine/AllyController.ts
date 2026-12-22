@@ -3,13 +3,16 @@ import { isOwnedGpuResource, makeAnimController, markOwnedGpuResource, type Asse
 import { SKILL_TUNING } from '@/game/combat/skillTuning'
 import { WEAPON_STANCES } from '@/game/combat/weaponStances'
 import { CLASSES } from '@/game/data/catalog'
-import { clearPath, currentWaypoint, requestPath } from '@/game/ai/pathfinding'
+import { clearPath } from '@/game/ai/pathfinding'
+import { SummonBrain, newMind, turnToward, type SummonMind } from '@/game/ai/SummonBrain'
 import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
-import { createEnemyMesh, disposeEnemyMesh } from '@/game/engine/entities'
+import { disposeEnemyMesh } from '@/game/engine/entities'
+import { makeSummonAnim, type SummonBody } from '@/game/engine/SummonRig'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
+import type { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import { getWalkableHeight } from '@/game/world/Heightmap'
-import type { AnimController, ClassId, EnemyEntity, EnemyType, RiverPoint, WorldObstacle } from '@/game/types'
+import type { AnimController, ClassId, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
 
 /** Summons fight for the Summoner; decoys (Mage's ice mirror, Assassin's shadow) only draw attacks. */
 export type AllyKind = 'nimbi' | 'mossback' | 'astraeon' | 'mirror' | 'shadow'
@@ -37,6 +40,10 @@ export interface Ally {
   avoidTimer?: number
   avoidSide?: 1 | -1
   stuckTimer?: number
+  /** What Nimbi and Mossback are up to; the others are moved by their skill */
+  mind?: SummonMind
+  /** Astraeon turns to face this */
+  yaw: number
   /** Runs once when time or HP is up, not when dismissed */
   onEnd?: (a: Ally) => void
 }
@@ -46,6 +53,7 @@ export interface AllyHost {
   assets: AssetLibrary
   playerPos: THREE.Vector3
   camera: THREE.Camera
+  vfxManager: VfxManager
   classId: ClassId
   enemies: EnemyEntity[]
   river: RiverPoint[]
@@ -54,21 +62,14 @@ export interface AllyHost {
   spawnFloatingText: (x: number, y: number, z: number, text: string, colorClass?: string) => void
 }
 
-const NIMBI_LEASH = 14
-const NIMBI_REACH = 1.5
-/** Further than this and a summon is brought back beside the player. */
-const TELEPORT_DIST = 26
 /** Bosses shake a taunt off sooner, like every other crowd control. */
 const BOSS_TAUNT = 0.4
 
-/**
- * Placeholder bodies until the real summon models arrive (docs/concepts/characters/MODEL_BRIEF.md):
- * swap a row here for the finished asset.
- */
-const SUMMON_BODY: Record<'nimbi' | 'mossback' | 'astraeon', { type: EnemyType; scale: number; tint: number; r: number }> = {
-  nimbi: { type: 'flame_drake', scale: 0.42, tint: 0x9ff3ea, r: 0.5 },
-  mossback: { type: 'moss_golem', scale: 1.15, tint: 0x5fae5a, r: 1.1 },
-  astraeon: { type: 'flame_drake', scale: 2.3, tint: 0x6d78f0, r: 2 },
+/** Size in the world and footprint of each summon (models after docs/concepts/characters). */
+const SUMMON_BODY: Record<SummonBody, { scale: number; r: number }> = {
+  nimbi: { scale: 1, r: 0.5 },
+  mossback: { scale: 1, r: 1.1 },
+  astraeon: { scale: 1.1, r: 2 },
 }
 
 /** The Assassin's shadow fights with his own twin-dagger clips. */
@@ -83,16 +84,27 @@ export class AllyController {
   private readonly built: THREE.Group[] = []
   private readonly decoyMats = new Map<AllyKind, THREE.MeshStandardMaterial>()
   private readonly barMat = new THREE.MeshBasicMaterial({ color: 0x5eead4, side: THREE.DoubleSide, depthTest: false, transparent: true })
+  private readonly barBackMat = new THREE.MeshBasicMaterial({ color: 0x161820, side: THREE.DoubleSide, depthTest: false, transparent: true })
+  /** Anchored on its left edge, so scaling X drains the bar toward the left */
+  private readonly barGeo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0)
   private readonly scratch = new THREE.Vector3()
+  private readonly brain: SummonBrain
 
   constructor(
     private readonly host: AllyHost,
     /** Damage from a summon, in multiples of the player's ATK */
-    private readonly strike: (e: EnemyEntity, mul: number, poise: number) => void,
-    private readonly slam: (a: Ally) => void,
-  ) {}
+    strike: (e: EnemyEntity, mul: number, poise: number) => void,
+    slam: (a: Ally) => void,
+  ) {
+    this.brain = new SummonBrain(host, this.list, {
+      strike,
+      slam,
+      taunt: (a, radius, sec, calmToo) => this.taunt(a, radius, sec, calmToo),
+      tauntedBy: (e) => this.tauntTarget(e),
+    })
+  }
 
-  spawn(kind: AllyKind, x: number, z: number, opts: { life: number; hp: number; yaw?: number; onEnd?: (a: Ally) => void }): Ally {
+  spawn(kind: AllyKind, x: number, z: number, opts: { life: number; hp: number; yaw?: number; target?: EnemyEntity | null; onEnd?: (a: Ally) => void }): Ally {
     const mesh = this.takeBody(kind)
     const r = kind in SUMMON_BODY ? SUMMON_BODY[kind as keyof typeof SUMMON_BODY].r : 0.6
     this.scratch.set(x, 0, z)
@@ -112,6 +124,8 @@ export class AllyController {
       mesh,
       gone: false,
       age: 0,
+      yaw: opts.yaw ?? 0,
+      mind: kind === 'nimbi' || kind === 'mossback' ? newMind(this.brain.freeSlot(kind), opts.target ?? null) : undefined,
       onEnd: opts.onEnd,
     }
     mesh.rotation.y = opts.yaw ?? 0
@@ -130,8 +144,9 @@ export class AllyController {
     return this.list.reduce((n, a) => n + (a.kind === kind && !a.gone ? 1 : 0), 0)
   }
 
-  taunt(ally: Ally, radius: number, sec: number): void {
+  taunt(ally: Ally, radius: number, sec: number, calmToo = true): void {
     for (const e of this.host.enemies) {
+      if (!calmToo && (e.aiState === 'patrol' || e.aiState === 'return')) continue
       if (e.dead || Math.hypot(e.x - ally.x, e.z - ally.z) > radius + e.r) continue
       this.taunts.set(e, { ally, left: e.role === 'boss' ? sec * BOSS_TAUNT : sec })
       if (e.aiState === 'patrol' || e.aiState === 'return') e.aiState = 'chase'
@@ -239,6 +254,7 @@ export class AllyController {
       if (t.left <= 0 || e.dead) this.taunts.delete(e)
     }
     const haste = this.find('astraeon') ? SKILL_TUNING.summoner.dragon.haste : 1
+    this.brain.observePlayer(dt)
     // Endings may spawn or remove allies, so walk a snapshot of the length
     for (let i = 0, n = this.list.length; i < n; i++) {
       const a = this.list[i]
@@ -254,8 +270,15 @@ export class AllyController {
       a.atkCd = Math.max(0, a.atkCd - dt * haste)
       a.tauntCd = Math.max(0, a.tauntCd - dt)
       const anim = a.mesh.userData.anim as AnimController | undefined
-      if (a.kind === 'nimbi') this.stepNimbi(a, i, dt, anim)
-      else if (a.kind === 'mossback') this.stepMossback(a, dt, anim)
+      if (a.mind) {
+        this.brain.step(a, this.focus, dt, haste)
+        // foxes pop out of the staff; everyone shrinks away at the end
+        const grow = a.kind === 'nimbi' ? Math.min(1, 0.2 + a.age * 4) : 1
+        a.mesh.scale.setScalar(SUMMON_BODY[a.kind as SummonBody].scale * Math.min(grow, 0.05 + a.life * 4))
+      } else if (a.kind === 'astraeon') {
+        turnToward(a, a.yaw, 9, dt)
+        anim?.play(a.lift > 0.3 ? 'fly' : anim.current() === 'breath' ? 'breath' : 'idle')
+      }
       if (a.gone) continue
       a.mesh.position.set(a.x, getWalkableHeight(a.x, a.z) + 0.05 + a.lift, a.z)
       const bar = a.mesh.userData.hpBarGroup as THREE.Object3D | undefined
@@ -284,6 +307,23 @@ export class AllyController {
     return best
   }
 
+  /** The direction from a point whose cone catches the most foes; null when none is in range. */
+  bestCone(x: number, z: number, range: number, cos: number): number | null {
+    let best: number | null = null
+    let bestScore = 0
+    const near = this.host.enemies.filter((e) => !e.dead && e.mesh.visible && Math.hypot(e.x - x, e.z - z) <= range + e.r)
+    for (const lead of near) {
+      const yaw = Math.atan2(lead.x - x, lead.z - z)
+      let score = lead === this.focus ? 0.5 : 0
+      for (const e of near) if (Math.cos(Math.atan2(e.x - x, e.z - z) - yaw) >= cos) score += e.role === 'boss' ? 2 : 1
+      if (score > bestScore) {
+        bestScore = score
+        best = yaw
+      }
+    }
+    return best
+  }
+
   dispose(): void {
     this.clear()
     for (const b of this.built) disposeEnemyMesh(b)
@@ -292,160 +332,8 @@ export class AllyController {
     for (const m of this.decoyMats.values()) m.dispose()
     this.decoyMats.clear()
     this.barMat.dispose()
-  }
-
-  private stepNimbi(a: Ally, index: number, dt: number, anim?: AnimController): void {
-    const T = SKILL_TUNING.summoner.nimbi
-    const p = this.host.playerPos
-    this.recallIfLost(a)
-    const foe = this.nearestEnemy(p.x, p.z, NIMBI_LEASH)
-    if (foe) {
-      const d = this.walk(a, foe.x, foe.z, foe.r + NIMBI_REACH, a.pounced ? 11 : 19, dt, anim)
-      if (d <= foe.r + NIMBI_REACH + 0.2 && a.atkCd <= 0) {
-        a.atkCd = T.every
-        anim?.play('melee', { force: true, loop: false, lock: 0.4, speed: 1.4 })
-        this.strike(foe, a.pounced ? T.biteMul : T.pounceMul, a.pounced ? 6 : 24)
-        a.pounced = true
-      }
-      return
-    }
-    // Trot along in a loose fan behind the player
-    const ang = index * 2.2
-    this.walk(a, p.x + Math.cos(ang) * 2.4, p.z + Math.sin(ang) * 2.4, 0.5, 10, dt, anim)
-  }
-
-  private stepMossback(a: Ally, dt: number, anim?: AnimController): void {
-    const T = SKILL_TUNING.summoner.moss
-    if (a.lift > 0) return
-    this.recallIfLost(a)
-    if (a.tauntCd <= 0) {
-      a.tauntCd = 3
-      this.taunt(a, T.taunt, 3)
-    }
-    const p = this.host.playerPos
-    const foe = this.nearestEnemy(p.x, p.z, 10)
-    if (!foe) {
-      this.walk(a, p.x, p.z, 3.4, 7, dt, anim)
-      return
-    }
-    const reach = T.slamRadius - 0.6 + foe.r
-    if (this.walk(a, foe.x, foe.z, reach, 6, dt, anim) <= reach + 0.2 && a.atkCd <= 0) {
-      a.atkCd = T.every
-      anim?.play('melee_axe', { force: true, loop: false, lock: 0.7 })
-      this.slam(a)
-    }
-  }
-
-  private recallIfLost(a: Ally): void {
-    const p = this.host.playerPos
-    if (Math.hypot(a.x - p.x, a.z - p.z) <= TELEPORT_DIST) return
-    this.scratch.set(p.x + 1.5, 0, p.z + 1.5)
-    settleOnGround(this.scratch, a.r, this.host.river, this.host.worldObstacles, { obstacleGrid: this.host.obstacleGrid })
-    a.x = this.scratch.x
-    a.z = this.scratch.z
-    clearPath(a)
-    a.avoidTimer = 0
-    a.stuckTimer = 0
-  }
-
-  /** Walks toward a point using local obstacle steering + Grid A* fallback. Returns distance to goal. */
-  private walk(a: Ally, goalX: number, goalZ: number, stop: number, speed: number, dt: number, anim?: AnimController): number {
-    const prevX = a.x
-    const prevZ = a.z
-    const distGoal = Math.hypot(goalX - prevX, goalZ - prevZ)
-    if (distGoal <= stop || anim?.locked()) {
-      if (distGoal > 0.05) a.mesh.rotation.y = Math.atan2(goalX - prevX, goalZ - prevZ)
-      a.stuckTimer = 0
-      if (anim && !anim.locked()) anim.play('idle')
-      return distGoal
-    }
-
-    const nowMs = performance.now()
-    let tx = goalX
-    let tz = goalZ
-    const wp = currentWaypoint(a, nowMs, prevX, prevZ, goalX, goalZ)
-    if (wp) {
-      tx = wp.x
-      tz = wp.z
-    }
-    const dx = tx - prevX
-    const dz = tz - prevZ
-    const d = Math.hypot(dx, dz)
-    if (d < 0.02) {
-      if (anim && !anim.locked()) anim.play('idle')
-      return distGoal
-    }
-
-    const step = Math.min(speed * dt, wp ? d : distGoal - stop)
-    if (step <= 0.0001) return distGoal
-    const baseDirX = dx / d
-    const baseDirZ = dz / d
-    const colOpts = { obstacleGrid: this.host.obstacleGrid }
-    const colR = a.r * 0.6
-
-    const trySteer = (angleRad: number): { x: number; z: number; moved: number } => {
-      const cs = Math.cos(angleRad)
-      const sn = Math.sin(angleRad)
-      const sx = baseDirX * cs - baseDirZ * sn
-      const sz = baseDirX * sn + baseDirZ * cs
-      this.scratch.set(prevX, 0, prevZ)
-      moveWithCollisions(this.scratch, sx * step, sz * step, colR, this.host.river, this.host.worldObstacles, colOpts)
-      return { x: this.scratch.x, z: this.scratch.z, moved: Math.hypot(this.scratch.x - prevX, this.scratch.z - prevZ) }
-    }
-
-    let avoidTimer = a.avoidTimer ?? 0
-    const prefSide: 1 | -1 = a.avoidSide ?? (a.kind === 'nimbi' ? 1 : -1)
-    let chosen = avoidTimer > 0 ? trySteer(prefSide * 1.08) : trySteer(0)
-    if (avoidTimer > 0) {
-      avoidTimer = Math.max(0, avoidTimer - dt)
-      a.avoidTimer = avoidTimer
-    }
-
-    if (step > 0.01 && chosen.moved < step * 0.48) {
-      const probeAngles = [prefSide * 1.15, -prefSide * 1.15, prefSide * 1.85, -prefSide * 1.85]
-      let best = chosen
-      let bestSide: 1 | -1 = prefSide
-      for (let i = 0; i < probeAngles.length; i++) {
-        const cand = trySteer(probeAngles[i])
-        if (cand.moved > best.moved + 0.004) {
-          best = cand
-          bestSide = probeAngles[i] >= 0 ? 1 : -1
-        }
-      }
-      if (best.moved > chosen.moved + 0.002) {
-        chosen = best
-        a.avoidSide = bestSide
-        a.avoidTimer = 0.65
-      }
-    }
-
-    // Track prolonged stalling and request a rate-limited Grid A* route around cliffs/water
-    if (step > 0.01 && chosen.moved < step * 0.25) {
-      a.stuckTimer = (a.stuckTimer ?? 0) + dt
-      if (a.stuckTimer >= 0.28) {
-        a.stuckTimer = 0
-        if (requestPath(a, nowMs, prevX, prevZ, goalX, goalZ)) {
-          a.avoidTimer = 0
-        } else {
-          a.avoidSide = prefSide === 1 ? -1 : 1
-          a.avoidTimer = 0.65
-        }
-      }
-    } else {
-      a.stuckTimer = 0
-    }
-
-    a.x = chosen.x
-    a.z = chosen.z
-    const mdx = chosen.x - prevX
-    const mdz = chosen.z - prevZ
-    if (mdx * mdx + mdz * mdz > 0.0001) {
-      a.mesh.rotation.y = Math.atan2(mdx, mdz)
-    } else if (d > 0.05) {
-      a.mesh.rotation.y = Math.atan2(dx, dz)
-    }
-    anim?.play('sprint')
-    return Math.hypot(goalX - a.x, goalZ - a.z)
+    this.barBackMat.dispose()
+    this.barGeo.dispose()
   }
 
   private updateBar(a: Ally): void {
@@ -463,32 +351,32 @@ export class AllyController {
     return body
   }
 
-  private buildSummon(kind: 'nimbi' | 'mossback' | 'astraeon'): THREE.Group {
+  private buildSummon(kind: SummonBody): THREE.Group {
     const def = SUMMON_BODY[kind]
-    const body = createEnemyMesh(def.type, this.host.assets)
-    const bar = body.userData.hpBarGroup as THREE.Object3D | undefined
-    body.traverse((o) => {
-      const m = o as THREE.Mesh
-      if (!m.isMesh || !m.material) return
-      for (let p: THREE.Object3D | null = m; p; p = p.parent) if (p === bar) return
-      const own = (mat: THREE.Material) => {
-        const c = (isOwnedGpuResource(mat) ? mat : markOwnedGpuResource(mat.clone())) as THREE.MeshStandardMaterial
-        c.color?.setHex(def.tint)
-        if (c.emissive) {
-          c.emissive.setHex(def.tint)
-          c.emissiveIntensity = 0.22
-        }
-        return c
-      }
-      m.material = Array.isArray(m.material) ? m.material.map(own) : own(m.material)
-    })
-    if (bar) {
-      bar.visible = kind === 'mossback'
-      const fill = bar.getObjectByName('hpFill') as THREE.Mesh | undefined
-      if (fill) {
-        fill.material = this.barMat
-        body.userData.barFill = fill
-      }
+    const body = new THREE.Group()
+    const packed = this.host.assets.cloneChar(`summon_${kind}`)
+    if (packed) {
+      body.add(packed.root)
+      body.userData.anim = makeSummonAnim(kind, packed.root)
+    }
+    // only Mossback stands long enough to need a health bar
+    if (kind === 'mossback') {
+      const bar = new THREE.Group()
+      bar.position.y = 2.75
+      const back = new THREE.Mesh(this.barGeo, this.barBackMat)
+      const fill = new THREE.Mesh(this.barGeo, this.barMat)
+      back.position.x = -0.64
+      back.scale.set(1.28, 0.17, 1)
+      fill.scale.set(1.2, 0.1, 1)
+      back.renderOrder = 20
+      fill.renderOrder = 21
+      const drain = new THREE.Group()
+      drain.position.set(-0.6, 0, 0.001)
+      drain.add(fill)
+      bar.add(back, drain)
+      body.add(bar)
+      body.userData.hpBarGroup = bar
+      body.userData.barFill = drain
     }
     body.scale.setScalar(def.scale)
     return body

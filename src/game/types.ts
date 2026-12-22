@@ -449,6 +449,11 @@ export interface ProjectileStyle {
   speed: number
   size: number
   shape: 'slash' | 'axe' | 'orb' | 'arrow' | 'dagger'
+  /** Builds the projectile's own body, facing `yaw`, instead of the plain shape */
+  mesh?: (yaw: number) => THREE.Mesh
+  onHit?: ProjectileEntity['onHit']
+  /** Foes it passes through before it stops */
+  pierce?: number
 }
 
 export interface ClassDefinition {
@@ -915,8 +920,12 @@ export interface ProjectileEntity {
   dmgScale?: (e: EnemyEntity) => number
   /** Turns back to the player after `turnIn` seconds and hits again on the way */
   returning?: { turnIn: number; turned: boolean }
+  /** The mesh points along its own +Z, so it is steered by rotation.y */
+  faceYaw?: boolean
   /** Poise damage dealt on hit */
   poiseDmg?: number
+  /** Runs after each enemy it hits, at the point of contact */
+  onHit?: (e: EnemyEntity, x: number, z: number) => void
 }
 
 export interface AoeWarning {
@@ -1055,7 +1064,6 @@ export interface GameState {
   warCryTime: number
   /** Seconds of Berserk left (full rage meter) */
   berserkTime: number
-  mageCastCount: number
   foodBuffTime: number
   foodBuffType: 'atk' | 'hp' | null
   oilBuffTime?: number

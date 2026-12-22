@@ -580,8 +580,12 @@ export const CHAR_URLS = {
   summoner: '/models/riftborn/Summoner_v2.glb',
   wpn_summoner_staff: '/models/riftborn/Summoner_Staff_v1.glb',
   wpn_summoner_book: '/models/riftborn/Summoner_Book_v1.glb',
+  // The Summoner's creatures (scripts/blender/build_summons.py), posed by engine/SummonRig.ts
+  summon_nimbi: '/models/riftborn/Summon_Nimbi_v1.glb',
+  summon_mossback: '/models/riftborn/Summon_Mossback_v1.glb',
+  summon_astraeon: '/models/riftborn/Summon_Astraeon_v1.glb',
   // Weapon stances and combos shared by every hero on the Riftborn rig (scripts/riftborn-weapon-clips.mjs)
-  weapon_clips: '/models/riftborn/Weapon_Clips_v2.glb',
+  weapon_clips: '/models/riftborn/Weapon_Clips_v4.glb',
   // How each hero walks, runs, strafes and dashes (scripts/riftborn-gaits.mjs)
   hero_gaits: '/models/riftborn/Hero_Gaits_v1.glb',
   rig_general: '/models/kaykit/Rig_Medium_General.glb',

@@ -51,8 +51,8 @@ export interface ClassKitSpec {
 /** 1.75 -> "175%" */
 const pct = (mul: number) => `${Math.round(mul * 100)}%`
 const { rage, chain, howl, split } = T.berserker
-const { comet, mirror, star } = T.mage
-const { gale, vault, storm } = T.ranger
+const { surge, comet, mirror, star } = T.mage
+const { deadeye, talon, gale, vault, storm } = T.ranger
 const { ambush, fang, shadow, cuts } = T.assassin
 const { bond, nimbi, moss, dragon } = T.summoner
 
@@ -134,7 +134,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceLabel: 'Mana',
     resourceColor: '#a855f7',
     passiveName: 'Arcane Surge',
-    passiveDesc: `Every 3rd skill is a guaranteed Critical.`,
+    passiveDesc: `Each basic shot that lands leaves a star circling you. With ${surge.max} stars, your next Comet Lance or Falling Sky is a guaranteed Critical and the stars fly at nearby foes for ${pct(surge.starMul)} each.`,
     skills: [
       {
         slot: 0,
@@ -142,7 +142,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Comet Lance',
         cost: 22,
         cooldown: 4.5,
-        desc: `Piercing comet for ${pct(comet.mul)} ATK + Slow (3s). Frozen foes take +${pct(comet.frozenBonus)} more`,
+        desc: `Piercing comet for ${pct(comet.mul)} ATK + Slow (3s). Frozen foes take +${pct(comet.frozenBonus)} more. Fired through your mirror it splits in three and hits +${pct(comet.mirrorBonus)} harder`,
         color: 0x7dd3fc,
       },
       {
@@ -160,7 +160,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Falling Sky',
         cost: 50,
         cooldown: 20,
-        desc: `A giant star falls: ${pct(star.coreMul)} at the core, ${pct(star.mul)} around it + Burn. If it lands on your ice mirror it also starts a 3s ice storm`,
+        desc: `The sky pulls foes in, then a giant star falls: ${pct(star.coreMul)} at the core, ${pct(star.mul)} around it + Burn. If it lands on your ice mirror it also starts a 3s ice storm`,
         color: 0xc084fc,
       },
     ],
@@ -169,8 +169,8 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
     resourceType: 'energy',
     resourceLabel: 'Energy',
     resourceColor: '#22c55e',
-    passiveName: 'Deadeye Distance',
-    passiveDesc: `Deals +20% bonus damage to targets farther than 8 units away.`,
+    passiveName: 'Deadeye',
+    passiveDesc: `+${pct(deadeye.bonus)} damage to foes more than ${deadeye.range}m away. Every third shot is a piercing Talon Shot for ${pct(talon.mul)}: landing it gives a Feather (max ${deadeye.maxFeathers}) for Stormwing.`,
     skills: [
       {
         slot: 0,
@@ -178,7 +178,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Gale Volley',
         cost: 25,
         cooldown: 5,
-        desc: `${gale.arrows} piercing arrows (more with multishot) for ${pct(gale.mul)} ATK that fly back and hit again. Extra arrows on the same foe deal ${pct(gale.extraArrowMul)} of that`,
+        desc: `${gale.arrows} piercing arrows (more with multishot) for ${pct(gale.mul)} ATK that fly back and hit again. Extra arrows on the same foe deal ${pct(gale.extraArrowMul)} of that. Hitting on the way back gives a Feather`,
         color: 0x4ade80,
       },
       {
@@ -187,7 +187,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Hawk Vault',
         cost: 20,
         cooldown: 9,
-        desc: `Backflip ${vault.distance}m, Slow foes left behind, and your hawk hits one target for ${pct(vault.markMul)} and marks it: +${pct(vault.markBonus)} damage from you for ${vault.markSec}s`,
+        desc: `Backflip ${vault.distance}m, Slow foes left behind, and your hawk hits one target for ${pct(vault.markMul)} and marks it: +${pct(vault.markBonus)} damage from you for ${vault.markSec}s, and Talon Shots call the hawk for ${pct(talon.preyMul)} more. If the prey dies the mark jumps to another foe. Your next shot is a Talon Shot`,
         color: 0x10b981,
       },
       {
@@ -196,7 +196,7 @@ export const CLASS_KITS: Record<ClassId, ClassKitSpec> = {
         name: 'Stormwing',
         cost: 45,
         cooldown: 17,
-        desc: `A storm hawk sweeps an ${storm.length}m line for ${pct(storm.mul)} + Stun, leaving a 3s gale (${pct(storm.tickMul)} per 0.5s). It hunts a marked target instead: +${pct(storm.markMul)} and the gale follows it`,
+        desc: `A storm hawk sweeps an ${storm.length}m line for ${pct(storm.mul)} + Stun, leaving a 3s gale (${pct(storm.tickMul)} per 0.5s) that bursts for ${pct(storm.burstMul)}. It hunts a marked target instead: +${pct(storm.markMul)} and the gale follows it. Spends Feathers: +${pct(storm.perFeather)} damage and a longer gale each`,
         color: 0xfacc15,
       },
     ],

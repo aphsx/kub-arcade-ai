@@ -150,7 +150,6 @@ export function devSwitchClass(host: DevCheatsHost, classId: ClassId): void {
   host.state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
   host.state.skillCds = [0, 0, 0]
   host.state.comboPoints = 0
-  host.state.mageCastCount = 0
   // Keep all equipped items & inventory completely intact — never delete or spawn starter items on switch.
   host.state.maxHp = getPlayerMaxHp(host.state)
   host.state.hp = host.state.maxHp

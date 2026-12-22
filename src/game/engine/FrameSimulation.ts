@@ -298,7 +298,8 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
         else {
           p.vx = (hx / hd) * speed
           p.vz = (hz / hd) * speed
-          p.mesh.rotation.z = -Math.atan2(hx, hz)
+          if (p.faceYaw) p.mesh.rotation.y = Math.atan2(hx, hz)
+          else p.mesh.rotation.z = -Math.atan2(hx, hz)
         }
       }
     }
@@ -330,6 +331,7 @@ export function stepProjectiles(host: FrameSimHost, dt: number): void {
           if (p.hitEnemyIds?.has(e.id)) continue
           p.hitEnemyIds?.add(e.id)
           host.applyHitToEnemy(e, (p.dmg || 1) * (p.dmgScale?.(e) ?? 1), false, p.forceCrit ?? false, p.poiseDmg ?? 10)
+          p.onHit?.(e, cx, cz)
           if (p.inflictStatus && !e.dead) {
             const cAtk = computePlayerStats(host.state).atk
             applyStatusToEnemy(e, p.inflictStatus, 3.0, { dps: cAtk * 0.4 })

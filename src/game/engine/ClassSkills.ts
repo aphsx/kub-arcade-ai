@@ -7,7 +7,7 @@ import { getSharedBasicMaterial, getSharedCylinderGeometry, getSharedSphereGeome
 import { CHAIN_FLY_SEC, EMBER_WAVES } from '@/game/rendering/vfx/BerserkerSkillVfx'
 import { updateStylizedMixer } from '@/game/rendering/style/chibiRig'
 import { getWalkableHeight } from '@/game/world/Heightmap'
-import type { AnimController, ClassId, EnemyEntity, StatusEffectKind } from '@/game/types'
+import type { AnimController, ClassId, EnemyEntity, ProjectileEntity, ProjectileStyle, StatusEffectKind } from '@/game/types'
 
 /** What one key press resolved to: where from, where to, and how hard it hits. */
 export interface SkillCast {
@@ -78,6 +78,10 @@ export class ClassSkills {
   }))
   /** Ranger: the hawk's mark */
   private mark: { e: EnemyEntity; left: number } | null = null
+  /** Ranger: Hawk Vault has the next Talon Shot ready */
+  private drawn = false
+  /** Mage: comets in flight, watched for the mirror and the frost they leave */
+  private lances: Array<{ p: ProjectileEntity; yaw: number; power: number; wake: number; flown: number; tail: number; split: boolean }> = []
   /** Mage: where Falling Sky is about to land is resolved against the living mirror */
   private mirror: Ally | null = null
   private shadow: { ally: Ally; swapped: boolean } | null = null
@@ -104,6 +108,8 @@ export class ClassSkills {
     this.allies = new AllyController(allyHost, strike, (a) => {
       const T = SKILL_TUNING.summoner.moss
       host.vfxManager.spawnShockwave(ground(a.x, a.z), T.slamRadius, 0x4ade80, 0.4)
+      host.vfxManager.spawnEarthshatter(ground(a.x, a.z), T.slamRadius * 0.6)
+      host.vfxManager.spawnLeafBurst(a.x, getWalkableHeight(a.x, a.z) + 0.5, a.z, 8, 6)
       for (const e of host.enemies) if (!e.dead && circle(a.x, a.z, T.slamRadius)(e)) strike(e, T.slamMul, 20)
     })
   }
@@ -123,9 +129,10 @@ export class ClassSkills {
     }
     if (this.fissure && (this.fissure.left -= dt) <= 0) this.fissure = null
     this.stepWaves(dt)
-    if (this.mark && ((this.mark.left -= dt) <= 0 || this.mark.e.dead)) this.mark = null
+    this.stepMark(dt)
     if (this.mirror?.gone) this.mirror = null
     if (state.classId === 'rogue') this.stepShadow(dt)
+    if (state.classId === 'mage') this.stepStars(dt)
 
     // Tasks may queue more tasks: those start next frame
     const due = this.tasks
@@ -150,6 +157,8 @@ export class ClassSkills {
     this.host.vfxManager.clearBerserker()
     for (const w of this.waves) w.left = 0
     this.mark = null
+    this.drawn = false
+    this.host.vfxManager.clearRanger()
     this.mirror = null
     this.shadow = null
     this.shadowPace = 0
@@ -161,6 +170,9 @@ export class ClassSkills {
     for (const g of this.ghosts) this.allies.returnGhost(g.body)
     this.ghosts.length = 0
     this.host.vfxManager.clearAssassin()
+    this.lances.length = 0
+    this.host.vfxManager.clearMage()
+    this.host.vfxManager.clearSummon()
     this.allies.clear()
     this.syncHud()
   }
@@ -446,40 +458,152 @@ export class ClassSkills {
     })
   }
 
-  // --- Mage: line up the shot, leave a mirror, drop the sky on it -------------------------------
+  // --- Mage: gather stars, leave a mirror, shoot through it, drop the sky on it -------------------
 
-  private cometLance(c: SkillCast): void {
+  /** One basic shot. The third of a volley is a bigger star that bursts where it lands. */
+  starShot(step: 0 | 1 | 2, speed: number): { style: ProjectileStyle; mul: number } {
+    const T = SKILL_TUNING.mage.bolt
+    const { host } = this
+    const last = step === 2
+    let gathered = false
+    return {
+      mul: last ? T.finisher : 1,
+      style: {
+        color: 0x5b8cff,
+        speed,
+        size: last ? 0.5 : 0.4,
+        shape: 'orb',
+        mesh: (yaw) => host.vfxManager.makeStarBolt(last ? 1.7 : 1.05, last ? 2 : 1.4, yaw),
+        onHit: (e, x, z) => {
+          // several bolts from one shot still gather one star
+          if (!gathered) this.gatherStar()
+          gathered = true
+          if (!last) return
+          host.vfxManager.spawnStarBurst(ground(x, z, 1.2), 1.1)
+          for (const o of host.enemies) {
+            if (!o.dead && o !== e && circle(x, z, T.burstRadius)(o)) applyHitToEnemy(host, o, T.burstMul, false, false, 8, true)
+          }
+        },
+      },
+    }
+  }
+
+  private gatherStar(): void {
+    const { state } = this.host
+    if (state.level < 5) return
+    state.comboPoints = Math.min(SKILL_TUNING.mage.surge.max, state.comboPoints + 1)
+  }
+
+  /** Arcane Surge: a full set of stars makes this cast a Critical and flies at the nearest foes. */
+  spendStars(slot: 0 | 1 | 2): boolean {
+    const T = SKILL_TUNING.mage.surge
+    const { host } = this
+    const { state } = host
+    if (state.classId !== 'mage' || slot === 1 || state.comboPoints < T.max) return false
+    state.comboPoints = 0
+    const p = host.playerGroup.position
+    const near = host.enemies
+      .filter((e) => !e.dead && circle(p.x, p.z, T.reach)(e))
+      .sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))
+    const c = this.summonCast()
+    for (let i = 0; i < T.max && near.length; i++) {
+      const e = near[i % near.length]
+      const sec = 0.38 + i * 0.09
+      host.vfxManager.launchStar(i, ground(p.x, p.z, 1.5), e, sec)
+      this.after(sec, () => {
+        if (e.dead) return
+        host.vfxManager.spawnStarBurst(ground(e.x, e.z, 1.1), 0.7, false)
+        this.strike(c, e, T.starMul, { poise: 8, quiet: true, crit: false })
+      })
+    }
+    return true
+  }
+
+  private stepStars(dt: number): void {
+    const { host } = this
+    host.vfxManager.syncOrbitStars(host.playerGroup.position, host.state.comboPoints, dt)
+    if (!this.lances.length) return
+    this.lances = this.lances.filter((l) => host.projectiles.includes(l.p))
+    for (const l of [...this.lances]) {
+      const { x, z } = l.p.mesh.position
+      const moved = Math.hypot(l.p.vx, l.p.vz) * dt
+      // the tail streams out as it flies, never back through the caster
+      l.flown += moved
+      l.p.mesh.scale.z = Math.min(l.tail, l.flown)
+      l.wake -= moved
+      if (l.wake <= 0) {
+        l.wake = 1.1
+        host.vfxManager.spawnFrostWake(x, z, l.yaw)
+      }
+      const m = this.mirror
+      if (!l.split && m && !m.gone && Math.hypot(m.x - x, m.z - z) < m.r + 0.9) this.refract(l)
+    }
+  }
+
+  /** The comet passes through the mirror: three leave it. They share one hit list, so nobody is hit twice. */
+  private refract(l: { p: ProjectileEntity; yaw: number; power: number; split: boolean }): void {
     const T = SKILL_TUNING.mage.comet
     const { host } = this
-    host.setPlayerAnim('cast_shoot', { force: true, loop: false, lock: 0.34 })
-    const mesh = new THREE.Mesh(getSharedSphereGeometry(0.42, 10, 10), getSharedBasicMaterial(0xbae6fd))
-    mesh.position.copy(ground(c.px + c.dirX, c.pz + c.dirZ, 1.25))
+    const { x, z } = l.p.mesh.position
+    l.split = true
+    l.p.dmg *= 1 + T.mirrorBonus
+    l.p.life = T.range / T.speed
+    host.vfxManager.flashNightMirror()
+    host.vfxManager.spawnStarBurst(ground(x, z, 1.4), 0.8)
+    host.triggerCamShake(0.2)
+    for (const side of [-1, 1]) {
+      const yaw = l.yaw + side * T.splitAngle
+      this.launchComet(x, z, yaw, l.power, T.splitMul, l.p, 1.7)
+    }
+  }
+
+  private launchComet(x: number, z: number, yaw: number, power: number, mul: number, like: Partial<ProjectileEntity>, size: number): void {
+    const T = SKILL_TUNING.mage.comet
+    const { host } = this
+    const ax = Math.sin(yaw)
+    const az = Math.cos(yaw)
+    const mesh = host.vfxManager.makeStarBolt(size, 0.1, yaw)
+    mesh.position.copy(ground(x, z, 1.25))
     host.scene.add(mesh)
-    host.vfxManager.spawnProjectileTrail(mesh, 0x7dd3fc)
-    host.projectiles.push({
+    const p: ProjectileEntity = {
       mesh,
-      vx: c.dirX * T.speed,
-      vz: c.dirZ * T.speed,
+      vx: ax * T.speed,
+      vz: az * T.speed,
       life: T.range / T.speed,
-      ax: c.dirX,
-      az: c.dirZ,
+      ax,
+      az,
       owner: 'player',
-      dmg: T.mul * c.power,
+      dmg: mul * power,
       radius: T.radius,
       color: 0x7dd3fc,
       pierceLeft: 99,
-      hitEnemyIds: new Set<string>(),
-      forceCrit: c.forceCrit,
+      hitEnemyIds: like.hitEnemyIds ?? new Set<string>(),
+      forceCrit: like.forceCrit,
       dmgScale: (e) => (hasEnemyStatus(e, 'freeze') ? 1 + T.frozenBonus : 1),
       inflictStatus: 'slow',
-      poiseDmg: 32 * c.poise,
+      poiseDmg: like.poiseDmg,
+      onHit: (e) => host.vfxManager.spawnStarBurst(ground(e.x, e.z, 1.2), 0.9, false),
+    }
+    host.projectiles.push(p)
+    this.lances.push({ p, yaw, power, wake: 1, flown: 0.1, tail: size * 2.6, split: Boolean(like.hitEnemyIds) })
+  }
+
+  private cometLance(c: SkillCast): void {
+    const { host } = this
+    host.setPlayerAnim('skill_lance', { force: true, loop: false, lock: 0.36 })
+    host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.3, trailColor: 0x7dd3fc, faceYaw: c.yaw })
+    host.vfxManager.spawnLanceRune(ground(c.px + c.dirX * 1.7, c.pz + c.dirZ * 1.7, 1.35), c.yaw)
+    this.after(0.1, () => {
+      const p = host.playerGroup.position
+      this.launchComet(p.x + c.dirX, p.z + c.dirZ, c.yaw, c.power, SKILL_TUNING.mage.comet.mul, { forceCrit: c.forceCrit, poiseDmg: 32 * c.poise }, 2.4)
+      host.triggerCamShake(0.15)
     })
   }
 
   private mirrorRift(c: SkillCast): void {
     const T = SKILL_TUNING.mage.mirror
     const { host } = this
-    host.setPlayerAnim('dodge_back', { force: true, loop: false, lock: 0.3 })
+    host.setPlayerAnim('skill_mirror', { force: true, loop: false, lock: 0.24 })
     host.state.invuln = Math.max(host.state.invuln, 0.25)
     if (this.mirror) this.allies.end(this.mirror)
     const mirror = this.allies.spawn('mirror', c.px, c.pz, {
@@ -487,21 +611,22 @@ export class ClassSkills {
       hp: host.state.maxHp * T.hpPct,
       yaw: c.yaw,
       onEnd: (a) => {
-        host.vfxManager.spawnFrostNova(ground(a.x, a.z), T.radius)
-        this.impact(0.25, 0.03)
+        host.vfxManager.breakNightMirror(ground(a.x, a.z), T.radius, T.freeze)
+        this.impact(0.3, 0.04)
         this.strikeAll(c, circle(a.x, a.z, T.radius), T.mul, { poise: 30, status: [{ kind: 'freeze', dur: T.freeze }] })
       },
     })
     this.mirror = mirror
     this.allies.taunt(mirror, T.taunt, T.sec)
+    host.vfxManager.openNightMirror(ground(mirror.x, mirror.z), c.yaw, T.sec)
     host.startSkillMotion({
       dirX: -c.dirX,
       dirZ: -c.dirZ,
       distance: T.blink,
       duration: 0.16,
-      trailColor: 0x38bdf8,
+      trailColor: 0x5b8cff,
       faceYaw: c.yaw,
-      onArrive: (x, z) => host.vfxManager.spawnArcaneBlink(ground(c.px, c.pz, 1), ground(x, z, 1)),
+      onArrive: (x, z) => host.vfxManager.spawnStarBurst(ground(x, z, 1), 0.8, false),
     })
   }
 
@@ -511,12 +636,28 @@ export class ClassSkills {
     const reach = Math.min(T.range, c.len)
     const x = c.px + c.dirX * reach
     const z = c.pz + c.dirZ * reach
-    host.setPlayerAnim('cast_raise', { force: true, loop: false, lock: 0.7 })
-    host.vfxManager.spawnMeteorStrike(ground(x, z), T.radius, T.fall)
+    const inside = circle(x, z, T.radius)
+    // the staff comes down as the star lands
+    host.setPlayerAnim('skill_star', { force: true, loop: false, lock: T.fall + 0.12 })
+    host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.4, trailColor: 0x5b8cff, faceYaw: c.yaw })
+    host.vfxManager.spawnFallingStar(ground(x, z), T.radius, T.fall, c.dirX, c.dirZ)
+    // Everything light enough slides toward the middle until the star is down
+    const every = 0.1
+    this.repeat(Math.floor((T.fall - 0.2) / every), every, 0.15, () => {
+      for (const e of host.enemies) {
+        if (e.dead || e.role === 'boss' || e.poise >= 0.95 || !inside(e)) continue
+        const d = Math.hypot(x - e.x, z - e.z)
+        if (d < 0.6) continue
+        const v = Math.min(T.pull, d * 10)
+        e.kbX = ((x - e.x) / d) * v
+        e.kbZ = ((z - e.z) / d) * v
+      }
+    })
     this.after(T.fall, () => {
+      host.vfxManager.landFallingStar(ground(x, z), T.radius)
       this.impact(0.8, 0.09)
       for (const e of host.enemies) {
-        if (e.dead || !circle(x, z, T.radius)(e)) continue
+        if (e.dead || !inside(e)) continue
         const core = circle(x, z, T.coreRadius)(e)
         this.strike(c, e, core ? T.coreMul : T.mul, {
           poise: core ? 80 : 50,
@@ -526,34 +667,140 @@ export class ClassSkills {
       const m = this.mirror
       if (!m || m.gone || Math.hypot(m.x - x, m.z - z) > T.radius) return
       this.allies.end(m)
-      this.repeat(T.stormTicks, T.stormEvery, T.stormEvery, () => {
-        host.vfxManager.spawnFrostNova(ground(x, z), T.radius)
-        this.strikeAll(c, circle(x, z, T.radius), T.stormMul, { quiet: true, crit: false, poise: 8, status: [{ kind: 'slow', dur: 1 }] })
+      host.vfxManager.startStarHail(ground(x, z), T.radius, T.stormTicks * T.stormEvery + 0.2)
+      this.repeat(T.stormTicks, T.stormEvery, T.stormEvery, (i) => {
+        host.vfxManager.spawnIceBloom(ground(x + Math.sin(i * 2.4) * 2, z + Math.cos(i * 2.4) * 2), T.radius * 0.7, 0.45, 9)
+        this.strikeAll(c, inside, T.stormMul, { quiet: true, crit: false, poise: 8, status: [{ kind: 'slow', dur: 1 }] })
       })
     })
   }
 
   // --- Ranger: keep the distance, name the prey, send the hawk ----------------------------------
 
+  /** One basic shot. The third is the Talon Shot: it pierces, gives a Feather and calls the hawk on marked prey. */
+  windShot(step: 0 | 1 | 2, speed: number): { style: ProjectileStyle; mul: number } {
+    const T = SKILL_TUNING.ranger.talon
+    const { host } = this
+    const last = step === 2
+    if (last) {
+      // the shot punches hoops through the air along its way
+      const p = host.playerGroup.position
+      const yaw = Math.atan2(host.aimPoint.x - p.x, host.aimPoint.z - p.z)
+      for (const [i, d] of [1.4, 4.5, 8].entries()) {
+        const at = ground(p.x + Math.sin(yaw) * d, p.z + Math.cos(yaw) * d, 1.3)
+        this.after(i * 0.07, () => host.vfxManager.spawnWindRing(at, 1.7 - i * 0.35, yaw))
+      }
+    }
+    let landed = false
+    let called = false
+    return {
+      mul: last ? T.mul : 1,
+      style: {
+        color: 0x4ade80,
+        speed: last ? speed * 1.15 : speed,
+        size: 1,
+        shape: 'arrow',
+        mesh: (yaw) => host.vfxManager.makeWindArrow(last ? 2.5 : 1.25, last ? 6 : 2.6, yaw),
+        pierce: last ? T.pierce : undefined,
+        onHit: (e, x, z) => {
+          if (!last) return
+          host.vfxManager.spawnFeatherBurst(ground(x, z, 1.2), 1.3)
+          host.vfxManager.spawnClawMark(ground(e.x, e.z, 1.3), 1.5, -0.6)
+          // with multishot several arrows leave at once: still one Feather and one dive
+          if (!landed) this.gainFeather()
+          landed = true
+          if (called || this.mark?.e !== e || e.dead) return
+          called = true
+          this.sendHawk(e, 0.16, T.preyMul)
+        },
+      },
+    }
+  }
+
+  /** Hawk Vault leaves an arrow on the string: the next basic shot is a Talon Shot. */
+  takeDrawnShot(): boolean {
+    const drawn = this.drawn && this.host.state.classId === 'ranger'
+    this.drawn = false
+    return drawn
+  }
+
+  private gainFeather(): void {
+    const { state } = this.host
+    if (state.classId !== 'ranger' || state.level < 5) return
+    state.comboPoints = Math.min(SKILL_TUNING.ranger.deadeye.maxFeathers, state.comboPoints + 1)
+    this.host.emit()
+  }
+
+  /** The hawk drops on `e` and hits when it gets there. */
+  private sendHawk(e: EnemyEntity, sec: number, mul: number, then?: () => void): void {
+    const { host } = this
+    const p = host.playerGroup.position
+    host.vfxManager.diveHawk(ground(p.x, p.z, 7), e, sec)
+    const c = this.summonCast()
+    this.after(sec, () => {
+      if (e.dead) return
+      host.vfxManager.spawnFeatherBurst(ground(e.x, e.z, 1.3), 1.6)
+      host.vfxManager.spawnClawMark(ground(e.x, e.z, 1.4), 2.3)
+      host.vfxManager.spawnWindRing(ground(e.x, e.z, 0.5), 2.8, 0, true)
+      host.triggerCamShake(0.22)
+      this.strike(c, e, mul, { poise: 18 })
+      then?.()
+    })
+  }
+
+  /** The mark runs down; when its prey dies it jumps to the nearest foe with whatever time is left. */
+  private stepMark(dt: number): void {
+    const T = SKILL_TUNING.ranger.vault
+    const { host } = this
+    const m = this.mark
+    if (m) {
+      m.left -= dt
+      if (m.left <= 0) this.mark = null
+      else if (m.e.dead) {
+        const next = this.allies.nearestEnemy(m.e.x, m.e.z, T.jump)
+        this.mark = next ? { e: next, left: m.left } : null
+        if (next) host.vfxManager.diveHawk(ground(m.e.x, m.e.z, 3), next, 0.25)
+      }
+    }
+    if (host.state.classId === 'ranger') host.vfxManager.syncHawkMark(this.mark?.e ?? null, (this.mark?.left ?? 0) / T.markSec)
+  }
+
+  /** Any weapon can be in hand: the plain shot plays first, and the bow's own clip replaces it. */
+  private bowAnim(name: string, plain: string, lock: number): void {
+    this.host.setPlayerAnim(plain, { force: true, loop: false, lock })
+    this.host.setPlayerAnim(name, { force: true, loop: false, lock })
+  }
+
   private galeVolley(c: SkillCast): void {
     const T = SKILL_TUNING.ranger.gale
     const { host } = this
-    host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.34 })
+    this.bowAnim('skill_gale', 'shoot_bow', 0.34)
+    host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.3, trailColor: 0x4ade80, faceYaw: c.yaw })
     const w = host.state.equipment.weapon || host.state.equipped
     const count = T.arrows + Math.max(0, (w.multishot || 1) - 1)
     host.vfxManager.spawnVolleyMuzzle(ground(c.px + c.dirX * 0.8, c.pz + c.dirZ * 0.8, 1.25), c.yaw)
+    host.vfxManager.spawnFeatherBurst(ground(c.px + c.dirX, c.pz + c.dirZ, 1.3), 1.5)
+    host.vfxManager.openWindWings(host.playerGroup, 1, 0.5)
+    host.triggerCamShake(0.2)
+    for (const i of [0, 1, 2]) {
+      const d = 1.6 + i * 2.4
+      this.after(i * 0.05, () => host.vfxManager.spawnWindRing(ground(c.px + c.dirX * d, c.pz + c.dirZ * d, 1.4), 2 + i * 0.7, c.yaw))
+    }
+    // the wind turns round at the far end and brings the arrows home
+    this.after(T.outSec, () => {
+      const d = T.speed * T.outSec
+      host.vfxManager.spawnWindRing(ground(c.px + c.dirX * d, c.pz + c.dirZ * d, 1.6), 4.5, c.yaw, false, 0.5)
+    })
     // Up close the whole fan lands on one target: only the first arrow of each pass hits in full
     const hits = [new Set<EnemyEntity>(), new Set<EnemyEntity>()]
+    let caught = false
     for (let i = 0; i < count; i++) {
       const ang = c.yaw + (i - (count - 1) / 2) * T.spread
       const ax = Math.sin(ang)
       const az = Math.cos(ang)
-      const mesh = new THREE.Mesh(getSharedCylinderGeometry(0.08, 0.03, 1.45, 5), getSharedBasicMaterial(0x4ade80))
-      mesh.rotation.x = Math.PI / 2
-      mesh.rotation.z = -ang
+      const mesh = host.vfxManager.makeWindArrow(1.9, 5, ang)
       mesh.position.copy(ground(c.px + ax, c.pz + az, 1.25))
       host.scene.add(mesh)
-      host.vfxManager.spawnProjectileTrail(mesh, 0x4ade80, 'traceArrow')
       const returning = { turnIn: T.outSec as number, turned: false }
       host.projectiles.push({
         mesh,
@@ -569,13 +816,20 @@ export class ClassSkills {
         pierceLeft: 99,
         hitEnemyIds: new Set<string>(),
         returning,
+        faceYaw: true,
         dmgScale: (e) => {
           const pass = hits[returning.turned ? 1 : 0]
           if (pass.has(e)) return T.extraArrowMul
           pass.add(e)
+          host.vfxManager.spawnClawMark(ground(e.x, e.z, 1.2), 1.3, returning.turned ? -0.9 : 0.9)
           return 1
         },
         poiseDmg: 14 * c.poise,
+        onHit: () => {
+          if (!returning.turned || caught) return
+          caught = true
+          this.gainFeather()
+        },
       })
     }
   }
@@ -583,16 +837,23 @@ export class ClassSkills {
   private hawkVault(c: SkillCast): void {
     const T = SKILL_TUNING.ranger.vault
     const { host } = this
-    host.setPlayerAnim('jump_leap', { force: true, loop: false, lock: 0.36 })
+    this.bowAnim('skill_vault', 'jump_leap', 0.4)
+    this.drawn = true
     host.state.invuln = Math.max(host.state.invuln, 0.3)
-    host.vfxManager.spawnCaltropBurst(ground(c.px, c.pz))
+    host.vfxManager.spawnShockwave(ground(c.px, c.pz), T.slowRadius, 0x34d399, 0.4)
+    host.vfxManager.spawnFeatherBurst(ground(c.px, c.pz, 0.8), 2.2)
+    host.vfxManager.spawnUpdraft(ground(c.px, c.pz), 1.8, 7, 0.6)
+    host.vfxManager.spawnWindRing(ground(c.px, c.pz, 0.5), T.slowRadius, c.yaw, true, 0.5)
+    // she lands with her wings spread
+    this.after(0.26, () => host.vfxManager.openWindWings(host.playerGroup, 1.05, 0.55))
     for (const e of host.enemies) if (!e.dead && circle(c.px, c.pz, T.slowRadius)(e)) applyStatusToEnemy(e, 'slow', T.slowSec)
     host.startSkillMotion({
       dirX: -c.dirX,
       dirZ: -c.dirZ,
       distance: T.distance,
       duration: 0.32,
-      jumpHeight: 1.8,
+      // high enough that her head clears the ground when she is upside down
+      jumpHeight: 3,
       backflip: true,
       trailColor: 0x4ade80,
       faceYaw: c.yaw,
@@ -615,11 +876,8 @@ export class ClassSkills {
     }
     if (!prey) return
     const target = prey
-    this.after(0.22, () => {
-      if (target.dead) return
-      host.vfxManager.spawnDashBurst(ground(target.x, target.z, 1.4), new THREE.Vector3(c.dirX, 0, c.dirZ), false)
-      this.strike(c, target, T.markMul, { poise: 18 })
-      if (target.dead) return
+    this.sendHawk(target, 0.3, T.markMul, () => {
+      // even a killing blow marks: the hawk moves on to the next foe
       this.mark = { e: target, left: T.markSec }
       host.spawnFloatingText(target.x, 2.9, target.z, 'MARKED', 'text-emerald-300 font-bold')
     })
@@ -628,7 +886,19 @@ export class ClassSkills {
   private stormwing(c: SkillCast): void {
     const T = SKILL_TUNING.ranger.storm
     const { host } = this
-    host.setPlayerAnim('shoot_bow', { force: true, loop: false, lock: 0.44 })
+    const { state } = host
+    const feathers = state.comboPoints
+    const scale = 1 + feathers * T.perFeather
+    const ticks = T.ticks + feathers * T.ticksPerFeather
+    state.comboPoints = 0
+    this.bowAnim('skill_storm', 'shoot_bow', 0.6)
+    host.startSkillMotion({ dirX: c.dirX, dirZ: c.dirZ, distance: 0, duration: 0.5, trailColor: 0x4ade80, faceYaw: c.yaw })
+    host.vfxManager.openWindWings(host.playerGroup, 1.35, 0.95)
+    host.vfxManager.spawnWindRing(ground(c.px, c.pz, 0.4), 3.4, c.yaw, true, 0.5)
+    this.after(0.25, () => {
+      host.vfxManager.spawnFeatherBurst(ground(c.px + c.dirX * 0.4, c.pz + c.dirZ * 0.4, 2.4), 1.8)
+      host.vfxManager.spawnUpdraft(ground(c.px, c.pz), 1.3, 12, 0.7)
+    })
     const prey = this.mark?.e
     if (prey && !prey.dead && Math.hypot(prey.x - c.px, prey.z - c.pz) <= T.markRange) {
       this.mark = null
@@ -638,44 +908,65 @@ export class ClassSkills {
         at.x = prey.x
         at.z = prey.z
       }
+      const d = Math.hypot(prey.x - c.px, prey.z - c.pz)
+      host.vfxManager.flyStormHawk(ground(c.px, c.pz), Math.atan2(prey.x - c.px, prey.z - c.pz), d, d, 50, 0.45)
       this.after(0.45, () => {
         follow()
-        host.vfxManager.spawnShockwave(ground(at.x, at.z), T.circleRadius, 0xfacc15, 0.5)
-        this.impact(0.55, 0.07)
+        host.vfxManager.spawnStormStrike(ground(at.x, at.z), Math.atan2(at.x - c.px, at.z - c.pz), T.circleRadius)
+        host.vfxManager.startGaleAround(at, T.circleRadius, ticks * T.every)
+        this.impact(0.8, 0.1)
         const inside = circle(at.x, at.z, T.circleRadius)
         for (const e of host.enemies) {
           if (e.dead || !inside(e)) continue
-          this.strike(c, e, e === prey ? T.mul + T.markMul : T.mul, { poise: 55, status: [{ kind: 'stun', dur: T.stun }] })
+          this.strike(c, e, (e === prey ? T.mul + T.markMul : T.mul) * scale, { poise: 55, status: [{ kind: 'stun', dur: T.stun }] })
         }
-        this.repeat(T.ticks, T.every, T.every, () => {
+        // the gale walks with its prey between the ticks too
+        const beats = 5
+        this.repeat(ticks * beats, T.every / beats, T.every / beats, (i) => {
           follow()
+          if ((i + 1) % beats) return
           host.vfxManager.spawnArrowRainTick(ground(at.x, at.z), T.circleRadius)
-          this.strikeAll(c, circle(at.x, at.z, T.circleRadius), T.tickMul, { quiet: true, poise: 10 })
+          this.strikeAll(c, circle(at.x, at.z, T.circleRadius), T.tickMul * scale, { quiet: true, poise: 10 })
+        })
+        this.after(ticks * T.every + 0.15, () => {
+          host.vfxManager.burstGale(ground(at.x, at.z), T.circleRadius)
+          this.impact(0.6, 0.06)
+          this.strikeAll(c, circle(at.x, at.z, T.circleRadius), T.burstMul * scale, { push: true, poise: 40 })
         })
       })
       return
     }
     const steps = 6
     const seen = new Set<EnemyEntity>()
+    // the hawk covers one step of the lane between two hits
+    host.vfxManager.flyStormHawk(ground(c.px, c.pz), c.yaw, 0, T.length, T.length / steps / 0.06, 0.25)
+    this.after(0.25, () => host.vfxManager.startGaleLane(ground(c.px, c.pz), c.yaw, T.length, T.halfWidth, 0.35 + ticks * T.every))
     this.repeat(steps, 0.06, 0.25, (i) => {
       const a = (i / steps) * T.length
       const b = ((i + 1) / steps) * T.length
       const mx = c.px + c.dirX * b
       const mz = c.pz + c.dirZ * b
-      host.vfxManager.spawnDashBurst(ground(mx, mz, 1.2), new THREE.Vector3(c.dirX, 0, c.dirZ), false)
-      if (i === 0) this.impact(0.4, 0.05)
+      host.vfxManager.spawnFeatherBurst(ground(mx, mz, 1), 1.4)
+      host.vfxManager.spawnWindRing(ground(mx, mz, 1.9), 3.2, c.yaw, false, 0.5)
+      if (i === 0) this.impact(0.7, 0.08)
       const inside = lane(c.px + c.dirX * a, c.pz + c.dirZ * a, mx, mz, T.halfWidth)
       for (const e of host.enemies) {
         if (e.dead || seen.has(e) || !inside(e)) continue
         seen.add(e)
-        this.strike(c, e, T.mul, { poise: 55, status: [{ kind: 'stun', dur: T.stun }] })
+        host.vfxManager.spawnClawMark(ground(e.x, e.z, 1.4), 2.4, 0.35)
+        this.strike(c, e, T.mul * scale, { poise: 55, status: [{ kind: 'stun', dur: T.stun }] })
       }
     })
     const whole = lane(c.px, c.pz, c.px + c.dirX * T.length, c.pz + c.dirZ * T.length, T.halfWidth)
-    this.repeat(T.ticks, T.every, 0.6 + T.every, (i) => {
+    this.repeat(ticks, T.every, 0.6 + T.every, (i) => {
       const d = ((i % 3) + 0.5) * (T.length / 3)
       host.vfxManager.spawnArrowRainTick(ground(c.px + c.dirX * d, c.pz + c.dirZ * d), T.halfWidth * 1.6)
-      this.strikeAll(c, whole, T.tickMul, { quiet: true, poise: 10 })
+      this.strikeAll(c, whole, T.tickMul * scale, { quiet: true, poise: 10 })
+    })
+    this.after(0.6 + ticks * T.every + 0.15, () => {
+      for (const d of [1, 3, 5]) host.vfxManager.burstGale(ground(c.px + (c.dirX * T.length * d) / 6, c.pz + (c.dirZ * T.length * d) / 6), T.halfWidth * 1.3)
+      this.impact(0.6, 0.06)
+      this.strikeAll(c, whole, T.burstMul * scale, { push: true, poise: 40 })
     })
   }
 
@@ -1004,13 +1295,22 @@ export class ClassSkills {
       if (oldest) {
         this.allies.dismiss(oldest)
         host.vfxManager.spawnShockwave(ground(oldest.x, oldest.z), T.popRadius, 0x5eead4, 0.4)
+        host.vfxManager.spawnSummonSparks(oldest.x, getWalkableHeight(oldest.x, oldest.z) + 0.6, oldest.z, 22, 11, 0.7)
         this.strikeAll(c, circle(oldest.x, oldest.z, T.popRadius), T.popMul, { poise: 20 })
       }
     }
     const x = c.px + c.dirX * 1.4
     const z = c.pz + c.dirZ * 1.4
-    host.vfxManager.spawnDashBurst(ground(x, z, 0.6), new THREE.Vector3(c.dirX, 0, c.dirZ), false)
-    this.allies.spawn('nimbi', x, z, { life: T.sec, hp: host.state.maxHp * T.hpPct, yaw: c.yaw })
+    const fox = this.allies.spawn('nimbi', x, z, {
+      life: T.sec,
+      hp: host.state.maxHp * T.hpPct,
+      yaw: c.yaw,
+      // whoever is under the aim, else the nearest foe
+      target: this.allies.nearestEnemy(c.px + c.dirX * c.len, c.pz + c.dirZ * c.len, 5) ?? this.allies.nearestEnemy(c.px, c.pz, 13),
+      onEnd: (n) => host.vfxManager.spawnSummonSparks(n.x, getWalkableHeight(n.x, n.z) + 0.5, n.z, 10, 5),
+    })
+    host.vfxManager.spawnShockwave(ground(fox.x, fox.z), 1.4, 0x5eead4, 0.35)
+    host.vfxManager.spawnSummonSparks(fox.x, getWalkableHeight(fox.x, fox.z) + 0.6, fox.z, 14)
   }
 
   private mossGuard(c: SkillCast): void {
@@ -1025,7 +1325,10 @@ export class ClassSkills {
       life: T.sec,
       hp: host.state.maxHp * T.hpPct,
       yaw: c.yaw,
-      onEnd: (m) => host.vfxManager.spawnShockwave(ground(m.x, m.z), 2.4, 0x4ade80, 0.4),
+      onEnd: (m) => {
+        host.vfxManager.spawnShockwave(ground(m.x, m.z), 2.4, 0x4ade80, 0.4)
+        host.vfxManager.spawnLeafBurst(m.x, getWalkableHeight(m.x, m.z) + 1.4, m.z, 24)
+      },
     })
     const steps = meteor ? 14 : 8
     const height = meteor ? 16 : 5
@@ -1039,6 +1342,8 @@ export class ClassSkills {
       const radius = meteor ? T.meteorRadius : T.landRadius
       if (meteor) host.vfxManager.spawnMeteorImpact(ground(a.x, a.z), radius)
       host.vfxManager.spawnShockwave(ground(a.x, a.z), radius, 0x4ade80, 0.5)
+      host.vfxManager.spawnEarthshatter(ground(a.x, a.z), radius * 0.7)
+      host.vfxManager.spawnLeafBurst(a.x, getWalkableHeight(a.x, a.z) + 0.8, a.z, meteor ? 32 : 20, 7)
       this.impact(meteor ? 0.7 : 0.35, meteor ? 0.08 : 0.04)
       this.strikeAll(c, circle(a.x, a.z, radius), meteor ? T.meteorMul : T.landMul, {
         poise: meteor ? 90 : 40,
@@ -1071,20 +1376,21 @@ export class ClassSkills {
     this.after(T.land, () => {
       host.vfxManager.spawnShockwave(ground(x, z), T.landRadius, 0x818cf8, 0.6)
       host.vfxManager.spawnEarthshatter(ground(x, z), T.landRadius)
+      host.vfxManager.spawnSummonSparks(x, getWalkableHeight(x, z) + 1, z, 36, 18, 0.8)
       this.impact(0.8, 0.09)
       this.strikeAll(c, circle(x, z, T.landRadius), T.landMul, { poise: 70, status: [{ kind: 'stun', dur: T.stun }] })
     })
     let yaw = c.yaw
+    const aimBreath = () => (a.yaw = yaw = this.allies.bestCone(x, z, T.breathRange, 0.7) ?? yaw)
+    this.after(T.land + 0.05, aimBreath)
     this.repeat(T.breathTicks, T.every, T.land + 0.4, () => {
       if (a.gone) return
-      const foe = this.allies.nearestEnemy(x, z, T.breathRange)
-      if (foe) yaw = Math.atan2(foe.x - x, foe.z - z)
-      a.mesh.rotation.y = yaw
+      aimBreath()
       const fx = Math.sin(yaw)
       const fz = Math.cos(yaw)
-      for (let d = 3; d <= T.breathRange; d += 3) {
-        host.spawnParticles(x + fx * d, 1.1, z + fz * d, 0x818cf8, 8)
-      }
+      // from the muzzle, three metres up and just ahead of the chest
+      host.vfxManager.spawnStarfire(x + fx * 0.9, getWalkableHeight(x, z) + 2.5, z + fz * 0.9, yaw, T.breathRange, 1.3)
+      a.mesh.userData.anim?.play('breath', { force: true })
       // A 90 degree cone; whoever stands under the dragon is caught as well
       this.strikeAll(
         c,
