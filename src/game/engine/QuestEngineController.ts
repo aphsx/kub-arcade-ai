@@ -192,8 +192,8 @@ export function claimHuntContract(host: QuestEngineHost): void {
     host.state.mats.dragonwardShard = (host.state.mats.dragonwardShard ?? 0) + (c.juiced ? 2 : 1)
   }
   if (Math.random() < (c.juiced ? 0.65 : 0.35)) {
-    host.state.mats.corruptionOrb = (host.state.mats.corruptionOrb ?? 0) + 1
-    host.pushFeed('โบนัส Hunt Contract! รับ Abyssal Corruption Orb ×1!', 'text-purple-300 font-bold')
+    host.state.mats.dragonwardShard = (host.state.mats.dragonwardShard ?? 0) + 1
+    host.pushFeed('โบนัส Hunt Contract! รับ Ward Shard เพิ่ม ×1!', 'text-purple-300 font-bold')
   }
   qs.contractsCompleted += 1
   qs.activeContract = null

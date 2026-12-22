@@ -1,7 +1,14 @@
-import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
-import type { AbyssalImplicit, ItemInstance, Rarity } from '@/game/types'
+import type { ItemInstance, Rarity } from '@/game/types'
 
 export const MAX_ENHANCE_LEVEL = 15
+
+/** Bonus each piece earns on reaching these levels (applied in stats.ts and resolveEnhancement). */
+export const ENHANCE_MILESTONES: ReadonlyArray<{ plus: number; label: string }> = [
+  { plus: 7, label: 'คริติคอล +4%' },
+  { plus: 10, label: 'เจาะเกราะ +10%' },
+  { plus: 12, label: 'ช่องใส่การ์ด +1' },
+  { plus: 15, label: 'ดาเมจบอส +10%' },
+]
 
 export interface EnhanceRule {
   nextLevel: number
@@ -230,82 +237,4 @@ export function calcRepairRequirements(items: Array<ItemInstance | null>): {
     }
   }
   return { gold, iron, rune, arcaneDust }
-}
-
-const ABYSSAL_IMPLICITS: AbyssalImplicit[] = [
-  { id: 'all_dmg', label: '+14% All DMG', value: 0.14 },
-  { id: 'extra_socket', label: '+1 Extra Socket (Max 3)', value: 1 },
-  { id: 'life_leech', label: '+10% Life Leech', value: 0.1 },
-  { id: 'cdr', label: '-12% Skill CDR', value: 0.12 },
-  { id: 'boss_dmg', label: '+18% Boss DMG', value: 0.18 },
-]
-
-export interface CorruptionOutcome {
-  kind: 'implicit' | 'overcharge' | 'mutate' | 'brick'
-  headline: string
-  detail: string
-}
-
-/**
- * Abyssal Corruption (High-Risk Market-Grade Gear Sink):
- * Permanently marks item `corrupted = true` (locks from further Enhancement/Reforge)
- * and rolls 1 of 4 equal 25% outcomes.
- */
-export function resolveAbyssalCorruption(
-  item: ItemInstance,
-  rng: () => number = Math.random,
-): CorruptionOutcome {
-  item.corrupted = true
-  const roll = rng()
-  if (roll < 0.25) {
-    const pick = ABYSSAL_IMPLICITS[Math.floor(rng() * ABYSSAL_IMPLICITS.length)]
-    item.abyssalImplicit = pick
-    if (pick.id === 'extra_socket') {
-      item.sockets = Math.min(3, (item.sockets ?? 0) + 1)
-    }
-    return {
-      kind: 'implicit',
-      headline: 'ABYSSAL IMPLICIT!',
-      detail: `${item.name} ได้รับพลังมืด ${pick.label}`,
-    }
-  }
-  if (roll < 0.5) {
-    if ((item.plus || 0) < MAX_ENHANCE_LEVEL && rng() < 0.55) {
-      item.plus = Math.min(MAX_ENHANCE_LEVEL, (item.plus || 0) + 2)
-      return {
-        kind: 'overcharge',
-        headline: 'ABYSSAL OVERCHARGE!',
-        detail: `${item.name} พุ่งทะยานเป็น +${item.plus}!`,
-      }
-    }
-    item.quality = 125
-    if (!item.name.includes('[Abyssal]')) {
-      item.name = `${item.name.replace(/\s*\[(Fine|Masterwork)\]/g, '')} [Abyssal]`
-    }
-    return {
-      kind: 'overcharge',
-      headline: 'ABYSSAL QUALITY 125%!',
-      detail: `${item.name} ยกระดับคุณภาพเป็น 125% [Abyssal]!`,
-    }
-  }
-  if (roll < 0.75) {
-    rollAffixesForItem(item, 3, rng)
-    item.corrupted = true
-    return {
-      kind: 'mutate',
-      headline: 'CHAOS MUTATE!',
-      detail: `Affix ทั้งหมดของ ${item.name} ถูกกลายพันธุ์ใหม่!`,
-    }
-  }
-  // 25% Brick / Crack — drains market supply!
-  item.bricked = true
-  item.sockets = 0
-  item.socketedCards = []
-  item.baseAtk = Math.round((item.baseAtk || 0) * 0.65)
-  item.baseDef = Math.round((item.baseDef || 0) * 0.65)
-  return {
-    kind: 'brick',
-    headline: 'ABYSSAL CRACK (BRICKED)!',
-    detail: `${item.name} แตกร้าว! ATK/DEF -35% และสูญเสียช่อง Socket`,
-  }
 }

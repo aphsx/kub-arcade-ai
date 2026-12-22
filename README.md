@@ -55,6 +55,7 @@ src/
 ├── components/
 │   ├── wallet/               # ConnectWallet dock
 │   └── game/                 # StartScreen, GameHud, GameShell, ItemIcon & modals (Stud UI)
+│       ├── forge/            # EnhanceStation (enhance, evolve, combine duplicates) + shared cost chips
 │       └── modals/           # ForgeModal, InventoryModal, MarketModal, AtlasModal, StorageModal
 └── game/
     ├── types.ts              # Shared TypeScript domain types

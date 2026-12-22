@@ -98,7 +98,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'myth5', label: 'ขุดแร่ Mythril', kind: 'harvest_mat', targetKey: 'mythril', zoneId: 5, target: 5 },
       { id: 'boss5', label: 'ปราบ Obsidian Colossus', kind: 'kill_enemy', targetKey: 'colossus', zoneId: 5, target: 1 },
     ],
-    rewards: { gold: 1800, xp: 18000, statPts: 2, mats: { corruptionOrb: 1, arcaneDust: 10 } },
+    rewards: { gold: 1800, xp: 18000, statPts: 2, mats: { dragonwardShard: 1, arcaneDust: 10 } },
   },
   {
     id: 'main_act6_frostpeak',
@@ -129,7 +129,7 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'ws7', label: 'ค้นพบ Waystone โซน 7', kind: 'discover_waystone', zoneId: 7, target: 1 },
       { id: 'boss7', label: 'ปราบ Elder Wyvern', kind: 'kill_enemy', targetKey: 'wyvern', zoneId: 7, target: 1 },
     ],
-    rewards: { gold: 4500, xp: 68000, statPts: 3, mats: { dragonwardScroll: 2, corruptionOrb: 1 } },
+    rewards: { gold: 4500, xp: 68000, statPts: 3, mats: { dragonwardScroll: 2, dragonwardShard: 1 } },
   },
   {
     id: 'main_act8_obsidian',
@@ -144,11 +144,11 @@ export const MAIN_SAGA_QUESTS: SagaQuestDef[] = [
       { id: 'ext8', label: 'Extract แร่ Astral Ore ที่ Shrine โซน 8', kind: 'extract_astral', zoneId: 8, target: 3 },
       { id: 'boss8', label: 'ปราบ Abyssal Stalker', kind: 'kill_enemy', targetKey: 'abyssal_stalker', zoneId: 8, target: 1 },
     ],
-    rewards: { gold: 7500, xp: 100000, statPts: 3, mats: { riftKey: 3, corruptionOrb: 2 } },
+    rewards: { gold: 7500, xp: 100000, statPts: 3, mats: { riftKey: 3, dragonwardShard: 2 } },
   },
 ]
 
-/** Layer 1B: 6 One-Time Mastery Quests teaching core natural item systems (NO artificial item-burn chores) */
+/** Layer 1B: 5 One-Time Mastery Quests teaching core natural item systems (NO artificial item-burn chores) */
 export const MASTERY_QUESTS: SagaQuestDef[] = [
   {
     id: 'side_first_forge',
@@ -200,28 +200,16 @@ export const MASTERY_QUESTS: SagaQuestDef[] = [
     rewards: { xp: 1800, mats: { reforgeShards: 4, arcaneDust: 15, stabilizer: 1 } },
   },
   {
-    id: 'side_affix_essence',
-    layer: 'mastery',
-    title: 'สกัดแก่นพลังออฟทอง (Affix Essence)',
-    summary: 'สกัด T3 Gold Affix ออกจากอุปกรณ์ที่ไม่ใช้ แล้วนำไปถ่ายทอดใส่ของชิ้นหลักที่โรงตีเหล็ก',
-    zoneId: 0,
-    recLevel: 18,
-    objectives: [
-      { id: 'ess1', label: 'สกัดหรือถ่ายทอด Affix Essence 1 ครั้ง', kind: 'extract_essence', target: 1 },
-    ],
-    rewards: { xp: 3200, mats: { reforgeShards: 5, arcaneDust: 20, corruptionOrb: 1 } },
-  },
-  {
     id: 'side_awaken_synth',
     layer: 'mastery',
-    title: 'ปลุกพลังซ้ำและสังเคราะห์การ์ด',
-    summary: 'ปลุกพลังอุปกรณ์ด้วยของซ้ำ (Awaken ★1–★3) ที่โรงตีเหล็ก Sunhaven',
+    title: 'รวมของซ้ำ',
+    summary: 'รวมของซ้ำเข้ากับอุปกรณ์ชิ้นหลักเพื่อเพิ่มดาว (สูงสุด 3 ดาว) ที่โรงตีเหล็ก Sunhaven',
     zoneId: 0,
     recLevel: 24,
     objectives: [
-      { id: 'awk1', label: 'Awaken อุปกรณ์ 1 ครั้ง', kind: 'awaken_gear', target: 1 },
+      { id: 'awk1', label: 'รวมของซ้ำ 1 ครั้ง', kind: 'awaken_gear', target: 1 },
     ],
-    rewards: { xp: 5500, mats: { corruptionOrb: 1, dragonwardShard: 2, blessedStabilizer: 2 } },
+    rewards: { xp: 5500, mats: { dragonwardShard: 3, blessedStabilizer: 2 } },
   },
 ]
 

@@ -797,8 +797,30 @@ dialog.rpg-dialog::backdrop {
   animation: noticeShake 0.32s ease-out;
 }
 
+/* Forge anvil: two hammer blows, the item jolts as each one lands */
+@keyframes forgeHammer {
+  0%, 50%, 100% { transform: rotate(35deg); }
+  30%, 80% { transform: rotate(-48deg) translate(-8px, 12px); }
+}
+
+@keyframes forgeHit {
+  0%, 26%, 48%, 76%, 100% { transform: none; filter: none; }
+  32%, 82% { transform: translateY(4px) scale(1.05, 0.93); filter: brightness(1.6); }
+}
+
+.forge-hammer {
+  transform-origin: 85% 85%;
+  animation: forgeHammer 0.62s ease-in-out;
+}
+
+.forge-hit {
+  animation: forgeHit 0.62s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .notice-shake {
+  .notice-shake,
+  .forge-hammer,
+  .forge-hit {
     animation: none;
   }
 }

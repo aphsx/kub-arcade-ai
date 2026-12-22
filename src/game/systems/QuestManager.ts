@@ -90,7 +90,7 @@ const HUNT_TEMPLATES: HuntTemplate[] = [
     juiceMat: 'mythril',
     juiceQty: 3,
     juiceLabel: 'Mythril ×3',
-    rewardsPreview: 'Reforge Shards · Dragonward Shard · โอกาส Corruption Orb',
+    rewardsPreview: 'Reforge Shards · Dragonward Shard · Rift Key',
   },
   {
     minLv: 32,
@@ -112,7 +112,7 @@ const HUNT_TEMPLATES: HuntTemplate[] = [
     juiceMat: 'arcaneDust',
     juiceQty: 8,
     juiceLabel: 'Arcane Dust ×8',
-    rewardsPreview: 'Dragonward Shards · Corruption Orb · โอกาสการ์ดบอส',
+    rewardsPreview: 'Dragonward Shards · Rift Key · โอกาสการ์ดบอส',
   },
   {
     minLv: 46,
@@ -123,7 +123,7 @@ const HUNT_TEMPLATES: HuntTemplate[] = [
     juiceMat: 'arcaneDust',
     juiceQty: 12,
     juiceLabel: 'Arcane Dust ×12',
-    rewardsPreview: 'Dragonward Shards · Corruption Orb · อุปกรณ์ Epic–Mythic',
+    rewardsPreview: 'Dragonward Shards · Rift Key · อุปกรณ์ Epic–Mythic',
   },
 ]
 

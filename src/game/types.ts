@@ -225,11 +225,8 @@ export interface QuestObjective {
     | 'salvage_item'
     | 'enhance_plus'
     | 'socket_card'
-    | 'reforge_item'
     | 'synthesize_card'
-    | 'corrupt_item'
     | 'seal_archive'
-    | 'extract_essence'
     | 'awaken_gear'
     | 'discover_location'
   targetKey?: string

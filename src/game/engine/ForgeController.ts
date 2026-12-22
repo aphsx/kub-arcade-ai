@@ -9,17 +9,12 @@ import {
   calcRepairRequirements,
   getEnhanceRule,
   getSalvageYield,
-  resolveAbyssalCorruption,
   resolveEnhancement,
 } from '@/game/economy/EnhancementSystem'
 import {
   canAwakenWithFodder,
-  canImbueEssenceOnItem,
   canSealToArchive,
   computeArchiveBonuses,
-  createAffixEssence,
-  ESSENCE_EXTRACT_COST,
-  ESSENCE_IMBUE_COST,
   findArchiveShelfForItem,
   getArchiveEntryId,
   getAwakeningCost,
@@ -36,7 +31,7 @@ import {
 } from '@/game/systems/materialLedger'
 import { recordQuestEvent } from '@/game/systems/QuestManager'
 import { syncEquippedWeaponRef } from '@/game/systems/state'
-import { getPlayerAtk, getPlayerDef, getPlayerMaxHp } from '@/game/systems/stats'
+import { getEnhanceStat, getPlayerAtk, getPlayerDef, getPlayerMaxHp } from '@/game/systems/stats'
 import { addItemToGrid, autoPackGrid, canPlace, findFreeSpot } from '@/game/systems/tetris'
 import type { EquipmentSlotId, GameState, ItemInstance, QuestCounts } from '@/game/types'
 
@@ -59,16 +54,12 @@ function emitForgePopup(detail: Record<string, unknown>): void {
   window.dispatchEvent(new CustomEvent('vr:reward-popup', { detail }))
 }
 
-export async function enhanceSlot(
-  host: ForgeHost,
-  slotId: EquipmentSlotId,
-  useProtection = false,
-): Promise<void> {
-  const item = host.state.equipment[slotId]
-  if (!item) {
-    host.pushFeed(`ไม่มีอุปกรณ์สวมใส่ในช่อง ${slotId}`, 'text-[#e5989b]')
-    return
-  }
+/** Enhances a worn piece or one in the bag. */
+export async function enhanceItem(host: ForgeHost, itemUid: string, useProtection = false): Promise<void> {
+  const item =
+    host.state.gridItems.find((x) => x.uid === itemUid) ||
+    (Object.values(host.state.equipment).find((x) => x?.uid === itemUid) ?? null)
+  if (!item || !item.slot) return
   if (item.corrupted) {
     host.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถตีบวกต่อได้`, 'text-purple-300 font-bold')
     return
@@ -122,8 +113,15 @@ export async function enhanceSlot(
   host.advanceQuest('enhances', 1)
 
   if (outcome.destroyed) {
-    host.state.equipment[slotId] = null
-    syncEquippedWeaponRef(host.state)
+    const wornSlot = (Object.keys(host.state.equipment) as EquipmentSlotId[]).find(
+      (s) => host.state.equipment[s]?.uid === item.uid,
+    )
+    if (wornSlot) {
+      host.state.equipment[wornSlot] = null
+      syncEquippedWeaponRef(host.state)
+    } else {
+      host.state.gridItems = host.state.gridItems.filter((x) => x.uid !== item.uid)
+    }
     host.state.mats.arcaneDust += 12
     host.pushFeed(
       `💥 ตีบวกล้มเหลว! ${item.name} แตกสลายกลายเป็น +12 Arcane Dust`,
@@ -141,24 +139,25 @@ export async function enhanceSlot(
     })
   } else if (outcome.success) {
     recordQuestEvent(host.state, { kind: 'enhance_plus', amount: outcome.newPlus })
-    const statLabel = slotId === 'weapon' ? 'ATK' : 'DEF'
-    const statVal = slotId === 'weapon' ? getPlayerAtk(host.state) : getPlayerDef(host.state)
-    const statLine = `${statLabel} ${statVal}`
+    const before = getEnhanceStat(item, oldPlus)
+    const after = getEnhanceStat(item)
+    const statLine = before && after ? `${after.label} ${before.value} → ${after.value}` : ''
     host.pushFeed(
-      `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ! (${statLine})${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
+      `✨ ตีบวก ${item.name} เป็น +${outcome.newPlus} สำเร็จ!${statLine ? ` (${statLine})` : ''}${outcome.milestoneUnlocked ? ` · ${outcome.milestoneUnlocked}` : ''}`,
       'text-[#f3d48c] font-semibold',
     )
     emitForgePopup({
       kind: 'enhance',
       badge: outcome.newPlus >= 12 ? 'Mythic Enhance!' : 'Enhance Success!',
-      title: `${item.name} +${outcome.newPlus}`,
-      subtitle: outcome.milestoneUnlocked || `ตีบวกสำเร็จ! พลัง ${statLine}`,
+      title: item.name,
+      change: { from: `+${oldPlus}`, to: `+${outcome.newPlus}` },
+      subtitle: outcome.milestoneUnlocked || 'ตีบวกสำเร็จ!',
       rarity: item.rarity,
       item,
-      pills: [
-        { label: 'PLUS', value: `+${outcome.newPlus}`, colorClass: 'text-[#ffd624]' },
-        { label: statLabel, value: String(statVal), colorClass: 'text-[#4ade80]' },
-      ],
+      pills:
+        before && after
+          ? [{ label: after.label, value: `${before.value} → ${after.value}`, colorClass: 'text-[#4ade80]' }]
+          : [],
       buttonLabel: 'เยี่ยมเลย!',
     })
   } else {
@@ -248,62 +247,6 @@ export function toggleItemLock(host: ForgeHost, itemUid: string): void {
   host.emit()
 }
 
-export function corruptItem(host: ForgeHost, itemUid: string): void {
-  const item =
-    host.state.gridItems.find((x) => x.uid === itemUid) ||
-    (Object.values(host.state.equipment).find((x) => x?.uid === itemUid) ?? null)
-  if (!item || !item.slot) return
-  if (item.locked) {
-    host.pushFeed('ปลดล็อกไอเทมก่อนใช้ Abyssal Corruption!', 'text-amber-300')
-    return
-  }
-  if (item.corrupted) {
-    host.pushFeed(`${item.name} ถูก Corrupt ไปแล้ว ไม่สามารถทำซ้ำได้`, 'text-purple-300')
-    return
-  }
-  const tier = Math.max(1, Math.ceil((item.reqLevel ?? 1) / 12))
-  const goldCost = 250 + tier * 150
-  if ((host.state.mats.corruptionOrb ?? 0) < 1 || host.state.gold < goldCost) {
-    host.pushFeed(`ต้องการ 1 Corruption Orb + ${goldCost} G สำหรับ Abyssal Corruption`, 'text-rose-300')
-    return
-  }
-  host.state.mats.corruptionOrb = Math.max(0, (host.state.mats.corruptionOrb ?? 0) - 1)
-  host.state.gold -= goldCost
-  const res = resolveAbyssalCorruption(item, () => host.adapters.rng.nextFloat())
-  host.audio.play(res.kind === 'brick' ? 'forge_fail' : 'boss_phase')
-  host.vfxManager.spawnEnhanceResult(
-    new THREE.Vector3(host.playerGroup.position.x, host.playerGroup.position.y + 1.2, host.playerGroup.position.z),
-    res.kind === 'brick' ? 'destroy' : 'mythic',
-  )
-  host.pushFeed(`${res.headline} ${res.detail}`, res.kind === 'brick' ? 'text-rose-400 font-bold' : 'text-purple-300 font-bold')
-  if (res.kind === 'brick') {
-    emitForgePopup({
-      kind: 'broken',
-      badge: 'Corrupt ล้มเหลว!',
-      title: item.name,
-      subtitle: res.detail,
-      rarity: item.rarity,
-      item,
-      pills: [{ label: 'STATE', value: 'BRICKED', colorClass: 'text-[#ff8aa1]' }],
-    })
-  } else {
-    emitForgePopup({
-      kind: 'nft',
-      badge: 'Abyssal Corruption!',
-      title: item.name,
-      subtitle: `${res.headline} ${res.detail}`,
-      rarity: item.rarity,
-      item,
-      pills: [{ label: 'STATE', value: 'CORRUPTED', colorClass: 'text-[#e879f9]' }],
-      buttonLabel: 'รับพลังมืด!',
-    })
-  }
-  recordQuestEvent(host.state, { kind: 'corrupt_item', amount: 1 })
-  host.state.maxHp = getPlayerMaxHp(host.state)
-  host.persistWalletProfile()
-  host.emit()
-}
-
 export function synthesizeSoulCards(host: ForgeHost, cardUids: string[]): void {
   const unique = Array.from(new Set(cardUids)).slice(0, 3)
   if (unique.length < 3) {
@@ -354,70 +297,6 @@ export function synthesizeSoulCards(host: ForgeHost, cardUids: string[]): void {
   host.emit()
 }
 
-export function reforgeItemAffixes(
-  host: ForgeHost,
-  itemUid: string,
-  lockedAffixIndex?: number,
-): void {
-  const item =
-    host.state.gridItems.find((x) => x.uid === itemUid) ||
-    (Object.values(host.state.equipment).find((x) => x?.uid === itemUid) ?? null)
-  if (!item || !item.slot) return
-  if (item.corrupted) {
-    host.pushFeed(`${item.name} ถูก Abyssal Corrupt แล้ว — ไม่สามารถรีโรล Affix ได้`, 'text-purple-300 font-bold')
-    return
-  }
-  const isLocked = typeof lockedAffixIndex === 'number' && lockedAffixIndex >= 0
-  const dustNeed = isLocked ? 15 : 5
-  const shardNeed = isLocked ? 3 : 1
-  const runeNeed = isLocked ? 2 : 0
-  const goldNeed = isLocked ? 350 : 120
-  if (
-    host.state.mats.arcaneDust < dustNeed ||
-    host.state.mats.reforgeShards < shardNeed ||
-    host.state.mats.rune < runeNeed ||
-    host.state.gold < goldNeed
-  ) {
-    host.pushFeed(
-      isLocked
-        ? `Locked Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shards + ${runeNeed} Runes + ${goldNeed} G`
-        : `Reforge ต้องการ ${dustNeed} Dust + ${shardNeed} Shard + ${goldNeed} G`,
-      'text-rose-300',
-    )
-    return
-  }
-  host.state.mats.arcaneDust -= dustNeed
-  host.state.mats.reforgeShards -= shardNeed
-  host.state.mats.rune -= runeNeed
-  host.state.gold -= goldNeed
-  rollAffixesForItem(item, isLocked ? 3 : 2, () => host.adapters.rng.nextFloat(), lockedAffixIndex)
-  host.audio.play('forge')
-  host.vfxManager.spawnEnhanceResult(
-    new THREE.Vector3(host.playerGroup.position.x, host.playerGroup.position.y + 1.2, host.playerGroup.position.z),
-    'success',
-  )
-  host.pushFeed(
-    `${isLocked ? 'Locked ' : ''}รีโรล Affix ของ ${item.name} สำเร็จ! (Q${item.quality}%)`,
-    'text-cyan-300 font-semibold',
-  )
-  emitForgePopup({
-    kind: 'craft',
-    badge: isLocked ? 'Locked Reforge!' : 'Reforge Complete!',
-    title: item.name,
-    subtitle: `สุ่มออฟชันใหม่เรียบร้อย (คุณภาพ Q${item.quality}%)`,
-    rarity: item.rarity,
-    item,
-    pills: [
-      { label: 'QUAL', value: `${item.quality}%`, colorClass: 'text-[#4ade80]' },
-      ...(isLocked ? [{ label: 'MODE', value: 'LOCKED', colorClass: 'text-[#7dd3fc]' }] : []),
-    ],
-    buttonLabel: 'ตกลง!',
-  })
-  recordQuestEvent(host.state, { kind: 'reforge_item', amount: 1 })
-  host.persistWalletProfile()
-  host.emit()
-}
-
 export function sealToArchive(host: ForgeHost, itemUid: string): void {
   const idx = host.state.gridItems.findIndex((it) => it.uid === itemUid)
   if (idx < 0) {
@@ -456,105 +335,6 @@ export function sealToArchive(host: ForgeHost, itemUid: string): void {
   host.emit()
 }
 
-export function extractAffixEssence(host: ForgeHost, itemUid: string, affixIndex: number): void {
-  const idx = host.state.gridItems.findIndex((it) => it.uid === itemUid)
-  if (idx < 0) return
-  const item = host.state.gridItems[idx]
-  if (item.locked || item.unextractedZone5 || item.origin === 'starter') {
-    host.pushFeed('ไม่สามารถสกัดจากไอเทมที่ล็อกหรือของเริ่มต้นได้', 'text-rose-300')
-    return
-  }
-  if (host.state.gold < ESSENCE_EXTRACT_COST.gold || host.state.mats.arcaneDust < ESSENCE_EXTRACT_COST.arcaneDust) {
-    host.pushFeed(
-      `ต้องการ ${ESSENCE_EXTRACT_COST.gold} G + ${ESSENCE_EXTRACT_COST.arcaneDust} Arcane Dust เพื่อสกัด Affix Essence`,
-      'text-rose-300',
-    )
-    return
-  }
-  const essence = createAffixEssence(item, affixIndex)
-  if (!essence) {
-    host.pushFeed('เลือกได้เฉพาะ Affix ระดับ T3 (สีทอง) เท่านั้น', 'text-amber-300')
-    return
-  }
-  host.state.gold -= ESSENCE_EXTRACT_COST.gold
-  host.state.mats.arcaneDust -= ESSENCE_EXTRACT_COST.arcaneDust
-  host.state.gridItems.splice(idx, 1)
-  host.state.affixEssences = [...(host.state.affixEssences ?? []), essence]
-  recordQuestEvent(host.state, { kind: 'extract_essence', amount: 1 })
-  host.audio.play('loot')
-  host.pushFeed(
-    `สกัดแก่นพลัง [${essence.affix.label}] สำเร็จ! นำไปถ่ายทอดใส่ของหลักได้ที่โรงตีเหล็ก`,
-    'text-amber-300 font-bold',
-  )
-  host.persistWalletProfile()
-  host.emit()
-}
-
-export function imbueAffixEssence(
-  host: ForgeHost,
-  targetUid: string,
-  essenceId: string,
-  replaceIndex = 0,
-): void {
-  const target =
-    host.state.gridItems.find((it) => it.uid === targetUid) ??
-    (Object.values(host.state.equipment).find((it) => it?.uid === targetUid) || null)
-  if (!target || !canImbueEssenceOnItem(target)) {
-    host.pushFeed('อุปกรณ์เป้าหมายไม่สามารถรับ Affix Essence ได้ (อาจล็อกหรือ Corrupted)', 'text-rose-300')
-    return
-  }
-  const essences = host.state.affixEssences ?? []
-  const eIdx = essences.findIndex((e) => e.id === essenceId)
-  if (eIdx < 0) return
-  if (
-    host.state.gold < ESSENCE_IMBUE_COST.gold ||
-    host.state.mats.arcaneDust < ESSENCE_IMBUE_COST.arcaneDust ||
-    host.state.mats.reforgeShards < ESSENCE_IMBUE_COST.reforgeShards
-  ) {
-    host.pushFeed(
-      `ต้องการ ${ESSENCE_IMBUE_COST.gold} G + ${ESSENCE_IMBUE_COST.arcaneDust} Dust + ${ESSENCE_IMBUE_COST.reforgeShards} Reforge Shard`,
-      'text-rose-300',
-    )
-    return
-  }
-  const essence = essences[eIdx]
-  host.state.gold -= ESSENCE_IMBUE_COST.gold
-  host.state.mats.arcaneDust -= ESSENCE_IMBUE_COST.arcaneDust
-  host.state.mats.reforgeShards -= ESSENCE_IMBUE_COST.reforgeShards
-  essences.splice(eIdx, 1)
-  host.state.affixEssences = [...essences]
-
-  const list = target.affixes ? [...target.affixes] : []
-  if (list.length < 3 && replaceIndex >= list.length) {
-    list.push({ ...essence.affix })
-  } else if (list.length > 0) {
-    const clamped = Math.max(0, Math.min(list.length - 1, replaceIndex))
-    list[clamped] = { ...essence.affix }
-  } else {
-    list.push({ ...essence.affix })
-  }
-  target.affixes = list
-  recordQuestEvent(host.state, { kind: 'extract_essence', amount: 1 })
-  host.state.maxHp = getPlayerMaxHp(host.state)
-  host.audio.play('levelup')
-  host.pushFeed(
-    `ถ่ายทอด [${essence.affix.label}] ลงใน ${target.name} สำเร็จ!`,
-    'text-amber-300 font-bold',
-  )
-  emitForgePopup({
-    kind: 'enhance',
-    badge: 'Essence Imbued!',
-    title: target.name,
-    subtitle: `ถ่ายทอดแก่นพลัง [${essence.affix.label}] สำเร็จ!`,
-    rarity: target.rarity,
-    item: target,
-    pills: [{ label: 'AFFIX', value: essence.affix.label, colorClass: 'text-[#7dd3fc]' }],
-    buttonLabel: 'เยี่ยมเลย!',
-  })
-  host.persistWalletProfile()
-  host.emit()
-}
-
 export function awakenGear(host: ForgeHost, targetUid: string, fodderUid: string): void {
   const target =
     host.state.gridItems.find((it) => it.uid === targetUid) ??
@@ -563,7 +343,7 @@ export function awakenGear(host: ForgeHost, targetUid: string, fodderUid: string
   if (!target || fIdx < 0) return
   const fodder = host.state.gridItems[fIdx]
   if (!canAwakenWithFodder(target, fodder)) {
-    host.pushFeed('ไม่สามารถ Awaken ด้วยไอเทมนี้ได้ (ต้องเป็นช่องเดียวกัน/ปลดล็อกแล้ว และยังไม่ครบ ★3)', 'text-rose-300')
+    host.pushFeed('ใช้ไอเทมนี้รวมไม่ได้ (ต้องเป็นช่องเดียวกัน/ปลดล็อกแล้ว และยังไม่ครบ ★3)', 'text-rose-300')
     return
   }
   const currentStars = target.awakeningStars || 0
@@ -586,9 +366,9 @@ export function awakenGear(host: ForgeHost, targetUid: string, fodderUid: string
   )
   emitForgePopup({
     kind: 'enhance',
-    badge: 'Awakening Success!',
+    badge: 'รวมสำเร็จ!',
     title: `${target.name} ★${target.awakeningStars}`,
-    subtitle: `ปลุกพลังสำเร็จ! Base Stat +${target.awakeningStars * 6}%`,
+    subtitle: `พลังพื้นฐาน +${target.awakeningStars * 6}%`,
     rarity: target.rarity,
     item: target,
     pills: [
