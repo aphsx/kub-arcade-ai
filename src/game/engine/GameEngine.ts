@@ -527,6 +527,9 @@ export class GameEngine {
   private rafId = 0
   private floatingTextRafId = 0
   private floatingTextLastNow = 0
+  /** Finished popup elements, hidden and kept in the layer for reuse (no DOM create/remove per hit). */
+  private readonly floatingTextPool: HTMLDivElement[] = []
+  private lastDashFillHeight = ''
   private readonly floatingProj = new THREE.Vector3()
   private readonly activeFloatingTexts: Array<{
     el: HTMLDivElement
@@ -910,7 +913,26 @@ export class GameEngine {
     })
   }
 
+  private emitQueued = false
+  private emitQueuedFull = false
+
+  /**
+   * Marks the UI snapshot dirty. All emits made during one synchronous run (a frame, an AoE
+   * that kills 20 mobs, a click handler) are published once, in a microtask right after it:
+   * same final snapshot, one snapshot build / signature / save request instead of dozens.
+   */
   private emit(hudOnly = false): void {
+    if (this.disposed) return
+    if (!hudOnly) this.emitQueuedFull = true
+    if (this.emitQueued) return
+    this.emitQueued = true
+    queueMicrotask(this.flushEmit)
+  }
+
+  private readonly flushEmit = (): void => {
+    const hudOnly = !this.emitQueuedFull
+    this.emitQueued = false
+    this.emitQueuedFull = false
     if (this.disposed) return
     if (this.state.started && this.state.walletAddress) {
       this.persistence.scheduleSave()
@@ -3544,7 +3566,7 @@ export class GameEngine {
     // Hard cap at 40 active popups (O(1) array shift instead of DOM querySelector)
     if (this.activeFloatingTexts.length >= 40) {
       const oldest = this.activeFloatingTexts.shift()
-      oldest?.el.remove()
+      if (oldest) this.releaseFloatingEl(oldest.el)
     }
 
     const upper = text.toUpperCase()
@@ -3566,11 +3588,12 @@ export class GameEngine {
             ? 'dmg-float-status'
             : ''
 
-    const el = document.createElement('div')
+    const el = this.floatingTextPool.pop() ?? document.createElement('div')
     el.className = `dmg-float ${variantClass} ${isCrit ? 'text-[#ffe14d]' : colorClass}`.trim()
     el.textContent = text
     el.style.opacity = '0'
-    layer.appendChild(el)
+    el.style.display = ''
+    if (el.parentNode !== layer) layer.appendChild(el)
 
     const angle = Math.random() * Math.PI * 2
     const horizSpeed = isHeal ? 0.25 : isCallout ? 0.4 : isCrit ? 2.1 : 1.75
@@ -3600,12 +3623,27 @@ export class GameEngine {
     }
   }
 
+  private releaseFloatingEl(el: HTMLDivElement): void {
+    el.style.display = 'none'
+    if (this.floatingTextPool.length < 40) this.floatingTextPool.push(el)
+    else el.remove()
+  }
+
   private readonly stepFloatingTexts = (now: number): void => {
     const list = this.activeFloatingTexts
     if (this.disposed || list.length === 0) {
       for (let i = 0; i < list.length; i++) list[i].el.remove()
       list.length = 0
+      if (this.disposed) {
+        for (const el of this.floatingTextPool) el.remove()
+        this.floatingTextPool.length = 0
+      }
       this.floatingTextRafId = 0
+      return
+    }
+    // Same pacing as the game loop on 105 Hz+ screens (~60 updates/s); motion is dt-based
+    if (this.refreshDivisor > 1 && now - this.floatingTextLastNow < 12) {
+      this.floatingTextRafId = window.requestAnimationFrame(this.stepFloatingTexts)
       return
     }
 
@@ -3621,7 +3659,7 @@ export class GameEngine {
       f.elapsed += dt
       const p = f.elapsed / f.duration
       if (p >= 1) {
-        f.el.remove()
+        this.releaseFloatingEl(f.el)
         continue
       }
 
@@ -4366,7 +4404,9 @@ export class GameEngine {
       )
       if (skillHudDirty && now - this.lastBuffHudTick > 250) {
         this.lastBuffHudTick = now
-        this.emit()
+        // Only cooldown numbers changed: they are all in the HUD fast patch, so skip the full
+        // snapshot (stats, inventory clone, signature) and the profile save it requested
+        this.emitHud()
       }
 
       this.skills.step(dt)
@@ -4417,7 +4457,11 @@ export class GameEngine {
       }
       this.combatIdleTimer += dt
       if (this.domRefs.dashFillEl) {
-        this.domRefs.dashFillEl.style.height = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
+        const h = `${(1 - this.state.dashCd / this.state.dashMaxCd) * 100}%`
+        if (h !== this.lastDashFillHeight) {
+          this.lastDashFillHeight = h
+          this.domRefs.dashFillEl.style.height = h
+        }
       }
 
       const ghostFlying = this.devCheats.ghostMode && !this.state.dying
