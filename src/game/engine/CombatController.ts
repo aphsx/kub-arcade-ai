@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { enemyHpFill, enemyPoiseFill } from '@/game/engine/enemyBars'
-import { SWING_PEAK, type MeleeKind } from '@/game/audio/recipes/weapons'
+import { SWING_PEAK, type MeleeKind } from '@/game/audio/bank'
 import { monsterSound, SKILL_CAST, WEAPON_HIT } from '@/game/audio/cues'
 import { checkBossPhaseTransitions, type BossControllerContext } from '@/game/ai/BossController'
 import {
@@ -368,7 +368,6 @@ export function addRage(host: CombatHost, amount: number): void {
   const p = host.playerGroup.position
   host.vfxManager.igniteBerserk(new THREE.Vector3(p.x, getWalkableHeight(p.x, p.z), p.z))
   host.spawnFloatingText(p.x, 2.9, p.z, 'BERSERK!', 'text-red-300 font-bold')
-  host.audio.play('voice_barbarian_big')
   host.triggerCamShake(0.3)
   host.emit()
 }
@@ -416,7 +415,6 @@ export function meleeStrike(host: CombatHost, profile?: WeaponCombatProfile): vo
     host.audio.play(id, { delay: Math.max(0, hitAt - SWING_PEAK) })
     if (kage && step === 2) host.audio.play(`swing_${kind}`, { delay: hitAt + 0.08 / speed - SWING_PEAK, rate: 1.15 })
   }
-  if (step === 2 || Math.random() < 0.3) host.audio.play(`voice_${host.state.classId}_effort`)
 
   if (kage) host.skills.shadowSwing(step, speed)
 
@@ -558,7 +556,6 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
     // It cannot be set off in the first moments, so a double press does not waste it
     if (host.state.shieldTime <= KNIGHT.wall.sec - KNIGHT.wall.arm) {
       host.setPlayerAnim('skill_sunburst', { force: true, loop: false, lock: 0.36 })
-      host.audio.play('voice_knight_effort')
       host.skills.after(0.15, () => {
         if (host.state.shieldTime > 0) burstSunwall(host, true)
       })
@@ -607,7 +604,6 @@ export function castSkill(host: CombatHost, slot: 0 | 1 | 2): void {
   const forceCrit = host.skills.spendStars(slot)
 
   host.audio.play(SKILL_CAST[host.state.classId][slot])
-  host.audio.play(`voice_${host.state.classId}_${slot === 2 ? 'big' : 'effort'}`)
   host.spawnFloatingText(px, 2.7, pz, `${spec.name}!`, 'text-amber-200 font-bold')
 
   const hitWhere = (

@@ -2,10 +2,7 @@
  * Which sound belongs to whom: the tables between game data (weapon, class, monster, resource)
  * and the sound bank.
  */
-import type { SoundId } from '@/game/audio/bank'
-import type { MonsterEvent, MonsterFamily } from '@/game/audio/recipes/voices'
-import type { HitKind } from '@/game/audio/recipes/weapons'
-import type { Blast } from '@/game/audio/recipes/world'
+import type { Blast, HitKind, MonsterEvent, MonsterFamily, SoundId } from '@/game/audio/bank'
 import type { WeaponKind } from '@/game/combat/weaponProfiles'
 import type { ClassId, EnemyType, ResourceKind } from '@/game/types'
 
@@ -58,14 +55,14 @@ export const WEAPON_HIT: Record<WeaponKind, HitKind> = {
   wand: 'magic',
 }
 
-/** Loudness and pitch of each hero's footfall, and what they wear */
-export const HERO_STEP: Record<ClassId, { gain: number; rate: number; gear: 'gear_plate' | 'gear_cloth' }> = {
-  knight: { gain: 1.1, rate: 0.92, gear: 'gear_plate' },
-  barbarian: { gain: 1.2, rate: 0.84, gear: 'gear_cloth' },
-  mage: { gain: 0.75, rate: 1.1, gear: 'gear_cloth' },
-  ranger: { gain: 0.8, rate: 1.06, gear: 'gear_cloth' },
-  rogue: { gain: 0.6, rate: 1.16, gear: 'gear_cloth' },
-  summoner: { gain: 0.72, rate: 1.14, gear: 'gear_cloth' },
+/** Loudness and pitch of each hero's footfall */
+export const HERO_STEP: Record<ClassId, { gain: number; rate: number }> = {
+  knight: { gain: 1.1, rate: 0.92 },
+  barbarian: { gain: 1.2, rate: 0.84 },
+  mage: { gain: 0.75, rate: 1.1 },
+  ranger: { gain: 0.8, rate: 1.06 },
+  rogue: { gain: 0.6, rate: 1.16 },
+  summoner: { gain: 0.72, rate: 1.14 },
 }
 
 /** The sound each class skill makes on the key press */

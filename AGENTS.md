@@ -79,10 +79,13 @@ Read this before changing code. Prefer short diffs. Adjust `SCOPE.md` when produ
 
 ## Sound Rules
 
-- Combat, character, monster and footstep sounds are synthesised in `src/game/audio/` (`recipes/*.ts`, registry `bank.ts`); only interface sounds use the CC0 files (`ClipId` in `systems/audio.ts`). Which weapon, class or monster gets which sound lives in `audio/cues.ts`.
+- Sounds are **recordings** (CC0, credited in `public/audio/CREDITS.md`), never synthesised in code and never retro / laser / zap files: the owner rejected both as arcade-like. Combat, hero, monster, footstep and world sounds are layers of clips in `src/game/audio/bank.ts`; interface sounds are `ClipId` in `systems/audio.ts`. Which weapon, class or monster gets which sound lives in `audio/cues.ts`.
+- New clips: add the source to `scripts/ingest-sfx.mjs` and run it (it bakes `public/audio/sfx/` and `clips.generated.ts`; never edit those by hand).
+- Keep repeated sounds dull and short: no ringing, glassy or jingling layers in footsteps, and no shouting on every swing.
+- Loudness is set only in `src/game/audio/mix.ts` (a decibel row per kind of sound; a layer's `db` is relative to it). Sounds that many bodies make share a wait there (`crowdGate`).
 - Play through `audio.play(id, { x, z, rate, gain, delay })`; pass a position for anything that is not the player's own body. Never create audio nodes elsewhere.
 - Time sounds to the picture: start a swing `SWING_PEAK` before its contact time, delay skill hits with `skills.after()`, and footsteps come only from `HeroAnimator.footfalls`, read right after the animator updates.
-- A new hero, skill, monster or surface needs its sound. Run `npm run audio:check` after changing recipes and listen at `/sound-lab`.
+- A new hero, skill, monster or surface needs its sound. Run `npm run audio:check` after changing sounds and listen at `/sound-lab`.
 
 ## Performance Rules (Mandatory)
 

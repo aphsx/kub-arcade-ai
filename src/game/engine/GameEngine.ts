@@ -3903,16 +3903,16 @@ export class GameEngine {
     const hero = HERO_STEP[this.state.classId]
     const gain = hero.gain * (run ? 1.2 : 0.85)
     this.audio.play(`step_${surfaceAt(p.x, p.z)}`, { gain, rate: hero.rate * (run ? 1.04 : 1) })
-    this.audio.play(hero.gear, { gain: run ? 1.2 : 0.7 })
   }
 
-  /** Draws the hero's sounds before they are first needed. */
+  /** Loads the sounds this hero can meet before they are first needed. */
   private warmAudio(): void {
     const cls = this.state.classId
     const skills = { knight: 'knight_', barbarian: 'berserk_', mage: 'mage_', ranger: 'ranger_', rogue: 'rogue_', summoner: 'summon_' }[cls]
-    const shared = /^(step_|gear_|hit_|swing_|shot_|heavy_|dash|hurt_|block)/
+    const shared = /^(step_|hit_|swing_|shot_|heavy_|dash|hurt_|block)/
     this.audio.prewarm(SOUND_IDS.filter((id) => id.startsWith(`voice_${cls}_`) || id.startsWith(skills)))
     this.audio.prewarm(SOUND_IDS.filter((id) => shared.test(id)))
+    this.audio.prewarm(SOUND_IDS.filter((id) => /^(mon_|blast_|breath_|boss_|alert_|gather_|ui_|poise_|body_|perfect_)/.test(id)))
   }
 
   private triggerCamShake(amount: number): void {

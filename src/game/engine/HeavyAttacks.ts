@@ -62,7 +62,6 @@ export function triggerRmbHeavy(host: CombatHost): void {
   /** Runs a blow at its contact frame, unless the player died meanwhile. */
   const later = (sec: number, fn: () => void) => host.skills.after(sec, fn)
 
-  host.audio.play(`voice_${state.classId}_effort`)
   switch (combat.kind) {
     case 'bow': {
       anim('shoot_bow', 0.34)
