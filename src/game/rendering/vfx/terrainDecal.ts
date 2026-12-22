@@ -2,30 +2,19 @@ import * as THREE from 'three'
 import { getWalkableHeight } from '@/game/world/Heightmap'
 
 /**
- * Builds a subdivided square ground-decal plane centered at (cx, cz) in local space
- * (mesh should be placed at (cx, baseY, cz)) where every vertex conforms to
- * `getWalkableHeight(cx + lx, cz + lz) - baseY + lift`.
- * Prevents half-clipped ground circles on hills and slopes.
+ * Lays a plane of `segs` x `segs` over the ground around (cx, cz), so circles never clip into slopes
+ * and a pooled decal can be reused. Place the mesh at the returned base height.
  */
-export function buildTerrainConformingPlane(
-  cx: number,
-  cz: number,
-  radius: number,
-  segs = 10,
-  lift = 0.16,
-): { geo: THREE.BufferGeometry; baseY: number } {
+export function drapeTerrainPlane(geo: THREE.BufferGeometry, cx: number, cz: number, radius: number, segs: number, lift: number): number {
   const baseY = getWalkableHeight(cx, cz)
-  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2, segs, segs)
-  geo.rotateX(-Math.PI / 2)
-  const pos = geo.attributes.position
+  const pos = geo.attributes.position as THREE.BufferAttribute
   for (let i = 0; i < pos.count; i++) {
-    const lx = pos.getX(i)
-    const lz = pos.getZ(i)
-    const wy = getWalkableHeight(cx + lx, cz + lz)
-    pos.setY(i, wy - baseY + lift)
+    const lx = ((i % (segs + 1)) / segs - 0.5) * radius * 2
+    const lz = (Math.floor(i / (segs + 1)) / segs - 0.5) * radius * 2
+    pos.setXYZ(i, lx, getWalkableHeight(cx + lx, cz + lz) - baseY + lift, lz)
   }
   pos.needsUpdate = true
-  return { geo, baseY }
+  return baseY
 }
 
 /**

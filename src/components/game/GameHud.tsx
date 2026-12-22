@@ -2,23 +2,28 @@
 
 import {
   AlertTriangle,
+  Bird,
   ChevronDown,
   ChevronUp,
   Compass,
   Crosshair,
   Droplet,
-  EyeOff,
+  Feather,
   Flame,
   FlaskConical,
   Gem,
+  Ghost,
   Hammer,
   Hexagon,
   Home,
   KeyRound,
+  Link,
   Lock,
   Map as MapIcon,
   MapPin,
+  Moon,
   Mountain,
+  PawPrint,
   Pickaxe,
   ScrollText,
   Settings,
@@ -27,7 +32,9 @@ import {
   Skull,
   Snowflake,
   Sparkles,
+  Star,
   Sun,
+  Sword,
   Swords,
   Terminal,
   Timer,
@@ -44,6 +51,7 @@ import { type RefObject, useEffect, useMemo, useState, useSyncExternalStore } fr
 import { ItemIcon } from '@/components/game/ItemIcon'
 import { TouchControls } from '@/components/game/TouchControls'
 import { VersionBadge } from '@/components/game/VersionBadge'
+import { resolveWeaponCombatProfile } from '@/game/combat/weaponProfiles'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES } from '@/game/data/catalog'
@@ -61,6 +69,7 @@ const CLASS_AVATAR_BG: Record<ClassId, string> = {
   mage: 'linear-gradient(180deg, #b35cff 0%, #6818cc 100%)',
   ranger: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
   rogue: 'linear-gradient(180deg, #ff4785 0%, #c81058 100%)',
+  summoner: 'linear-gradient(180deg, #2dd4bf 0%, #0b7a76 100%)',
 }
 
 interface SkillVisualTheme {
@@ -86,7 +95,7 @@ const SKILL_THEMES: Record<ClassId, [SkillVisualTheme, SkillVisualTheme, SkillVi
   barbarian: [
     {
       bg: 'linear-gradient(180deg, #fb923c 0%, #c2410c 100%)',
-      renderIcon: () => <Wind className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Link className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #ff4769 0%, #be123c 100%)',
@@ -99,8 +108,8 @@ const SKILL_THEMES: Record<ClassId, [SkillVisualTheme, SkillVisualTheme, SkillVi
   ],
   mage: [
     {
-      bg: 'linear-gradient(180deg, #fb923c 0%, #dc2626 100%)',
-      renderIcon: () => <Flame className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      bg: 'linear-gradient(180deg, #7dd3fc 0%, #2563eb 100%)',
+      renderIcon: () => <Sparkles className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #38bdf8 0%, #0369a1 100%)',
@@ -108,35 +117,49 @@ const SKILL_THEMES: Record<ClassId, [SkillVisualTheme, SkillVisualTheme, SkillVi
     },
     {
       bg: 'linear-gradient(180deg, #c084fc 0%, #7e22ce 100%)',
-      renderIcon: () => <Sparkles className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Star className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
   ranger: [
     {
       bg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
-      renderIcon: () => <Crosshair className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
-    },
-    {
-      bg: 'linear-gradient(180deg, #2dd4bf 0%, #0f766e 100%)',
       renderIcon: () => <Wind className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
+      bg: 'linear-gradient(180deg, #2dd4bf 0%, #0f766e 100%)',
+      renderIcon: () => <Crosshair className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
       bg: 'linear-gradient(180deg, #ffd624 0%, #d97706 100%)',
-      renderIcon: () => <Zap className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Bird className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
   rogue: [
     {
       bg: 'linear-gradient(180deg, #f472b6 0%, #be185d 100%)',
-      renderIcon: () => <Swords className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Moon className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)',
-      renderIcon: () => <EyeOff className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Ghost className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #ff3b5c 0%, #9f1239 100%)',
-      renderIcon: () => <Zap className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Swords className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  summoner: [
+    {
+      bg: 'linear-gradient(180deg, #5eead4 0%, #0f8f88 100%)',
+      renderIcon: () => <PawPrint className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #4ade80 0%, #15803d 100%)',
+      renderIcon: () => <Mountain className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #818cf8 0%, #4338ca 100%)',
+      renderIcon: () => <Sparkles className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
 }
@@ -206,6 +229,7 @@ interface GameHudProps {
   touchMode?: boolean
   touchScale?: number
   onCastSkill?: (slot: 0 | 1 | 2) => void
+  onHeavyAttack?: () => void
   onSkillAim?: (dx: number, dz: number) => void
   onUseHotbarSlot?: (slot: 1 | 2 | 3) => void
   onExtractRiftSafe?: () => void
@@ -242,6 +266,7 @@ export function GameHud({
   touchMode = false,
   touchScale = 1,
   onCastSkill,
+  onHeavyAttack,
   onSkillAim,
   onUseHotbarSlot,
   onExtractRiftSafe,
@@ -294,7 +319,7 @@ export function GameHud({
     }
     let cancelled = false
     const cls = CLASSES[snapshot.classId] || CLASSES.ranger
-    const isKnight = cls.modelKey === 'knight'
+    const isRiftborn = ['knight', 'barbarian', 'mage', 'rogue', 'summoner', 'ranger'].includes(cls.modelKey)
     void renderCharacterPortraitSnapshot({
       cacheKey: `hud:${snapshot.classId}:${equipKey}`,
       persistToIdb: false,
@@ -305,10 +330,10 @@ export function GameHud({
       cloneChar: previewHelpers.cloneChar,
       cloneWeaponModel: previewHelpers.cloneWeaponModel,
       sharedRigAnimations: previewHelpers.sharedRigAnimations,
-      // The knight model is taller with a smaller head, so its face sits higher
-      cameraZ: isKnight ? 1.7 : 1.55,
-      cameraY: isKnight ? 2.04 : 1.62,
-      lookY: isKnight ? 1.94 : 1.5,
+      // The Riftborn models are taller with a smaller head, so their faces sit higher
+      cameraZ: isRiftborn ? 1.7 : 1.55,
+      cameraY: isRiftborn ? 2.04 : 1.62,
+      lookY: isRiftborn ? 1.94 : 1.5,
       showPedestal: false,
     }).then((url) => {
       if (!cancelled) setAvatarSnapshotUrl(url)
@@ -1193,19 +1218,69 @@ export function GameHud({
               0,
               Math.min(100, (snapshot.resource / Math.max(1, snapshot.maxResource)) * 100),
             )
+            const berserk = snapshot.berserkTime > 0
             return (
-              <div className="relative w-36 sm:w-44 h-5 sm:h-6 rounded-[8px] bg-[#1b202b] border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden">
+              <div title={snapshot.classId === 'barbarian' ? kit.passiveDesc : undefined} className="relative w-36 sm:w-44 h-5 sm:h-6 rounded-[8px] bg-[#1b202b] border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden">
                 <div
                   className="h-full transition-all duration-150"
-                  style={{ width: `${resPct}%`, backgroundColor: kit.resourceColor }}
+                  style={{ width: `${resPct}%`, backgroundColor: berserk ? '#ffa629' : kit.resourceColor }}
                 />
                 <span className="absolute inset-0 flex items-center justify-center text-[9.5px] sm:text-[10px] font-mono-code font-extrabold text-white stud-text-stroke-sm">
-                  {kit.resourceLabel} {snapshot.resource}/{snapshot.maxResource}
+                  {berserk ? `BERSERK ${snapshot.berserkTime.toFixed(1)}s` : `${kit.resourceLabel} ${snapshot.resource}/${snapshot.maxResource}`}
+                  {snapshot.howlTime > 0 ? ` · FIRE WAVES ${Math.ceil(snapshot.howlTime)}s` : ''}
                   {snapshot.shieldHp > 0 ? ` · +${snapshot.shieldHp}` : ''}
                 </span>
               </div>
             )
           })()}
+
+          {/* Assassin: Combo Points stored for Thousand Cuts */}
+          {snapshot.classId === 'rogue' && (
+            <div title="Combo Points: +10% Thousand Cuts each" className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <span
+                  key={n}
+                  className={`h-2 w-2 rotate-45 border border-[#161820] ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 5 ? 'bg-[#ff9ccb]' : 'bg-[#ec4899]') : 'bg-[#343b4d]'}`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Knight: Valor stored for Heavenfall */}
+          {snapshot.classId === 'knight' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.knight.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Sword
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'text-[#fff3c4]' : 'text-[#fbbf24]') : 'text-[#4a5268]'}`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Ranger: feathers gathered for Stormwing */}
+          {snapshot.classId === 'ranger' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.ranger.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Feather
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'fill-[#eafff3] text-[#22c55e]' : 'fill-[#4ade80] text-[#14532d]') : 'fill-[#343b4d] text-[#161820]'}`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Mage: stars gathered for Arcane Surge */}
+          {snapshot.classId === 'mage' && snapshot.level >= 5 && (
+            <div title={CLASS_KITS.mage.passiveDesc} className="flex h-5 sm:h-6 items-center gap-1 rounded-[8px] border-[3px] border-[#161820] bg-[#1b202b] px-1.5 shadow-[0_3px_0_#161820]">
+              {[1, 2, 3].map((n) => (
+                <Star
+                  key={n}
+                  className={`h-3.5 w-3.5 ${snapshot.comboPoints >= n ? (snapshot.comboPoints === 3 ? 'fill-[#d6f4ff] text-[#38bdf8]' : 'fill-[#38bdf8] text-[#0b4f8a]') : 'fill-[#343b4d] text-[#161820]'}`}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Compact World Node Target Indicator (within 4.5u or actively striking) */}
           {snapshot.nearbyNodeTarget && (
@@ -1373,6 +1448,37 @@ export function GameHud({
                 </span>
               </button>
 
+              {/* Heavy attack of the equipped weapon (right click) */}
+              {(() => {
+                const { heavy } = resolveWeaponCombatProfile(snapshot.equipment.weapon?.weaponModel ?? null, snapshot.equipment.weapon)
+                const cd = snapshot.rmbHeavyCd
+                return (
+                  <button
+                    type="button"
+                    onClick={onHeavyAttack}
+                    disabled={cd > 0.05}
+                    title={`${heavy.name} [คลิกขวา]: ${heavy.desc}`}
+                    className={`stud-card relative overflow-hidden w-14 h-14 flex flex-col items-center justify-center cursor-pointer transition ${
+                      cd > 0.05 ? 'opacity-85 cursor-not-allowed' : 'hover:brightness-108 active:translate-y-[1px]'
+                    }`}
+                    style={{ background: 'linear-gradient(180deg, #ffa629 0%, #c2570c 100%)' }}
+                  >
+                    <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+                    {cd > 0.05 && (
+                      <div
+                        className="absolute inset-x-0 bottom-0 bg-black/65 pointer-events-none z-10"
+                        style={{ height: `${Math.min(100, (cd / Math.max(0.1, snapshot.rmbHeavyMaxCd)) * 100)}%` }}
+                      />
+                    )}
+                    <Sword className="relative z-10 h-6 w-6 text-white drop-shadow-[0_2px_0_#161820]" />
+                    <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
+                      {heavy.name.split(' ')[0]}
+                    </span>
+                    <span className="keycap absolute top-0.5 right-0.5 z-20">RMB</span>
+                  </button>
+                )
+              })()}
+
               {/* Class Q / E / R Active Skill Buttons (with Lv.5 / Lv.10 unlock gates & Rank badge) */}
               {(() => {
                 const kit = CLASS_KITS[snapshot.classId]
@@ -1385,9 +1491,16 @@ export function GameHud({
                   const locked = noMastery || levelLocked
                   const cd = snapshot.skillCds[sk.slot] || 0
                   const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
-                  // The knight's Sunwall can be pressed again while it is up, to burst it early
-                  const canBurst = snapshot.classId === 'knight' && sk.slot === 1 && snapshot.shieldHp > 0
-                  const onCd = cd > 0.05 && !canBurst
+                  // Sunwall and Shadow Swap can be pressed a second time while they are up
+                  const recast = sk.slot === 1 ? snapshot.skillRecast : null
+                  // Combo Points feed the Assassin's R; the Summoner's Q counts living foxes
+                  const charges =
+                    (snapshot.classId === 'rogue' || snapshot.classId === 'ranger' || snapshot.classId === 'knight') && sk.slot === 2
+                      ? snapshot.comboPoints
+                      : snapshot.classId === 'summoner' && sk.slot === 0
+                        ? snapshot.summonCount
+                        : 0
+                  const onCd = cd > 0.05 && !recast
                   const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
                   const theme = themes[idx]
                   return (
@@ -1419,9 +1532,14 @@ export function GameHud({
                       )}
                       {theme.renderIcon()}
                       <span className="relative z-10 font-display text-[8.5px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 truncate max-w-[48px]">
-                        {canBurst ? 'BURST' : sk.name.split(' ')[0]}
+                        {recast ?? sk.name.split(' ')[0]}
                       </span>
                       <span className="keycap absolute top-0.5 right-0.5 z-20">{sk.key}</span>
+                      {charges > 0 && (
+                        <span className="absolute top-0.5 left-0.5 z-20 min-w-4 rounded-[5px] border-2 border-[#161820] bg-[#ffd624] px-0.5 text-center font-mono-code text-[9px] font-extrabold leading-3 text-[#161820]">
+                          {charges}
+                        </span>
+                      )}
                       {levelLocked ? (
                         <div className="absolute inset-0 z-20 bg-black/55 flex flex-col items-center justify-center">
                           <Lock className="h-3.5 w-3.5 text-[#ffd624]" />
@@ -1617,6 +1735,7 @@ export function GameHud({
           onVirtualAttackOnce={(dx, dz) => onVirtualAttackOnce?.(dx, dz)}
           onDash={onDash}
           onCastSkill={(slot) => onCastSkill?.(slot)}
+          onHeavyAttack={() => onHeavyAttack?.()}
           onSkillAim={(dx, dz) => onSkillAim?.(dx, dz)}
           onInteract={() => onInteractPoi?.()}
         />

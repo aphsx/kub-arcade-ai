@@ -1,20 +1,26 @@
 'use client'
 
 import {
+  Bird,
   Crosshair,
-  EyeOff,
   Flame,
+  Ghost,
   Hammer,
   Hand,
+  Link,
   Lock,
+  Moon,
+  Mountain,
+  PawPrint,
   Shield,
   ShieldPlus,
   Snowflake,
   Sparkles,
+  Star,
   Sun,
+  Sword,
   Swords,
   Wind,
-  Zap,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CLASS_KITS, getSkillRankInfo, getSkillUnlockLevel } from '@/game/combat/SkillSystem'
@@ -43,7 +49,7 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
   barbarian: [
     {
       bg: 'linear-gradient(180deg, #fb923c 0%, #c2410c 100%)',
-      renderIcon: () => <Wind className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Link className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #ff4769 0%, #be123c 100%)',
@@ -56,8 +62,8 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
   ],
   mage: [
     {
-      bg: 'linear-gradient(180deg, #fb923c 0%, #dc2626 100%)',
-      renderIcon: () => <Flame className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      bg: 'linear-gradient(180deg, #7dd3fc 0%, #2563eb 100%)',
+      renderIcon: () => <Sparkles className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #38bdf8 0%, #0369a1 100%)',
@@ -65,35 +71,49 @@ const TOUCH_SKILL_THEMES: Record<ClassId, [TouchSkillVisual, TouchSkillVisual, T
     },
     {
       bg: 'linear-gradient(180deg, #c084fc 0%, #7e22ce 100%)',
-      renderIcon: () => <Sparkles className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Star className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
   ranger: [
     {
       bg: 'linear-gradient(180deg, #3df24c 0%, #12ab22 100%)',
-      renderIcon: () => <Crosshair className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
-    },
-    {
-      bg: 'linear-gradient(180deg, #2dd4bf 0%, #0f766e 100%)',
       renderIcon: () => <Wind className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
+      bg: 'linear-gradient(180deg, #2dd4bf 0%, #0f766e 100%)',
+      renderIcon: () => <Crosshair className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
       bg: 'linear-gradient(180deg, #ffd624 0%, #d97706 100%)',
-      renderIcon: () => <Zap className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Bird className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
   rogue: [
     {
       bg: 'linear-gradient(180deg, #f472b6 0%, #be185d 100%)',
-      renderIcon: () => <Swords className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Moon className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #a855f7 0%, #6b21a8 100%)',
-      renderIcon: () => <EyeOff className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Ghost className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
     {
       bg: 'linear-gradient(180deg, #ff3b5c 0%, #9f1239 100%)',
-      renderIcon: () => <Zap className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+      renderIcon: () => <Swords className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+  ],
+  summoner: [
+    {
+      bg: 'linear-gradient(180deg, #5eead4 0%, #0f8f88 100%)',
+      renderIcon: () => <PawPrint className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #4ade80 0%, #15803d 100%)',
+      renderIcon: () => <Mountain className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
+    },
+    {
+      bg: 'linear-gradient(180deg, #818cf8 0%, #4338ca 100%)',
+      renderIcon: () => <Sparkles className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />,
     },
   ],
 }
@@ -123,6 +143,7 @@ interface TouchControlsProps {
   onVirtualAttackOnce: (dx?: number, dz?: number) => void
   onDash: () => void
   onCastSkill: (slot: 0 | 1 | 2) => void
+  onHeavyAttack: () => void
   /** Drag-to-aim direction for a skill (screen-space, same axes as the move stick). (0,0) clears. */
   onSkillAim: (dx: number, dz: number) => void
   onInteract: () => void
@@ -137,6 +158,7 @@ export function TouchControls({
   onVirtualAttackOnce,
   onDash,
   onCastSkill,
+  onHeavyAttack,
   onSkillAim,
   onInteract,
 }: TouchControlsProps) {
@@ -238,7 +260,7 @@ export function TouchControls({
     wModel === 'bow' ||
     wModel === 'staff' ||
     wModel === 'wand' ||
-    (!wModel && (snapshot.classId === 'ranger' || snapshot.classId === 'mage'))
+    (!wModel && (snapshot.classId === 'ranger' || snapshot.classId === 'mage' || snapshot.classId === 'summoner'))
   const inSafeTown = snapshot.currentZone.id === 0
 
   return (
@@ -326,6 +348,28 @@ export function TouchControls({
           </button>
         )}
 
+        {/* Heavy attack of the equipped weapon; the town's interact button takes this spot instead */}
+        {!inSafeTown && (
+          <button
+            type="button"
+            disabled={snapshot.rmbHeavyCd > 0.05}
+            onPointerDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              onHeavyAttack()
+            }}
+            aria-label="ท่าหนัก"
+            className={`pointer-events-auto absolute bottom-[180px] right-[68px] sm:bottom-[196px] sm:right-[76px] w-12 h-12 rounded-full border-[3px] border-[#161820] shadow-[0_3px_0_#161820] overflow-hidden flex flex-col items-center justify-center active:scale-95 active:translate-y-[1px] transition ${
+              snapshot.rmbHeavyCd > 0.05 ? 'opacity-45 grayscale' : ''
+            }`}
+            style={{ background: 'linear-gradient(180deg, #ffa629 0%, #c2570c 100%)' }}
+          >
+            <div className="stud-bg-pattern pointer-events-none absolute inset-0 opacity-25" />
+            <Sword className="relative z-10 h-5 w-5 text-white drop-shadow-[0_2px_0_#161820]" />
+            <span className="relative z-10 font-display text-[8px] font-extrabold stud-text-stroke-sm leading-none mt-0.5">หนัก</span>
+          </button>
+        )}
+
         {/* Right-hand Sprint Toggle Button */}
         <button
           type="button"
@@ -364,9 +408,16 @@ export function TouchControls({
           const locked = noMastery || levelLocked
           const cd = snapshot.skillCds[sk.slot] || 0
           const maxCd = Math.max(0.1, snapshot.skillMaxCds[sk.slot] || sk.cooldown)
-          // The knight's Sunwall can be pressed again while it is up, to burst it early
-          const canBurst = snapshot.classId === 'knight' && sk.slot === 1 && snapshot.shieldHp > 0
-          const onCd = cd > 0.05 && !canBurst
+          // Sunwall and Shadow Swap can be pressed a second time while they are up
+          const recast = sk.slot === 1 ? snapshot.skillRecast : null
+          // Combo Points feed the Assassin's R; the Summoner's Q counts living foxes
+          const charges =
+            (snapshot.classId === 'rogue' || snapshot.classId === 'ranger' || snapshot.classId === 'knight') && sk.slot === 2
+              ? snapshot.comboPoints
+              : snapshot.classId === 'summoner' && sk.slot === 0
+                ? snapshot.summonCount
+                : 0
+          const onCd = cd > 0.05 && !recast
           const cdPct = onCd ? Math.min(100, (cd / maxCd) * 100) : 0
           const theme = themes[idx]
           return (
@@ -429,8 +480,13 @@ export function TouchControls({
               )}
               {theme.renderIcon()}
               <span className="relative z-10 font-display text-[8px] font-extrabold stud-text-stroke-sm leading-none mt-0.5 max-w-[46px] truncate">
-                {canBurst ? 'BURST' : sk.name.split(' ')[0]}
+                {recast ?? sk.name.split(' ')[0]}
               </span>
+              {charges > 0 && (
+                <span className="absolute top-1.5 left-1.5 z-20 min-w-4 rounded-[5px] border-2 border-[#161820] bg-[#ffd624] px-0.5 text-center font-mono-code text-[9px] font-extrabold leading-3 text-[#161820]">
+                  {charges}
+                </span>
+              )}
               {levelLocked ? (
                 <div className="absolute inset-0 z-20 bg-black/55 flex flex-col items-center justify-center">
                   <Lock className="h-3.5 w-3.5 text-[#ffd624]" />

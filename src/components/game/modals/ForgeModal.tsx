@@ -396,7 +396,7 @@ export function ForgeModal({
     const tpl = r.templateId ? ITEM_TEMPLATES[r.templateId] : undefined
     if (cat === 'my_class') {
       if (tpl?.slot === 'weapon') return hasClassWeaponMastery(snapshot.classId, tpl)
-      return r.classId === snapshot.classId
+      return r.classId === snapshot.classId || (snapshot.classId === 'summoner' && r.classId === 'mage')
     }
     if (cat === 'weapon') return r.type === 'weapon' || tpl?.slot === 'weapon'
     if (cat === 'armor') {

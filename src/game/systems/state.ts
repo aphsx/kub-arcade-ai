@@ -1,5 +1,6 @@
 import { readSharedMarket } from '@/config/economy'
 import { calcXpNext } from '@/game/combat/DamageFormula'
+import { RESTING_RAGE } from '@/game/combat/rage'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import {
   CLASSES,
@@ -162,7 +163,8 @@ export function applyClassSelection(
   state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
   state.skillCds = [0, 0, 0]
   state.comboPoints = 0
-  state.mageCastCount = 0
+  state.shieldHp = 0
+  state.shieldTime = 0
   if (resetEquipment) {
     state.equipment = buildEquipmentForClass(cls.id)
     syncEquippedWeaponRef(state)
@@ -180,7 +182,8 @@ export function applyClassSelection(
   state.maxHp = getPlayerMaxHp(state)
   state.hp = state.maxHp
   state.maxResource = computed.maxResource
-  state.resource = kit.resourceType === 'rage' ? 0 : computed.maxResource
+  state.resource = kit.resourceType === 'rage' ? RESTING_RAGE : computed.maxResource
+  state.berserkTime = 0
 }
 
 const LAST_CLASS_KEY = 'vr_last_class'
@@ -225,13 +228,15 @@ export function createInitialGameState(): GameState {
     maxResource: 100,
     resourceType: 'energy',
     comboPoints: 0,
+    skillRecast: null,
+    summonCount: 0,
     skillCds: [0, 0, 0],
     skillMaxCds: [5, 9, 16],
     shieldHp: 0,
     shieldTime: 0,
     stealthTime: 0,
     warCryTime: 0,
-    mageCastCount: 0,
+    berserkTime: 0,
     foodBuffTime: 0,
     foodBuffType: null,
     oilBuffTime: 0,

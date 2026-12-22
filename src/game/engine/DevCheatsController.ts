@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { GameAdapters } from '@/game/adapters'
 import { calcXpNext, MAX_PLAYER_LEVEL } from '@/game/combat/DamageFormula'
+import { RESTING_RAGE } from '@/game/combat/rage'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
 import { IS_DEV_CHEATS_ENABLED } from '@/game/config/devCheats'
 import { CLASSES, createItemInstance, ITEM_TEMPLATES } from '@/game/data/catalog'
@@ -149,11 +150,11 @@ export function devSwitchClass(host: DevCheatsHost, classId: ClassId): void {
   host.state.skillMaxCds = [kit.skills[0].cooldown, kit.skills[1].cooldown, kit.skills[2].cooldown]
   host.state.skillCds = [0, 0, 0]
   host.state.comboPoints = 0
-  host.state.mageCastCount = 0
   // Keep all equipped items & inventory completely intact — never delete or spawn starter items on switch.
   host.state.maxHp = getPlayerMaxHp(host.state)
   host.state.hp = host.state.maxHp
-  host.state.resource = kit.resourceType === 'rage' ? 0 : host.state.maxResource
+  host.state.resource = kit.resourceType === 'rage' ? RESTING_RAGE : host.state.maxResource
+  host.state.berserkTime = 0
   host.buildPlayerMesh()
   host.vfxManager.spawnLevelUp(host.playerGroup.position.clone())
   host.pushFeed(`[DEV] เปลี่ยนอาชีพเป็น ${clsDef.name} (${clsDef.thTitle}) — เก็บของที่สวมใส่เดิมไว้ครบ`, 'text-purple-300 font-bold')
@@ -275,6 +276,7 @@ export function devEquipMythicKit(host: DevCheatsHost): void {
     mage: 'wpn_astral_staff',
     ranger: 'wpn_starfall_bow',
     rogue: 'wpn_shadow_dagger',
+    summoner: 'wpn_astral_staff',
   }
   const weaponId = ITEM_TEMPLATES[classWeapons[cls]]
     ? classWeapons[cls]

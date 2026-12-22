@@ -15,7 +15,7 @@ const DB_NAME = 'verdant-cache-v1'
 const DB_VERSION = 1
 const STORE_NAME = 'kv'
 
-export const ICON_CACHE_VER = 'icon-v3-toon'
+export const ICON_CACHE_VER = 'icon-v5-toon'
 /** World-derived caches are keyed on `WORLD_GEN_VERSION`: bump it in worldLayout.ts to rebuild. */
 export const SPLAT_CACHE_VER = `splat-${WORLD_GEN_VERSION}-w${WORLD_HALF}-s384`
 export const ATLAS_CACHE_VER = `atlas-${WORLD_GEN_VERSION}-w${WORLD_HALF}-1024`

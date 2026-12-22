@@ -5,6 +5,7 @@ import { moveWithCollisions, settleOnGround } from '@/game/engine/collision'
 import type { AnimController, EnemyAiState, EnemyEntity, RiverPoint, WorldObstacle } from '@/game/types'
 import { currentWaypoint, requestPath } from '@/game/ai/pathfinding'
 import { getWalkableHeight } from '@/game/world/Heightmap'
+import type { Ally } from '@/game/engine/AllyController'
 import type { ChunkManager } from '@/game/world/ChunkManager'
 import type { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import {
@@ -43,6 +44,9 @@ export interface AiTickContext extends BossControllerContext {
     colorHex: number,
   ) => THREE.Mesh
   onBossRegen: (e: EnemyEntity) => void
+  /** The summon or decoy that taunted this enemy, if any: it fights that instead of the player */
+  tauntTarget: (e: EnemyEntity) => Ally | null
+  damageAlly: (ally: Ally, rawDmg: number) => void
 }
 
 /**
@@ -62,6 +66,7 @@ interface CombatFeel {
   offZ: number
   packT: number
 }
+const tauntPos = new THREE.Vector3()
 const feel = new WeakMap<EnemyEntity, CombatFeel>()
 function combatFeel(e: EnemyEntity): CombatFeel {
   let c = feel.get(e)
@@ -81,15 +86,18 @@ export function updateEnemiesAi(
   dt: number,
   ctx: AiTickContext,
 ): void {
-  const { inSafe, playerPos: pPos } = ctx
+  const { inSafe, playerPos } = ctx
 
   for (const e of enemies) {
     if (e.dead) continue
 
     // Chunk sleep/wake gating: distant idle/patrolling enemies sleep at 0 AI cost
-    if (!ctx.chunkManager.isEnemyAwake(e, pPos.x, pPos.z)) {
+    if (!ctx.chunkManager.isEnemyAwake(e, playerPos.x, playerPos.z)) {
       continue
     }
+
+    const decoy = ctx.tauntTarget(e)
+    const pPos: { x: number; z: number } = decoy ?? playerPos
 
     const dx = pPos.x - e.x
     const dz = pPos.z - e.z
@@ -372,7 +380,9 @@ export function updateEnemiesAi(
           }
 
           if (inReach && inArc && !inSafe) {
-            if (ctx.playerInvuln > 0) {
+            if (decoy) {
+              ctx.damageAlly(decoy, pa.dmg)
+            } else if (ctx.playerInvuln > 0) {
               ctx.triggerPerfectDodge('หลบได้!')
             } else {
               ctx.damagePlayer(pa.dmg)
@@ -698,8 +708,12 @@ export function updateEnemiesAi(
         }
       }
 
-      if (e.specialCd <= 0 && tryBossOrSpecialAbility(e, dx, dz, dist, cdMul, eAnim, ctx)) {
-        continue
+      if (e.specialCd <= 0) {
+        // Specials aim at ctx.playerPos, so point that at whoever taunted this enemy
+        if (decoy) ctx.playerPos = tauntPos.set(decoy.x, playerPos.y, decoy.z)
+        const used = tryBossOrSpecialAbility(e, dx, dz, dist, cdMul, eAnim, ctx)
+        ctx.playerPos = playerPos
+        if (used) continue
       }
     }
 

@@ -7,6 +7,21 @@
  *
  *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Knight_vN.glb
  *
+ * With a third argument the same rig and clips carry another body modelled on this skeleton
+ * (see scripts/blender/build_warrior.py):
+ *
+ *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Warrior_vN.glb scripts/assets/riftborn-warrior-mesh.glb
+ *
+ * `--clips` instead of a body writes only the weapon stances of riftborn-weapon-clips.mjs, which every
+ * hero on this rig shares:
+ *
+ *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Weapon_Clips_vN.glb --clips
+ *
+ * `--gaits` writes how each hero walks, runs, strafes and dashes (riftborn-gaits.mjs), plus the arms
+ * every weapon is carried with while moving:
+ *
+ *   node scripts/build-riftborn-knight.mjs scripts/assets/riftborn-knight-source.glb public/models/riftborn/Hero_Gaits_vN.glb --gaits
+ *
  * /models is cached as immutable, so bump the file name on every rebuild.
  */
 import { NodeIO } from '@gltf-transform/core'
@@ -14,8 +29,13 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions'
 import * as F from '@gltf-transform/functions'
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer'
 import * as THREE from 'three'
+import { DASHES, GAIT_DIRS, HERO_GAITS } from './riftborn-gaits.mjs'
+import { gaitArms, weaponClips, weaponGaits } from './riftborn-weapon-clips.mjs'
 
-const [src, out] = process.argv.slice(2)
+const [src, out, third] = process.argv.slice(2)
+const CLIPS_ONLY = third === '--clips'
+const GAITS_ONLY = third === '--gaits'
+const bodySrc = CLIPS_ONLY || GAITS_ONLY ? undefined : third
 const SCALE = 1.435 // ~2.4u tall in game
 const WEAPON_SIZE = 0.8 // of the KayKit size: the semi-chibi hands and body are slimmer
 const WORLD_PER_METRE = SCALE * 1.05 // GameEngine scales the player model by 1.05
@@ -27,6 +47,82 @@ const io = new NodeIO()
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder })
 const doc = await io.read(src)
 const root = doc.getRoot()
+let NAME = 'Knight'
+if (bodySrc) NAME = await swapBody(bodySrc)
+else if (!CLIPS_ONLY && !GAITS_ONLY) reshapeKnightFace()
+
+/** Replaces the source meshes with the ones in `file`, matched to this skin by joint name. */
+async function swapBody(file) {
+  const body = (await io.read(file)).getRoot()
+  const buffer = root.listBuffers()[0]
+  const joints = root.listSkins()[0].listJoints().map((n) => n.getName())
+  const from = body.listNodes().find((n) => n.getMesh() && n.getSkin())
+  const remap = from.getSkin().listJoints().map((n) => joints.indexOf(n.getName()))
+  if (remap.includes(-1)) throw new Error('body uses joints that the rig does not have')
+  const old = root.listNodes().filter((n) => n.getMesh())
+  const copy = (a, array = a.getArray().slice()) =>
+    doc.createAccessor().setType(a.getType()).setArray(array).setNormalized(a.getNormalized()).setBuffer(buffer)
+  const texture = (t) => t && doc.createTexture(t.getName()).setImage(t.getImage()).setMimeType(t.getMimeType())
+  const mesh = doc.createMesh(from.getName())
+  for (const prim of from.getMesh().listPrimitives()) {
+    const m = prim.getMaterial()
+    const next = doc.createPrimitive().setIndices(copy(prim.getIndices()))
+    for (const semantic of prim.listSemantics()) {
+      const a = prim.getAttribute(semantic)
+      next.setAttribute(semantic, semantic === 'JOINTS_0' ? copy(a, Uint8Array.from(a.getArray(), (j) => remap[j])) : copy(a))
+    }
+    next.setMaterial(
+      doc
+        .createMaterial(m.getName())
+        .setBaseColorTexture(texture(m.getBaseColorTexture()))
+        .setMetallicRoughnessTexture(texture(m.getMetallicRoughnessTexture()))
+        .setMetallicFactor(1)
+        .setRoughnessFactor(1),
+    )
+    mesh.addPrimitive(next)
+  }
+  old[0].setMesh(mesh)
+  old.slice(1).forEach((n) => n.dispose())
+  return from.getName()
+}
+
+/**
+ * Gives the Knight's own head the face outline the other heroes share (scripts/blender/riftborn_face.py): the chin sits
+ * back under a pointed nose and the jaw rises towards the ear. Eyes, hair and everything above them stay put.
+ */
+function reshapeKnightFace() {
+  const ramp = (a, b, v) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  const warp = ([x, y, z]) => {
+    if (y > 1.32 || y < 1.13) return [x, y, z]
+    const face = ramp(0.02, 0.1, z)
+    const back = 0.021 * ramp(1.272, 1.203, y) * face
+    const nose = 0.006 * Math.exp(-((x / 0.008) ** 2)) * Math.exp(-(((y - 1.288) / 0.009) ** 2)) * ramp(0.12, 0.135, z)
+    const jaw = 0.03 * ramp(1.13, 1.205, y) * ramp(1.3, 1.215, y) * ramp(0.1, 0.0, z)
+    return [x, y + jaw, z - back + nose]
+  }
+  const E = 1e-4
+  for (const mesh of root.listMeshes()) {
+    for (const prim of mesh.listPrimitives()) {
+      if (!['Skin', 'EyeLine'].includes(prim.getMaterial()?.getName())) continue
+      const pos = prim.getAttribute('POSITION')
+      const nor = prim.getAttribute('NORMAL')
+      for (let i = 0; i < pos.getCount(); i++) {
+        const p = pos.getElement(i, [])
+        const q = warp(p)
+        if (q.every((v, k) => v === p[k])) continue
+        // normals follow the inverse transpose of the warp's Jacobian
+        const col = [0, 1, 2].map((k) => warp(p.map((v, j) => v + (j === k ? E : 0))).map((v, j) => (v - q[j]) / E))
+        const m = new THREE.Matrix3().set(col[0][0], col[1][0], col[2][0], col[0][1], col[1][1], col[2][1], col[0][2], col[1][2], col[2][2])
+        const n = new THREE.Vector3(...nor.getElement(i, [])).applyMatrix3(m.invert().transpose()).normalize()
+        pos.setElement(i, q)
+        nor.setElement(i, n.toArray())
+      }
+    }
+  }
+}
 
 // ---------------------------------------------------------------- skeleton
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
@@ -55,13 +151,13 @@ const smooth = (t) => t * t * (3 - 2 * t)
 const lerp = THREE.MathUtils.lerp
 
 /** Rotation that carries the rest (bone direction, forward) frame onto the posed one. */
-function aim(fromDir, toDir) {
-  const basis = (d) => {
+function aim(fromDir, toDir, forward = Z) {
+  const basis = (d, f) => {
     const y = d.clone().normalize()
-    const x = V().crossVectors(y, Z).normalize()
+    const x = V().crossVectors(y, f).normalize()
     return new THREE.Matrix4().makeBasis(x, y, V().crossVectors(x, y))
   }
-  return new THREE.Quaternion().setFromRotationMatrix(basis(toDir).multiply(basis(fromDir).invert()))
+  return new THREE.Quaternion().setFromRotationMatrix(basis(toDir, forward).multiply(basis(fromDir, Z).invert()))
 }
 
 /** World rotation of a bone in the first frame of Idle (the pose the grips are aligned in). */
@@ -90,11 +186,19 @@ const slotLocal = new Map(Object.entries(SLOT_AXES).map(([hand, axes]) => [hand,
 const BLADE_TILT = 0.25
 
 /** Wrist rotation (model space) that points the blade along `dir` with its cutting edge toward `edge`. */
-function swordWrist(body, dir, edge) {
+function swordWrist(body, dir, edge, tilt = BLADE_TILT) {
   const y = dir.clone().normalize()
   const x = edge.clone().addScaledVector(y, -edge.dot(y)).normalize()
-  const slot = body.clone().multiply(basisQuat(x, y, V().crossVectors(x, y))).multiply(rz(THREE.MathUtils.radToDeg(-BLADE_TILT)))
+  const slot = body.clone().multiply(basisQuat(x, y, V().crossVectors(x, y))).multiply(rz(THREE.MathUtils.radToDeg(-tilt)))
   return slot.multiply(slotLocal.get('RightHand').clone().invert()).multiply(rest.get('RightHand').rot.clone().invert())
+}
+
+/** Left wrist from the fist itself: `grip` runs out at the thumb, `knuckles` is where the fingers point. */
+function leftFist(body, grip, knuckles) {
+  const y = grip.clone().normalize()
+  const x = knuckles.clone().addScaledVector(y, -knuckles.dot(y)).normalize().negate()
+  const slot = body.clone().multiply(basisQuat(x, y, V().crossVectors(x, y)))
+  return slot.multiply(slotLocal.get('LeftHand').clone().invert()).multiply(rest.get('LeftHand').rot.clone().invert())
 }
 
 /** Wrist rotation that keeps the shield's top up and its face toward `face`. */
@@ -141,7 +245,70 @@ function footAt(g, p, restAnkle, restBall) {
   return { ankle: V(restAnkle.x, y, z), pitch, stance: false }
 }
 
-function pose(g, t) {
+const ON_FOOT = /^(Hips|Spine|Neck|Head|(Left|Right)(UpLeg|Leg|Foot|Toe))/ // everything but the arms
+const overReach = new Map() // clip -> how far a planted foot was out of the leg's reach
+
+/**
+ * One moment of a hero's gait `g` toward `dir` with the pelvis and feet turned by `hips` (degrees to
+ * the character's left). The chest keeps facing ahead. A planted foot moves at exactly `g.speed`.
+ */
+function gaitPose(name, g, { dir, hips }, t) {
+  const p = t / g.T
+  const cycle = 2 * Math.PI * p
+  const along = V(0, 0, 1).applyQuaternion(ry(dir))
+  const ahead = Math.cos(THREE.MathUtils.degToRad(dir - hips)) // 1 = the toes point where we go, -1 = backing up
+  const over = Math.cos(cycle - Math.PI * g.duty) // 1 = weight on the left foot, -1 = on the right
+  const lean = (k) => new THREE.Quaternion().setFromAxisAngle(V(along.z, 0, -along.x), THREE.MathUtils.degToRad(g.lean * k))
+  const swing = -g.twist * Math.cos(cycle) * ahead
+
+  const hipsPos = rest.get('Hips').pos.clone()
+  hipsPos.y += -g.bob * Math.cos(2 * (cycle - Math.PI * g.duty)) - g.drop // lowest at mid-stance
+  hipsPos.add(V(g.sway * over, 0, 0).applyQuaternion(ry(hips)))
+  const answer = -swing * g.shoulders
+  const delta = new Map()
+  delta.set('Hips', mul(lean(0.45), ry(hips + swing), rz(g.roll * over)))
+  delta.set('Spine', mul(lean(0.65), ry(hips * 0.6 + swing * 0.3), rz(g.roll * 0.3 * over)))
+  delta.set('Spine1', mul(lean(0.85), ry(hips * 0.25 + answer * 0.5), rz(-g.rock * 0.5 * over)))
+  delta.set('Spine2', mul(lean(1), ry(answer), rz(-g.rock * over)))
+  delta.set('Neck', mul(lean(0.5), ry(answer * 0.4), rx(g.head * 0.4)))
+  delta.set('Head', mul(lean(0.15), rx(g.head + 1.5 * Math.sin(2 * cycle))))
+
+  for (const [side, sign, phase] of [['Left', 1, 0], ['Right', -1, 0.5]]) {
+    const ankleR = rest.get(side + 'Foot').pos
+    const yaw = hips + sign * g.toe
+    const heel = ankleR.clone().sub(rest.get(side + 'ToeBase').pos)
+    const base = V(ankleR.x * g.width, 0, 0).applyQuaternion(ry(hips)).add(V(0, ankleR.y, 0))
+    const travel = g.speed * g.T * g.duty
+    const reach = travel * lerp(0.46, 0.38, Math.max(0, ahead)) // in front of the hips at touchdown
+    const planted = (s) => {
+      const heelFirst = s < 0.15 ? lerp(-14, 0, s / 0.15) : s < 0.55 ? 0 : lerp(0, 42, smooth((s - 0.55) / 0.45))
+      const toeFirst = s < 0.3 ? lerp(24, 0, smooth(s / 0.3)) : s < 0.75 ? 0 : lerp(0, 12, smooth((s - 0.75) / 0.25))
+      const pitch = g.speed === 0 ? 0 : lerp(toeFirst, heelFirst, (ahead + 1) / 2)
+      const at = base.clone().addScaledVector(along, reach - travel * s)
+      if (pitch > 0) at.add(heel.clone().applyQuaternion(mul(ry(yaw), rx(pitch)))).sub(heel.clone().applyQuaternion(ry(yaw)))
+      return { at, pitch }
+    }
+    const q = (p + phase) % 1
+    let foot
+    if (q < g.duty) foot = { ...planted(q / g.duty), stance: true }
+    else {
+      const s = (q - g.duty) / (1 - g.duty)
+      const [a, b] = [planted(1), planted(0)]
+      const m = along.clone().multiplyScalar(-g.speed * g.T * (1 - g.duty) * 0.45) // leaves and lands at ground speed
+      const at = a.at.clone().multiplyScalar(2 * s ** 3 - 3 * s * s + 1)
+        .addScaledVector(m, 2 * s ** 3 - 3 * s * s + s)
+        .addScaledVector(b.at, -2 * s ** 3 + 3 * s * s)
+      at.y = lerp(a.at.y, b.at.y, smooth(s)) + g.lift * Math.sin(Math.PI * Math.pow(s, 0.75))
+      const hang = lerp(12, 25, Math.max(0, ahead))
+      foot = { at, pitch: s < 0.45 ? lerp(a.pitch, hang, smooth(s / 0.45)) : lerp(hang, b.pitch, smooth((s - 0.45) / 0.55)) }
+    }
+    const short = legIK(delta, hipsPos, side, foot.at, foot.pitch, foot.stance, yaw)
+    if (foot.stance) overReach.set(name, Math.max(overReach.get(name) ?? 0, short))
+  }
+  return solve(delta, hipsPos)
+}
+
+function pose(g, t, carry) {
   const p = t / g.T
   const cycle = 2 * Math.PI * p
   const world = new Map() // name -> {pos, rot}
@@ -175,11 +342,28 @@ function pose(g, t) {
     legIK(delta, hipsPos, side, foot.ankle, foot.pitch, foot.stance)
   }
 
-  return solve(delta, hipsPos)
+  if (!carry) return solve(delta, hipsPos)
+  const chest = delta.get('Spine2')
+  const sway = rx(2.5 * Math.cos(2 * cycle)) // the load bounces a little with each step
+  for (const [side, id] of [['Left', 'L'], ['Right', 'R']]) {
+    if (!carry[id]) continue
+    armRest(side).forEach((from, j) => {
+      const turn = new THREE.Quaternion().setFromUnitVectors(from, V(...carry[id][j]).normalize())
+      delta.set(side + (j ? 'ForeArm' : 'Arm'), chest.clone().multiply(sway).multiply(turn))
+    })
+  }
+  const blade = carry.blade && V(...carry.blade).normalize().applyQuaternion(sway)
+  const edge = carry.edge && V(...carry.edge).normalize()
+  if (blade) delta.set('RightHand', swordWrist(chest, blade, edge, carry.tilt))
+  if (carry.gripL) delta.set('LeftHand', leftFist(chest, ...carry.gripL.map((v) => V(...v))))
+  if (carry.two) gripTwoHanded(delta, hipsPos, blade, edge, 1, carry.gap)
+  const posed = solve(delta, hipsPos)
+  posed.stow = carry.stow ?? 0
+  return posed
 }
 
-/** Two-bone IK: bends the knee forward so the ankle lands on `target`. */
-function legIK(delta, hipsPos, side, target, pitch, stance) {
+/** Two-bone IK: bends the knee toward `yaw` so the ankle lands on `target`. Returns what it fell short by. */
+function legIK(delta, hipsPos, side, target, pitch, stance, yaw = 0) {
   const hipR = rest.get(side + 'UpLeg')
   const kneeR = rest.get(side + 'Leg')
   const ankleR = rest.get(side + 'Foot')
@@ -187,17 +371,21 @@ function legIK(delta, hipsPos, side, target, pitch, stance) {
   const L1 = kneeR.pos.distanceTo(hipR.pos)
   const L2 = ankleR.pos.distanceTo(kneeR.pos)
   const dir = target.clone().sub(hip)
-  const dist = Math.min(dir.length(), (L1 + L2) * 0.999)
+  const short = Math.max(0, dir.length() - (L1 + L2) * 0.999)
+  const dist = dir.length() - short
   dir.normalize()
+  const turn = ry(yaw)
+  const forward = Z.clone().applyQuaternion(turn)
   const a = Math.acos(THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1))
-  const pole = Z.clone().addScaledVector(dir, -Z.dot(dir)).normalize()
+  const pole = forward.clone().addScaledVector(dir, -forward.dot(dir)).normalize()
   const knee = hip.clone().addScaledVector(dir, Math.cos(a) * L1).addScaledVector(pole, Math.sin(a) * L1)
   const ankle = hip.clone().addScaledVector(dir, dist)
-  delta.set(side + 'UpLeg', aim(kneeR.pos.clone().sub(hipR.pos), knee.clone().sub(hip)))
-  delta.set(side + 'Leg', aim(ankleR.pos.clone().sub(kneeR.pos), ankle.sub(knee)))
-  delta.set(side + 'Foot', rx(pitch))
+  delta.set(side + 'UpLeg', aim(kneeR.pos.clone().sub(hipR.pos), knee.clone().sub(hip), forward))
+  delta.set(side + 'Leg', aim(ankleR.pos.clone().sub(kneeR.pos), ankle.sub(knee), forward))
+  delta.set(side + 'Foot', mul(turn, rx(pitch)))
   // toes stay on the ground while the heel rolls up
-  delta.set(side + 'ToeBase', rx(stance ? Math.min(0, pitch) : pitch))
+  delta.set(side + 'ToeBase', mul(turn, rx(stance ? Math.min(0, pitch) : pitch)))
+  return short
 }
 
 /** Turns model-space rotations (relative to rest) into local bone tracks. */
@@ -429,12 +617,12 @@ const GRIP_GAP = 0.075
 let worstReach = 0
 
 /** Left arm IK onto the sword grip just below the right fist, blended in by `weight`. */
-function gripTwoHanded(delta, hipsPos, blade, edge, weight) {
+function gripTwoHanded(delta, hipsPos, blade, edge, weight, gap = GRIP_GAP) {
   const chest = delta.get('Spine2')
   const { world } = solve(delta, hipsPos)
   const heldAt = (hand, turn) => GRIPS[hand].clone().sub(rest.get(hand).pos).applyQuaternion(turn)
   const grip = heldAt('RightHand', delta.get('RightHand')).add(world.get('RightHand').pos)
-  grip.addScaledVector(blade.clone().applyQuaternion(chest), -GRIP_GAP)
+  grip.addScaledVector(blade.clone().applyQuaternion(chest), -gap)
 
   const x = edge.clone().addScaledVector(blade, -edge.dot(blade)).normalize().negate()
   const slot = chest.clone().multiply(basisQuat(x, blade, V().crossVectors(x, blade)))
@@ -442,23 +630,40 @@ function gripTwoHanded(delta, hipsPos, blade, edge, weight) {
   const target = grip.sub(heldAt('LeftHand', wrist))
 
   const shoulder = world.get('LeftArm').pos
-  const [restUpper, restFore] = armRest('Left')
-  const L1 = rest.get('LeftForeArm').pos.distanceTo(rest.get('LeftArm').pos)
-  const L2 = rest.get('LeftHand').pos.distanceTo(rest.get('LeftForeArm').pos)
-  const dir = target.sub(shoulder)
-  if (weight === 1) worstReach = Math.max(worstReach, dir.length() - (L1 + L2))
+  const reach = armLength('Left')
+  const short = target.distanceTo(shoulder) - reach
+  if (weight === 1) worstReach = Math.max(worstReach, short)
+  if (short > 0 && gap !== GRIP_GAP) {
+    // Too far for the left arm: draw both hands in along the same line
+    const pull = shoulder.clone().sub(target).setLength(short + 0.004)
+    const elbow = world.get('RightForeArm').pos.clone().sub(world.get('RightArm').pos)
+    reachArm(delta, chest, 'Right', world.get('RightArm').pos, world.get('RightHand').pos.clone().add(pull), elbow, 1)
+    target.add(pull)
+  }
+  const out = V(0.8, -0.6, 0).applyQuaternion(chest) // elbow points out and down
+  reachArm(delta, chest, 'Left', shoulder, target, out, weight)
+  delta.get('LeftHand').slerp(wrist, weight)
+}
+
+const armLength = (side) =>
+  rest.get(side + 'ForeArm').pos.distanceTo(rest.get(side + 'Arm').pos) + rest.get(side + 'Hand').pos.distanceTo(rest.get(side + 'ForeArm').pos)
+
+/** Two-bone arm IK: puts the wrist on `target` with the elbow toward `out`, blended in by `weight`. */
+function reachArm(delta, chest, side, shoulder, target, out, weight) {
+  const [restUpper, restFore] = armRest(side)
+  const L1 = rest.get(side + 'ForeArm').pos.distanceTo(rest.get(side + 'Arm').pos)
+  const L2 = rest.get(side + 'Hand').pos.distanceTo(rest.get(side + 'ForeArm').pos)
+  const dir = target.clone().sub(shoulder)
   const dist = Math.min(dir.length(), (L1 + L2) * 0.999)
   dir.normalize()
   const bend = Math.acos(THREE.MathUtils.clamp((L1 * L1 + dist * dist - L2 * L2) / (2 * L1 * dist), -1, 1))
-  const out = V(0.8, -0.6, 0).applyQuaternion(chest) // elbow points out and down
-  const pole = out.addScaledVector(dir, -out.dot(dir)).normalize()
+  const pole = out.clone().addScaledVector(dir, -out.dot(dir)).normalize()
   const upper = dir.clone().multiplyScalar(Math.cos(bend)).addScaledVector(pole, Math.sin(bend))
   const fore = dir.clone().multiplyScalar(dist).addScaledVector(upper, -L1).normalize()
   const toChest = chest.clone().invert()
   const turn = (from, to) => chest.clone().multiply(new THREE.Quaternion().setFromUnitVectors(from, to.applyQuaternion(toChest)))
-  delta.get('LeftArm').slerp(turn(restUpper, upper), weight)
-  delta.get('LeftForeArm').slerp(turn(restFore, fore), weight)
-  delta.get('LeftHand').slerp(wrist, weight)
+  delta.get(side + 'Arm').slerp(turn(restUpper, upper), weight)
+  delta.get(side + 'ForeArm').slerp(turn(restFore, fore), weight)
 }
 
 function actionPose(keys, t) {
@@ -496,10 +701,13 @@ function actionPose(keys, t) {
   }
 
   const dirOf = (f) => V(...a[f]).normalize().lerp(V(...b[f]).normalize(), w).normalize()
-  delta.set('RightHand', swordWrist(chest, dirOf('blade'), dirOf('edge')))
-  delta.set('LeftHand', shieldWrist(chest, dirOf('shield')))
+  delta.set('RightHand', swordWrist(chest, dirOf('blade'), dirOf('edge'), a.tilt))
+  if (a.gripL && b.gripL) {
+    const [grip, knuckles] = a.gripL.map((v, j) => V(...v).normalize().lerp(V(...b.gripL[j]).normalize(), w))
+    delta.set('LeftHand', leftFist(chest, grip, knuckles))
+  } else delta.set('LeftHand', shieldWrist(chest, dirOf('shield')))
   const two = num((k) => k.two ?? 0)
-  if (two > 0) gripTwoHanded(delta, hipsPos, dirOf('blade'), dirOf('edge'), two)
+  if (two > 0) gripTwoHanded(delta, hipsPos, dirOf('blade'), dirOf('edge'), two, a.gap)
 
   for (const [j, side, id] of [[0, 'Left', 'footL'], [1, 'Right', 'footR']]) {
     // blend between planted (IK) and free (hip-relative) legs
@@ -533,13 +741,13 @@ function actionPose(keys, t) {
   const posed = solve(delta, hipsPos)
   // free legs follow the hips, so lift the body if a sole would sink into the floor
   if (!a.footL || !b.footL) hipsPos.y += Math.max(0, -lowestSole(posed.world))
-  posed.two = two
+  posed.stow = a.stow ?? two
   return posed
 }
 
 const buffer = root.listBuffers()[0]
 const accessor = (type, array) => doc.createAccessor().setType(type).setArray(array).setBuffer(buffer)
-function writeClip(name, times, poses) {
+function writeClip(name, times, poses, only = /./) {
   root.listAnimations().find((a) => a.getName() === name)?.dispose()
   const anim = doc.createAnimation(name)
   const input = accessor('SCALAR', times)
@@ -548,8 +756,9 @@ function writeClip(name, times, poses) {
     anim.addSampler(sampler)
     anim.addChannel(doc.createAnimationChannel().setTargetNode(bones.get(bone)).setTargetPath(path).setSampler(sampler))
   }
-  track('Hips', 'translation', 'VEC3', poses.flatMap((q) => q.hipsPos.toArray()))
+  if (only.test('Hips')) track('Hips', 'translation', 'VEC3', poses.flatMap((q) => q.hipsPos.toArray()))
   for (const bone of order) {
+    if (!only.test(bone)) continue
     let prev = null
     const values = poses.flatMap((q) => {
       const r = q.local.get(bone)
@@ -567,15 +776,66 @@ for (const [name, g] of Object.entries(GAITS)) {
   writeClip(name, times, Array.from(times, (t) => pose(g, t === times[n] ? 0 : t)))
 }
 const stowed = [] // clips that move the shield onto the back
-for (const [name, keys] of Object.entries(ACTIONS)) {
+if (CLIPS_ONLY) {
+  for (const [name, [gait, carry]] of Object.entries(weaponGaits)) {
+    const g = GAITS[gait]
+    const n = 32
+    const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * g.T)
+    const poses = Array.from(times, (t) => pose(g, t === times[n] ? 0 : t, carry))
+    writeClip(name, times, poses)
+    if (carry.stow) stowed.push({ name, times, poses })
+  }
+}
+if (GAITS_ONLY) {
+  const loop = (T, n, at) => {
+    const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * T)
+    return [times, Array.from(times, (t, i) => at(i === n ? 0 : t))]
+  }
+  for (const [hero, gaits] of Object.entries(HERO_GAITS)) {
+    for (const gait of ['walk', 'run']) {
+      const base = { ...gaits[gait], speed: GAITS[gait === 'walk' ? 'Walk' : 'Run'].speed }
+      for (const [id, way] of Object.entries(GAIT_DIRS)) {
+        const g = { ...base }
+        for (const [field, k] of Object.entries(way.k[gait])) g[field] *= k
+        const name = `${hero}_${gait === 'walk' ? 'Walk' : 'Run'}_${id}`
+        let clip
+        // a foot that cannot reach would slide: lift it off a little sooner instead
+        do {
+          overReach.delete(name)
+          clip = loop(g.T, 24, (t) => gaitPose(name, g, way, t))
+        } while (overReach.get(name) > 0.008 && (g.duty *= 0.97) > 0.18)
+        writeClip(name, ...clip, ON_FOOT)
+      }
+    }
+    // small steps on the spot while turning
+    const step = { ...gaits.walk, speed: 0, duty: 0.55, lift: 0.07, lean: 3, twist: 0, bob: gaits.walk.bob * 0.5 }
+    writeClip(`${hero}_Step`, ...loop(step.T, 24, (t) => gaitPose('Step', step, GAIT_DIRS.F, t)), ON_FOOT)
+  }
+  for (const [set, carry] of Object.entries(gaitArms)) {
+    for (const gait of ['Walk', 'Run']) {
+      const name = `Arms_${set}_${gait}`
+      const [times, poses] = loop(GAITS[gait].T, 24, (t) => pose(GAITS[gait], t, carry))
+      writeClip(name, times, poses, /Shoulder|Arm|Hand/)
+      if (carry.stow) stowed.push({ name, times, poses })
+    }
+  }
+  for (const [name, keys] of Object.entries(DASHES)) {
+    const full = keys.map(({ t, ...k }) => key(t, k))
+    const times = Float32Array.from({ length: 13 }, (_, i) => (i / 12) * full.at(-1).t)
+    writeClip(name, times, Array.from(times, (t) => actionPose(full, t)), ON_FOOT)
+  }
+  for (const [name, short] of overReach) if (short > 0.01) console.log('planted foot out of reach', name, short.toFixed(3), 'm')
+}
+const actions = GAITS_ONLY ? {} : CLIPS_ONLY ? weaponClips(key) : ACTIONS
+for (const [name, keys] of Object.entries(actions)) {
   const end = keys[keys.length - 1].t
   const n = Math.ceil(end * 40)
   const times = Float32Array.from({ length: n + 1 }, (_, i) => (i / n) * end)
   const poses = Array.from(times, (t) => actionPose(keys, t))
   writeClip(name, times, poses)
-  if (keys.some((k) => k.two)) stowed.push({ name, times, poses })
+  if (keys.some((k) => k.stow ?? k.two)) stowed.push({ name, times, poses })
 }
-console.log('left hand short of the grip by', Math.max(0, worstReach).toFixed(3), 'm at worst')
+console.log('left hand short of the grip by', Math.max(0, worstReach).toFixed(3), 'm at worst', CLIPS_ONLY ? '(both hands drawn in to close it)' : '')
 
 // ---------------------------------------------------------------- hands
 // Fingers close around a grip in every clip, and `handslot.r` / `handslot.l` carry the
@@ -629,16 +889,16 @@ function stowShield(node, heldPos, heldRot) {
     const pos = []
     const rot = []
     let prev = null
-    for (const { world, two } of poses) {
+    for (const { world, stow } of poses) {
       const hand = world.get('LeftHand')
       const spine = world.get('Spine2')
       const chest = spine.rot.clone().multiply(rest.get('Spine2').rot.clone().invert())
       const inHand = hand.rot.clone().invert()
       const p = V(0, 0.02, -0.17).applyQuaternion(chest).add(spine.pos).sub(hand.pos).applyQuaternion(inHand)
-      const q = heldRot.clone().slerp(inHand.multiply(chest.multiply(onBack)), two)
+      const q = heldRot.clone().slerp(inHand.multiply(chest.multiply(onBack)), stow)
       if (prev && prev.dot(q) < 0) q.set(-q.x, -q.y, -q.z, -q.w)
       prev = q
-      pos.push(...heldPos.clone().lerp(p, two).toArray())
+      pos.push(...heldPos.clone().lerp(p, stow).toArray())
       rot.push(...q.toArray())
     }
     const input = accessor('SCALAR', times)
@@ -650,15 +910,28 @@ function stowShield(node, heldPos, heldRot) {
   }
 }
 
+// ---------------------------------------------------------------- weapon clips: a skeleton and its tracks, no body
+if (CLIPS_ONLY || GAITS_ONLY) {
+  const wanted = new Set([...Object.keys(weaponGaits), ...Object.keys(actions)])
+  const keep = (name) => (GAITS_ONLY ? /_/.test(name) : wanted.has(name))
+  for (const a of root.listAnimations()) if (!keep(a.getName())) a.dispose()
+  for (const m of root.listMeshes()) m.dispose()
+  for (const s of root.listSkins()) s.dispose()
+  await doc.transform(F.resample(GAITS_ONLY ? { tolerance: 5e-4 } : {}), F.prune({ keepLeaves: true }), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: GAITS_ONLY ? 'high' : 'medium' }))
+  await io.write(out, doc)
+  console.log(GAITS_ONLY ? 'gaits' : 'weapon clips', root.listAnimations().map((a) => a.getName()).join())
+  process.exit(0)
+}
+
 // ---------------------------------------------------------------- one draw call, game scale
-await doc.transform(F.palette({ min: 2, blockSize: 4 }))
+if (!bodySrc) await doc.transform(F.palette({ min: 2, blockSize: 4 }))
 const meshNodes = root.listNodes().filter((n) => n.getMesh())
 const joined = F.joinPrimitives(meshNodes.flatMap((n) => n.getMesh().listPrimitives()))
-meshNodes[0].setMesh(doc.createMesh('Knight').addPrimitive(joined)).setName('Knight')
+meshNodes[0].setMesh(doc.createMesh(NAME).addPrimitive(joined)).setName(NAME)
 meshNodes.slice(1).forEach((n) => n.dispose())
-for (const t of root.listTextures()) t.setName('knight_' + (t.getName() || 'palette'))
+for (const t of root.listTextures()) t.setName(NAME.toLowerCase() + '_' + (t.getName() || 'palette'))
 const scene = root.listScenes()[0]
-const top = doc.createNode('Knight_Root').setScale([SCALE, SCALE, SCALE])
+const top = doc.createNode(NAME + '_Root').setScale([SCALE, SCALE, SCALE])
 for (const child of scene.listChildren()) top.addChild(child)
 scene.addChild(top)
 await doc.transform(F.prune({ keepLeaves: true }), F.dedup(), F.meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizePosition: 14, quantizeNormal: 10 }))

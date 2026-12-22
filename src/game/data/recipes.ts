@@ -142,7 +142,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_berserker_axe',
     name: 'Berserker Bloodaxe',
-    desc: 'Barbarian T3 · ATK 48 · HP +35 · CRIT +16%',
+    desc: 'Berserker T3 · ATK 48 · HP +35 · CRIT +16%',
     rarity: 'rare',
     tradable: true,
     classId: 'barbarian',
@@ -156,7 +156,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_titan_cleaver',
     name: 'Titan Earthcleaver',
-    desc: 'Barbarian T4 · ATK 72 · HP +75 · CRIT +22%',
+    desc: 'Berserker T4 · ATK 72 · HP +75 · CRIT +22%',
     rarity: 'epic',
     tradable: true,
     classId: 'barbarian',
@@ -203,7 +203,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_iron_knuckles',
     name: 'Brawler Iron Knuckles',
-    desc: 'Rogue T2 · ATK 24 · CRIT +18% · SPD +18 · ต่อยคอมโบความเร็วสูง',
+    desc: 'Assassin T2 · ATK 24 · CRIT +18% · SPD +18 · ต่อยคอมโบความเร็วสูง',
     rarity: 'uncommon',
     tradable: true,
     classId: 'rogue',
@@ -217,7 +217,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_shadow_fang',
     name: 'Shadow Fang Sai',
-    desc: 'Rogue T3 · ATK 38 · CRIT +26% · SPD +18',
+    desc: 'Assassin T3 · ATK 38 · CRIT +26% · SPD +18',
     rarity: 'rare',
     tradable: true,
     classId: 'rogue',
@@ -231,7 +231,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_shadow_claws',
     name: 'Nightstalker Razor Claws',
-    desc: 'Rogue T4 Epic · ATK 56 · CRIT +32% · SPD +25 · กรงเล็บสามคม',
+    desc: 'Assassin T4 Epic · ATK 56 · CRIT +32% · SPD +25 · กรงเล็บสามคม',
     rarity: 'epic',
     tradable: true,
     classId: 'rogue',
@@ -261,7 +261,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_spiked_mace',
     name: 'Ironcrag Spiked Mace',
-    desc: 'Barbarian / Knight T2 · ATK 31 · DEF +5 · HP +25 · ทุบ Poise แรง',
+    desc: 'Berserker / Knight T2 · ATK 31 · DEF +5 · HP +25 · ทุบ Poise แรง',
     rarity: 'uncommon',
     tradable: true,
     classId: 'barbarian',
@@ -275,7 +275,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_crag_morningstar',
     name: 'Cragbreaker Morningstar',
-    desc: 'Barbarian / Knight T3 · ATK 50 · DEF +8 · HP +45 · ทุบเกราะแตก',
+    desc: 'Berserker / Knight T3 · ATK 50 · DEF +8 · HP +45 · ทุบเกราะแตก',
     rarity: 'rare',
     tradable: true,
     classId: 'barbarian',
@@ -289,7 +289,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_colossus_warhammer',
     name: 'Colossus Siege Warhammer',
-    desc: 'Barbarian / Knight T4 Epic · ATK 74 · DEF +12 · HP +85 · ค้อนยักษ์ทลายป้อม',
+    desc: 'Berserker / Knight T4 Epic · ATK 74 · DEF +12 · HP +85 · ค้อนยักษ์ทลายป้อม',
     rarity: 'epic',
     tradable: true,
     classId: 'barbarian',
@@ -303,7 +303,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_vanguard_spear',
     name: 'Vanguard War Spear',
-    desc: 'Knight / Barbarian T3 · ATK 45 · DEF +7 · CRIT +16% · หอกระยะไกล',
+    desc: 'Knight / Berserker T3 · ATK 45 · DEF +7 · CRIT +16% · หอกระยะไกล',
     rarity: 'rare',
     tradable: true,
     classId: 'knight',
@@ -317,7 +317,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_sovereign_halberd',
     name: 'Sovereign Sky Halberd',
-    desc: 'Knight / Barbarian T4 Epic · ATK 70 · DEF +10 · HP +60 · ง้าวระยะกวาดกว้าง',
+    desc: 'Knight / Berserker T4 Epic · ATK 70 · DEF +10 · HP +60 · ง้าวระยะกวาดกว้าง',
     rarity: 'epic',
     tradable: true,
     classId: 'knight',
@@ -361,7 +361,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_phantom_dagger',
     name: 'Phantom Edge Dagger',
-    desc: 'Rogue T4 Epic · ATK 58 · CRIT +30% · SPD +22 · Req. Lv.36',
+    desc: 'Assassin T4 Epic · ATK 58 · CRIT +30% · SPD +22 · Req. Lv.36',
     rarity: 'epic',
     tradable: true,
     classId: 'rogue',
@@ -375,7 +375,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_void_fang',
     name: 'Abyssal Void Fang',
-    desc: 'Rogue Mythic · ATK 76 · CRIT +36% · SPD +26 · Req. Lv.45 (ใช้ Astral Ore)',
+    desc: 'Assassin Mythic · ATK 76 · CRIT +36% · SPD +26 · Req. Lv.45 (ใช้ Astral Ore)',
     rarity: 'mythic',
     tradable: true,
     classId: 'rogue',
@@ -389,7 +389,7 @@ export const FORGE_RECIPES: ForgeRecipe[] = [
   {
     id: 'craft_inferno_cleaver',
     name: 'Inferno Worldcleaver',
-    desc: 'Barbarian Mythic · ATK 92 · HP +110 · CRIT +26% · Req. Lv.45 (ใช้ Astral Ore)',
+    desc: 'Berserker Mythic · ATK 92 · HP +110 · CRIT +26% · Req. Lv.45 (ใช้ Astral Ore)',
     rarity: 'mythic',
     tradable: true,
     classId: 'barbarian',

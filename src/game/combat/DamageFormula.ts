@@ -33,8 +33,8 @@ export const WEAPON_ARCHETYPE_META: Record<WeaponModelKey, WeaponArchetypeMeta> 
   hammer: { label: 'Warhammer', thLabel: 'ค้อน/กระบอง', styleTag: 'Poise Breaker', masteryClasses: ['barbarian', 'knight'] },
   polearm: { label: 'Polearm', thLabel: 'หอก/ง้าว', styleTag: 'Long Reach', masteryClasses: ['knight', 'barbarian'] },
   bow: { label: 'Bow', thLabel: 'ธนู', styleTag: 'Long Ranged', masteryClasses: ['ranger'] },
-  staff: { label: 'Staff', thLabel: 'คทาเวท', styleTag: 'Arcane Burst', masteryClasses: ['mage'] },
-  wand: { label: 'Wand', thLabel: 'ไม้กายสิทธิ์', styleTag: 'Rapid Arcane', masteryClasses: ['mage'] },
+  staff: { label: 'Staff', thLabel: 'คทาเวท', styleTag: 'Arcane Burst', masteryClasses: ['mage', 'summoner'] },
+  wand: { label: 'Wand', thLabel: 'ไม้กายสิทธิ์', styleTag: 'Rapid Arcane', masteryClasses: ['mage', 'summoner'] },
   dagger: { label: 'Dagger', thLabel: 'มีดสั้น', styleTag: 'High Crit', masteryClasses: ['rogue'] },
   fist: { label: 'Fist Claws', thLabel: 'สนับมือ/กรงเล็บ', styleTag: 'Ultra-Fast Flurry', masteryClasses: ['rogue'] },
 }
@@ -65,6 +65,7 @@ export function hasClassWeaponMastery(
     case 'barbarian':
       return weapon.weaponModel === 'axe' || weapon.weaponModel === 'hammer' || weapon.weaponModel === 'polearm'
     case 'mage':
+    case 'summoner':
       return weapon.weaponModel === 'staff' || weapon.weaponModel === 'wand'
     case 'ranger':
       return weapon.weaponModel === 'bow'
@@ -96,7 +97,7 @@ export function calcPrimaryStatAtk(
   stats: PlayerStats,
 ): number {
   const model = weapon?.weaponModel ?? null
-  if (model === 'staff' || model === 'wand' || (!model && classId === 'mage')) {
+  if (model === 'staff' || model === 'wand' || (!model && (classId === 'mage' || classId === 'summoner'))) {
     return softScaleStat(stats.int) * 1.6
   }
   if (

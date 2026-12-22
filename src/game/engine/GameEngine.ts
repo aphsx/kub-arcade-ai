@@ -48,6 +48,7 @@ import {
 import { rollAffixesForItem } from '@/game/economy/AffixGenerator'
 import { SpatialHashGrid } from '@/game/world/SpatialHashGrid'
 import * as CombatCtrl from '@/game/engine/CombatController'
+import * as HeavyCtrl from '@/game/engine/HeavyAttacks'
 import * as DevCheatsCtrl from '@/game/engine/DevCheatsController'
 import * as ForgeCtrl from '@/game/engine/ForgeController'
 import * as ForgingCtrl from '@/game/engine/ForgingController'
@@ -67,6 +68,7 @@ import { SnapshotStore } from '@/game/engine/SnapshotStore'
 import { applyEquipmentToCharacter } from '@/game/rendering/equipmentVisuals'
 import { CombatVfxManager } from '@/game/rendering/combatVfx'
 import { LightBudgetManager } from '@/game/rendering/LightBudgetManager'
+import { WorldScene } from '@/game/rendering/world/WorldScene'
 import { VfxManager } from '@/game/rendering/vfx/VfxManager'
 import { VfxTextureBank } from '@/game/rendering/vfx/VfxTextureBank'
 import { drawMinimap, drawWorldMapCanvas, warmTopographicAtlasFromCache } from '@/game/rendering/mapRenderer'
@@ -110,7 +112,12 @@ import {
   setHeightmapRiver,
 } from '@/game/world/Heightmap'
 import { AudioSynth, type AudioVolumes } from '@/game/systems/audio'
-import { resolveWeaponCombatProfile } from '@/game/engine/CombatController'
+import { stepRage } from '@/game/combat/rage'
+import { HeroAnimator, RUN_CYCLE_SPD, stillMotion, WALK_CYCLE_SPD, type HeroMotion } from '@/game/engine/HeroAnimator'
+import { HERO_GAIT_SET, WEAPON_ARM_SET } from '@/game/data/heroGaits'
+import { WEAPON_STANCES } from '@/game/combat/weaponStances'
+import { resolveWeaponCombatProfile, type WeaponKind } from '@/game/combat/weaponProfiles'
+import { ClassSkills } from '@/game/engine/ClassSkills'
 import {
   SHARED_MARKET_STORAGE_KEY,
   type WalletPlayerSave,
@@ -218,7 +225,7 @@ export interface PreviewHelpers {
   assetsReady: boolean
 }
 
-/** Clips of a player model with its own skeleton (Riftborn knight). */
+/** Clips of a player model with its own skeleton (Riftborn knight and warrior). */
 const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   idle: ['Idle'],
   idle_bow: ['Idle'],
@@ -232,7 +239,7 @@ const OWN_RIG_ANIM_ALIASES: Record<string, string[]> = {
   melee_combo2: ['Backslash'],
   melee_combo3: ['Cleave'],
   melee_stab: ['Stab'],
-  melee_axe: ['Chop'],
+  melee_axe: ['Cleave'],
   melee_unarmed: ['Punch'],
   block_bash: ['Bash'],
   cast_raise: ['Cast'],
@@ -266,9 +273,6 @@ const MOVE_RUN_MULT = 0.72
 const MOVE_DASH_MULT = 2.4
 const ROAD_RUN_MULT = 1.25
 const PLAYER_RADIUS = 0.65
-/** World units/sec where walk/run clips look correct at timeScale 1 */
-const WALK_CYCLE_SPD = 4.6
-const RUN_CYCLE_SPD = 9.4
 
 type SnapshotListener = (snapshot: GameUISnapshot) => void
 
@@ -381,7 +385,7 @@ export class GameEngine {
   private comboStep: 0 | 1 | 2 = 0
   private comboResetTimer = 0
   private readonly activeSkillZones: Array<{
-    kind: 'holy' | 'arrow_rain'
+    kind: 'holy'
     x: number
     z: number
     radius: number
@@ -392,6 +396,7 @@ export class GameEngine {
     rankMul: number
     poiseMul: number
   }> = []
+  private readonly skills: ClassSkills
   private readonly assets: AssetLibrary
   private readonly audio = new AudioSynth()
   private readonly canvas: HTMLCanvasElement
@@ -480,8 +485,15 @@ export class GameEngine {
   private playerLegL: THREE.Mesh | null = null
   private playerLegR: THREE.Mesh | null = null
   private playerMixer: THREE.AnimationMixer | null = null
+  /** Clips of a hero on the Riftborn rig and the weapon they are set up for; null for KayKit heroes */
+  private playerClips: { clips: THREE.AnimationClip[]; base: Record<string, THREE.AnimationAction>; kind: WeaponKind | null } | null = null
   private playerAnim: AnimController | null = null
   private playerAnimIdleDelay = 0
+  private readonly playerMotion: HeroMotion = stillMotion()
+  /** Where the body visibly points: it turns toward playerGroup's yaw instead of snapping to it */
+  private bodyYaw = 0
+  private bodyRoll = 0
+  private lastFacingYaw = 0
   private groundDecalTex: THREE.CanvasTexture | null = null
 
   private readonly keys: Record<string, boolean> = Object.create(null)
@@ -570,7 +582,7 @@ export class GameEngine {
     this.inkOutline = new InkOutlineRenderer(this.renderer, { edges: false })
     this.inkOutline.setSamples(this.samplesForRatio(this.renderer.getPixelRatio()))
 
-    this.scene = new THREE.Scene()
+    this.scene = new WorldScene()
     this.vfxManager = new VfxManager(this.scene)
     this.particlePool = new ParticlePool(this.scene)
     this.combatVfx = new CombatVfxManager(this.scene, this.vfxManager)
@@ -638,6 +650,22 @@ export class GameEngine {
       adapters: this.adapters,
     })
 
+    this.skills = new ClassSkills(
+      this.getCombatHost(),
+      this.bindHost((self) => ({
+        get scene() { return self.scene },
+        get assets() { return self.assets },
+        get playerPos() { return self.playerGroup.position },
+        get camera() { return self.camera },
+        get vfxManager() { return self.vfxManager },
+        get classId() { return self.state.classId },
+        get enemies() { return self.enemies },
+        get river() { return self.river },
+        get worldObstacles() { return self.worldObstacles },
+        get obstacleGrid() { return self.obstacleGrid },
+        spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
+      })),
+    )
     this.cachedFrameSimHost = this.getFrameSimHost()
     this.cachedBossCtx = this.createBossControllerContext()
     this.cachedAiCtx = {
@@ -659,6 +687,8 @@ export class GameEngine {
         this.spawnEnemyProjectile(enemy, dirX, dirZ, speed, dmg, colorHex, radius),
       spawnEnemyMeleeTelegraph: (enemy, range, arcAngle, colorHex) =>
         this.spawnEnemyMeleeTelegraph(enemy, range, arcAngle, colorHex),
+      tauntTarget: (enemy) => this.skills.allies.tauntTarget(enemy),
+      damageAlly: (ally, rawDmg) => this.skills.allies.damage(ally, rawDmg),
       onBossRegen: (enemy) => {
         this.state.bossActive = enemy
         this.emitHud()
@@ -968,6 +998,7 @@ export class GameEngine {
       get activeModal() { return self.activeModal },
       get disposed() { return self.disposed },
       get touchMode() { return self.touchMode },
+      get skills() { return self.skills },
       get scene() { return self.scene },
       get playerGroup() { return self.playerGroup },
       get aimPoint() { return self.aimPoint },
@@ -1006,6 +1037,10 @@ export class GameEngine {
       updateTouchFacingAim: () => self.updateTouchFacingAim(),
       getEquippedWeaponModel: () => self.getEquippedWeaponModel(),
       getWeaponCombatProfile: () => self.getWeaponCombatProfile(),
+      getWeaponCombo: () => (self.playerClips ? WEAPON_STANCES[self.getWeaponCombatProfile().kind].combo : undefined),
+      setPlayerHidden: (hidden) => {
+        if (self.playerModelRoot) self.playerModelRoot.visible = !hidden
+      },
       setPlayerAnim: (n, o) => self.setPlayerAnim(n, o),
       startSkillMotion: (o) => self.startSkillMotion(o),
       enemiesInMeleeArc: (r, d, m) => self.enemiesInMeleeArc(r, d, m),
@@ -1138,6 +1173,7 @@ export class GameEngine {
       spawnFloatingText: (x, y, z, t, c) => self.spawnFloatingText(x, y, z, t, c),
       triggerCamShake: (a) => self.triggerCamShake(a),
       disposeObject3D: (o) => self.disposeObject3D(o),
+      damageAlliesAt: (x, z, r, d) => self.skills.allies.damageAt(x, z, r, d),
       canFitItemInPack: (it) => self.canFitItemInPack(it),
       addItemToPlayerPack: (it, s) => self.addItemToPlayerPack(it, s),
       rarityBeamColor: (r) => self.rarityBeamColor(r),
@@ -1449,11 +1485,7 @@ export class GameEngine {
     for (const lm of landmarks) lm.group.visible = true
 
     try {
-      if (typeof this.renderer.compileAsync === 'function') {
-        await this.renderer.compileAsync(this.scene, this.camera)
-      } else {
-        this.renderer.compile(this.scene, this.camera)
-      }
+      await this.inkOutline.compile(this.scene, this.camera)
     } catch {
       try {
         this.renderer.compile(this.scene, this.camera)
@@ -2108,12 +2140,69 @@ export class GameEngine {
     if (this.playerAnim.play(name, opts)) this.playerAnimIdleDelay = 0
   }
 
+  /** Heroes on the Riftborn rig stand, walk and swing differently with every weapon. */
+  private syncWeaponStance(): void {
+    const own = this.playerClips
+    const kind = this.getWeaponCombatProfile().kind
+    if (!own || !this.playerAnim || !this.playerMixer || own.kind === kind) return
+    own.kind = kind
+    if (this.playerAnim instanceof HeroAnimator) {
+      const base = Object.fromEntries(Object.entries(OWN_RIG_ANIM_ALIASES).map(([alias, [clip]]) => [alias, clip]))
+      this.playerAnim.setStance({ ...base, ...WEAPON_STANCES[kind].clips }, WEAPON_ARM_SET[kind])
+      return
+    }
+    const names = Object.entries(WEAPON_STANCES[kind].clips).map(([alias, clip]) => [alias, [clip]])
+    const over = this.assets.bindClipAnims(this.playerMixer, own.clips, Object.fromEntries(names))
+    const cur = this.playerAnim.current()
+    const before = this.playerAnim.actions[cur]
+    Object.assign(this.playerAnim.actions, own.base, over)
+    // Whatever was playing belongs to the old weapon: fade it out and pick up the same motion
+    if (before && this.playerAnim.actions[cur] !== before) {
+      before.fadeOut(0.12)
+      this.playerAnim.play(cur, { force: true })
+    }
+  }
+
+  /** Turns the visible body toward its facing and tells the legs which way they are travelling. */
+  private stepPlayerBody(dt: number, speed: number, moveYaw: number, run: boolean, attacking: boolean): void {
+    const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+    const yaw = this.playerGroup.rotation.y
+    const m = this.playerMotion
+    m.speed = speed
+    m.dir = speed > 0 ? wrap(moveYaw - yaw) : 0
+    m.run = run
+    m.carried = this.activeSkillMotion !== null
+    m.turn = THREE.MathUtils.damp(m.turn, dt > 0 ? wrap(yaw - this.lastFacingYaw) / dt : 0, 12, dt)
+    this.lastFacingYaw = yaw
+    const root = this.playerModelRoot
+    if (!root) return
+    if (m.carried || this.state.dying) {
+      this.bodyYaw = yaw
+      this.bodyRoll = 0
+      root.rotation.z = 0
+      if (!m.carried) root.rotation.y = 0
+      return
+    }
+    // The camera steers the chest directly in third person; elsewhere a new direction takes ~0.15 s
+    const steered = this.cameraMode === 'third_person' && !this.touchMode
+    const left = wrap(yaw - this.bodyYaw)
+    const step = steered ? left : left * (1 - Math.exp(-(attacking ? 30 : 16) * dt))
+    this.bodyYaw = wrap(this.bodyYaw + step)
+    root.rotation.y = wrap(this.bodyYaw - yaw)
+    // Lean into the turn while running
+    const bank = speed > 0 && dt > 0 ? THREE.MathUtils.clamp((-step / dt) * speed * 0.0028, -0.2, 0.2) : 0
+    this.bodyRoll = THREE.MathUtils.damp(this.bodyRoll, bank, 10, dt)
+    root.rotation.z = this.bodyRoll
+  }
+
   private snapCamFollow(): void {
     this.camFollow.copy(this.playerGroup.position)
     this.camFollowReady = true
   }
 
   private buildPlayerMesh(): void {
+    // A new body means a new class or a fresh start: summons and pending skills do not carry over
+    this.skills.reset()
     const prevPos =
       this.playerGroup.position.lengthSq() > 0.01
         ? this.playerGroup.position.clone()
@@ -2127,6 +2216,8 @@ export class GameEngine {
     this.playerModelRoot = null
     this.playerMixer = null
     this.playerAnim = null
+    this.playerClips = null
+    this.bodyRoll = 0
 
     const cls = CLASSES[this.state.classId] || CLASSES.ranger
     const packed = this.assets.cloneChar(cls.modelKey)
@@ -2142,11 +2233,19 @@ export class GameEngine {
         this.vfxManager,
       )
       this.playerMixer = new THREE.AnimationMixer(model)
-      const actions =
-        packed.animations === this.assets.sharedRigAnimations
+      const shared = packed.animations === this.assets.sharedRigAnimations
+      const gaitSet = HERO_GAIT_SET[cls.modelKey]
+      if (!shared && HeroAnimator.supports(packed.animations, gaitSet)) {
+        this.playerAnim = new HeroAnimator(this.playerMixer, model, packed.animations, gaitSet, WEAPON_ARM_SET.blade)
+        this.playerClips = { clips: packed.animations, base: {}, kind: null }
+      } else {
+        const actions = shared
           ? this.assets.bindSharedAnims(this.playerMixer, model)
           : this.assets.bindClipAnims(this.playerMixer, packed.animations, OWN_RIG_ANIM_ALIASES)
-      this.playerAnim = makeAnimController(this.playerMixer, actions)
+        this.playerAnim = makeAnimController(this.playerMixer, actions)
+        this.playerClips = shared ? null : { clips: packed.animations, base: { ...actions }, kind: 'blade' }
+      }
+      this.syncWeaponStance()
       this.setPlayerAnim(this.getWeaponCombatProfile().idle, { force: true })
     } else {
       const tunicMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 })
@@ -2183,6 +2282,7 @@ export class GameEngine {
         this.vfxManager,
       )
     }
+    this.syncWeaponStance()
     if (this.playerAnim && !this.playerAnim.locked() && !this.state.dying) {
       const idleName = this.getWeaponCombatProfile().idle
       const cur = this.playerAnim.current()
@@ -2709,7 +2809,7 @@ export class GameEngine {
 
   public triggerRmbHeavy(): void {
     if (this.inKnightSkill()) return
-    CombatCtrl.triggerRmbHeavy(this.getCombatHost())
+    HeavyCtrl.triggerRmbHeavy(this.getCombatHost())
   }
 
   public setVirtualKey(key: string, pressed: boolean): void {
@@ -3805,9 +3905,31 @@ export class GameEngine {
     // Bow / staff only
     const weaponModel = this.getEquippedWeaponModel()
     const w = this.state.equipment.weapon || this.state.equipped
-    const pStyle = this.getProjectileStyleForWeapon(weaponModel)
-    this.setPlayerAnim(combat.attack, { force: true, loop: false, lock: combat.attackLock })
-    this.spawnWeaponProjectiles(pStyle, w, combat.range, combat.dmgMul)
+    let pStyle = this.getProjectileStyleForWeapon(weaponModel)
+    let anim = combat.attack
+    let dmgMul = combat.dmgMul
+    // Casters and archers shoot in threes like every other weapon; the Mage's third star bursts,
+    // the Ranger's third arrow pierces
+    if (this.playerClips && (combat.attack === 'shoot_magic' || combat.attack === 'shoot_bow')) {
+      const step = this.skills.takeDrawnShot() ? 2 : this.comboStep
+      anim = `${combat.attack}${step + 1}`
+      this.comboStep = ((step + 1) % 3) as 0 | 1 | 2
+      this.state.comboStep = this.comboStep
+      this.comboResetTimer = 1.6
+      if (this.state.classId === 'mage') {
+        const star = this.skills.starShot(step, pStyle.speed)
+        pStyle = star.style
+        dmgMul *= star.mul
+      } else if (this.state.classId === 'ranger' && combat.attack === 'shoot_bow') {
+        const arrow = this.skills.windShot(step, pStyle.speed)
+        pStyle = arrow.style
+        dmgMul *= arrow.mul
+      } else if (this.state.classId === 'summoner' && combat.attack === 'shoot_magic') {
+        pStyle = this.skills.spiritShot(step, pStyle.speed)
+      }
+    }
+    this.setPlayerAnim(anim, { force: true, loop: false, lock: combat.attackLock })
+    this.spawnWeaponProjectiles(pStyle, w, combat.range, dmgMul)
   }
 
   private gainXp(amount: number): void {
@@ -4182,9 +4304,10 @@ export class GameEngine {
           this.state.resource + computedTick.resourceRegen * dt,
         )
       }
+      stepRage(this.state, dt, this.combatIdleTimer)
       if (this.state.shieldTime > 0) {
         this.state.shieldTime = Math.max(0, this.state.shieldTime - dt)
-        if (this.state.shieldTime === 0) CombatCtrl.burstSunwall(this.getCombatHost(), false)
+        if (this.state.shieldTime === 0 && this.state.classId === 'knight') CombatCtrl.burstSunwall(this.getCombatHost(), false)
       }
       if (this.state.stealthTime > 0) this.state.stealthTime = Math.max(0, this.state.stealthTime - dt)
       if (this.state.warCryTime > 0) this.state.warCryTime = Math.max(0, this.state.warCryTime - dt)
@@ -4246,6 +4369,8 @@ export class GameEngine {
         this.lastBuffHudTick = now
         this.emit()
       }
+
+      this.skills.step(dt)
 
       FrameSim.stepEnemyStatusAndPoise(
         {
@@ -4324,6 +4449,9 @@ export class GameEngine {
         }
       }
       const hasMoveInput = !this.state.dying && (mx !== 0 || mz !== 0)
+      let bodySpeed = 0
+      let bodyMoveYaw = 0
+      let bodyRun = false
 
       if (ghostFlying) {
         const sprinting = !!this.keys['shift'] || this.virtualSprint
@@ -4380,9 +4508,15 @@ export class GameEngine {
         const cycleSpd = useRunAnim ? RUN_CYCLE_SPD : WALK_CYCLE_SPD
         const animSpeed = Math.max(0.7, Math.min(2.15, spd / cycleSpd))
         this.setPlayerAnim(useRunAnim ? 'sprint' : 'walk', { speed: animSpeed })
-        // Synced CC0 footsteps (faster cadence during the road run)
+        bodySpeed = spd
+        bodyMoveYaw = Math.atan2(dirX, dirZ)
+        bodyRun = useRunAnim
+        // CC0 footsteps: on each planted foot, or on a timer if the gait clips did not load
         this.footstepTimer -= dt
-        if (!dashing && this.footstepTimer <= 0) {
+        const hero = this.playerAnim instanceof HeroAnimator ? this.playerAnim : null
+        const stepped = hero ? hero.footfalls > 0 : this.footstepTimer <= 0
+        if (hero) hero.footfalls = 0
+        if (!dashing && stepped) {
           this.audio.play('footstep')
           this.footstepTimer = isRoadSprint ? 0.24 : useRunAnim ? 0.31 : 0.42
         }
@@ -4499,6 +4633,8 @@ export class GameEngine {
           this.playerGroup.rotation.y = Math.atan2(adx, adz)
         }
       }
+
+      this.stepPlayerBody(dt, bodySpeed, bodyMoveYaw, bodyRun, attacking)
 
       // Zone detection, Dynamic Per-Zone Atmosphere Fog/Sky Lerp & Safe Zone healing
       const curZone = getZoneAt(this.playerGroup.position.x, this.playerGroup.position.z)
@@ -4654,7 +4790,12 @@ export class GameEngine {
 
     // Character animation mixers: ONLY tick visible or dying enemies (0 CPU cost for sleeping mobs)
     this.playerAnim?.tick(dt)
-    updateStylizedMixer(this.playerMixer, dt)
+    if (this.playerAnim instanceof HeroAnimator) {
+      Object.assign(this.playerAnim.motion, this.playerMotion)
+      this.playerAnim.update(dt)
+    } else {
+      updateStylizedMixer(this.playerMixer, dt)
+    }
     FrameSim.stepVfxAndCamera(this.cachedVfxCamHost, dt)
 
     // Proximity POIs: far = hidden, soft = marker, close = prompt (nearest interact wins)
@@ -4719,6 +4860,7 @@ export class GameEngine {
       }
     }
 
+    this.propInstancer.cull(this.camera, this.sunLight)
     this.inkOutline.render(this.scene, this.camera, now / 1000)
     if (!modalIdle) this.adaptResolution(now)
     const cpuMs = performance.now() - cpuStart
@@ -4798,6 +4940,7 @@ export class GameEngine {
     for (const l of this.worldLabels) l.el?.remove()
     this.worldLabels.length = 0
 
+    this.skills.allies.dispose()
     clearEnemyMeshPool()
     this.combatVfx.dispose()
     this.vfxManager.dispose()

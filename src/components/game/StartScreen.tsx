@@ -61,6 +61,14 @@ const CLASS_VISUAL_THEME: Record<ClassId, ClassVisualTheme> = {
     badgeBg: '#9e0b2c',
     ringColor: 'rgba(255, 51, 92, 0.5)',
   },
+  summoner: {
+    cardBg: 'linear-gradient(180deg, #2dd4bf 0%, #0b7a76 100%)',
+    cardActiveBg: 'linear-gradient(180deg, #2dd4bf 0%, #0b7a76 100%)',
+    spotlight: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.22) 0%, transparent 68%)',
+    footerBg: '#1f232e',
+    badgeBg: '#0a5f5c',
+    ringColor: 'rgba(45, 212, 191, 0.5)',
+  },
 }
 
 interface StartScreenProps {
@@ -100,8 +108,8 @@ export function StartScreen({
   const [manuallyEdited, setManuallyEdited] = useState(false)
   const [portraits, setPortraits] = useState<Partial<Record<ClassId, string>>>({})
 
-  // Sequentially render/hydrate all 5 class portraits via the single SharedOffscreenRenderer
-  // (replaces 5 simultaneous WebGL contexts with cached <img> portraits)
+  // Sequentially render/hydrate all class portraits via the single SharedOffscreenRenderer
+  // (replaces one WebGL context per card with cached <img> portraits)
   useEffect(() => {
     if (!visible || !previewHelpers?.assetsReady) return
     let cancelled = false
@@ -207,8 +215,8 @@ export function StartScreen({
         </div>
 
         <div className="p-3 sm:p-4 space-y-3 bg-[#2f3442]/95">
-          {/* 5 Distinct Class-Colored Character Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-3.5">
+          {/* 6 Distinct Class-Colored Character Cards */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-3.5">
             {CLASS_ORDER.map((cid) => {
               const c = CLASSES[cid]
               const theme = CLASS_VISUAL_THEME[cid]

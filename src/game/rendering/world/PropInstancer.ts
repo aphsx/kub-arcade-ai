@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { WORLD_HALF } from '@/game/data/zones'
 import type { PropAssetKey, TownV2AssetKey } from '@/game/assets/assetManifest'
+import { InstanceCuller } from '@/game/rendering/world/InstanceCuller'
 import { chunkKey, worldToChunk, type ChunkManager } from '@/game/world/ChunkManager'
 
 export type InstancedPropKey = PropAssetKey | TownV2AssetKey
@@ -182,6 +183,7 @@ export class PropInstancer {
 
   private readonly chunkBuckets = new Map<string, Map<string, PropInstanceSpec[]>>()
   private readonly createdMeshes: THREE.InstancedMesh[] = []
+  private readonly culler = new InstanceCuller()
 
   public add(spec: PropInstanceSpec): void {
     const { cx, cz } = worldToChunk(spec.x, spec.z)
@@ -204,6 +206,11 @@ export class PropInstancer {
     this.uniforms.uTime.value = timeSec
     this.uniforms.uPlayerPos.value.copy(playerPos)
     this.uniforms.uCamPos.value.copy(camPos)
+  }
+
+  /** Drops instances that cannot reach the picture. Call right before rendering. */
+  public cull(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): void {
+    this.culler.update(camera, sun)
   }
 
   public flush(
@@ -335,6 +342,7 @@ export class PropInstancer {
           inst.matrixAutoUpdate = false
           targetParent.add(inst)
           this.createdMeshes.push(inst)
+          this.culler.add(inst)
           totalDrawCalls += 1
         }
       }
@@ -436,10 +444,12 @@ export class PropInstancer {
       inst.frustumCulled = true
       targetParent.add(inst)
       this.createdMeshes.push(inst)
+      this.culler.add(inst)
     }
   }
 
   public dispose(): void {
+    this.culler.dispose()
     const disposedGeos = new Set<THREE.BufferGeometry>()
     const disposedMats = new Set<THREE.Material>()
     for (const m of this.createdMeshes) {

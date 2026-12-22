@@ -4,7 +4,9 @@ import {
   getDurabilityMultiplier,
   hasClassWeaponMastery,
 } from '@/game/combat/DamageFormula'
+import { isBerserk } from '@/game/combat/rage'
 import { CLASS_KITS } from '@/game/combat/SkillSystem'
+import { SKILL_TUNING } from '@/game/combat/skillTuning'
 import { ARMOR_SETS, MONSTER_CARDS } from '@/game/economy/AffixGenerator'
 import { computeArchiveBonuses, getAwakeningMultiplier } from '@/game/economy/ItemUtilitySystem'
 import type {
@@ -330,7 +332,6 @@ export function getPlayerAtk(state: GameState): number {
     const missingRatio = Math.max(0, 1 - state.hp / Math.max(1, state.maxHp))
     mult += missingRatio * 0.35
   }
-  if (state.warCryTime > 0) mult += 0.2
   if (state.foodBuffTime > 0 && state.foodBuffType === 'atk') mult += 0.15
   if (state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy') mult += 0.22
 
@@ -366,13 +367,14 @@ export function getPlayerSpeed(state: GameState): number {
   if (state.restBuffTime > 0) base *= 1.1
   if (state.stealthTime > 0) base *= 1.4
   if (state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy') base *= 1.15
+  if (isBerserk(state)) base *= 1 + SKILL_TUNING.berserker.rage.moveSpd
   return base
 }
 
 export function getPlayerAps(state: GameState): number {
   const { agi, agg } = getEffectiveStats(state)
   const frenzy = state.shrineBuffTime > 0 && state.shrineBuffType === 'frenzy' ? 0.2 : 0
-  return calcAttackSpeed(state.equipment.weapon, agi, agg.aspdPct + frenzy)
+  return calcAttackSpeed(state.equipment.weapon, agi, agg.aspdPct + frenzy + (isBerserk(state) ? SKILL_TUNING.berserker.rage.aspd : 0))
 }
 
 export function computePlayerStats(state: GameState): ComputedStats {
