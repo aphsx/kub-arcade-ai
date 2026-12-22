@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
-import { createPublicClient, http, parseAbiItem } from 'viem'
+import { parseAbiItem, type GetLogsReturnType } from 'viem'
 import { ACTIVE_KUB_CHAIN, getKubScanTxUrl } from '@/config/chains'
+import { getServerPublicClient } from '@/config/serverRpc'
 import { GAME_CONTRACTS } from '@/config/contracts'
 
 export interface SerializedMarketTx {
@@ -38,22 +39,29 @@ export async function GET() {
   }
 
   try {
-    const client = createPublicClient({
-      chain: ACTIVE_KUB_CHAIN,
-      transport: http(ACTIVE_KUB_CHAIN.rpcUrls.default.http[0], { batch: true }),
-    })
+    const client = getServerPublicClient()
 
     const latest = await client.getBlockNumber()
     // KUB ~5s block time -> 40,000 blocks covers ~55 hours (more than full hackathon window)
     const fromBlock = latest > 40_000n ? latest - 40_000n : 0n
     const address = GAME_CONTRACTS.MARKETPLACE
 
-    const [listedLogs, soldLogs, cancelledLogs, sealLogs] = await Promise.all([
-      client.getLogs({ address, event: EV_LISTED, fromBlock, toBlock: latest }),
-      client.getLogs({ address, event: EV_SOLD, fromBlock, toBlock: latest }),
-      client.getLogs({ address, event: EV_CANCELLED, fromBlock, toBlock: latest }),
-      client.getLogs({ address, event: EV_BOSS_SEAL, fromBlock, toBlock: latest }),
-    ])
+    // One eth_getLogs for all four events (topic0 OR) instead of four scans of the same range
+    const logs = await client.getLogs({
+      address,
+      events: [EV_LISTED, EV_SOLD, EV_CANCELLED, EV_BOSS_SEAL],
+      fromBlock,
+      toBlock: latest,
+    })
+    // Same per-event lists (and decoded args) the four separate calls returned
+    const listedLogs = logs.filter((l) => l.eventName === 'ItemListed') as unknown as GetLogsReturnType<typeof EV_LISTED>
+    const soldLogs = logs.filter((l) => l.eventName === 'ItemSold') as unknown as GetLogsReturnType<typeof EV_SOLD>
+    const cancelledLogs = logs.filter((l) => l.eventName === 'ListingCancelled') as unknown as GetLogsReturnType<
+      typeof EV_CANCELLED
+    >
+    const sealLogs = logs.filter((l) => l.eventName === 'BossSealPurchased') as unknown as GetLogsReturnType<
+      typeof EV_BOSS_SEAL
+    >
 
     const rows: Array<SerializedMarketTx & { _sortBlock: bigint; _sortLog: number }> = []
 

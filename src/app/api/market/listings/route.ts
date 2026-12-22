@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { createPublicClient, http } from 'viem'
 import { ACTIVE_KUB_CHAIN } from '@/config/chains'
+import { getServerPublicClient } from '@/config/serverRpc'
 import {
   GAME_CONTRACTS,
   INDEX_TO_RARITY,
@@ -36,10 +36,7 @@ export async function GET() {
   }
 
   try {
-    const client = createPublicClient({
-      chain: ACTIVE_KUB_CHAIN,
-      transport: http(ACTIVE_KUB_CHAIN.rpcUrls.default.http[0], { batch: true }),
-    })
+    const client = getServerPublicClient()
 
     const rawListings = await client.readContract({
       address: GAME_CONTRACTS.MARKETPLACE,

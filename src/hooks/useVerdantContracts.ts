@@ -156,19 +156,26 @@ export function useVerdantContracts(options?: UseVerdantContractsOptions) {
     },
   })
 
-  const refreshAll = useCallback(async () => {
-    await Promise.allSettled([
-      queryClient.invalidateQueries({ queryKey: ['verdant-my-relics'] }),
-      queryClient.invalidateQueries({ queryKey: ['verdant-market-listings'] }),
-      queryClient.invalidateQueries({ queryKey: ['verdant-market-txs'] }),
-    ])
-  }, [queryClient])
+  const refreshAll = useCallback(
+    async (opts?: { reuseInFlight?: boolean }) => {
+      // reuseInFlight: a fetch that is already running (e.g. the one that started because the
+      // Market just opened and enabled these queries) counts as the refresh instead of being
+      // cancelled and fired again. After a transaction we still force a brand-new read.
+      const options = opts?.reuseInFlight ? { cancelRefetch: false } : undefined
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: ['verdant-my-relics'] }, options),
+        queryClient.invalidateQueries({ queryKey: ['verdant-market-listings'] }, options),
+        queryClient.invalidateQueries({ queryKey: ['verdant-market-txs'] }, options),
+      ])
+    },
+    [queryClient],
+  )
 
   // Trigger an immediate refresh when MarketModal transitions closed -> open
   const prevMarketOpenRef = useRef(false)
   useEffect(() => {
     if (marketOpen && !prevMarketOpenRef.current && contractsReady) {
-      void refreshAll()
+      void refreshAll({ reuseInFlight: true })
     }
     prevMarketOpenRef.current = marketOpen
   }, [marketOpen, contractsReady, refreshAll])
